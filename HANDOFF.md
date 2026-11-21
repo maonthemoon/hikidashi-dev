@@ -77,6 +77,7 @@
 | I4 | 使う人 | 自分以外に配る可能性もある. 配るときは公開や配布の方法(README, Releases)をあらためて決める. 注意: 配るならMigemoの辞書(SKK辞書, GPL)は同梱せず, 初回に別に取ってくる形にする | 2026-11-21 |
 | I5 | 名前 | Hikidashi(引き出し). 必要なものをさっと引き出す. exe名, 設定フォルダー`%APPDATA%\Hikidashi`, リポジトリ名に使う. 候補(Ichimado, Hayabiki, Yobidashi)から選んだ. 4つとも同名のツールは検索で見つからなかった | 2026-11-21 |
 | I7 | 置き場所 | `~/project/work/hikidashi`(GitHubの非公開リポジトリ`maonthemoon/hikidashi`). 検討を始めたscratch(`~/project/scratch/20261120_windows_lancher`)には移動先のメモ(`MOVED.md`)だけ残した | 2026-11-21 |
+| I8 | 自宅のWindowsのスマートアプリコントロール | オフにした. 署名のない自作のexe(`HikidashiProbe.exe`)がブロックされたため. 「詳細」から個別に許可する方法はなく, 自己署名でも通らない. 会社PCではwakudoriが動いているので対象外. 配るとき(I4)は, 相手のPCでオンだと動かない点に注意 | 2026-11-21 |
 | I6 | 性能目標 | ホットキー→表示50ms以内, 1文字打つ→結果が変わるまで30ms以内, メモリ150MB以下. PoCで索引の件数を測って見直す | 2026-11-21 |
 
 ## 4. 回答待ちの項目(要件の確認項目)
@@ -119,10 +120,10 @@
 - 会社PCで非公開リポジトリをトークンでcloneできるか(I3).
 
 ## 5. 次にやること
-1. PoC: 計測用のexe(`probe/`, `build-probe.cmd`→`bin\HikidashiProbe.exe`)とWSL側のスクリプト(`tools/wsl-scan.sh`)を作った(2026-11-21). 自宅のWindowsと会社PCで`README.md`の手順どおりに動かし, レポートを送ってもらう(回答待ち).
+1. PoC: 計測用のexe(`probe/`, `build-probe.cmd`→`bin\HikidashiProbe.exe`)とWSL側のスクリプト(`tools/wsl-scan.sh`)を作った(2026-11-21). 自宅のWindowsと会社PCで`README.md`の手順どおりに動かし, レポートを送ってもらう(回答待ち). 自宅のWindowsでは, clone, `build-probe.cmd`でのビルド, exeの起動までできた(2026-11-21. スマートアプリコントロールをオフにして起動. I8).
    - exeが測るもの: PCの情報(Windowsの版, .NET, ドライブとWSLのマウント, WSLのディストリ, Chromeのプロフィールとブックマーク数), ユーザーフォルダー(AppDataとBoxを除く)・Box・WSLのホーム(`\\wsl.localhost`経由)の件数と時間(1回目と2回目), フォルダー1つを読む時間の最大値(Boxのクラウド問い合わせの手がかり), ファイルの属性と再解析ポイントの種類(Box Driveの正体の手がかり), 名前と親の番号だけの索引のメモリ, 10個の入力での名前のあいまい一致の時間(素朴, 文字のふるい付き, 並列), Boxの変更監視テスト(手で名前を変える), ChatGPTの`?q=`テスト(手で結果を答える), Box Driveの手元のデータのファイル名と大きさ(H1のIDからパスを引く手がかり).
    - レポートにはファイル名やフォルダー名を書かない. ユーザーフォルダーのパスは`%USERPROFILE%`に, WSL以外のネットワークドライブの接続先は伏せる.
-   - Raspberry Piでのコンパイル確認(警告0件): scratchpadに.NET 8 SDK(`dotnet-install.sh --channel 8.0`)とnet48の参照アセンブリ(NuGetの`Microsoft.NETFramework.ReferenceAssemblies.net48` 1.0.3)を入れ, `dotnet <sdk>/Roslyn/bincore/csc.dll -nologo -noconfig -nostdlib -langversion:5 -target:exe -codepage:65001 -r:<ref>/mscorlib.dll -r:<ref>/System.dll -r:<ref>/System.Core.dll probe/*.cs`. scratchpadは消えることがあるので, そのときは入れ直す. Windowsでの実行は未確認.
+   - Raspberry Piでのコンパイル確認(警告0件): scratchpadに.NET 8 SDK(`dotnet-install.sh --channel 8.0`)とnet48の参照アセンブリ(NuGetの`Microsoft.NETFramework.ReferenceAssemblies.net48` 1.0.3)を入れ, `dotnet <sdk>/Roslyn/bincore/csc.dll -nologo -noconfig -nostdlib -langversion:5 -target:exe -codepage:65001 -r:<ref>/mscorlib.dll -r:<ref>/System.dll -r:<ref>/System.Core.dll probe/*.cs`. scratchpadは消えることがあるので, そのときは入れ直す. Windowsでのビルドと起動は自宅のWindowsで確認済み.
 2. レポートを見て, 索引の作り方(全件をメモリに置けるか, Boxをどう扱うか, 検索の工夫がどこまで要るか)と性能目標(I6)を見直す.
 3. 要件定義書(`SPEC.md`)を作る.
 
