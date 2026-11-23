@@ -37,6 +37,8 @@ pub struct Shared {
     pub status: Mutex<[String; 3]>,
     /// 手動で作り直す(トレイの`Rebuild index`)
     pub rebuild: AtomicU64,
+    /// ユーザーフォルダーの索引を作り終えた回数(手動の作り直しが終わったことを窓に知らせる)
+    pub user_scans: AtomicU64,
     pub config: Mutex<Config>,
     pub quit: AtomicBool,
 }
@@ -48,6 +50,7 @@ impl Shared {
             apps: Mutex::new(None),
             status: Mutex::new([String::new(), String::new(), String::new()]),
             rebuild: AtomicU64::new(0),
+            user_scans: AtomicU64::new(0),
             config: Mutex::new(config),
             quit: AtomicBool::new(false),
         })
@@ -258,7 +261,12 @@ fn relevant(rel: &str, ex: &Excludes, box_rel: Option<&str>) -> bool {
     !rel.split('\\').any(|part| ex.contains(part))
 }
 
-/// ユーザーフォルダー: 作ったあと変更を監視し, 落ち着いたら(3秒)作り直す. 作り直しは15秒に1回まで.
+/// ユーザーフォルダー: 作ったあと変更を監視し, 落ち着いたら(0.5秒)作り直す.
+/// 作り直しの間隔は, 前回かかった時間の3倍(1秒〜60秒). 件数が少なければすぐ, 多ければ間を空ける.
+fn rescan_gap(took: Duration) -> Duration {
+    (took * 3).clamp(Duration::from_secs(1), Duration::from_secs(60))
+}
+
 fn user_loop(shared: Arc<Shared>, hwnd: Hwnd) {
     let mut last_rebuild = shared.rebuild.load(Ordering::Relaxed);
     loop {
@@ -270,7 +278,9 @@ fn user_loop(shared: Arc<Shared>, hwnd: Hwnd) {
         storage::log(&format!("user index: {} entries, {:?}, {:.1} MB", t.len(), t0.elapsed(), t.memory() as f64 / 1e6));
         shared.tables.lock().unwrap()[SLOT_USER] = Some(Arc::new(t));
         shared.set_status(SLOT_USER, String::new());
+        shared.user_scans.fetch_add(1, Ordering::Relaxed);
         post(hwnd, WM_APP_INDEX);
+        let gap = rescan_gap(t0.elapsed());
         let ex = Excludes::new(&cfg.files.exclude);
         let boxd = box_dir(&cfg);
         let mut watchers: Vec<(DirWatcher, Option<String>)> = cfg
@@ -288,7 +298,7 @@ fn user_loop(shared: Arc<Shared>, hwnd: Hwnd) {
         let scanned_at = Instant::now();
         let mut dirty_since: Option<Instant> = None;
         let mut last_change = Instant::now();
-        // 関係する変更があってから3秒静かになったら作り直す. 作り直しは15秒に1回まで
+        // 関係する変更があってから0.5秒静かになったら作り直す. 作り直しは前回からgap以上空ける
         loop {
             if shared.quit.load(Ordering::Relaxed) {
                 return;
@@ -318,7 +328,7 @@ fn user_loop(shared: Arc<Shared>, hwnd: Hwnd) {
                 last_change = Instant::now();
                 dirty_since.get_or_insert(last_change);
             }
-            if dirty_since.is_some() && last_change.elapsed() >= Duration::from_secs(3) && scanned_at.elapsed() >= Duration::from_secs(15) {
+            if dirty_since.is_some() && last_change.elapsed() >= Duration::from_millis(500) && scanned_at.elapsed() >= gap {
                 break;
             }
         }

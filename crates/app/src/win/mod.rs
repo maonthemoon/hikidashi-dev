@@ -137,6 +137,8 @@ pub struct App {
     from_history: bool,
     /// ↑↓で選びを動かした(ファイルの結果が後から来ても選んだものを保つ)
     user_moved: bool,
+    /// トレイの`Rebuild index`を押したときの, ユーザーフォルダーの索引を作り終えた回数. 増えたら知らせる
+    rebuild_wait: Option<u64>,
     taskbar_msg: u32,
     exe_path: String,
 }
@@ -1220,6 +1222,7 @@ impl App {
                 2 => self.start_capture(),
                 3 => system::set_autostart(!system::autostart_enabled(), &self.exe_path),
                 4 => {
+                    self.rebuild_wait = Some(self.shared.user_scans.load(std::sync::atomic::Ordering::Relaxed));
                     self.shared.rebuild.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                 }
                 5 => {
@@ -1317,6 +1320,13 @@ fn wndproc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESUL
                 Some(LRESULT(0))
             }
             indexer::WM_APP_INDEX => {
+                if let Some(n) = app.rebuild_wait {
+                    if app.shared.user_scans.load(std::sync::atomic::Ordering::Relaxed) > n {
+                        app.rebuild_wait = None;
+                        let files: usize = app.shared.snapshot().iter().map(|t| t.len()).sum();
+                        app.message = Some((format!("Index rebuilt: {} files", group(files)), false));
+                    }
+                }
                 if app.visible() {
                     app.layout();
                 }
@@ -1611,6 +1621,7 @@ pub fn run() {
         stats: Stats::default(),
         from_history: false,
         user_moved: false,
+        rebuild_wait: None,
         taskbar_msg,
         exe_path,
     };

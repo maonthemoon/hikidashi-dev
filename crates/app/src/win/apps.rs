@@ -7,7 +7,7 @@ use hikidashi_core::catalog::{Item, Kind};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
-use windows::core::{Interface, PWSTR};
+use windows::core::{Interface, PCWSTR, PWSTR};
 use windows::Win32::System::Com::{CoCreateInstance, CoTaskMemFree, IPersistFile, CLSCTX_INPROC_SERVER, STGM_READ};
 use windows::Win32::UI::Shell::{
     BHID_EnumItems, FOLDERID_AppsFolder, IEnumShellItems, IShellItem, IShellLinkW, SHGetKnownFolderItem, ShellLink, KF_FLAG_DEFAULT, SIGDN_NORMALDISPLAY, SIGDN_PARENTRELATIVEPARSING,
@@ -42,7 +42,35 @@ fn resolve_lnk(lnk: &Path) -> Option<String> {
         pf.Load(p.pcwstr(), STGM_READ).ok()?;
         let mut buf = [0u16; 1024];
         // SLGP_RAWPATH(4)は環境変数を残すので, 0(普通のパス)にする
-        link.GetPath(&mut buf, std::ptr::null_mut(), 0).ok()?;
+        let _ = link.GetPath(&mut buf, std::ptr::null_mut(), 0);
+        let s = from_wide(&buf);
+        // MSIで入れたOfficeなどのショートカットは, リンク先が空か`C:\Windows\Installer\…\wordicon.exe`になる.
+        // そのときはMSIに本当のexe(WINWORD.EXE)を聞く
+        if s.is_empty() || s.to_ascii_lowercase().contains("\\installer\\") {
+            if let Some(t) = msi_target(lnk) {
+                return Some(t);
+            }
+        }
+        (!s.is_empty()).then_some(s)
+    }
+}
+
+/// MSIの「広告されたショートカット」から, 入っているexeのパスを引く
+fn msi_target(lnk: &Path) -> Option<String> {
+    use windows::Win32::System::ApplicationInstallationAndServicing::{MsiGetComponentPathW, MsiGetShortcutTargetW, INSTALLSTATE_LOCAL};
+    unsafe {
+        let p = WStr::new(&lnk.to_string_lossy());
+        let mut product = [0u16; 39];
+        let mut component = [0u16; 39];
+        if MsiGetShortcutTargetW(p.pcwstr(), Some(PWSTR(product.as_mut_ptr())), None, Some(PWSTR(component.as_mut_ptr()))) != 0 {
+            return None;
+        }
+        let mut buf = [0u16; 1024];
+        let mut len = buf.len() as u32;
+        let state = MsiGetComponentPathW(PCWSTR(product.as_ptr()), PCWSTR(component.as_ptr()), Some(PWSTR(buf.as_mut_ptr())), Some(&mut len));
+        if state != INSTALLSTATE_LOCAL {
+            return None;
+        }
         let s = from_wide(&buf);
         (!s.is_empty()).then_some(s)
     }

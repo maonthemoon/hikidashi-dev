@@ -422,7 +422,7 @@ run = 'code "C:\Users\me\project\work\dotfile"'</code></pre>
           <table>
             <thead><tr><th>対象</th><th>作り直すとき</th></tr></thead>
             <tbody>
-              <tr><td>ユーザーフォルダー(<code>%USERPROFILE%</code>)</td><td>変更を見張り, 変わってから3秒たったら作り直す(15秒に1回まで)</td></tr>
+              <tr><td>ユーザーフォルダー(<code>%USERPROFILE%</code>)</td><td>変更を見張り, 変わってから0.5秒たったら作り直す(ファイルが多いと, 作り直しの間を空ける)</td></tr>
               <tr><td>Box(<code>%USERPROFILE%\Box</code>)</td><td>30分ごと</td></tr>
               <tr><td>WSLのホーム</td><td>30分ごと</td></tr>
               <tr><td>アプリ(スタートメニュー, ストアアプリ)</td><td>スタートメニューが変わったとき</td></tr>
@@ -431,7 +431,7 @@ run = 'code "C:\Users\me\project\work\dotfile"'</code></pre>
         </div>
         <ul>
           <li><code>AppData</code>, <code>node_modules</code>, <code>.git</code>などは索引に入れません(<a href="#settings">設定ファイル</a>の<code>exclude</code>). シンボリックリンクとジャンクションの先もたどりません.</li>
-          <li>すぐ作り直したいときは, タスクトレイのメニューの<code>Rebuild index</code>を押します.</li>
+          <li>すぐ作り直したいときは, タスクトレイのメニューの<code>Rebuild index</code>を押します. 終わると, 窓の一番下に<code>Index rebuilt: 3,667 files</code>のように出ます.</li>
           <li>索引を作っている間は, 窓の一番下に<code>Indexing your folder…</code>などと出ます. 最初の索引ができるまでは, ファイルとフォルダーが出ないことがあります.</li>
         </ul>
         <p>入力欄に<code>:stats</code>と打つと, ファイルの件数, 索引とHikidashi全体のメモリ, 最後の検索と表示にかかった時間が出ます. <kbd>Enter</kbd>で全部コピーします.</p>
@@ -470,7 +470,7 @@ run = 'code "C:\Users\me\project\work\dotfile"'</code></pre>
           <li>1文字だけでは, ファイルとフォルダーは探しません. 2文字以上打つか, <code>f </code>で絞ります.</li>
           <li>起動した直後は, 索引ができるまで出ないことがあります(窓の一番下に<code>Indexing your folder…</code>などと出ている間).</li>
           <li>索引に入れない場所(<code>AppData</code>, <code>node_modules</code>, <code>.git</code>など)と, ユーザーフォルダーの外は探しません. 足すときは<a href="#settings">設定ファイル</a>の<code>roots</code>と<code>exclude</code>を直します.</li>
-          <li>作ったばかりのファイルは, 数秒後に出ます. すぐ出したいときは<code>Rebuild index</code>を押します.</li>
+          <li>作ったばかりのファイルは, 少しあとに出ます(数千件なら1秒ほど, 数十万件なら数十秒かかることがあります). すぐ出したいときは<code>Rebuild index</code>を押します.</li>
         </ul>
 
         <h3 id="faq-romaji">ローマ字で日本語の名前が出ない</h3>
