@@ -203,7 +203,7 @@ pub struct ConfigError(pub String);
 impl Config {
     pub fn parse(src: &str) -> Result<Config, ConfigError> {
         toml::from_str::<Config>(src).map_err(|e| {
-            let line = e.span().map(|s| src[..s.start.min(src.len())].matches('\n').count() + 1);
+            let line = e.span().map(|s| src.get(..s.start.min(src.len())).unwrap_or(src).matches('\n').count() + 1);
             let msg = e.message().to_string();
             ConfigError(match line {
                 Some(l) => format!("config.toml line {l}: {msg}"),

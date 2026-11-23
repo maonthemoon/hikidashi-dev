@@ -1,0 +1,501 @@
+//! 裏で索引を作る: ユーザーフォルダー(変更を監視してすぐ反映), Box(定期更新), WSL(定期更新)(D1〜D6),
+//! アプリの一覧(スタートメニューの変更で作り直す. J1), 設定ファイルの変更の監視(K4).
+//! できたら窓にメッセージを送る. 窓の側は`Shared`から最新のものを取る.
+
+use super::apps;
+use super::storage::{self, expand};
+use hikidashi_core::catalog::Item;
+use hikidashi_core::config::Config;
+use hikidashi_core::files::{scan_into, table_from_wsl_list, Excludes, FileTable};
+use std::os::windows::process::CommandExt;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+use windows::core::PCWSTR;
+use windows::Win32::Foundation::{CloseHandle, HANDLE, HWND, LPARAM, WAIT_OBJECT_0, WPARAM};
+use windows::Win32::Storage::FileSystem::{
+    CreateFileW, FindCloseChangeNotification, FindFirstChangeNotificationW, FindNextChangeNotification, ReadDirectoryChangesW, FILE_FLAG_BACKUP_SEMANTICS,
+    FILE_FLAG_OVERLAPPED, FILE_LIST_DIRECTORY, FILE_NOTIFY_CHANGE, FILE_NOTIFY_CHANGE_DIR_NAME, FILE_NOTIFY_CHANGE_FILE_NAME, FILE_NOTIFY_CHANGE_LAST_WRITE,
+    FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING,
+};
+use windows::Win32::System::Com::{CoInitializeEx, COINIT_APARTMENTTHREADED};
+use windows::Win32::System::IO::{CancelIoEx, GetOverlappedResult, OVERLAPPED};
+use windows::Win32::System::Threading::{CreateEventW, ResetEvent, WaitForMultipleObjects, WaitForSingleObject};
+use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
+
+/// 索引の場所(固定の番号)
+pub const SLOT_USER: usize = 0;
+pub const SLOT_BOX: usize = 1;
+pub const SLOT_WSL: usize = 2;
+
+/// 窓と裏のスレッドで共有するもの
+pub struct Shared {
+    pub tables: Mutex<[Option<Arc<FileTable>>; 3]>,
+    pub apps: Mutex<Option<Vec<Item>>>,
+    /// 状態の表示(例: `Indexing files… 12,345`)
+    pub status: Mutex<[String; 3]>,
+    /// 手動で作り直す(トレイの`Rebuild index`)
+    pub rebuild: AtomicU64,
+    pub config: Mutex<Config>,
+    pub quit: AtomicBool,
+}
+
+impl Shared {
+    pub fn new(config: Config) -> Arc<Shared> {
+        Arc::new(Shared {
+            tables: Mutex::new([None, None, None]),
+            apps: Mutex::new(None),
+            status: Mutex::new([String::new(), String::new(), String::new()]),
+            rebuild: AtomicU64::new(0),
+            config: Mutex::new(config),
+            quit: AtomicBool::new(false),
+        })
+    }
+
+    pub fn snapshot(&self) -> Vec<Arc<FileTable>> {
+        self.tables.lock().unwrap().iter().flatten().cloned().collect()
+    }
+
+    fn set_status(&self, slot: usize, s: String) {
+        self.status.lock().unwrap()[slot] = s;
+    }
+}
+
+pub const WM_APP_INDEX: u32 = 0x8000 + 10;
+pub const WM_APP_APPS: u32 = 0x8000 + 11;
+pub const WM_APP_CONFIG: u32 = 0x8000 + 12;
+
+#[derive(Clone, Copy)]
+struct Hwnd(isize);
+unsafe impl Send for Hwnd {}
+
+fn post(h: Hwnd, msg: u32) {
+    unsafe {
+        let _ = PostMessageW(Some(HWND(h.0 as *mut _)), msg, WPARAM(0), LPARAM(0));
+    }
+}
+
+fn box_dir(cfg: &Config) -> Option<PathBuf> {
+    if cfg.files.box_dir.trim().is_empty() {
+        return None;
+    }
+    let p = PathBuf::from(expand(&cfg.files.box_dir));
+    p.is_dir().then_some(p)
+}
+
+fn scan_user(shared: &Shared, cfg: &Config) -> FileTable {
+    let mut t = FileTable::new('\\');
+    let ex = Excludes::new(&cfg.files.exclude);
+    let skip: Vec<PathBuf> = box_dir(cfg).into_iter().collect();
+    let never = AtomicBool::new(false);
+    for r in &cfg.files.roots {
+        let root = PathBuf::from(expand(r));
+        if root.is_dir() {
+            scan_into(&mut t, &root, &ex, &skip, &never);
+        }
+    }
+    t.shrink();
+    let _ = shared;
+    t
+}
+
+/// 変更の通知を待つ. `paths`のどれかが変わるか`timeout`が過ぎたら返る. 変わったらtrue
+fn wait_change(handles: &[HANDLE], timeout: Duration) -> bool {
+    if handles.is_empty() {
+        std::thread::sleep(timeout);
+        return false;
+    }
+    let r = unsafe { WaitForMultipleObjects(handles, false, timeout.as_millis() as u32) };
+    let i = r.0.wrapping_sub(WAIT_OBJECT_0.0) as usize;
+    if i < handles.len() {
+        unsafe {
+            let _ = FindNextChangeNotification(handles[i]);
+        }
+        true
+    } else {
+        false
+    }
+}
+
+fn watch(paths: &[PathBuf], subtree: bool, filter: FILE_NOTIFY_CHANGE) -> Vec<HANDLE> {
+    paths
+        .iter()
+        .filter_map(|p| {
+            let w = super::util::WStr::new(&p.to_string_lossy());
+            unsafe { FindFirstChangeNotificationW(w.pcwstr(), subtree, filter).ok() }
+        })
+        .collect()
+}
+
+fn close(handles: Vec<HANDLE>) {
+    for h in handles {
+        unsafe {
+            let _ = FindCloseChangeNotification(h);
+        }
+    }
+}
+
+
+/// フォルダーの変更を, 変わったパス付きで受け取る(ReadDirectoryChangesW). 除いた場所(AppDataなど)の変更を無視するため.
+struct DirWatcher {
+    dir: HANDLE,
+    event: HANDLE,
+    ov: Box<OVERLAPPED>,
+    buf: Vec<u32>,
+}
+
+unsafe impl Send for DirWatcher {}
+
+enum Change {
+    /// 変わった相対パス
+    Paths(Vec<String>),
+    /// 多すぎて取りこぼした(全部変わったとみなす)
+    Overflow,
+    None,
+}
+
+impl DirWatcher {
+    fn new(path: &std::path::Path) -> Option<DirWatcher> {
+        unsafe {
+            let w = super::util::WStr::new(&path.to_string_lossy());
+            let dir = CreateFileW(
+                w.pcwstr(),
+                FILE_LIST_DIRECTORY.0,
+                FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                None,
+                OPEN_EXISTING,
+                FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OVERLAPPED,
+                None,
+            )
+            .ok()?;
+            let event = CreateEventW(None, true, false, PCWSTR::null()).ok()?;
+            let mut w = DirWatcher { dir, event, ov: Box::new(OVERLAPPED::default()), buf: vec![0u32; 16 * 1024] };
+            if !w.arm() {
+                return None;
+            }
+            Some(w)
+        }
+    }
+
+    fn arm(&mut self) -> bool {
+        unsafe {
+            let _ = ResetEvent(self.event);
+            *self.ov = OVERLAPPED::default();
+            self.ov.hEvent = self.event;
+            ReadDirectoryChangesW(
+                self.dir,
+                self.buf.as_mut_ptr() as *mut _,
+                (self.buf.len() * 4) as u32,
+                true,
+                FILE_NOTIFY_CHANGE_FILE_NAME | FILE_NOTIFY_CHANGE_DIR_NAME,
+                None,
+                Some(&mut *self.ov),
+                None,
+            )
+            .is_ok()
+        }
+    }
+
+    /// 変更を待つ(最大`timeout`)
+    fn wait(&mut self, timeout: Duration) -> Change {
+        unsafe {
+            let r = WaitForSingleObject(self.event, timeout.as_millis() as u32);
+            if r != WAIT_OBJECT_0 {
+                return Change::None;
+            }
+            let mut n = 0u32;
+            if GetOverlappedResult(self.dir, &*self.ov, &mut n, false).is_err() || n == 0 {
+                self.arm();
+                return Change::Overflow;
+            }
+            let bytes = std::slice::from_raw_parts(self.buf.as_ptr() as *const u8, n as usize);
+            let mut out = Vec::new();
+            let mut off = 0usize;
+            loop {
+                if off + 12 > bytes.len() {
+                    break;
+                }
+                let next = u32::from_le_bytes(bytes[off..off + 4].try_into().unwrap()) as usize;
+                let len = u32::from_le_bytes(bytes[off + 8..off + 12].try_into().unwrap()) as usize;
+                let name_start = off + 12;
+                if name_start + len > bytes.len() {
+                    break;
+                }
+                let units: Vec<u16> = bytes[name_start..name_start + len].chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+                out.push(String::from_utf16_lossy(&units));
+                if next == 0 {
+                    break;
+                }
+                off += next;
+            }
+            self.arm();
+            Change::Paths(out)
+        }
+    }
+}
+
+impl Drop for DirWatcher {
+    fn drop(&mut self) {
+        unsafe {
+            let _ = CancelIoEx(self.dir, Some(&*self.ov));
+            let mut n = 0u32;
+            let _ = GetOverlappedResult(self.dir, &*self.ov, &mut n, true);
+            let _ = CloseHandle(self.dir);
+            let _ = CloseHandle(self.event);
+        }
+    }
+}
+
+/// 変わったパスが, 索引に関係する場所か(除いた名前やBoxの中なら関係ない)
+fn relevant(rel: &str, ex: &Excludes, box_rel: Option<&str>) -> bool {
+    if let Some(b) = box_rel {
+        let l = rel.to_lowercase();
+        if l == b || l.starts_with(&format!("{b}\\")) {
+            return false;
+        }
+    }
+    !rel.split('\\').any(|part| ex.contains(part))
+}
+
+/// ユーザーフォルダー: 作ったあと変更を監視し, 落ち着いたら(3秒)作り直す. 作り直しは15秒に1回まで.
+fn user_loop(shared: Arc<Shared>, hwnd: Hwnd) {
+    let mut last_rebuild = shared.rebuild.load(Ordering::Relaxed);
+    loop {
+        let cfg = shared.config.lock().unwrap().clone();
+        let t0 = Instant::now();
+        shared.set_status(SLOT_USER, "Indexing your folder…".into());
+        post(hwnd, WM_APP_INDEX);
+        let t = scan_user(&shared, &cfg);
+        storage::log(&format!("user index: {} entries, {:?}, {:.1} MB", t.len(), t0.elapsed(), t.memory() as f64 / 1e6));
+        shared.tables.lock().unwrap()[SLOT_USER] = Some(Arc::new(t));
+        shared.set_status(SLOT_USER, String::new());
+        post(hwnd, WM_APP_INDEX);
+        let ex = Excludes::new(&cfg.files.exclude);
+        let boxd = box_dir(&cfg);
+        let mut watchers: Vec<(DirWatcher, Option<String>)> = cfg
+            .files
+            .roots
+            .iter()
+            .map(|r| PathBuf::from(expand(r)))
+            .filter(|p| p.is_dir())
+            .filter_map(|root| {
+                // Boxがこの根の中にあれば, その相対パス(小文字)
+                let box_rel = boxd.as_ref().and_then(|b| b.strip_prefix(&root).ok()).map(|r| r.to_string_lossy().to_lowercase());
+                DirWatcher::new(&root).map(|w| (w, box_rel))
+            })
+            .collect();
+        let scanned_at = Instant::now();
+        let mut dirty_since: Option<Instant> = None;
+        let mut last_change = Instant::now();
+        // 関係する変更があってから3秒静かになったら作り直す. 作り直しは15秒に1回まで
+        loop {
+            if shared.quit.load(Ordering::Relaxed) {
+                return;
+            }
+            let r = shared.rebuild.load(Ordering::Relaxed);
+            if r != last_rebuild {
+                last_rebuild = r;
+                break;
+            }
+            let mut changed = false;
+            if watchers.is_empty() {
+                std::thread::sleep(Duration::from_millis(500));
+            }
+            let per = Duration::from_millis(500 / watchers.len().max(1) as u64);
+            for (w, box_rel) in watchers.iter_mut() {
+                match w.wait(per) {
+                    Change::Paths(paths) => {
+                        if paths.iter().any(|p| relevant(p, &ex, box_rel.as_deref())) {
+                            changed = true;
+                        }
+                    }
+                    Change::Overflow => changed = true,
+                    Change::None => {}
+                }
+            }
+            if changed {
+                last_change = Instant::now();
+                dirty_since.get_or_insert(last_change);
+            }
+            if dirty_since.is_some() && last_change.elapsed() >= Duration::from_secs(3) && scanned_at.elapsed() >= Duration::from_secs(15) {
+                break;
+            }
+        }
+    }
+}
+
+/// Box: 定期更新(D6). Box Driveのフォルダーは変更の監視が効くかわからないので, 間隔と手動で作り直す
+fn box_loop(shared: Arc<Shared>, hwnd: Hwnd) {
+    let mut last_rebuild = shared.rebuild.load(Ordering::Relaxed);
+    loop {
+        let cfg = shared.config.lock().unwrap().clone();
+        if let Some(dir) = box_dir(&cfg) {
+            let t0 = Instant::now();
+            shared.set_status(SLOT_BOX, "Indexing Box…".into());
+            post(hwnd, WM_APP_INDEX);
+            let mut t = FileTable::new('\\');
+            let ex = Excludes::new(&cfg.files.exclude);
+            let never = AtomicBool::new(false);
+            scan_into(&mut t, &dir, &ex, &[], &never);
+            t.shrink();
+            storage::log(&format!("box index: {} entries, {:?}", t.len(), t0.elapsed()));
+            shared.tables.lock().unwrap()[SLOT_BOX] = Some(Arc::new(t));
+        } else {
+            shared.tables.lock().unwrap()[SLOT_BOX] = None;
+        }
+        shared.set_status(SLOT_BOX, String::new());
+        post(hwnd, WM_APP_INDEX);
+        if !sleep_until_rebuild(&shared, &mut last_rebuild, cfg.files.refresh_minutes) {
+            return;
+        }
+    }
+}
+
+/// 間隔が過ぎるか手動の作り直しまで待つ. 終了ならfalse
+fn sleep_until_rebuild(shared: &Shared, last: &mut u64, minutes: u32) -> bool {
+    let until = Instant::now() + Duration::from_secs(minutes.max(1) as u64 * 60);
+    while Instant::now() < until {
+        if shared.quit.load(Ordering::Relaxed) {
+            return false;
+        }
+        let r = shared.rebuild.load(Ordering::Relaxed);
+        if r != *last {
+            *last = r;
+            return true;
+        }
+        std::thread::sleep(Duration::from_millis(500));
+    }
+    true
+}
+
+/// WSL: WSLの中で`find`して一覧をもらう(D4). `\\wsl.localhost`を走査するより速い
+fn wsl_scan(cfg: &Config) -> Option<FileTable> {
+    let mut prune = String::new();
+    for (i, e) in cfg.wsl.exclude.iter().enumerate() {
+        if i > 0 {
+            prune.push_str(" -o");
+        }
+        prune.push_str(&format!(" -name '{}'", e.replace('\'', "")));
+    }
+    let script = if prune.is_empty() {
+        "echo \"$WSL_DISTRO_NAME\"; cd ~ && pwd && find . -mindepth 1 \\( -type d -printf 'd %P\\n' -o -printf 'f %P\\n' \\) 2>/dev/null".to_string()
+    } else {
+        format!("echo \"$WSL_DISTRO_NAME\"; cd ~ && pwd && find . -mindepth 1 \\({prune} \\) -prune -o \\( -type d -printf 'd %P\\n' -o -printf 'f %P\\n' \\) 2>/dev/null")
+    };
+    let mut c = std::process::Command::new("wsl.exe");
+    if !cfg.wsl.distro.is_empty() {
+        c.args(["-d", &cfg.wsl.distro]);
+    }
+    c.args(["-e", "sh", "-c", &script]);
+    c.creation_flags(0x0800_0000);
+    let out = c.output().ok()?;
+    if !out.status.success() && out.stdout.is_empty() {
+        return None;
+    }
+    let text = String::from_utf8_lossy(&out.stdout);
+    let mut lines = text.splitn(3, '\n');
+    let distro = lines.next()?.trim().to_string();
+    let home = lines.next()?.trim().to_string();
+    let rest = lines.next().unwrap_or("");
+    if distro.is_empty() || !home.starts_with('/') {
+        return None;
+    }
+    let root = format!("\\\\wsl.localhost\\{}{}", distro, home.replace('/', "\\"));
+    Some(table_from_wsl_list(&root, rest))
+}
+
+fn wsl_loop(shared: Arc<Shared>, hwnd: Hwnd) {
+    let mut last_rebuild = shared.rebuild.load(Ordering::Relaxed);
+    // 起動直後はほかの索引を先に作る
+    std::thread::sleep(Duration::from_secs(3));
+    loop {
+        let cfg = shared.config.lock().unwrap().clone();
+        let has_wsl = PathBuf::from(storage::env("SystemRoot")).join(r"System32\wsl.exe").is_file();
+        if cfg.wsl.enabled && has_wsl {
+            let t0 = Instant::now();
+            shared.set_status(SLOT_WSL, "Indexing WSL…".into());
+            post(hwnd, WM_APP_INDEX);
+            let t = wsl_scan(&cfg);
+            storage::log(&format!("wsl index: {:?} entries, {:?}", t.as_ref().map(|t| t.len()), t0.elapsed()));
+            shared.tables.lock().unwrap()[SLOT_WSL] = t.map(Arc::new);
+        } else {
+            shared.tables.lock().unwrap()[SLOT_WSL] = None;
+        }
+        shared.set_status(SLOT_WSL, String::new());
+        post(hwnd, WM_APP_INDEX);
+        if !sleep_until_rebuild(&shared, &mut last_rebuild, cfg.files.refresh_minutes) {
+            return;
+        }
+    }
+}
+
+/// アプリの一覧: 作ったあとスタートメニューの変更を監視し, 300msまとめてから作り直す(J1)
+fn apps_loop(shared: Arc<Shared>, hwnd: Hwnd) {
+    unsafe {
+        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+    }
+    let mut cache = apps::LnkCache::default();
+    let mut last_rebuild = shared.rebuild.load(Ordering::Relaxed);
+    loop {
+        let cfg = shared.config.lock().unwrap().clone();
+        let t0 = Instant::now();
+        let list = apps::build(&mut cache, &cfg.apps.extra_dirs);
+        storage::log(&format!("apps: {} items, {:?}", list.len(), t0.elapsed()));
+        *shared.apps.lock().unwrap() = Some(list);
+        post(hwnd, WM_APP_APPS);
+        let mut dirs = apps::start_menu_dirs();
+        dirs.extend(cfg.apps.extra_dirs.iter().map(|d| PathBuf::from(expand(d))));
+        let handles = watch(&dirs, true, FILE_NOTIFY_CHANGE_FILE_NAME | FILE_NOTIFY_CHANGE_DIR_NAME | FILE_NOTIFY_CHANGE_LAST_WRITE);
+        loop {
+            if shared.quit.load(Ordering::Relaxed) {
+                close(handles);
+                return;
+            }
+            let r = shared.rebuild.load(Ordering::Relaxed);
+            if r != last_rebuild {
+                last_rebuild = r;
+                break;
+            }
+            if wait_change(&handles, Duration::from_secs(2)) {
+                while wait_change(&handles, Duration::from_millis(300)) {}
+                break;
+            }
+        }
+        close(handles);
+    }
+}
+
+/// 設定ファイルの変更を監視する(保存したらすぐ反映. K4)
+fn config_loop(shared: Arc<Shared>, hwnd: Hwnd) {
+    let dir = storage::data_dir();
+    let _ = std::fs::create_dir_all(&dir);
+    let handles = watch(&[dir], false, FILE_NOTIFY_CHANGE_LAST_WRITE | FILE_NOTIFY_CHANGE_FILE_NAME);
+    let path = storage::config_path();
+    let mtime = |p: &PathBuf| std::fs::metadata(p).and_then(|m| m.modified()).ok();
+    let mut last = mtime(&path);
+    while !shared.quit.load(Ordering::Relaxed) {
+        if wait_change(&handles, Duration::from_secs(2)) {
+            std::thread::sleep(Duration::from_millis(200));
+            let now = mtime(&path);
+            if now != last {
+                last = now;
+                post(hwnd, WM_APP_CONFIG);
+            }
+        }
+    }
+    close(handles);
+}
+
+pub fn start(shared: &Arc<Shared>, hwnd: HWND) {
+    let h = Hwnd(hwnd.0 as isize);
+    let spawn = |name: &str, f: fn(Arc<Shared>, Hwnd)| {
+        let s = shared.clone();
+        let _ = std::thread::Builder::new().name(name.into()).spawn(move || f(s, h));
+    };
+    spawn("apps", apps_loop);
+    spawn("user-index", user_loop);
+    spawn("box-index", box_loop);
+    spawn("wsl-index", wsl_loop);
+    spawn("config-watch", config_loop);
+}

@@ -1,0 +1,1601 @@
+//! Windowsの画面とOSの部分. 起動, 窓, キー操作, Tabのメニュー, トレイ.
+
+mod actions;
+mod apps;
+mod icons;
+mod indexer;
+mod paint;
+mod searcher;
+mod storage;
+mod system;
+mod theme;
+mod util;
+mod winlist;
+
+use hikidashi_core::builtin::{self, SysAction};
+use hikidashi_core::catalog::{Catalog, Item, Kind};
+use hikidashi_core::config::Config;
+use hikidashi_core::files::FileTable;
+use hikidashi_core::hotkey::{Hotkey, State, MOD_ALT, MOD_CONTROL, MOD_SHIFT, MOD_WIN};
+use hikidashi_core::learn::{History, Learn};
+use hikidashi_core::migemo::Dict;
+use hikidashi_core::pathlike;
+use hikidashi_core::router::{self, Action, Ctx, Env, Mode, PathKind, Row, Source, Sources};
+use hikidashi_core::search::Prepared;
+use indexer::Shared;
+use searcher::{Job, Searcher};
+use std::cell::RefCell;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, OnceLock};
+use std::time::{Instant, SystemTime};
+use util::{from_wide, hiword, loword, WStr};
+use windows::core::{w, PCWSTR};
+use windows::Win32::Foundation::{GetLastError, ERROR_ALREADY_EXISTS, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
+use windows::Win32::Graphics::Dwm::DwmSetWindowAttribute;
+use windows::Win32::Graphics::Gdi::{InvalidateRect, MonitorFromPoint, GetMonitorInfoW, MONITORINFO, MONITOR_DEFAULTTONEAREST, HBRUSH};
+use windows::Win32::System::Com::{CoInitializeEx, COINIT_APARTMENTTHREADED};
+use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::System::Threading::CreateMutexW;
+use windows::Win32::UI::Controls::{EM_GETSEL, EM_SETCUEBANNER, EM_SETLIMITTEXT, EM_SETSEL};
+use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
+use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, SetFocus, VK_BACK, VK_CONTROL, VK_DOWN, VK_ESCAPE, VK_LWIN, VK_MENU, VK_NEXT, VK_PRIOR, VK_RETURN, VK_RWIN, VK_SHIFT, VK_TAB, VK_UP};
+use windows::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
+use windows::Win32::UI::WindowsAndMessaging::*;
+
+pub use paint::Fonts;
+
+const CLASS: PCWSTR = w!("HikidashiWindow");
+const WM_APP_SHOW: u32 = 0x8000 + 2;
+const WM_APP_QUIT: u32 = 0x8000 + 3;
+const TIMER_GLOW: usize = 2;
+const TIMER_QUICK: usize = 3;
+/// ファイルの結果を待つ時間. これより遅ければ先にほかの結果を出す
+const QUICK_MS: u32 = 60;
+
+/// Migemoの辞書(K5). exeに埋め込む
+static DICT_SRC: &[u8] = include_bytes!("../../../../dict/SKK-JISYO.L.utf8");
+
+/// Tabのメニューの1行
+#[derive(Clone)]
+pub struct MenuItem {
+    pub label: String,
+    pub glyph: char,
+    pub act: MenuAct,
+}
+
+#[derive(Clone, PartialEq)]
+pub enum MenuAct {
+    Open,
+    Reveal,
+    CopyPath,
+    CopyWslPath,
+    VsCode,
+    WezTerm,
+    Admin,
+    NewInstance,
+    CopyText(String),
+    Switch,
+    CloseWindow,
+    Kill,
+    ChatGpt,
+    Google,
+}
+
+pub struct Menu {
+    pub title: String,
+    pub items: Vec<MenuItem>,
+    pub sel: usize,
+    pub row: Row,
+}
+
+#[derive(Default)]
+pub struct Stats {
+    pub last_search_ms: f64,
+    pub last_show_ms: f64,
+    hotkey_at: Option<Instant>,
+}
+
+pub struct App {
+    pub hwnd: HWND,
+    pub edit: HWND,
+    shared: Arc<Shared>,
+    searcher: Searcher,
+    dict: Arc<OnceLock<Dict>>,
+    pub config: Config,
+    pub config_error: Option<String>,
+    apps: Catalog,
+    bookmarks: Catalog,
+    bookmarks_mtime: Option<SystemTime>,
+    windows: Catalog,
+    processes: Catalog,
+    processes_fresh: bool,
+    settings: Catalog,
+    system: Catalog,
+    commands: Catalog,
+    learn: Learn,
+    history: History,
+    state: State,
+    pub mode: Mode,
+    pub rows: Vec<Row>,
+    pub sel: usize,
+    tables: Vec<Arc<FileTable>>,
+    gen: u64,
+    pending: Option<(u64, Vec<Row>)>,
+    pub menu: Option<Menu>,
+    pub confirm: Option<String>,
+    pub capture: bool,
+    pub message: Option<(String, bool)>,
+    hotkey: Option<Hotkey>,
+    pub glow: Option<Instant>,
+    animations: bool,
+    pub dpi: u32,
+    pub fonts: Fonts,
+    pub icons: icons::Icons,
+    pub stats: Stats,
+    from_history: bool,
+    taskbar_msg: u32,
+    exe_path: String,
+}
+
+thread_local! {
+    static APP: RefCell<Option<App>> = const { RefCell::new(None) };
+}
+
+/// 窓のプロシージャなどから`App`を使う. すでに使用中(呼び出しの途中で同じ窓にメッセージが来た)ならNone
+fn with_app<R>(f: impl FnOnce(&mut App) -> R) -> Option<R> {
+    APP.with(|a| match a.try_borrow_mut() {
+        Ok(mut g) => g.as_mut().map(f),
+        Err(_) => None,
+    })
+}
+
+struct WinEnv<'a> {
+    distro: &'a str,
+    /// WSLのホーム(`/home/me`). `~/`を展開する
+    home: Option<String>,
+}
+
+impl Env for WinEnv<'_> {
+    fn expand(&self, p: &str) -> String {
+        storage::expand(p)
+    }
+    fn path_kind(&self, p: &str) -> PathKind {
+        // 共有フォルダーやWSLのパスは, 届かないと長く待たされるので見に行かず, 拡張子で決める
+        if p.starts_with("\\\\") {
+            let (name, _) = pathlike::split_name(p);
+            return if name.contains('.') { PathKind::File } else { PathKind::Dir };
+        }
+        match std::fs::metadata(p) {
+            Ok(m) if m.is_dir() => PathKind::Dir,
+            Ok(_) => PathKind::File,
+            Err(_) => PathKind::Missing,
+        }
+    }
+    fn wsl_unc(&self, p: &str) -> Option<String> {
+        if self.distro.is_empty() {
+            return None;
+        }
+        Some(pathlike::wsl_to_unc(p, self.distro, self.home.as_deref()))
+    }
+}
+
+fn scale(v: i32, dpi: u32) -> i32 {
+    (v as i64 * dpi as i64 / 96) as i32
+}
+
+impl App {
+    fn prefix_of(&self, m: Mode) -> &str {
+        let p = &self.config.prefix;
+        match m {
+            Mode::App => &p.app,
+            Mode::File => &p.file,
+            Mode::Bookmark => &p.bookmark,
+            Mode::Kill => &p.kill,
+            Mode::Window => &p.window,
+            Mode::All => "",
+        }
+    }
+
+    fn edit_text(&self) -> String {
+        unsafe {
+            let len = GetWindowTextLengthW(self.edit);
+            let mut buf = vec![0u16; len as usize + 1];
+            GetWindowTextW(self.edit, &mut buf);
+            from_wide(&buf)
+        }
+    }
+
+    /// 接頭辞の印と入力欄の文字を合わせた, 中心部に渡す入力
+    fn input(&self) -> String {
+        let t = self.edit_text();
+        if self.mode == Mode::All {
+            t
+        } else {
+            format!("{} {}", self.prefix_of(self.mode), t)
+        }
+    }
+
+    fn wsl_distro(&self) -> String {
+        if !self.config.wsl.distro.is_empty() {
+            return self.config.wsl.distro.clone();
+        }
+        // WSLの索引の根(\\wsl.localhost\<distro>\...)から取る
+        self.wsl_root()
+            .and_then(|root| root.trim_start_matches('\\').split('\\').nth(1).map(str::to_string))
+            .unwrap_or_default()
+    }
+
+    /// WSLの索引の根(`\\wsl.localhost\<distro>\home\me`)
+    fn wsl_root(&self) -> Option<String> {
+        let t = self.shared.tables.lock().unwrap();
+        t[indexer::SLOT_WSL].as_ref().filter(|t| !t.is_empty()).map(|t| t.name(0).to_string())
+    }
+
+    fn build_rows(&self, input: &str, hits: &[(usize, hikidashi_core::files::FileHit)], tables: &[Arc<FileTable>]) -> (Mode, Vec<Row>) {
+        let distro = self.wsl_distro();
+        let home = self.wsl_root().and_then(|r| pathlike::to_wsl(&r));
+        let env = WinEnv { distro: &distro, home };
+        let refs: Vec<&FileTable> = tables.iter().map(|t| t.as_ref()).collect();
+        let ctx = Ctx {
+            config: &self.config,
+            sources: Sources {
+                apps: &self.apps,
+                bookmarks: &self.bookmarks,
+                windows: &self.windows,
+                processes: &self.processes,
+                settings: &self.settings,
+                system: &self.system,
+                commands: &self.commands,
+            },
+            tables: &refs,
+            learn: &self.learn,
+            now: util::now_secs(),
+            env: &env,
+        };
+        let (_, text) = router::parse(input, &self.config.prefixes());
+        let prep = Prepared::new(text.trim(), self.dict.get());
+        router::build(input, &ctx, &prep, hits)
+    }
+
+    /// 入力が変わったら一覧を作り直す. ファイルの検索は別スレッドに頼み, 速いものを先に出す(J1)
+    fn refresh(&mut self) {
+        self.gen += 1;
+        self.menu = None;
+        self.confirm = None;
+        let input = self.input();
+        let text = self.edit_text();
+        if text.trim() == ":stats" {
+            self.rows = self.stats_rows();
+            self.sel = 0;
+            self.pending = None;
+            self.layout();
+            return;
+        }
+        if self.mode == Mode::Kill && !self.processes_fresh {
+            let wins = winlist::windows(self.hwnd.0 as isize);
+            self.processes = Catalog::new(winlist::process_items(&wins));
+            self.processes_fresh = true;
+        }
+        let (_, quick) = self.build_rows(&input, &[], &[]);
+        let qlen = text.trim().chars().count();
+        let want_files = match self.mode {
+            Mode::All => qlen >= 2 && pathlike::detect(&input).is_none(),
+            Mode::File => qlen >= 1,
+            _ => false,
+        };
+        if want_files {
+            let tables = self.shared.snapshot();
+            if !tables.is_empty() {
+                self.searcher.submit(Job { gen: self.gen, text: text.trim().to_string(), dirs_only: false, tables });
+                self.pending = Some((self.gen, quick));
+                unsafe {
+                    SetTimer(Some(self.hwnd), TIMER_QUICK, QUICK_MS, None);
+                }
+                return;
+            }
+        }
+        self.searcher.cancel();
+        self.pending = None;
+        self.set_rows(quick, vec![]);
+    }
+
+    /// 新しい行にする. 選んでいた項目がまだあれば選んだままにする
+    fn set_rows(&mut self, rows: Vec<Row>, tables: Vec<Arc<FileTable>>) {
+        let keep = self.rows.get(self.sel).and_then(|r| r.learn_key.clone());
+        self.rows = rows;
+        self.tables = tables;
+        self.sel = keep.and_then(|k| self.rows.iter().position(|r| r.learn_key.as_deref() == Some(&k))).unwrap_or(0);
+        self.layout();
+    }
+
+    fn on_files(&mut self, gen: u64) {
+        if gen != self.gen {
+            return;
+        }
+        let Some(done) = self.searcher.result.lock().unwrap().take() else { return };
+        if done.gen != self.gen {
+            return;
+        }
+        unsafe {
+            let _ = KillTimer(Some(self.hwnd), TIMER_QUICK);
+        }
+        self.stats.last_search_ms = done.elapsed_ms;
+        self.pending = None;
+        let input = self.input();
+        let (_, rows) = self.build_rows(&input, &done.hits, &done.tables);
+        // 先に出した一覧で選びを動かしていなければ1行目を選ぶ
+        self.set_rows(rows, done.tables);
+    }
+
+    fn on_quick_timer(&mut self) {
+        unsafe {
+            let _ = KillTimer(Some(self.hwnd), TIMER_QUICK);
+        }
+        if let Some((g, rows)) = self.pending.take() {
+            if g == self.gen {
+                self.set_rows(rows, vec![]);
+                // ファイルの結果はまだ来る. 待っている印として世代は残す
+            }
+        }
+    }
+
+    pub fn status_text(&self) -> Option<(String, bool)> {
+        if let Some(e) = &self.config_error {
+            return Some((e.clone(), true));
+        }
+        if let Some(m) = &self.message {
+            return Some(m.clone());
+        }
+        let st = self.shared.status.lock().unwrap();
+        let parts: Vec<&str> = st.iter().filter(|s| !s.is_empty()).map(String::as_str).collect();
+        if !parts.is_empty() {
+            return Some((parts.join("  "), false));
+        }
+        if self.capture {
+            return Some(("Esc to cancel".into(), false));
+        }
+        None
+    }
+
+    /// 窓の高さと入力欄の位置を決めて描き直す
+    pub fn layout(&mut self) {
+        let d = self.dpi;
+        let n = if let Some(m) = &self.menu { m.items.len() } else { self.rows.len() };
+        let mut h = theme::INPUT_H;
+        if n > 0 || self.menu.is_some() {
+            h += theme::LIST_PAD * 2 + n as i32 * theme::ROW_H;
+            if self.menu.is_some() {
+                h += theme::MENU_TITLE_H + theme::STATUS_H;
+            }
+        }
+        if self.status_text().is_some() && self.menu.is_none() {
+            h += theme::STATUS_H;
+        }
+        let height = scale(h, d);
+        unsafe {
+            let mut rc = RECT::default();
+            let _ = GetWindowRect(self.hwnd, &mut rc);
+            if rc.bottom - rc.top != height {
+                let _ = SetWindowPos(self.hwnd, None, 0, 0, rc.right - rc.left, height, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+            }
+            self.position_edit();
+            let _ = InvalidateRect(Some(self.hwnd), None, false);
+        }
+    }
+
+    fn chip_width(&self) -> i32 {
+        if self.mode == Mode::All && !self.capture {
+            0
+        } else {
+            paint::chip_width(self)
+        }
+    }
+
+    fn position_edit(&self) {
+        let d = self.dpi;
+        let x = scale(theme::PAD_X, d) + if self.chip_width() > 0 { self.chip_width() + scale(10, d) } else { 0 };
+        let eh = scale(theme::INPUT_FONT + 10, d);
+        let y = (scale(theme::INPUT_H, d) - eh) / 2;
+        let w = scale(theme::WIDTH - theme::PAD_X, d) - x;
+        unsafe {
+            let _ = SetWindowPos(self.edit, None, x, y, w, eh, SWP_NOZORDER | SWP_NOACTIVATE);
+        }
+    }
+
+    fn set_dpi(&mut self, dpi: u32) {
+        if dpi == self.dpi {
+            return;
+        }
+        self.dpi = dpi;
+        self.fonts = Fonts::new(dpi);
+        self.icons.set_size(scale(theme::ICON, dpi));
+        unsafe {
+            SendMessageW(self.edit, WM_SETFONT, Some(WPARAM(self.fonts.input.0 as usize)), Some(LPARAM(1)));
+        }
+    }
+
+    /// 窓を出す(A2: マウスカーソルがあるモニターの中央やや上)
+    fn show(&mut self) {
+        let t0 = self.stats.hotkey_at.take().unwrap_or_else(Instant::now);
+        unsafe {
+            let mut pt = POINT::default();
+            let _ = GetCursorPos(&mut pt);
+            let mon = MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST);
+            let mut mi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
+            let _ = GetMonitorInfoW(mon, &mut mi);
+            let (mut dx, mut dy) = (96u32, 96u32);
+            let _ = GetDpiForMonitor(mon, MDT_EFFECTIVE_DPI, &mut dx, &mut dy);
+            self.set_dpi(dx);
+            let wa = mi.rcWork;
+            let w = scale(theme::WIDTH, dx);
+            let x = wa.left + (wa.right - wa.left - w) / 2;
+            let y = wa.top + (wa.bottom - wa.top) * 22 / 100;
+            let _ = SetWindowPos(self.hwnd, Some(HWND_TOPMOST), x, y, w, scale(theme::INPUT_H, dx), SWP_NOACTIVATE);
+        }
+        // 窓の一覧は出すたびに取り直す(H4). プロセスはkillのときだけ取る
+        let wins = winlist::windows(self.hwnd.0 as isize);
+        self.windows = Catalog::new(winlist::window_items(&wins));
+        self.processes_fresh = false;
+        self.reload_bookmarks();
+        self.message = None;
+        self.history.reset();
+        self.refresh();
+        unsafe {
+            let _ = ShowWindow(self.hwnd, SW_SHOW);
+            let _ = SetForegroundWindow(self.hwnd);
+            let _ = SetFocus(Some(self.edit));
+            // 前回の入力を全選択で残す(A3)
+            SendMessageW(self.edit, EM_SETSEL, Some(WPARAM(0)), Some(LPARAM(-1)));
+        }
+        system::ime_off(self.edit);
+        self.stats.last_show_ms = t0.elapsed().as_secs_f64() * 1000.0;
+    }
+
+    fn hide(&mut self) {
+        unsafe {
+            let _ = ShowWindow(self.hwnd, SW_HIDE);
+            let _ = KillTimer(Some(self.hwnd), TIMER_QUICK);
+        }
+        self.searcher.cancel();
+        self.menu = None;
+        self.confirm = None;
+        if self.capture {
+            self.end_capture(false);
+        }
+    }
+
+    fn visible(&self) -> bool {
+        unsafe { IsWindowVisible(self.hwnd).as_bool() }
+    }
+
+    fn toggle(&mut self) {
+        if self.visible() {
+            self.hide();
+        } else {
+            self.show();
+        }
+    }
+
+    fn reload_bookmarks(&mut self) {
+        let base = if self.config.chrome.user_data.is_empty() {
+            PathBuf::from(storage::env("LOCALAPPDATA")).join(r"Google\Chrome\User Data")
+        } else {
+            PathBuf::from(storage::expand(&self.config.chrome.user_data))
+        };
+        let path = base.join(&self.config.chrome.profile).join("Bookmarks");
+        let mtime = std::fs::metadata(&path).and_then(|m| m.modified()).ok();
+        if mtime.is_some() && mtime == self.bookmarks_mtime {
+            return;
+        }
+        self.bookmarks_mtime = mtime;
+        let items = std::fs::read_to_string(&path).map(|s| builtin::parse_bookmarks(&s)).unwrap_or_default();
+        self.bookmarks = Catalog::new(items);
+    }
+
+    fn reload_config(&mut self) {
+        let (cfg, err) = storage::load_config();
+        let files_changed = cfg.files != self.config.files || cfg.wsl != self.config.wsl || cfg.apps != self.config.apps;
+        self.config_error = err.map(|e| e.0);
+        self.config = cfg.clone();
+        *self.shared.config.lock().unwrap() = cfg;
+        self.commands = Catalog::new(router::command_items(&self.config));
+        self.apply_apps();
+        self.bookmarks_mtime = None;
+        self.reload_bookmarks();
+        if files_changed {
+            self.shared.rebuild.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        }
+        if self.visible() {
+            self.refresh();
+        }
+    }
+
+    fn apply_apps(&mut self) {
+        let mut items = self.shared.apps.lock().unwrap().clone().unwrap_or_default();
+        router::apply_aliases(&mut items, &self.config.alias);
+        self.apps = Catalog::new(items);
+    }
+
+    fn stats_rows(&self) -> Vec<Row> {
+        let t = self.shared.snapshot();
+        let files: usize = t.iter().map(|x| x.len()).sum();
+        let mem: usize = t.iter().map(|x| x.memory()).sum();
+        let (ws, private) = system::memory();
+        let lines = vec![
+            (format!("Files: {}", group(files)), format!("{} indexes", t.len())),
+            (format!("Index memory: {:.1} MB", mem as f64 / 1e6), "Names and parents".to_string()),
+            (format!("Process memory: {:.1} MB", private as f64 / 1e6), format!("Working set {:.1} MB", ws as f64 / 1e6)),
+            (format!("Last file search: {:.1} ms", self.stats.last_search_ms), "Target: 30 ms".to_string()),
+            (format!("Last show: {:.1} ms", self.stats.last_show_ms), "Target: 50 ms".to_string()),
+            (format!("Apps: {}  Bookmarks: {}", self.apps.len(), self.bookmarks.len()), format!("Dictionary: {}", self.dict.get().map(|d| d.len()).unwrap_or(0))),
+        ];
+        let all: Vec<String> = lines.iter().map(|(a, b)| format!("{a} ({b})")).collect();
+        let all = all.join("\n");
+        lines
+            .into_iter()
+            .map(|(name, sub)| Row {
+                name,
+                sub,
+                tag: "copy",
+                positions: vec![],
+                action: Action::Copy(all.clone()),
+                learn_key: None,
+                warn: false,
+                icon: router::Icon::Calc,
+                score: 0,
+            })
+            .collect()
+    }
+
+    // ---- 入力 ----
+
+    fn on_text_changed(&mut self) {
+        let text = self.edit_text();
+        // 履歴から入れた文字はEN_CHANGEを通らないので, ここに来るのは自分で打ったとき
+        self.history.reset();
+        self.message = None;
+        // 先頭に接頭辞とスペースを打ったら, 入力欄の左の印にする(K3)
+        if self.mode == Mode::All {
+            let (mode, rest) = router::parse(&text, &self.config.prefixes());
+            if mode != Mode::All {
+                self.mode = mode;
+                let rest = rest.to_string();
+                self.set_edit_text(&rest);
+            }
+        }
+        if self.animations {
+            self.glow = Some(Instant::now());
+            unsafe {
+                SetTimer(Some(self.hwnd), TIMER_GLOW, 16, None);
+            }
+        }
+        self.refresh();
+    }
+
+    /// 入力欄の文字を変える(EN_CHANGEはwith_appが使用中なので無視される)
+    fn set_edit_text(&mut self, s: &str) {
+        let w = WStr::new(s);
+        unsafe {
+            let _ = SetWindowTextW(self.edit, w.pcwstr());
+            let n = s.encode_utf16().count();
+            SendMessageW(self.edit, EM_SETSEL, Some(WPARAM(n)), Some(LPARAM(n as isize)));
+        }
+        self.position_edit();
+    }
+
+    fn set_input(&mut self, input: &str) {
+        let (mode, rest) = router::parse(input, &self.config.prefixes());
+        self.mode = mode;
+        let rest = rest.to_string();
+        self.set_edit_text(&rest);
+        self.refresh();
+    }
+
+    fn move_sel(&mut self, delta: i32) {
+        if let Some(m) = &mut self.menu {
+            let n = m.items.len() as i32;
+            if n > 0 {
+                m.sel = ((m.sel as i32 + delta).rem_euclid(n)) as usize;
+            }
+        } else {
+            let n = self.rows.len() as i32;
+            if n > 0 {
+                self.sel = ((self.sel as i32 + delta).rem_euclid(n)) as usize;
+            }
+            self.confirm = None;
+        }
+        unsafe {
+            let _ = InvalidateRect(Some(self.hwnd), None, false);
+        }
+    }
+
+    /// キーの処理. 処理したらtrue(入力欄には渡さない)
+    fn on_key(&mut self, vk: u16, sys: bool) -> bool {
+        let down = |k: windows::Win32::UI::Input::KeyboardAndMouse::VIRTUAL_KEY| unsafe { GetKeyState(k.0 as i32) < 0 };
+        let ctrl = down(VK_CONTROL);
+        let shift = down(VK_SHIFT);
+        let alt = sys || down(VK_MENU);
+        if self.capture {
+            return self.capture_key(vk, ctrl, shift, alt, down(VK_LWIN) || down(VK_RWIN));
+        }
+        match vk {
+            v if v == VK_RETURN.0 => {
+                self.on_enter(ctrl, shift);
+                true
+            }
+            v if v == VK_TAB.0 => {
+                if self.menu.is_some() {
+                    self.menu = None;
+                    self.layout();
+                } else {
+                    self.open_menu();
+                }
+                true
+            }
+            v if v == VK_ESCAPE.0 => {
+                if self.menu.is_some() {
+                    self.menu = None;
+                    self.layout();
+                } else {
+                    self.hide();
+                }
+                true
+            }
+            v if v == VK_UP.0 || (ctrl && v == b'P' as u16) => {
+                let empty = self.edit_text().is_empty() && self.mode == Mode::All;
+                if self.menu.is_none() && (empty || self.history.is_browsing()) {
+                    // 入力欄が空なら前に打った文字を呼び出す(J5)
+                    if let Some(s) = self.history.older().map(str::to_string) {
+                        self.from_history = true;
+                        self.set_input(&s);
+                    }
+                } else {
+                    self.move_sel(-1);
+                }
+                true
+            }
+            v if v == VK_DOWN.0 || (ctrl && v == b'N' as u16) => {
+                if self.menu.is_none() && self.history.is_browsing() {
+                    let s = self.history.newer().map(str::to_string).unwrap_or_default();
+                    self.from_history = true;
+                    self.set_input(&s);
+                } else {
+                    self.move_sel(1);
+                }
+                true
+            }
+            v if v == VK_PRIOR.0 => {
+                self.move_sel(-(self.rows.len() as i32).max(1) + 1);
+                true
+            }
+            v if v == VK_NEXT.0 => {
+                self.move_sel((self.rows.len() as i32 - 1).max(1));
+                true
+            }
+            v if v == VK_BACK.0 => {
+                if ctrl {
+                    self.delete_word();
+                    return true;
+                }
+                // 入力欄が空なら左の印を消す
+                if self.mode != Mode::All && self.edit_text().is_empty() {
+                    self.mode = Mode::All;
+                    self.refresh();
+                    return true;
+                }
+                false
+            }
+            v if ctrl && v == b'A' as u16 => {
+                unsafe {
+                    SendMessageW(self.edit, EM_SETSEL, Some(WPARAM(0)), Some(LPARAM(-1)));
+                }
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// Ctrl+Backspace: カーソルの前の1語を消す
+    fn delete_word(&mut self) {
+        let text = self.edit_text();
+        let mut start = 0u32;
+        let mut end = 0u32;
+        unsafe {
+            SendMessageW(self.edit, EM_GETSEL, Some(WPARAM(&mut start as *mut _ as usize)), Some(LPARAM(&mut end as *mut _ as isize)));
+        }
+        let units: Vec<u16> = text.encode_utf16().collect();
+        let caret = (end as usize).min(units.len());
+        let before = String::from_utf16_lossy(&units[..caret]);
+        let after = String::from_utf16_lossy(&units[caret..]);
+        let trimmed = before.trim_end_matches(|c: char| c == ' ' || c == '\\' || c == '/');
+        let cut = trimmed.rfind([' ', '\\', '/', '.', '_', '-']).map(|i| i + 1).unwrap_or(0);
+        let new = format!("{}{}", &trimmed[..cut], after);
+        self.set_edit_text(&new);
+        let n = trimmed[..cut].encode_utf16().count();
+        unsafe {
+            SendMessageW(self.edit, EM_SETSEL, Some(WPARAM(n)), Some(LPARAM(n as isize)));
+        }
+        self.refresh();
+    }
+
+    // ---- ホットキーの登録(A1) ----
+
+    fn start_capture(&mut self) {
+        system::unregister_hotkey(self.hwnd);
+        self.capture = true;
+        self.mode = Mode::All;
+        self.set_edit_text("");
+        self.rows.clear();
+        self.message = Some(("Press the hotkey you want to use, for example Alt+Space".into(), false));
+        if !self.visible() {
+            self.show();
+        }
+        unsafe {
+            SendMessageW(self.edit, EM_SETCUEBANNER, Some(WPARAM(1)), Some(LPARAM(w!("Press a hotkey…").0 as isize)));
+        }
+        self.layout();
+    }
+
+    fn end_capture(&mut self, keep_message: bool) {
+        self.capture = false;
+        if !keep_message {
+            self.message = None;
+        }
+        if let Some(h) = self.hotkey {
+            system::register_hotkey(self.hwnd, h);
+        }
+        unsafe {
+            SendMessageW(self.edit, EM_SETCUEBANNER, Some(WPARAM(1)), Some(LPARAM(w!("Search apps, files, bookmarks, or paste a path").0 as isize)));
+        }
+        self.layout();
+    }
+
+    fn capture_key(&mut self, vk: u16, ctrl: bool, shift: bool, alt: bool, win: bool) -> bool {
+        if [VK_SHIFT.0, VK_CONTROL.0, VK_MENU.0, VK_LWIN.0, VK_RWIN.0, 0xA0, 0xA1, 0xA2, 0xA3, 0xA4, 0xA5].contains(&vk) {
+            return true;
+        }
+        if vk == VK_ESCAPE.0 && !(ctrl || shift || alt || win) {
+            self.end_capture(false);
+            if self.hotkey.is_none() {
+                self.message = Some(("No hotkey yet. Use the tray icon to set one.".into(), false));
+            }
+            self.layout();
+            return true;
+        }
+        let mut mods = 0;
+        if ctrl {
+            mods |= MOD_CONTROL;
+        }
+        if alt {
+            mods |= MOD_ALT;
+        }
+        if shift {
+            mods |= MOD_SHIFT;
+        }
+        if win {
+            mods |= MOD_WIN;
+        }
+        let h = Hotkey { mods, vk: vk as u32 };
+        if !h.is_usable() {
+            self.message = Some((format!("{} would block normal typing. Add Ctrl, Alt, Shift or Win.", h.format()), true));
+            self.layout();
+            return true;
+        }
+        if system::register_hotkey(self.hwnd, h) {
+            self.hotkey = Some(h);
+            self.state.hotkey = Some(h.format());
+            storage::save_state(&self.state);
+            self.capture = false;
+            self.message = Some((format!("Hotkey set: {}", h.format()), false));
+            unsafe {
+                SendMessageW(self.edit, EM_SETCUEBANNER, Some(WPARAM(1)), Some(LPARAM(w!("Search apps, files, bookmarks, or paste a path").0 as isize)));
+            }
+            self.layout();
+            if !self.state.autostart_asked {
+                self.state.autostart_asked = true;
+                storage::save_state(&self.state);
+                let hwnd = self.hwnd;
+                let exe = self.exe_path.clone();
+                // メッセージボックスの間に窓が隠れないよう, 後で聞く
+                unsafe {
+                    let _ = PostMessageW(Some(hwnd), WM_APP_ASK_AUTOSTART, WPARAM(0), LPARAM(0));
+                }
+                let _ = exe;
+            }
+        } else {
+            self.message = Some((format!("{} is used by another app. Try another key.", h.format()), true));
+            self.layout();
+        }
+        true
+    }
+
+    // ---- 実行 ----
+
+    fn finish(&mut self, learn_key: Option<String>) {
+        let input = self.input();
+        let (_, text) = router::parse(&input, &self.config.prefixes());
+        if let Some(k) = learn_key {
+            self.learn.record(text, &k, util::now_secs());
+            storage::save_learn(&self.learn);
+        }
+        self.history.push(&input);
+        storage::save_history(&self.history);
+        self.hide();
+    }
+
+    fn fail(&mut self, msg: String) {
+        storage::log(&format!("error: {msg}"));
+        self.message = Some((msg, true));
+        self.layout();
+    }
+
+    fn item(&self, src: Source, index: usize) -> Option<Item> {
+        let c = match src {
+            Source::Apps => &self.apps,
+            Source::Bookmarks => &self.bookmarks,
+            Source::Windows => &self.windows,
+            Source::Processes => &self.processes,
+            Source::Settings => &self.settings,
+            Source::System => &self.system,
+            Source::Commands => &self.commands,
+        };
+        c.items.get(index).cloned()
+    }
+
+    /// 行が指すパス(ファイル, フォルダー, アプリのショートカット)
+    fn row_path(&self, row: &Row) -> Option<String> {
+        match &row.action {
+            Action::File { table, id } => self.tables.get(*table).map(|t| t.path(*id)),
+            Action::Path(p) => Some(p.clone()),
+            Action::Item { source, index } => {
+                let it = self.item(*source, *index)?;
+                match it.kind {
+                    Kind::App if !it.target.starts_with("shell:") => Some(it.target),
+                    Kind::Window | Kind::Process if !it.args.is_empty() => Some(it.args),
+                    _ => None,
+                }
+            }
+            _ => None,
+        }
+    }
+
+    fn on_enter(&mut self, ctrl: bool, shift: bool) {
+        if let Some(m) = self.menu.take() {
+            if let Some(mi) = m.items.get(m.sel).cloned() {
+                self.run_menu(&m.row, &mi.act);
+            }
+            return;
+        }
+        let text = self.edit_text();
+        let q = text.trim().to_string();
+        // Shift+Enter: 常にChatGPT, Ctrl+Enter: 常にGoogle(F4)
+        if shift && !ctrl {
+            if q.is_empty() {
+                return;
+            }
+            let hwnd = self.hwnd;
+            match actions::ask_chatgpt(hwnd, &q, &self.config) {
+                Ok(()) => self.finish(None),
+                Err(e) => self.fail(e),
+            }
+            return;
+        }
+        if ctrl && !shift {
+            if q.is_empty() {
+                return;
+            }
+            match actions::google(&q, &self.config) {
+                Ok(()) => self.finish(None),
+                Err(e) => self.fail(e),
+            }
+            return;
+        }
+        let admin = ctrl && shift;
+        let Some(row) = self.rows.get(self.sel).cloned() else { return };
+        self.run_row(&row, admin);
+    }
+
+    fn run_row(&mut self, row: &Row, admin: bool) {
+        let cfg = self.config.clone();
+        let hwnd = self.hwnd;
+        let r: Result<(), String> = match &row.action {
+            Action::Item { source, index } => {
+                let Some(it) = self.item(*source, *index) else { return };
+                match it.kind {
+                    Kind::App => {
+                        if admin {
+                            actions::run_as_admin(&it.target, "")
+                        } else if let Some(h) = self.running_window(&it) {
+                            // 起動中なら窓を前に出す(C3)
+                            actions::switch_to(h);
+                            Ok(())
+                        } else {
+                            actions::shell("open", &it.target, "", "", false)
+                        }
+                    }
+                    Kind::Bookmark => actions::open_url(&it.target, &cfg),
+                    Kind::Window => {
+                        actions::switch_to(it.data as isize);
+                        Ok(())
+                    }
+                    Kind::Process => {
+                        let pids: Vec<u32> = it.target.split(',').filter_map(|p| p.parse().ok()).collect();
+                        let r = actions::kill(&pids);
+                        self.processes_fresh = false;
+                        r
+                    }
+                    Kind::Setting => {
+                        if admin && !it.target.contains(':') {
+                            actions::run_as_admin(&it.target, &it.args)
+                        } else {
+                            actions::open_setting(&it.target, &it.args)
+                        }
+                    }
+                    Kind::System => {
+                        let Some(a) = SysAction::from_id(&it.target) else { return };
+                        if a.needs_confirm() && self.confirm.as_deref() != Some(a.id()) {
+                            // 1回目のEnter: 確かめる文を出す(K7)
+                            self.confirm = Some(a.id().to_string());
+                            unsafe {
+                                let _ = InvalidateRect(Some(self.hwnd), None, false);
+                            }
+                            return;
+                        }
+                        self.confirm = None;
+                        // 先に窓を隠してから(ロックやスリープの前に)
+                        let key = row.learn_key.clone();
+                        self.finish(key);
+                        if let Err(e) = actions::system(a, hwnd) {
+                            storage::log(&e);
+                        }
+                        return;
+                    }
+                    Kind::Command => {
+                        if it.args == "url" {
+                            actions::open_url(&it.target.replace("{q}", ""), &cfg)
+                        } else {
+                            actions::run_command(&it.target.replace("{q}", ""))
+                        }
+                    }
+                    Kind::File | Kind::Folder => actions::open_path(&it.target, &cfg),
+                }
+            }
+            Action::File { .. } | Action::Path(_) => {
+                let Some(p) = self.row_path(row) else { return };
+                if !Path::new(&p).exists() && !actions::is_wsl_path(&p) {
+                    self.fail(format!("Not found: {p}"));
+                    return;
+                }
+                if admin {
+                    actions::run_as_admin(&p, "")
+                } else {
+                    actions::open_path(&p, &cfg)
+                }
+            }
+            // BoxのURLのIDから手元のパスを引く方法はPoC待ち(H1). いまはURLを開く
+            Action::BoxUrl { url, .. } => actions::open_url(url, &cfg),
+            Action::Copy(s) => actions::copy_text(hwnd, s),
+            Action::ChatGpt(q) => actions::ask_chatgpt(hwnd, q, &cfg),
+            Action::Google(q) => actions::google(q, &cfg),
+            Action::OpenUrl(u) => actions::open_url(u, &cfg),
+            Action::Run(c) => actions::run_command(c),
+        };
+        match r {
+            Ok(()) => self.finish(row.learn_key.clone()),
+            Err(e) => self.fail(e),
+        }
+    }
+
+    /// アプリがすでに動いていれば, その窓(C3). exeのパスで比べる
+    fn running_window(&self, it: &Item) -> Option<isize> {
+        let exe = it.args.to_lowercase();
+        if exe.is_empty() || exe == "store" || !exe.ends_with(".exe") {
+            return None;
+        }
+        // エクスプローラーなどは常に動いているので, 新しく開く
+        if exe.ends_with("\\explorer.exe") || exe.ends_with("\\cmd.exe") || exe.ends_with("\\wezterm-gui.exe") {
+            return None;
+        }
+        self.windows.items.iter().find(|w| w.args.to_lowercase() == exe).map(|w| w.data as isize)
+    }
+
+    // ---- Tabのメニュー(D7, C2, C3, K8) ----
+
+    fn open_menu(&mut self) {
+        let Some(row) = self.rows.get(self.sel).cloned() else { return };
+        use icons::glyph as g;
+        let mi = |label: &str, glyph: char, act: MenuAct| MenuItem { label: label.into(), glyph, act };
+        let mut items = Vec::new();
+        let path = self.row_path(&row);
+        match &row.action {
+            Action::File { .. } | Action::Path(_) => {
+                items.push(mi("Open folder", g::FOLDER, MenuAct::Reveal));
+                items.push(mi("Copy path", g::COPY, MenuAct::CopyPath));
+                items.push(mi("Copy WSL path", g::COPY, MenuAct::CopyWslPath));
+                items.push(mi("Open in VS Code", g::CODE, MenuAct::VsCode));
+                items.push(mi("Open in WezTerm", g::COMMAND, MenuAct::WezTerm));
+                items.push(mi("Run as administrator", g::ADMIN, MenuAct::Admin));
+            }
+            Action::Item { source, index } => {
+                let Some(it) = self.item(*source, *index) else { return };
+                match it.kind {
+                    Kind::App => {
+                        items.push(mi("Open new window", g::OPEN, MenuAct::NewInstance));
+                        items.push(mi("Run as administrator", g::ADMIN, MenuAct::Admin));
+                        if path.is_some() {
+                            items.push(mi("Open file location", g::FOLDER, MenuAct::Reveal));
+                            items.push(mi("Copy path", g::COPY, MenuAct::CopyPath));
+                        }
+                    }
+                    Kind::Bookmark => {
+                        items.push(mi("Open", g::GLOBE, MenuAct::Open));
+                        items.push(mi("Copy URL", g::COPY, MenuAct::CopyText(it.target.clone())));
+                    }
+                    Kind::Window => {
+                        items.push(mi("Switch to window", g::SWITCH, MenuAct::Switch));
+                        items.push(mi("Close window", g::CLOSE, MenuAct::CloseWindow));
+                    }
+                    Kind::Process => {
+                        items.push(mi("Kill", g::KILL, MenuAct::Kill));
+                        if path.is_some() {
+                            items.push(mi("Open file location", g::FOLDER, MenuAct::Reveal));
+                            items.push(mi("Copy path", g::COPY, MenuAct::CopyPath));
+                        }
+                    }
+                    Kind::Setting => {
+                        items.push(mi("Open", g::SETTING, MenuAct::Open));
+                        if !it.target.contains(':') {
+                            items.push(mi("Run as administrator", g::ADMIN, MenuAct::Admin));
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            Action::ChatGpt(q) | Action::Google(q) => {
+                items.push(mi("Ask ChatGPT", g::CHAT, MenuAct::ChatGpt));
+                items.push(mi("Search Google", g::GLOBE, MenuAct::Google));
+                items.push(mi("Copy text", g::COPY, MenuAct::CopyText(q.clone())));
+            }
+            Action::Copy(s) => items.push(mi("Copy", g::COPY, MenuAct::CopyText(s.clone()))),
+            Action::BoxUrl { url, .. } => {
+                items.push(mi("Open in Chrome", g::GLOBE, MenuAct::Open));
+                items.push(mi("Copy URL", g::COPY, MenuAct::CopyText(url.clone())));
+            }
+            Action::OpenUrl(u) => items.push(mi("Copy URL", g::COPY, MenuAct::CopyText(u.clone()))),
+            Action::Run(_) => {}
+        }
+        if items.is_empty() {
+            return;
+        }
+        self.menu = Some(Menu { title: format!("Tab: {}", row.name), items, sel: 0, row });
+        self.layout();
+    }
+
+    fn run_menu(&mut self, row: &Row, act: &MenuAct) {
+        let cfg = self.config.clone();
+        let hwnd = self.hwnd;
+        let path = self.row_path(row);
+        let item = match &row.action {
+            Action::Item { source, index } => self.item(*source, *index),
+            _ => None,
+        };
+        let r: Result<(), String> = match act {
+            MenuAct::Open => match (&row.action, &item) {
+                (Action::BoxUrl { url, .. }, _) => actions::open_url(url, &cfg),
+                (_, Some(it)) if it.kind == Kind::Bookmark => actions::open_url(&it.target, &cfg),
+                (_, Some(it)) if it.kind == Kind::Setting => actions::open_setting(&it.target, &it.args),
+                _ => Ok(()),
+            },
+            MenuAct::NewInstance => match &item {
+                Some(it) => actions::shell("open", &it.target, "", "", false),
+                None => Ok(()),
+            },
+            MenuAct::Reveal => match (&item, &path) {
+                (Some(it), _) if it.kind == Kind::App && !it.args.is_empty() && it.args != "store" => actions::reveal(&it.args),
+                (_, Some(p)) => actions::reveal(p),
+                _ => Ok(()),
+            },
+            MenuAct::CopyPath => match &path {
+                Some(p) => actions::copy_text(hwnd, p),
+                None => Ok(()),
+            },
+            MenuAct::CopyWslPath => match &path {
+                Some(p) => actions::copy_text(hwnd, &pathlike::to_wsl(p).unwrap_or_else(|| p.clone())),
+                None => Ok(()),
+            },
+            MenuAct::VsCode => match &path {
+                Some(p) => actions::open_in_vscode(p, &cfg),
+                None => Ok(()),
+            },
+            MenuAct::WezTerm => match &path {
+                Some(p) => actions::open_in_wezterm(p, &cfg),
+                None => Ok(()),
+            },
+            MenuAct::Admin => match (&item, &path) {
+                (Some(it), _) if it.kind == Kind::Setting => actions::run_as_admin(&it.target, &it.args),
+                (Some(it), _) if it.kind == Kind::App => actions::run_as_admin(&it.target, ""),
+                (_, Some(p)) => actions::run_as_admin(p, ""),
+                _ => Ok(()),
+            },
+            MenuAct::CopyText(s) => actions::copy_text(hwnd, s),
+            MenuAct::Switch => {
+                if let Some(it) = &item {
+                    actions::switch_to(it.data as isize);
+                }
+                Ok(())
+            }
+            MenuAct::CloseWindow => {
+                if let Some(it) = &item {
+                    actions::close_window(it.data as isize);
+                }
+                Ok(())
+            }
+            MenuAct::Kill => {
+                let r = match &item {
+                    Some(it) => actions::kill(&it.target.split(',').filter_map(|p| p.parse().ok()).collect::<Vec<u32>>()),
+                    None => Ok(()),
+                };
+                self.processes_fresh = false;
+                r
+            }
+            MenuAct::ChatGpt => actions::ask_chatgpt(hwnd, self.edit_text().trim(), &cfg),
+            MenuAct::Google => actions::google(self.edit_text().trim(), &cfg),
+        };
+        match r {
+            Ok(()) => self.finish(row.learn_key.clone()),
+            Err(e) => self.fail(e),
+        }
+    }
+
+    fn tray_menu(&mut self) {
+        unsafe {
+            let Ok(m) = CreatePopupMenu() else { return };
+            let add = |id: usize, text: PCWSTR, flags: MENU_ITEM_FLAGS| {
+                let _ = AppendMenuW(m, flags, id, text);
+            };
+            add(1, w!("Show Hikidashi"), MF_STRING);
+            add(2, w!("Change hotkey…"), MF_STRING);
+            add(3, w!("Start with Windows"), MF_STRING | if system::autostart_enabled() { MF_CHECKED } else { MF_UNCHECKED });
+            add(4, w!("Rebuild index"), MF_STRING);
+            add(5, w!("Settings"), MF_STRING);
+            add(0, PCWSTR::null(), MF_SEPARATOR);
+            add(6, w!("Quit"), MF_STRING);
+            let mut pt = POINT::default();
+            let _ = GetCursorPos(&mut pt);
+            let _ = SetForegroundWindow(self.hwnd);
+            let cmd = TrackPopupMenu(m, TPM_RETURNCMD | TPM_RIGHTBUTTON, pt.x, pt.y, Some(0), self.hwnd, None);
+            let _ = PostMessageW(Some(self.hwnd), WM_NULL, WPARAM(0), LPARAM(0));
+            let _ = DestroyMenu(m);
+            match cmd.0 {
+                1 => self.show(),
+                2 => self.start_capture(),
+                3 => system::set_autostart(!system::autostart_enabled(), &self.exe_path),
+                4 => {
+                    self.shared.rebuild.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                }
+                5 => {
+                    let p = storage::config_path();
+                    let _ = actions::shell("open", "notepad.exe", &format!("\"{}\"", p.display()), "", false);
+                }
+                6 => {
+                    self.shared.quit.store(true, std::sync::atomic::Ordering::Relaxed);
+                    system::tray_remove(self.hwnd);
+                    PostQuitMessage(0);
+                }
+                _ => {}
+            }
+        }
+    }
+}
+
+const WM_APP_ASK_AUTOSTART: u32 = 0x8000 + 4;
+
+fn group(n: usize) -> String {
+    let s = n.to_string();
+    let mut out = String::new();
+    for (i, c) in s.chars().enumerate() {
+        if i > 0 && (s.len() - i) % 3 == 0 {
+            out.push(',');
+        }
+        out.push(c);
+    }
+    out
+}
+
+extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+    // パニックがWindowsの呼び出しを越えると落ちるので, ここで止めて記録する
+    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| wndproc_inner(hwnd, msg, wparam, lparam))) {
+        Ok(r) => r,
+        Err(_) => unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) },
+    }
+}
+
+fn wndproc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+    let handled: Option<Option<LRESULT>> = with_app(|app| -> Option<LRESULT> {
+        match msg {
+            WM_PAINT => {
+                paint::paint(app);
+                Some(LRESULT(0))
+            }
+            WM_ERASEBKGND => Some(LRESULT(1)),
+            WM_HOTKEY => {
+                if wparam.0 as i32 == system::HOTKEY_ID {
+                    app.stats.hotkey_at = Some(Instant::now());
+                    app.toggle();
+                }
+                Some(LRESULT(0))
+            }
+            WM_ACTIVATE => {
+                // ほかの窓をクリックしたら隠す(A3)
+                if loword(wparam.0) as u32 == WA_INACTIVE && app.visible() {
+                    app.hide();
+                }
+                None
+            }
+            WM_COMMAND => {
+                if HWND(lparam.0 as *mut _) == app.edit && hiword(wparam.0) as u32 == EN_CHANGE {
+                    if !app.capture {
+                        app.on_text_changed();
+                    }
+                    return Some(LRESULT(0));
+                }
+                None
+            }
+            WM_CTLCOLOREDIT => {
+                let hdc = windows::Win32::Graphics::Gdi::HDC(wparam.0 as *mut _);
+                Some(LRESULT(paint::edit_colors(app, hdc).0 as isize))
+            }
+            WM_TIMER => {
+                match wparam.0 {
+                    TIMER_GLOW => {
+                        let done = app.glow.map_or(true, |g| g.elapsed().as_millis() > 700);
+                        if done {
+                            app.glow = None;
+                            unsafe {
+                                let _ = KillTimer(Some(hwnd), TIMER_GLOW);
+                            }
+                        }
+                        paint::invalidate_line(app);
+                    }
+                    TIMER_QUICK => app.on_quick_timer(),
+                    _ => {}
+                }
+                Some(LRESULT(0))
+            }
+            searcher::WM_APP_FILES => {
+                app.on_files(wparam.0 as u64);
+                Some(LRESULT(0))
+            }
+            indexer::WM_APP_INDEX => {
+                if app.visible() {
+                    app.layout();
+                }
+                Some(LRESULT(0))
+            }
+            indexer::WM_APP_APPS => {
+                app.apply_apps();
+                if app.visible() {
+                    app.refresh();
+                }
+                Some(LRESULT(0))
+            }
+            indexer::WM_APP_CONFIG => {
+                app.reload_config();
+                Some(LRESULT(0))
+            }
+            system::WM_APP_TRAY => {
+                match loword(lparam.0 as usize) as u32 {
+                    WM_LBUTTONUP => app.show(),
+                    WM_RBUTTONUP | WM_CONTEXTMENU => app.tray_menu(),
+                    _ => {}
+                }
+                Some(LRESULT(0))
+            }
+            WM_APP_SHOW => {
+                if !app.visible() {
+                    app.show();
+                }
+                Some(LRESULT(0))
+            }
+            WM_APP_QUIT => {
+                app.shared.quit.store(true, std::sync::atomic::Ordering::Relaxed);
+                system::tray_remove(hwnd);
+                unsafe { PostQuitMessage(0) };
+                Some(LRESULT(0))
+            }
+            WM_APP_ASK_AUTOSTART => {
+                let on = system::message_box_yes_no(hwnd, "Start Hikidashi when Windows starts?\nYou can change this later from the tray icon.", "Hikidashi");
+                system::set_autostart(on, &app.exe_path);
+                Some(LRESULT(0))
+            }
+            WM_DPICHANGED => {
+                app.set_dpi(hiword(wparam.0) as u32);
+                app.layout();
+                Some(LRESULT(0))
+            }
+            m if m == app.taskbar_msg && m != 0 => {
+                system::tray_add(hwnd);
+                Some(LRESULT(0))
+            }
+            WM_DESTROY => {
+                unsafe { PostQuitMessage(0) };
+                Some(LRESULT(0))
+            }
+            _ => None,
+        }
+    });
+    match handled {
+        Some(Some(r)) => r,
+        _ => unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) },
+    }
+}
+
+/// 入力欄のキーを横取りする
+extern "system" fn edit_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM, id: usize, data: usize) -> LRESULT {
+    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| edit_proc_inner(hwnd, msg, wparam, lparam, id, data))) {
+        Ok(r) => r,
+        Err(_) => unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) },
+    }
+}
+
+fn edit_proc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM, _id: usize, _data: usize) -> LRESULT {
+    match msg {
+        WM_KEYDOWN | WM_SYSKEYDOWN => {
+            let sys = msg == WM_SYSKEYDOWN;
+            if let Some(true) = with_app(|app| app.on_key(wparam.0 as u16, sys)) {
+                return LRESULT(0);
+            }
+        }
+        WM_CHAR | WM_SYSCHAR => {
+            let c = wparam.0 as u32;
+            let capture = with_app(|app| app.capture).unwrap_or(false);
+            // Enter, Tab, Esc, Ctrl+Backspace, Ctrl+A, Ctrl+N/P の文字は入力欄に入れない(鳴らさない)
+            if capture || matches!(c, 0x0D | 0x09 | 0x1B | 0x7F | 0x01 | 0x0E | 0x10 | 0x0A) {
+                return LRESULT(0);
+            }
+            if msg == WM_SYSCHAR {
+                return LRESULT(0);
+            }
+        }
+        _ => {}
+    }
+    unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) }
+}
+
+/// リポジトリなどから起動されたら, `%LOCALAPPDATA%\Hikidashi`に写して, そちらを起動する.
+/// 動いているものがあれば終わらせてから置き換える(更新). 動かしたまま`git pull`できるように.
+fn relocate() -> bool {
+    let Ok(exe) = std::env::current_exe() else { return false };
+    let dir = storage::install_dir();
+    let target = dir.join("Hikidashi.exe");
+    let same = exe.parent().map(|p| p.to_string_lossy().to_lowercase()) == Some(dir.to_string_lossy().to_lowercase());
+    if same || std::env::args().any(|a| a == "--here") {
+        return false;
+    }
+    unsafe {
+        // 動いているものに終わってもらう
+        if let Ok(h) = FindWindowW(CLASS, PCWSTR::null()) {
+            let _ = PostMessageW(Some(h), WM_APP_QUIT, WPARAM(0), LPARAM(0));
+            for _ in 0..50 {
+                std::thread::sleep(std::time::Duration::from_millis(100));
+                if FindWindowW(CLASS, PCWSTR::null()).is_err() {
+                    break;
+                }
+            }
+            std::thread::sleep(std::time::Duration::from_millis(300));
+        }
+    }
+    let _ = std::fs::create_dir_all(&dir);
+    let mut copied = false;
+    for _ in 0..20 {
+        if std::fs::copy(&exe, &target).is_ok() {
+            copied = true;
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(200));
+    }
+    if !copied {
+        storage::log("could not copy the exe; running from the original place");
+        return false;
+    }
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    std::process::Command::new(&target).args(args).arg("--updated").spawn().is_ok()
+}
+
+pub fn run() {
+    std::panic::set_hook(Box::new(|info| {
+        storage::log(&format!("panic: {info}"));
+    }));
+    if relocate() {
+        return;
+    }
+    unsafe {
+        let _ = windows::Win32::UI::HiDpi::SetProcessDpiAwarenessContext(windows::Win32::UI::HiDpi::DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+    }
+    // 2つ目は起動せず, 動いているものの窓を出す
+    let mut first = false;
+    for _ in 0..30 {
+        let m = unsafe { CreateMutexW(None, true, w!("Local\\HikidashiSingleInstance")) };
+        if m.is_ok() && unsafe { GetLastError() } != ERROR_ALREADY_EXISTS {
+            first = true;
+            break;
+        }
+        if !std::env::args().any(|a| a == "--updated") {
+            break;
+        }
+        // 更新のときは前のものが終わるのを待つ
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    if !first {
+        unsafe {
+            if let Ok(h) = FindWindowW(CLASS, PCWSTR::null()) {
+                // 動いている方が前に出られるようにする
+                let _ = AllowSetForegroundWindow(ASFW_ANY);
+                let _ = PostMessageW(Some(h), WM_APP_SHOW, WPARAM(0), LPARAM(0));
+            }
+        }
+        return;
+    }
+    let autostart = std::env::args().any(|a| a == "--autostart");
+    let updated = std::env::args().any(|a| a == "--updated");
+
+    let hinst = unsafe { GetModuleHandleW(None).unwrap_or_default() };
+    let wc = WNDCLASSEXW {
+        cbSize: std::mem::size_of::<WNDCLASSEXW>() as u32,
+        style: CS_DROPSHADOW,
+        lpfnWndProc: Some(wndproc),
+        hInstance: hinst.into(),
+        hCursor: unsafe { LoadCursorW(None, IDC_ARROW).unwrap_or_default() },
+        hbrBackground: HBRUSH::default(),
+        lpszClassName: CLASS,
+        hIcon: system::app_icon(),
+        ..Default::default()
+    };
+    unsafe { RegisterClassExW(&wc) };
+    let hwnd = unsafe {
+        CreateWindowExW(
+            WS_EX_TOOLWINDOW | WS_EX_TOPMOST,
+            CLASS,
+            w!("Hikidashi"),
+            WS_POPUP | WS_CLIPCHILDREN,
+            0,
+            0,
+            scale(theme::WIDTH, 96),
+            scale(theme::INPUT_H, 96),
+            None,
+            None,
+            Some(hinst.into()),
+            None,
+        )
+    };
+    let Ok(hwnd) = hwnd else { return };
+    unsafe {
+        // Windows 11では角を丸くする
+        let pref: u32 = 2;
+        let _ = DwmSetWindowAttribute(hwnd, windows::Win32::Graphics::Dwm::DWMWA_WINDOW_CORNER_PREFERENCE, &pref as *const _ as *const _, 4);
+        let border: u32 = util::rgb(theme::BORDER).0;
+        let _ = DwmSetWindowAttribute(hwnd, windows::Win32::Graphics::Dwm::DWMWA_BORDER_COLOR, &border as *const _ as *const _, 4);
+    }
+    let edit = unsafe {
+        CreateWindowExW(
+            WINDOW_EX_STYLE(0),
+            w!("EDIT"),
+            w!(""),
+            WS_CHILD | WS_VISIBLE | WINDOW_STYLE(ES_AUTOHSCROLL as u32),
+            0,
+            0,
+            100,
+            30,
+            Some(hwnd),
+            None,
+            Some(hinst.into()),
+            None,
+        )
+    };
+    let Ok(edit) = edit else { return };
+    unsafe {
+        let _ = SetWindowSubclass(edit, Some(edit_proc), 1, 0);
+        SendMessageW(edit, EM_SETCUEBANNER, Some(WPARAM(1)), Some(LPARAM(w!("Search apps, files, bookmarks, or paste a path").0 as isize)));
+        SendMessageW(edit, EM_SETLIMITTEXT, Some(WPARAM(4096)), Some(LPARAM(0)));
+    }
+
+    let (config, err) = storage::load_config();
+    let shared = Shared::new(config.clone());
+    let dict: Arc<OnceLock<Dict>> = Arc::new(OnceLock::new());
+    {
+        let d = dict.clone();
+        let _ = std::thread::Builder::new().name("dict".into()).spawn(move || {
+            let src = String::from_utf8_lossy(DICT_SRC);
+            let _ = d.set(Dict::parse(&src));
+        });
+    }
+    let searcher = Searcher::new(hwnd, dict.clone());
+    let state = storage::load_state();
+    let hotkey = state.hotkey.as_deref().and_then(Hotkey::parse);
+    let exe_path = std::env::current_exe().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
+    let animations = {
+        let mut on = windows::core::BOOL(1);
+        unsafe {
+            let _ = SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, Some(&mut on as *mut _ as *mut _), SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0));
+        }
+        on.as_bool()
+    };
+    let taskbar_msg = unsafe { RegisterWindowMessageW(w!("TaskbarCreated")) };
+    let app = App {
+        hwnd,
+        edit,
+        shared: shared.clone(),
+        searcher,
+        dict,
+        commands: Catalog::new(router::command_items(&config)),
+        config,
+        config_error: err.map(|e| e.0),
+        apps: Catalog::new(vec![]),
+        bookmarks: Catalog::new(vec![]),
+        bookmarks_mtime: None,
+        windows: Catalog::new(vec![]),
+        processes: Catalog::new(vec![]),
+        processes_fresh: false,
+        settings: Catalog::new(builtin::settings_items()),
+        system: Catalog::new(builtin::system_items()),
+        learn: storage::load_learn(),
+        history: storage::load_history(),
+        state,
+        mode: Mode::All,
+        rows: vec![],
+        sel: 0,
+        tables: vec![],
+        gen: 0,
+        pending: None,
+        menu: None,
+        confirm: None,
+        capture: false,
+        message: None,
+        hotkey,
+        glow: None,
+        animations,
+        dpi: 0,
+        fonts: Fonts::new(96),
+        icons: icons::Icons::new(scale(theme::ICON, 96)),
+        stats: Stats::default(),
+        from_history: false,
+        taskbar_msg,
+        exe_path,
+    };
+    APP.with(|a| *a.borrow_mut() = Some(app));
+    with_app(|app| {
+        app.set_dpi(96);
+        system::tray_add(hwnd);
+        indexer::start(&app.shared, hwnd);
+        app.reload_bookmarks();
+        match app.hotkey {
+            Some(h) if system::register_hotkey(hwnd, h) => {
+                if updated {
+                    app.message = Some(("Hikidashi was updated".into(), false));
+                }
+                if !autostart {
+                    app.show();
+                }
+            }
+            Some(h) => {
+                app.start_capture();
+                app.message = Some((format!("{} is used by another app. Press another hotkey.", h.format()), true));
+                app.layout();
+            }
+            None => app.start_capture(),
+        }
+    });
+    let mut msg = MSG::default();
+    unsafe {
+        while GetMessageW(&mut msg, None, 0, 0).as_bool() {
+            let _ = TranslateMessage(&msg);
+            DispatchMessageW(&msg);
+        }
+    }
+    with_app(|app| {
+        storage::save_learn(&app.learn);
+        storage::save_history(&app.history);
+        system::tray_remove(app.hwnd);
+    });
+}

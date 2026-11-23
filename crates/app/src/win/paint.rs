@@ -1,0 +1,394 @@
+//! 描画(GDI. GPUで描く仕組みは使わない. I1). 一覧, Tabのメニュー, 入力欄の左の印, 下の線の光り(J2b), 状態の行.
+
+use super::icons::glyph;
+use super::system::pick_font;
+use super::theme::*;
+use super::util::{mix, rgb, wide};
+use super::App;
+use hikidashi_core::builtin::SysAction;
+use hikidashi_core::catalog::Kind;
+use hikidashi_core::router::{Action, Icon, Row};
+use std::sync::OnceLock;
+use windows::Win32::Foundation::{RECT, SIZE};
+use windows::Win32::Graphics::Gdi::*;
+
+fn s(v: i32, dpi: u32) -> i32 {
+    (v as i64 * dpi as i64 / 96) as i32
+}
+
+/// 使うフォント(本文はNoto Sans JPがなければYu Gothic UI. wakudoriと同じ)
+pub struct Fonts {
+    pub input: HFONT,
+    pub name: HFONT,
+    pub name_bold: HFONT,
+    pub sub: HFONT,
+    pub tag: HFONT,
+    pub icon: HFONT,
+    pub icon_small: HFONT,
+}
+
+fn body_face() -> &'static str {
+    static F: OnceLock<String> = OnceLock::new();
+    F.get_or_init(|| pick_font(&["Noto Sans JP", "Yu Gothic UI", "Meiryo UI", "Segoe UI"]))
+}
+
+fn icon_face() -> &'static str {
+    static F: OnceLock<String> = OnceLock::new();
+    F.get_or_init(|| pick_font(&["Segoe Fluent Icons", "Segoe MDL2 Assets"]))
+}
+
+fn font(face: &str, px: i32, weight: i32) -> HFONT {
+    let mut lf = LOGFONTW { lfHeight: -px, lfWeight: weight, lfCharSet: DEFAULT_CHARSET, lfQuality: CLEARTYPE_QUALITY, ..Default::default() };
+    let w = wide(face);
+    let n = w.len().min(lf.lfFaceName.len());
+    lf.lfFaceName[..n].copy_from_slice(&w[..n]);
+    unsafe { CreateFontIndirectW(&lf) }
+}
+
+impl Fonts {
+    pub fn new(dpi: u32) -> Fonts {
+        let b = body_face();
+        Fonts {
+            input: font(b, s(INPUT_FONT, dpi), 400),
+            name: font(b, s(NAME_FONT, dpi), 400),
+            name_bold: font(b, s(NAME_FONT, dpi), 700),
+            sub: font(b, s(SUB_FONT, dpi), 400),
+            tag: font(b, s(TAG_FONT, dpi), 400),
+            icon: font(icon_face(), s(18, dpi), 400),
+            icon_small: font(icon_face(), s(15, dpi), 400),
+        }
+    }
+}
+
+impl Drop for Fonts {
+    fn drop(&mut self) {
+        unsafe {
+            for f in [self.input, self.name, self.name_bold, self.sub, self.tag, self.icon, self.icon_small] {
+                let _ = DeleteObject(f.into());
+            }
+        }
+    }
+}
+
+fn brush_bg() -> HBRUSH {
+    static B: OnceLock<isize> = OnceLock::new();
+    HBRUSH(*B.get_or_init(|| unsafe { CreateSolidBrush(rgb(BG)).0 as isize }) as *mut _)
+}
+
+/// 入力欄の色(WM_CTLCOLOREDIT)
+pub fn edit_colors(_app: &App, hdc: HDC) -> HBRUSH {
+    unsafe {
+        SetTextColor(hdc, rgb(TEXT));
+        SetBkColor(hdc, rgb(BG));
+    }
+    brush_bg()
+}
+
+fn fill(hdc: HDC, rc: &RECT, color: u32) {
+    unsafe {
+        let b = CreateSolidBrush(rgb(color));
+        FillRect(hdc, rc, b);
+        let _ = DeleteObject(b.into());
+    }
+}
+
+fn round_fill(hdc: HDC, rc: &RECT, r: i32, color: u32) {
+    unsafe {
+        let b = CreateSolidBrush(rgb(color));
+        let p = CreatePen(PS_SOLID, 1, rgb(color));
+        let ob = SelectObject(hdc, b.into());
+        let op = SelectObject(hdc, p.into());
+        let _ = RoundRect(hdc, rc.left, rc.top, rc.right, rc.bottom, r, r);
+        SelectObject(hdc, ob);
+        SelectObject(hdc, op);
+        let _ = DeleteObject(b.into());
+        let _ = DeleteObject(p.into());
+    }
+}
+
+fn text_width(hdc: HDC, f: HFONT, t: &str) -> i32 {
+    let w: Vec<u16> = t.encode_utf16().collect();
+    let mut sz = SIZE::default();
+    unsafe {
+        let old = SelectObject(hdc, f.into());
+        let _ = GetTextExtentPoint32W(hdc, &w, &mut sz);
+        SelectObject(hdc, old);
+    }
+    sz.cx
+}
+
+fn text_height(hdc: HDC, f: HFONT) -> i32 {
+    let mut tm = TEXTMETRICW::default();
+    unsafe {
+        let old = SelectObject(hdc, f.into());
+        let _ = GetTextMetricsW(hdc, &mut tm);
+        SelectObject(hdc, old);
+    }
+    tm.tmHeight
+}
+
+fn draw_text(hdc: HDC, f: HFONT, t: &str, color: u32, rc: &mut RECT, flags: DRAW_TEXT_FORMAT) {
+    let mut w: Vec<u16> = t.encode_utf16().collect();
+    unsafe {
+        let old = SelectObject(hdc, f.into());
+        SetTextColor(hdc, rgb(color));
+        DrawTextW(hdc, &mut w, rc, flags | DT_NOPREFIX | DT_SINGLELINE);
+        SelectObject(hdc, old);
+    }
+}
+
+/// 一致した文字を太字にして名前を描く(J7). 入りきらなければ末尾を「…」にする
+fn draw_name(hdc: HDC, app: &App, name: &str, positions: &[u32], x: i32, y: i32, max_w: i32, color: u32, all_bold: bool) {
+    let chars: Vec<char> = name.chars().collect();
+    let bold_at = |i: usize| all_bold || positions.contains(&(i as u32));
+    // 同じ太さの文字をまとめる
+    let mut runs: Vec<(String, bool)> = Vec::new();
+    for (i, c) in chars.iter().enumerate() {
+        let b = bold_at(i);
+        match runs.last_mut() {
+            Some((t, rb)) if *rb == b => t.push(*c),
+            _ => runs.push((c.to_string(), b)),
+        }
+    }
+    let f = |b: bool| if b { app.fonts.name_bold } else { app.fonts.name };
+    let total: i32 = runs.iter().map(|(t, b)| text_width(hdc, f(*b), t)).sum();
+    let ell = "…";
+    let ell_w = text_width(hdc, app.fonts.name, ell);
+    let mut limit = if total > max_w { max_w - ell_w } else { i32::MAX };
+    let mut cx = x;
+    unsafe {
+        SetTextColor(hdc, rgb(color));
+        for (t, b) in &runs {
+            let font = f(*b);
+            let mut part = t.clone();
+            let mut wpart = text_width(hdc, font, &part);
+            if wpart > limit {
+                while !part.is_empty() && wpart > limit {
+                    part.pop();
+                    wpart = text_width(hdc, font, &part);
+                }
+            }
+            let old = SelectObject(hdc, font.into());
+            let wv: Vec<u16> = part.encode_utf16().collect();
+            let _ = TextOutW(hdc, cx, y, &wv);
+            SelectObject(hdc, old);
+            cx += wpart;
+            limit -= wpart;
+            if part.len() < t.len() {
+                let old = SelectObject(hdc, app.fonts.name.into());
+                let wv: Vec<u16> = ell.encode_utf16().collect();
+                let _ = TextOutW(hdc, cx, y, &wv);
+                SelectObject(hdc, old);
+                break;
+            }
+        }
+    }
+}
+
+fn kind_glyph(k: Kind) -> char {
+    match k {
+        Kind::App => glyph::OPEN,
+        Kind::File => glyph::FILE,
+        Kind::Folder => glyph::FOLDER,
+        Kind::Bookmark => glyph::BOOKMARK,
+        Kind::Window => glyph::WINDOW,
+        Kind::Process => glyph::KILL,
+        Kind::Setting => glyph::SETTING,
+        Kind::System => glyph::POWER,
+        Kind::Command => glyph::COMMAND,
+    }
+}
+
+fn draw_glyph(hdc: HDC, app: &App, g: char, x: i32, y: i32, size: i32, color: u32, small: bool) {
+    let mut rc = RECT { left: x, top: y, right: x + size, bottom: y + size };
+    draw_text(hdc, if small { app.fonts.icon_small } else { app.fonts.icon }, &g.to_string(), color, &mut rc, DT_CENTER | DT_VCENTER);
+}
+
+/// 入力欄の左の印(K3)の幅
+pub fn chip_width(app: &App) -> i32 {
+    let label = chip_label(app);
+    if label.is_empty() {
+        return 0;
+    }
+    unsafe {
+        let hdc = GetDC(Some(app.hwnd));
+        let w = text_width(hdc, app.fonts.tag, &label) + s(16, app.dpi);
+        ReleaseDC(Some(app.hwnd), hdc);
+        w
+    }
+}
+
+fn chip_label(app: &App) -> String {
+    if app.capture {
+        return "hotkey".into();
+    }
+    app.mode.label().to_string()
+}
+
+/// 入力欄の下の線の場所
+fn line_rect(app: &App, width: i32) -> RECT {
+    let y = s(INPUT_H, app.dpi) - s(2, app.dpi);
+    RECT { left: 0, top: y, right: width, bottom: y + s(2, app.dpi) }
+}
+
+pub fn invalidate_line(app: &App) {
+    unsafe {
+        let mut rc = RECT::default();
+        let _ = windows::Win32::UI::WindowsAndMessaging::GetClientRect(app.hwnd, &mut rc);
+        let lr = line_rect(app, rc.right);
+        let _ = InvalidateRect(Some(app.hwnd), Some(&lr), false);
+    }
+}
+
+fn icon_of(row: &Row) -> (Option<String>, char) {
+    match &row.icon {
+        Icon::Path(p) => (Some(p.clone()), if row.tag == "folder" { glyph::FOLDER } else { glyph::FILE }),
+        Icon::Kind(Kind::Folder) => (Some(super::icons::FOLDER_KEY.to_string()), glyph::FOLDER),
+        Icon::Kind(k) => (None, kind_glyph(*k)),
+        Icon::Calc => (None, glyph::CALC),
+        Icon::ChatGpt => (None, glyph::CHAT),
+        Icon::Google => (None, glyph::GLOBE),
+        Icon::Web => (None, glyph::LINK),
+    }
+}
+
+pub fn paint(app: &mut App) {
+    unsafe {
+        let mut ps = PAINTSTRUCT::default();
+        let hdc = BeginPaint(app.hwnd, &mut ps);
+        let mut rc = RECT::default();
+        let _ = windows::Win32::UI::WindowsAndMessaging::GetClientRect(app.hwnd, &mut rc);
+        let (w, h) = (rc.right, rc.bottom);
+        // ちらつかないよう, 裏で描いてから写す
+        let mem = CreateCompatibleDC(Some(hdc));
+        let bmp = CreateCompatibleBitmap(hdc, w, h);
+        let old_bmp = SelectObject(mem, bmp.into());
+        SetBkMode(mem, TRANSPARENT);
+        fill(mem, &rc, BG);
+        let d = app.dpi;
+
+        // 入力欄の左の印
+        let label = chip_label(app);
+        if !label.is_empty() {
+            let cw = chip_width(app);
+            let ch = s(26, d);
+            let top = (s(INPUT_H, d) - ch) / 2;
+            let crc = RECT { left: s(PAD_X, d), top, right: s(PAD_X, d) + cw, bottom: top + ch };
+            round_fill(mem, &crc, s(6, d), BG_MUTED);
+            let mut trc = crc;
+            draw_text(mem, app.fonts.tag, &label, TEXT, &mut trc, DT_CENTER | DT_VCENTER);
+        }
+
+        // 入力欄の下の線. 打つたびに一瞬クレイ色に光る(J2b)
+        let lr = line_rect(app, w);
+        let base = RECT { left: 0, top: lr.bottom - s(1, d).max(1), right: w, bottom: lr.bottom };
+        fill(mem, &lr, BG);
+        fill(mem, &base, BORDER_FAINT);
+        if let Some(g) = app.glow {
+            let e = g.elapsed().as_secs_f32() * 1000.0;
+            let k = if e < 80.0 { e / 80.0 } else { 1.0 - (e - 80.0) / 600.0 };
+            if k > 0.0 {
+                fill(mem, &lr, mix(BORDER_FAINT, ACCENT, k));
+            }
+        }
+
+        let mut y = s(INPUT_H, d);
+        let pad = s(LIST_PAD, d);
+        if let Some(menu) = &app.menu {
+            let mut trc = RECT { left: s(PAD_X, d), top: y + s(6, d), right: w - s(PAD_X, d), bottom: y + s(MENU_TITLE_H, d) };
+            draw_text(mem, app.fonts.sub, &menu.title, TEXT_TERTIARY, &mut trc, DT_VCENTER | DT_END_ELLIPSIS);
+            y += s(MENU_TITLE_H, d) + pad;
+            for (i, it) in menu.items.iter().enumerate() {
+                let rr = RECT { left: pad, top: y, right: w - pad, bottom: y + s(ROW_H, d) };
+                if i == menu.sel {
+                    round_fill(mem, &rr, s(8, d), BG_MUTED);
+                }
+                let isz = s(ICON, d);
+                draw_glyph(mem, app, it.glyph, pad + s(12, d), y + (s(ROW_H, d) - isz) / 2, isz, TEXT_SECONDARY, true);
+                let fh = text_height(mem, app.fonts.name);
+                draw_name(mem, app, &it.label, &[], pad + s(12 + ICON + 12, d), y + (s(ROW_H, d) - fh) / 2, w - s(120, d), TEXT, false);
+                y += s(ROW_H, d);
+            }
+            y += pad;
+            let mut frc = RECT { left: s(PAD_X, d), top: y, right: w - s(PAD_X, d), bottom: y + s(STATUS_H, d) };
+            fill(mem, &RECT { left: 0, top: y, right: w, bottom: y + 1 }, BORDER_FAINT);
+            draw_text(mem, app.fonts.sub, "Enter Run    Esc Back", TEXT_TERTIARY, &mut frc, DT_VCENTER);
+        } else if !app.rows.is_empty() {
+            y += pad;
+            let rows = app.rows.clone();
+            for (i, row) in rows.iter().enumerate() {
+                draw_row(mem, app, row, i == app.sel, pad, y, w);
+                y += s(ROW_H, d);
+            }
+            y += pad;
+        }
+
+        // 状態の行(索引を作っている, 設定の書き間違い, エラーなど)
+        if app.menu.is_none() {
+            if let Some((t, err)) = app.status_text() {
+                let top = h - s(STATUS_H, d);
+                fill(mem, &RECT { left: 0, top, right: w, bottom: h }, BG_SUBTLE);
+                let mut src = RECT { left: s(PAD_X, d), top, right: w - s(PAD_X, d), bottom: h };
+                draw_text(mem, app.fonts.sub, &t, if err { DANGER } else { TEXT_TERTIARY }, &mut src, DT_VCENTER | DT_END_ELLIPSIS);
+            }
+        }
+        let _ = y;
+
+        let _ = BitBlt(hdc, 0, 0, w, h, Some(mem), 0, 0, SRCCOPY);
+        SelectObject(mem, old_bmp);
+        let _ = DeleteObject(bmp.into());
+        let _ = DeleteDC(mem);
+        let _ = EndPaint(app.hwnd, &ps);
+    }
+}
+
+fn draw_row(hdc: HDC, app: &mut App, row: &Row, selected: bool, pad: i32, y: i32, w: i32) {
+    let d = app.dpi;
+    let rh = s(ROW_H, d);
+    let rr = RECT { left: pad, top: y, right: w - pad, bottom: y + rh };
+    if selected {
+        round_fill(hdc, &rr, s(8, d), BG_MUTED);
+    }
+    // アイコン(K2)
+    let isz = s(ICON, d);
+    let ix = pad + s(12, d);
+    let iy = y + (rh - isz) / 2;
+    let (path, g) = icon_of(row);
+    let drawn = match &path {
+        Some(p) => app.icons.draw(hdc, p, ix, iy),
+        None => false,
+    };
+    if !drawn {
+        draw_glyph(hdc, app, g, ix, iy, isz, TEXT_SECONDARY, false);
+    }
+    // 右端の種類(K9). killはクレイ色
+    let confirm = match &row.action {
+        Action::Item { .. } => app.confirm.is_some() && selected && row.tag == "system",
+        _ => false,
+    };
+    let tag = row.tag;
+    let tw = text_width(hdc, app.fonts.tag, tag);
+    let tx = w - pad - s(12, d) - tw;
+    let mut trc = RECT { left: tx, top: y, right: w - pad - s(12, d), bottom: y + rh };
+    draw_text(hdc, app.fonts.tag, tag, if row.warn || confirm { ACCENT_TEXT } else { TEXT_TERTIARY }, &mut trc, DT_VCENTER | DT_RIGHT);
+
+    let nx = ix + isz + s(12, d);
+    let max_w = tx - s(12, d) - nx;
+    let name_h = text_height(hdc, app.fonts.name);
+    let sub_h = text_height(hdc, app.fonts.sub);
+    let (name, sub, color, bold) = if confirm {
+        let a = app.confirm.as_deref().and_then(SysAction::from_id);
+        (a.map(|a| a.confirm_text().to_string()).unwrap_or_default(), "Esc to cancel".to_string(), ACCENT_TEXT, true)
+    } else {
+        (row.name.clone(), row.sub.clone(), TEXT, false)
+    };
+    if sub.is_empty() {
+        draw_name(hdc, app, &name, &row.positions, nx, y + (rh - name_h) / 2, max_w, color, bold);
+    } else {
+        let top = y + (rh - name_h - sub_h - s(1, d)) / 2;
+        draw_name(hdc, app, &name, if confirm { &[] } else { &row.positions }, nx, top, max_w, color, bold);
+        let mut src = RECT { left: nx, top: top + name_h + s(1, d), right: nx + max_w, bottom: top + name_h + s(1, d) + sub_h };
+        let path_like = sub.contains('\\');
+        draw_text(hdc, app.fonts.sub, &sub, TEXT_TERTIARY, &mut src, if path_like { DT_PATH_ELLIPSIS } else { DT_END_ELLIPSIS });
+    }
+}

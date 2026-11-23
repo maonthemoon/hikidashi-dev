@@ -40,8 +40,13 @@ impl Mode {
 /// 先頭の接頭辞(`f `など)を読み取る. 返り値は(種類, 残りの文字).
 pub fn parse<'a>(input: &'a str, prefixes: &[(String, Mode)]) -> (Mode, &'a str) {
     for (p, mode) in prefixes {
-        if input.len() > p.len() && input[..p.len()].eq_ignore_ascii_case(p) && input[p.len()..].starts_with(' ') {
-            return (*mode, input[p.len() + 1..].trim_start());
+        // 日本語などで文字の途中を切らないよう, get で取る
+        if let (Some(head), Some(rest)) = (input.get(..p.len()), input.get(p.len()..)) {
+            if head.eq_ignore_ascii_case(p) {
+                if let Some(r) = rest.strip_prefix(' ') {
+                    return (*mode, r.trim_start());
+                }
+            }
         }
     }
     (Mode::All, input)
@@ -535,6 +540,9 @@ mod tests {
         assert_eq!(parse("k chrome", &p), (Mode::Kill, "chrome"));
         assert_eq!(parse("fo", &p), (Mode::All, "fo"));
         assert_eq!(parse("f", &p), (Mode::All, "f"));
+        assert_eq!(parse("f ", &p), (Mode::File, ""));
+        assert_eq!(parse("会議", &p), (Mode::All, "会議"));
+        assert_eq!(parse("é x", &p), (Mode::All, "é x"));
     }
 
     #[test]
@@ -618,6 +626,24 @@ mod tests {
         let (_, rows) = run(&w, "shut");
         assert_eq!(rows[0].name, "Shut down");
         assert_eq!(rows[0].tag, "system");
+    }
+
+    #[test]
+    fn odd_inputs_do_not_panic() {
+        let w = world();
+        let samples = [
+            "", " ", "f", "f ", "k ", "a  b", "会議", "ｆ ", "é", "😀", "😀 x", "\\", "\\\\", "C:", "C:\\", "%", "%%", "%A%", "0x", "0b", "0xZZ", "h", "1h",
+            "@", "@GHz", "nH@", "1nH@", "vswr", "vswr 0.5", "rl", "g 2", "x", "x0", "-", "--", "/mnt/", "/mnt/c", "~/", "file://", "file:///", "https://app.box.com/file/",
+            "jira", "jira ", "jira 日本", "dot x", "\u{0}", "a\nb", "　", "ｆｏｏ", "kaig", "n", "nn", "xtu", "ー", "1e999dBm", "99999999999999999999999999999999999999999",
+        ];
+        for s in samples {
+            let _ = run(&w, s);
+            for i in 0..s.len() {
+                if let Some(p) = s.get(..i) {
+                    let _ = run(&w, p);
+                }
+            }
+        }
     }
 
     #[test]
