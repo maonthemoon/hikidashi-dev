@@ -70,7 +70,7 @@ Hikidashiは自分を`%LOCALAPPDATA%\Hikidashi\Hikidashi.exe`に写してから,
 
 ### タスクトレイ
 
-アイコンのクリックで窓を出します. 右クリックのメニューには, `Show Hikidashi`, `Change hotkey…`, `Start with Windows`, `Rebuild index`, `Settings`, `Quit`があります.
+アイコンのクリックで窓を出します. 右クリックのメニューには, `Show Hikidashi`, `Change hotkey…`, `Start with Windows`, `Rebuild index`, `Settings`, `Manual`, `Quit`があります.
 
 ## 設定と保存されるもの
 
@@ -89,7 +89,7 @@ Hikidashiは自分を`%LOCALAPPDATA%\Hikidashi\Hikidashi.exe`に写してから,
 
 ## マニュアル
 
-詳しい使い方は, cloneしたフォルダーの`docs\index.html`をブラウザーで開いて読みます.
+詳しい使い方は, トレイの右クリックのメニューの`Manual`で開きます(exeに埋め込んだマニュアルを`%LOCALAPPDATA%\Hikidashi\manual.html`に書き出して, ブラウザーで開く). cloneしたフォルダーの`docs\index.html`も同じものです.
 
 ## 動作環境
 
@@ -100,7 +100,7 @@ Hikidashiは自分を`%LOCALAPPDATA%\Hikidashi\Hikidashi.exe`に写してから,
 
 - **作り**: Rust + Win32. `crates/core`は検索, 並び順, 計算など, Windowsに依存しない部分(`cargo test`で確かめる). `crates/app`は画面とOSの部分.
 - **ビルド**: Raspberry Piで`x86_64-pc-windows-gnu`向けにクロスコンパイルします. `./tools/build-exe.sh`でテストを通し, `bin/Hikidashi.exe`を作ります.
-- **マニュアル**: 元のファイルは`docs/manual-src/index.html`. 直したら`./tools/build-manual.sh`で`docs/index.html`を作り直します(`anthropic-html`スキルと`uv`を使う).
+- **マニュアル**: 元のファイルは`docs/manual-src/index.html`. 直したら`./tools/build-manual.sh`で`docs/index.html`を作り直します(`anthropic-html`スキルと`uv`を使う). マニュアルはexeに埋め込むので, `./tools/build-exe.sh`も元のファイルの方が新しければ作り直します.
 - **アイコン**: `uv run tools/make-icon.py`で`assets/hikidashi.ico`を作り直します.
 - **辞書**: ローマ字で日本語を探すための辞書(`dict/`)はGPLです. リポジトリが非公開の間だけ同梱しています.
-- **文書**: 仕様は`SPEC.md`, 決定と経緯は`HANDOFF.md`, 検討のメモとPoCの手順とREADMEの構成は`docs/`.
+- **文書**: 仕様は`SPEC.md`, 決定と経緯は`HANDOFF.md`, 検討のメモ, PoCの手順, READMEとマニュアルの構成, 配る準備は`docs/`.

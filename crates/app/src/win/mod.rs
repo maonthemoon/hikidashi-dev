@@ -54,6 +54,8 @@ const QUICK_MS: u32 = 60;
 
 /// Migemoの辞書(K5). exeに埋め込む
 static DICT_SRC: &[u8] = include_bytes!("../../../../dict/SKK-JISYO.L.utf8");
+/// マニュアル(`docs/index.html`). トレイの`Manual`で書き出して開く(K14).
+static MANUAL_HTML: &[u8] = include_bytes!("../../../../docs/index.html");
 
 /// Tabのメニューの1行
 #[derive(Clone)]
@@ -1176,6 +1178,23 @@ impl App {
         }
     }
 
+    /// exeに埋め込んだマニュアルを`%LOCALAPPDATA%\Hikidashi\manual.html`に書き出して, 既定のブラウザーで開く.
+    /// exeは写して動くので, exeの隣のファイルを開く形(wakudori)は使わない.
+    fn open_manual(&mut self) {
+        let path = storage::install_dir().join("manual.html");
+        let same = std::fs::read(&path).map(|b| b == MANUAL_HTML).unwrap_or(false);
+        if !same {
+            let _ = std::fs::create_dir_all(storage::install_dir());
+            if let Err(e) = std::fs::write(&path, MANUAL_HTML) {
+                self.fail(format!("Cannot write the manual: {e}"));
+                return;
+            }
+        }
+        if let Err(e) = actions::shell("open", &path.to_string_lossy(), "", "", false) {
+            self.fail(format!("Cannot open the manual: {e}"));
+        }
+    }
+
     fn tray_menu(&mut self) {
         unsafe {
             let Ok(m) = CreatePopupMenu() else { return };
@@ -1187,6 +1206,7 @@ impl App {
             add(3, w!("Start with Windows"), MF_STRING | if system::autostart_enabled() { MF_CHECKED } else { MF_UNCHECKED });
             add(4, w!("Rebuild index"), MF_STRING);
             add(5, w!("Settings"), MF_STRING);
+            add(7, w!("Manual"), MF_STRING);
             add(0, PCWSTR::null(), MF_SEPARATOR);
             add(6, w!("Quit"), MF_STRING);
             let mut pt = POINT::default();
@@ -1206,6 +1226,7 @@ impl App {
                     let p = storage::config_path();
                     let _ = actions::shell("open", "notepad.exe", &format!("\"{}\"", p.display()), "", false);
                 }
+                7 => self.open_manual(),
                 6 => {
                     self.shared.quit.store(true, std::sync::atomic::Ordering::Relaxed);
                     system::tray_remove(self.hwnd);

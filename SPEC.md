@@ -150,7 +150,8 @@
 
 - **初めての起動:** ホットキーを聞く(押したキーをそのまま登録. 修飾キーなしの普通のキーは不可). 登録できたら, Windowsと一緒に起動するかを聞く(A1, A6).
 - **ホットキーが使われているとき:** 「Alt+Space is used by another app」と出して, ほかのキーを聞く. 会社PCではPowerToysのランチャーを止めてから`Alt+Space`を引き継ぐ(A1).
-- **常駐:** タスクトレイ. 左クリックで窓を出す. 右クリックのメニューは`Show Hikidashi`, `Change hotkey…`, `Start with Windows`, `Rebuild index`, `Settings`, `Quit`(A6, K1).
+- **常駐:** タスクトレイ. 左クリックで窓を出す. 右クリックのメニューは`Show Hikidashi`, `Change hotkey…`, `Start with Windows`, `Rebuild index`, `Settings`, `Manual`, `Quit`(A6, K1, K14).
+- **マニュアル:** exeに埋め込む. トレイの`Manual`で`%LOCALAPPDATA%\Hikidashi\manual.html`に書き出し(中身が同じなら書かない), 既定のブラウザーで開く(K14).
 - **自動起動:** HKCUのRunキーに登録(管理者権限は不要).
 - **2つ目の起動:** 起動せず, 動いている方の窓を出す.
 - **動かす場所と更新:** `bin\Hikidashi.exe`を起動すると, `%LOCALAPPDATA%\Hikidashi\Hikidashi.exe`に写してそちらを動かす. 動いているものがあれば終わらせてから置き換える. なので「`git pull`して`bin\Hikidashi.exe`をもう一度起動」が更新になる. 写した場所で動かせなければ, 元の場所で動く(K10).
