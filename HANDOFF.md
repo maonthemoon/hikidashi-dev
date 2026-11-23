@@ -100,6 +100,7 @@
 | J9 | 動作確認のページ | 自宅のPCと会社PCで, 「何を押すと何が起きるか」を上から順に試し, OK/NG/メモを付けて結果をコピーして送ってもらう: https://claude.ai/artifact/SJnVAT4q5KRQydtNPUhN2A (元のファイルはscratchpadの`ah/templates/check.html`. 消えていたら`Artifact`の`read`で取り直す). 機能を変えたらこのページも直す | 2026-11-23 |
 | K11 | アイコン | 案A「検索の入力欄」: クレイ色の角丸の四角に, 横長の細い入力欄と, 左に虫眼鏡, 右に打った文字の線. wakudoriと同じ描き方. 引き出しの形はランチャーだとわかりにくいので外した. 案の比較: https://claude.ai/artifact/5PdAQQ2ykj4v1jb3muj1GU . 作り方は`uv run tools/make-icon.py`(`CHOSEN`で案を選ぶ) | 2026-11-23 |
 | K12 | 仕様の置き場所 | 仕様の正本は`SPEC.md`. 仕様のまとめのページ(J8)は2026-11-23時点の記録として残し, 以後は直さない. 動作確認は確認のページ(J9) | 2026-11-23 |
+| K13 | READMEとマニュアル | wakudoriに合わせ, READMEは紹介と使い始め方, マニュアルは`anthropic-html`のdocsテンプレートの1ページのHTMLにする. 元は`docs/manual-src/index.html`, 作るのは`./tools/build-manual.sh`(出力`docs/index.html`. CSSのコメントの他社名も消す). 構成, 各節の状態, 撮る画像, 決めることは`docs/03_READMEとマニュアルの構成.md`. 今は動作確認の前の下書き. 携帯で見る用: https://claude.ai/artifact/EABQUDc1J51YsstoXJE2u7 (`docs/index.html`を作り直したら同じファイルで出し直す) | 2026-11-23 |
 | I6 | 性能目標 | ホットキー→表示50ms以内, 1文字打つ→結果が変わるまで30ms以内, メモリ150MB以下. PoCで索引の件数を測って見直す | 2026-11-21 |
 
 ## 4. 回答待ちの項目(要件の確認項目)
@@ -175,7 +176,8 @@
 ### 次
 1. ユーザーが自宅のPCと会社PCで確認する(確認事項のページ: J9. https://claude.ai/artifact/SJnVAT4q5KRQydtNPUhN2A ). 結果と`hikidashi.log`をもらって直す.
 2. PoCのレポート(`docs/02_PoCの手順.md`)を見て, Boxの扱いとBoxのURL(H1)を決める. 会社PCでのトークンでのclone(I3)も.
-3. 要件定義書(`SPEC.md`)は2026-11-23に作った. 決定や仕様が変わったら直す.
+3. 要件定義書(`SPEC.md`)は2026-11-23に作った. 決定や仕様が変わったら, README(`README.md`)とマニュアル(`docs/manual-src/index.html`)も一緒に直す(K13).
+4. 確認のあとに, マニュアルとREADMEの画像を撮り, 下書きの注意書きを消す(`docs/03_READMEとマニュアルの構成.md`の4, 5章). マニュアルの開き方(トレイに`Manual`を足すか)を決める(同6章).
 
 ## 6. 会話の記録
 - 2026-11-21 `c60152c3`: 自作の理由を整理し, 検討メモ(`docs/01_自作検討メモ.md`)を作った. wakudoriの記録を読み, 会社PCで自作exeを動かせることを確認した. 技術の推奨をRust + Win32からwakudoriと同じC#に変えた. 要件の確認項目(4章のA〜I)を出した. Aはすべて案どおりに決定した(A1〜A6). Bも決定した(B5だけ案から変更: Enter=ChatGPT, Ctrl+Enter=Google). Cも決定した(追加フォルダー, `Ctrl+Shift+Enter`, 起動中なら窓を前に). Dも決定した(「ネットワークドライブ」はWSLのマウントのことで, 社内サーバーは対象外. Boxは数十万件以上. WSLのフォルダーはWezTermで開く. D7は具体例で聞き直した). Eも決定した(プロフィール1つ, 名前だけ検索, 履歴は次の版, 新しい窓で開く). Fも決定した(会社契約のchatgpt.com, `?q=`で自動送信, `Shift+Enter`で常にChatGPT). Gも決定した(窓のタイトルで並べる, 確認なしで終了, 管理者権限はUAC, WSLは次の版). Hも決定した(パスの貼り付けが一番よく使う機能. BoxのWebのURLにも対応したい. 窓の切り替えは最初から. RFの計算と進数の変換を追加). Iも決定した(wakudoriと同じC#と開発の流れ, リポジトリは非公開でトークンでclone, 配るかも, 性能目標は案どおり). 名前はHikidashiに決め(I5), `~/project/work/hikidashi`の非公開リポジトリに移した(I7). PoCの計測用exeとWSL側のスクリプトを作った.
@@ -183,3 +185,4 @@
 - 2026-11-22 (このセッション): 自宅のWindowsでclone, ビルド, 計測用exeの起動まで確認(`System32`での`Permission denied`と, スマートアプリコントロールのブロックに対処. I8). dupinを読み, 考え方だけ取り入れることにした(J1〜J3). 足す案J4〜J6を出した. 試作の進め方を決めた(5章の2).
 - 2026-11-23 (同じセッション): 「はい」はJ4〜J6への返事ではなかったので確認中に戻した. Rustにしない理由を深掘りし, 確認用exeで決めることにした. wakudoriのexeをzipで持ち込めた実績を記録. Raspberry PiにRustとllvm-mingwを入れた. 仕様のまとめのページを作った(J8).
 - 2026-11-23 (同じセッション, 後半): 細部の確認ページ(https://claude.ai/artifact/E4CsT2eNEyakVvkbsDKLSZ)でK1〜K9を決めた(全部おすすめ). ユーザーは出先で確認できないため, 完成形まで作ってからまとめて確認することにした. Rustで中心部と画面を作り, exeをbin/に置いた.
+- 2026-11-23 (同じセッション, 続き): wakudoriに合わせてREADMEを紹介向けに書き直し, マニュアルの下書き(`docs/index.html`)と構成のメモ(`docs/03_READMEとマニュアルの構成.md`)を作った(K13).

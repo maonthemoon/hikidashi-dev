@@ -1,69 +1,106 @@
 # Hikidashi(引き出し)
 
-Windows用の, 自分専用に作り込むランチャー. アプリ, ファイル, Chromeのブックマーク, 開いている窓, プロセスを1つの入力欄から探して開く. パスを貼れば開き, 見つからなければChatGPTに聞く.
+**アプリ, ファイル, ブックマーク, 窓, プロセスを1つの入力欄から探して開く**Windows用のランチャー.
 
-## 使い始める
+<!-- 画像: Windowsでの動作確認のあと, 打って開くまでの動くGIF(docs/images/demo.gif)をここに置く. 構成はdocs/03_READMEとマニュアルの構成.md -->
 
-### 1. 取ってくる(非公開リポジトリ)
+ホットキーで入力欄を出し, 名前の一部を打って`Enter`を押すと開きます. 飛び飛びの文字やローマ字でも探せて, パスを貼ればそのまま開き, 見つからなければChatGPTに聞けます. 会社PCのPowerToysのランチャーを置き換えるために, 自分用に作り込んでいます.
 
-```bat
-cd %USERPROFILE%
-git clone https://github.com/maonthemoon/hikidashi.git
-```
+> Windowsでの動作確認はまだです. 確認の項目は[動作確認のページ](https://claude.ai/artifact/SJnVAT4q5KRQydtNPUhN2A)にあります.
 
-- 管理者として開いたPowerShellやコマンドプロンプトは`C:\Windows\System32`から始まり, そこでは`Permission denied`になる. 普通に開くか, `cd %USERPROFILE%`(PowerShellなら`cd $HOME`)で自分のフォルダーに移ってからcloneする.
-- ログインを求められたら, ブラウザーでGitHubにログインする(Git for Windowsの画面が出る).
-- ブラウザーのログインが使えないときは, ユーザー名に`maonthemoon`, パスワードにトークンを入れる. トークンはGitHubの Settings → Developer settings → Fine-grained tokens で, Repository accessを`hikidashi`だけ, Permissionsの Contents を Read-only にして作る.
+## できること
 
-### 2. 起動する
+- **飛び飛びの文字で探す**: `pwpt`でPowerPoint, `kaigi`で「会議」の付くファイルが出ます. 前に開いたものは上に出ます.
+- **まとめて探す**: アプリ, ユーザーフォルダーとBoxとWSLのファイル, Chromeのブックマーク, Windowsの設定を1つの一覧に出します.
+- **パスを貼って開く**: `C:\...`, `\\server\...`, `/mnt/c/...`, 引用符の付いたパスもそのまま読めます.
+- **見つからなければChatGPT**: 一致がなければ, 打った文字をChatGPTに送ります. `Ctrl+Enter`でGoogle検索.
+- **窓の切り替えとkill**: `w `で開いている窓に切り替え, `k `でプロセスをすぐ終わらせます.
+- **計算**: 16進数と2進数, dBmとW, VSWR, リアクタンスなどを打つだけで出します.
+- **軽い**: exe 1つで動き, 管理者権限もインストールも要りません.
 
-`bin\Hikidashi.exe`をダブルクリックする. ビルドは要らない(Raspberry Piで作ったexeが入っている).
+## はじめかた
 
-- 自分を`%LOCALAPPDATA%\Hikidashi\Hikidashi.exe`に写してから, そちらで動く. なので, 動かしたまま`git pull`できる.
-- 初めて起動すると, ホットキーを聞かれる. 使いたいキー(例: `Alt+Space`)を押す. 次に, Windowsと一緒に起動するかを聞かれる.
-- タスクトレイにアイコンが出る. 右クリックで, ホットキーの変更, 自動起動の切り替え, 索引の作り直し, 設定, 終了ができる.
-- 「スマート アプリ コントロールが安全でない可能性のあるアプリをブロックしました」と出たら, Windowsセキュリティ →「アプリとブラウザーコントロール」→「スマートアプリコントロールの設定」で「オフ」にする. 署名のないexeは個別に許可できない.
+1. 自分のフォルダーでcloneします(非公開リポジトリ).
+   ```bat
+   cd %USERPROFILE%
+   git clone https://github.com/maonthemoon/hikidashi.git
+   ```
+2. `bin\Hikidashi.exe`をダブルクリックします. ビルドは要りません(Raspberry Piで作ったexeが入っています).
+3. ホットキーを聞かれたら, 使いたいキー(例: `Alt+Space`)を押します. 次に, Windowsと一緒に起動するかを聞かれます.
+4. ホットキーを押して, 名前の一部を打ち, `Enter`で開きます.
 
-### 3. 更新する
+- 管理者として開いたコマンドプロンプトは`C:\Windows\System32`から始まり, そこではcloneできません. 普通に開くか, 先に`cd %USERPROFILE%`(PowerShellなら`cd $HOME`)します.
+- ログインを求められたら, ブラウザーでGitHubにログインします. 使えないときは, ユーザー名に`maonthemoon`, パスワードにトークンを入れます(GitHubの Settings → Developer settings → Fine-grained tokens で, Repository accessを`hikidashi`だけ, Contentsを Read-only にして作る).
+- 「スマート アプリ コントロールが安全でない可能性のあるアプリをブロックしました」と出たら, Windowsセキュリティ →「アプリとブラウザーコントロール」→「スマートアプリコントロールの設定」で「オフ」にします. 署名のないexeは個別に許可できません.
 
-```bat
-git pull
-```
+### 更新する
 
-そのあと`bin\Hikidashi.exe`をもう一度ダブルクリックする. 動いている古いものが終わり, 新しいものに置き換わる.
+`git pull`して, `bin\Hikidashi.exe`をもう一度ダブルクリックします. 動いている古いものが終わり, 新しいものに入れ替わります.
 
-## 使い方
+Hikidashiは自分を`%LOCALAPPDATA%\Hikidashi\Hikidashi.exe`に写してから, そちらで動きます. なので, 動かしたまま`git pull`できます.
 
-| 操作 | 起きること |
+## 操作
+
+| キー | 起きること |
 |---|---|
 | ホットキー | 窓を出す. もう一度押すと隠れる. 前回の入力が全選択で残る |
-| 文字を打つ | アプリ, ファイル, ブックマーク, Windowsの設定などをまとめて探す. 飛び飛びでもよい(`pwpt`でPowerPoint). ローマ字で日本語の名前も探せる(`kaigi`で会議) |
-| `a ` `f ` `b ` `k ` `w ` | 先頭に付けると, アプリ, ファイル, ブックマーク, kill, 窓だけを探す. `Backspace`で戻る |
-| パスを貼る | そのファイルやフォルダーが1行目に出る. `Enter`で開く |
-| `Enter` | 選んだものを開く. 見つからなければChatGPTに聞く |
-| `Shift+Enter` | 常にChatGPTに聞く |
-| `Ctrl+Enter` | 常にGoogleで検索する |
+| `Enter` | 選んだ行を開く. 一致がなければChatGPTに聞く |
+| `Shift+Enter` | 一致があってもChatGPTに聞く |
+| `Ctrl+Enter` | Googleで検索する |
 | `Ctrl+Shift+Enter` | 管理者として実行する |
 | `Tab` | 開き方を選ぶ(入っているフォルダーを開く, パスをコピー, VS Codeで開くなど) |
-| `↑` `↓` | 選ぶ. 入力欄が空のときの`↑`は, 前に打った文字を呼び出す |
-| `Esc` | 隠す(Tabのメニューなら戻る) |
-| `:stats` | ファイルの件数, メモリ, 検索と表示にかかった時間を出す |
+| `↑` `↓` | 行を選ぶ. 入力欄が空のときの`↑`は, 前に打った文字を呼び出す |
+| `Esc` | 隠す(`Tab`の一覧なら元に戻る) |
 
-計算もできる: `0x1F`(16進数・10進数・2進数), `10dBm`, `3dB`, `x2`, `vswr 1.5`, `rl 20`, `10nH@2.4GHz`, `1pF@2.4GHz`, `10nH 1pF`(共振周波数). `Enter`でコピーする.
+### 種類を絞る
 
-## 設定
+先頭に1文字と空白を打つと, その種類だけを探します. 入力欄が空のときに`Backspace`で戻ります.
 
-トレイの`Settings`で`%APPDATA%\Hikidashi\config.toml`がメモ帳で開く. 保存するとすぐ反映される. 書き方はファイルの中のコメントにある. 社内のURLやパスはここに書き, リポジトリには入れない.
+| 先頭 | 探すもの |
+|---|---|
+| `a ` | アプリ |
+| `f ` | ファイルとフォルダー |
+| `b ` | Chromeのブックマーク |
+| `k ` | 終わらせるプロセス(`Enter`で確認なしに終わらせる) |
+| `w ` | 開いている窓 |
 
-同じフォルダーに, 学習(`learn.tsv`), 入力の履歴(`history.txt`), ホットキー(`state.txt`), 動きの記録(`hikidashi.log`)ができる.
+### 計算
 
-## PoC(計測)
+`0x1F`(16進数・10進数・2進数), `10dBm`, `100mW`, `3dB`, `x2`, `vswr 1.5`, `rl 20`, `10nH@2.4GHz`, `1pF@2.4GHz`, `10nH 1pF`(共振周波数). `Enter`で結果をコピーします.
 
-索引の作り方を決めるための計測. 手順は`docs/02_PoCの手順.md`.
+### タスクトレイ
+
+アイコンのクリックで窓を出します. 右クリックのメニューには, `Show Hikidashi`, `Change hotkey…`, `Start with Windows`, `Rebuild index`, `Settings`, `Quit`があります.
+
+## 設定と保存されるもの
+
+| 場所 | 中身 |
+|---|---|
+| `%APPDATA%\Hikidashi\config.toml` | 設定. トレイの`Settings`でメモ帳が開き, 保存するとすぐ反映される. 接頭辞, アプリの別名, 自作コマンド, 探すフォルダー, Chromeのプロフィールなど. 書き方はファイルの中のコメントにある |
+| `%APPDATA%\Hikidashi\learn.tsv` | 学習(何を打って何を開いたか) |
+| `%APPDATA%\Hikidashi\history.txt` | 入力の履歴 |
+| `%APPDATA%\Hikidashi\state.txt` | ホットキー |
+| `%APPDATA%\Hikidashi\hikidashi.log` | 索引の件数と時間, エラー |
+| `%LOCALAPPDATA%\Hikidashi\Hikidashi.exe` | 動いているexe |
+
+社内のURLやパスは`config.toml`にだけ書き, このリポジトリには入れません.
+
+アンインストールは, トレイの`Start with Windows`を外して`Quit`してから, `%LOCALAPPDATA%\Hikidashi`, `%APPDATA%\Hikidashi`, cloneしたフォルダーを消すだけです.
+
+## マニュアル
+
+詳しい使い方は, cloneしたフォルダーの`docs\index.html`をブラウザーで開いて読みます.
+
+## 動作環境
+
+- Windows 11(管理者権限は不要)
+- 追加で入れるものはありません. Chrome, VS Code, WezTerm, WSLは, あれば使います.
 
 ## 開発者向け
 
-- Rust + Win32. Raspberry Piで`x86_64-pc-windows-gnu`向けにクロスコンパイルする. `tools/build-exe.sh`でテストを通し, `bin/Hikidashi.exe`を作る.
-- `crates/core`: 検索, 並び順, 計算など, Windowsに依存しない部分(`cargo test`で確かめる). `crates/app`: 画面とOSの部分.
-- ローマ字で日本語を探すための辞書(`dict/`)はGPL. リポジトリが非公開の間だけ同梱している.
-- 開発の記録は`HANDOFF.md`, 検討の経緯は`docs/`.
+- **作り**: Rust + Win32. `crates/core`は検索, 並び順, 計算など, Windowsに依存しない部分(`cargo test`で確かめる). `crates/app`は画面とOSの部分.
+- **ビルド**: Raspberry Piで`x86_64-pc-windows-gnu`向けにクロスコンパイルします. `./tools/build-exe.sh`でテストを通し, `bin/Hikidashi.exe`を作ります.
+- **マニュアル**: 元のファイルは`docs/manual-src/index.html`. 直したら`./tools/build-manual.sh`で`docs/index.html`を作り直します(`anthropic-html`スキルと`uv`を使う).
+- **アイコン**: `uv run tools/make-icon.py`で`assets/hikidashi.ico`を作り直します.
+- **辞書**: ローマ字で日本語を探すための辞書(`dict/`)はGPLです. リポジトリが非公開の間だけ同梱しています.
+- **文書**: 仕様は`SPEC.md`, 決定と経緯は`HANDOFF.md`, 検討のメモとPoCの手順とREADMEの構成は`docs/`.
