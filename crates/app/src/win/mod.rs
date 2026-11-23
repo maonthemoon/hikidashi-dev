@@ -133,6 +133,8 @@ pub struct App {
     pub icons: icons::Icons,
     pub stats: Stats,
     from_history: bool,
+    /// ↑↓で選びを動かした(ファイルの結果が後から来ても選んだものを保つ)
+    user_moved: bool,
     taskbar_msg: u32,
     exe_path: String,
 }
@@ -260,6 +262,7 @@ impl App {
     /// 入力が変わったら一覧を作り直す. ファイルの検索は別スレッドに頼み, 速いものを先に出す(J1)
     fn refresh(&mut self) {
         self.gen += 1;
+        self.user_moved = false;
         self.menu = None;
         self.confirm = None;
         let input = self.input();
@@ -301,7 +304,8 @@ impl App {
 
     /// 新しい行にする. 選んでいた項目がまだあれば選んだままにする
     fn set_rows(&mut self, rows: Vec<Row>, tables: Vec<Arc<FileTable>>) {
-        let keep = self.rows.get(self.sel).and_then(|r| r.learn_key.clone());
+        // 同じ入力のまま(先に出した一覧にファイルの結果が足された)で, 自分で選びを動かしていたときだけ保つ
+        let keep = if self.user_moved { self.rows.get(self.sel).and_then(|r| r.learn_key.clone()) } else { None };
         self.rows = rows;
         self.tables = tables;
         self.sel = keep.and_then(|k| self.rows.iter().position(|r| r.learn_key.as_deref() == Some(&k))).unwrap_or(0);
@@ -325,6 +329,28 @@ impl App {
         let (_, rows) = self.build_rows(&input, &done.hits, &done.tables);
         // 先に出した一覧で選びを動かしていなければ1行目を選ぶ
         self.set_rows(rows, done.tables);
+    }
+
+    /// 打ってすぐEnterを押したとき, 今の入力の結果がまだなら少し(最大0.3秒)待つ. 前の入力の結果を開かないように
+    fn wait_pending(&mut self) {
+        let Some((g, _)) = &self.pending else { return };
+        let g = *g;
+        if g != self.gen {
+            return;
+        }
+        let until = Instant::now() + std::time::Duration::from_millis(300);
+        while Instant::now() < until {
+            let ready = self.searcher.result.lock().unwrap().as_ref().is_some_and(|d| d.gen == g);
+            if ready {
+                self.on_files(g);
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        // 間に合わなければ, ファイル以外の結果で決める
+        if let Some((_, rows)) = self.pending.take() {
+            self.set_rows(rows, vec![]);
+        }
     }
 
     fn on_quick_timer(&mut self) {
@@ -437,7 +463,6 @@ impl App {
         self.windows = Catalog::new(winlist::window_items(&wins));
         self.processes_fresh = false;
         self.reload_bookmarks();
-        self.message = None;
         self.history.reset();
         self.refresh();
         unsafe {
@@ -459,6 +484,7 @@ impl App {
         self.searcher.cancel();
         self.menu = None;
         self.confirm = None;
+        self.message = None;
         if self.capture {
             self.end_capture(false);
         }
@@ -601,6 +627,7 @@ impl App {
             let n = self.rows.len() as i32;
             if n > 0 {
                 self.sel = ((self.sel as i32 + delta).rem_euclid(n)) as usize;
+                self.user_moved = true;
             }
             self.confirm = None;
         }
@@ -891,6 +918,7 @@ impl App {
             return;
         }
         let admin = ctrl && shift;
+        self.wait_pending();
         let Some(row) = self.rows.get(self.sel).cloned() else { return };
         self.run_row(&row, admin);
     }
@@ -1002,6 +1030,7 @@ impl App {
     // ---- Tabのメニュー(D7, C2, C3, K8) ----
 
     fn open_menu(&mut self) {
+        self.wait_pending();
         let Some(row) = self.rows.get(self.sel).cloned() else { return };
         use icons::glyph as g;
         let mi = |label: &str, glyph: char, act: MenuAct| MenuItem { label: label.into(), glyph, act };
@@ -1560,6 +1589,7 @@ pub fn run() {
         icons: icons::Icons::new(scale(theme::ICON, 96)),
         stats: Stats::default(),
         from_history: false,
+        user_moved: false,
         taskbar_msg,
         exe_path,
     };

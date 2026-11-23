@@ -46,11 +46,21 @@ def draw(size: int, variant: str) -> Image.Image:
     knob = max(6 * k, SS * 2.0)
     if variant == "A":
         # 検索の入力欄: 横長の細い角丸の枠と, 左に虫眼鏡, 右に打った文字の線. ランチャーの入力欄の形
-        d.rounded_rectangle([8 * k, 21 * k, 56 * k, 43 * k], radius=11 * k, outline=IVORY, width=line)
-        cx, cy, r = 19 * k, 30.5 * k, 4 * k
-        d.ellipse([cx - r, cy - r, cx + r, cy + r], outline=IVORY, width=line)
-        stroke(d, [(cx + r * 0.75, cy + r * 0.75), (cx + r * 1.6, cy + r * 1.6)], line)
-        pill(d, 31 * k, 32 * k - line / 2, 47 * k, 32 * k + line / 2, IVORY)
+        small = size <= 24
+        if small:
+            # 小さいときは虫眼鏡を大きくし, 線を太くしてつぶれないようにする
+            line = round(max(4 * k, SS * 1.5))
+            d.rounded_rectangle([6 * k, 18 * k, 58 * k, 46 * k], radius=14 * k, outline=IVORY, width=line)
+            cx, cy, r = 21 * k, 30.5 * k, 6 * k
+            d.ellipse([cx - r, cy - r, cx + r, cy + r], outline=IVORY, width=line)
+            stroke(d, [(cx + r * 0.7, cy + r * 0.7), (cx + r * 1.45, cy + r * 1.45)], line)
+            pill(d, 34 * k, 32 * k - line / 2, 49 * k, 32 * k + line / 2, IVORY)
+        else:
+            d.rounded_rectangle([8 * k, 21 * k, 56 * k, 43 * k], radius=11 * k, outline=IVORY, width=line)
+            cx, cy, r = 19 * k, 30.5 * k, 4 * k
+            d.ellipse([cx - r, cy - r, cx + r, cy + r], outline=IVORY, width=line)
+            stroke(d, [(cx + r * 0.75, cy + r * 0.75), (cx + r * 1.6, cy + r * 1.6)], line)
+            pill(d, 31 * k, 32 * k - line / 2, 47 * k, 32 * k + line / 2, IVORY)
     elif variant == "B":
         # 虫眼鏡: 細い輪と, 太い柄(wakudoriの細い枠と太いつまみと同じ組み合わせ)
         cx, cy, r = 28 * k, 28 * k, 13 * k
