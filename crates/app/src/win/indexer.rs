@@ -452,6 +452,9 @@ fn apps_loop(shared: Arc<Shared>, hwnd: Hwnd) {
         let t0 = Instant::now();
         let list = apps::build(&mut cache, &cfg.apps.extra_dirs);
         storage::log(&format!("apps: {} items, {:?}", list.len(), t0.elapsed()));
+        // どのアプリがどの名前で探せるか(exeの名前が取れたか)を残す. 原因を追うため
+        let lines: Vec<String> = list.iter().map(|it| format!("  {} | {} | {} | {}", it.name, it.keys.join(","), it.target, it.args)).collect();
+        storage::log(&format!("apps list:\n{}", lines.join("\n")));
         *shared.apps.lock().unwrap() = Some(list);
         post(hwnd, WM_APP_APPS);
         let mut dirs = apps::start_menu_dirs();

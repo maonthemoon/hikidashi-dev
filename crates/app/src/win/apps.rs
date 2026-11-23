@@ -137,12 +137,34 @@ fn store_apps() -> Vec<Item> {
                 continue;
             }
             let target = format!("shell:AppsFolder\\{parsing}");
-            let mut it = Item::new(Kind::App, name, "App", target);
+            let mut it = Item::new(Kind::App, name.clone(), "App", target);
             it.args = "store".into();
+            // ストア版のOfficeなどは, パッケージの中のexeの名前でも探せる(winwordでWord)
+            if let Some(exe) = package_exe(&item, &parsing) {
+                if !exe.eq_ignore_ascii_case(&name) {
+                    it.keys.push(exe);
+                }
+            }
             out.push(it);
         }
     }
     out
+}
+
+/// パッケージのアプリの, マニフェスト(`AppxManifest.xml`)に書かれたexeの名前(拡張子なし).
+/// `発行元!Word`の`Word`に当たる`<Application Id="Word" Executable="Office16\WINWORD.EXE">`を探す.
+unsafe fn package_exe(item: &IShellItem, parsing: &str) -> Option<String> {
+    use windows::Win32::Foundation::PROPERTYKEY;
+    use windows::Win32::UI::Shell::IShellItem2;
+    // PKEY_AppUserModel_PackageInstallPath
+    const KEY: PROPERTYKEY = PROPERTYKEY { fmtid: windows::core::GUID::from_u128(0x9f4c2855_9f79_4b39_a8d0_e1d42de1d5f3), pid: 15 };
+    let item2: IShellItem2 = item.cast().ok()?;
+    let p = item2.GetString(&KEY).ok()?;
+    let dir = pwstr_to_string(p);
+    CoTaskMemFree(Some(p.0 as *const _));
+    let id = parsing.rsplit('!').next()?;
+    let xml = std::fs::read_to_string(Path::new(&dir).join("AppxManifest.xml")).ok()?;
+    hikidashi_core::appx::manifest_exe(&xml, id)
 }
 
 unsafe fn display_name(item: &IShellItem, kind: windows::Win32::UI::Shell::SIGDN) -> String {

@@ -93,7 +93,7 @@ Hikidashiは自分を`%LOCALAPPDATA%\Hikidashi\Hikidashi.exe`に写してから,
 
 ## 動作環境
 
-- Windows 11(管理者権限は不要)
+- Windows 10, Windows 11(管理者権限は不要. Windows 10は自宅のPCで確認)
 - 追加で入れるものはありません. Chrome, VS Code, WezTerm, WSLは, あれば使います.
 
 ## 開発者向け

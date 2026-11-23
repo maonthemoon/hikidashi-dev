@@ -14,7 +14,7 @@
 
 | 項目 | 内容 |
 |---|---|
-| 動かす場所 | 自宅のWindows 11と会社PC(Windows). 管理者権限なしで動く. PowerShellに頼らない(0-6) |
+| 動かす場所 | 自宅のWindows 10と会社PC(Windows). 管理者権限なしで動く. PowerShellに頼らない(0-6) |
 | 作り方 | Rust + Win32. Raspberry Piでクロスコンパイルし, exeをリポジトリに置く(I1, K10) |
 | 配り方 | 非公開のGitHubリポジトリ. Windowsでは`git pull`だけで受け取る(I3, K10) |
 | 会社の情報 | リポジトリに入れない. 社内のURLやパスは設定ファイルに書く(I3) |
@@ -72,7 +72,7 @@
 
 ### 6.1 アプリ(C1〜C3)
 - 対象: スタートメニューのショートカット(自分用と全員用), ストアアプリ, 設定ファイルで足したフォルダーのexe. アンインストーラーなどは除く.
-- MSIで入れたOfficeなどのショートカット(リンク先が`C:\Windows\Installer\…`)は, MSIに本当のexeを聞いて, exeの名前(`winword`)でも探せるようにする.
+- MSIで入れたOfficeなどのショートカット(リンク先が`C:\Windows\Installer\…`)は, MSIに本当のexeを聞いて, exeの名前(`winword`)でも探せるようにする. ストアで入れたアプリ(ストア版のOfficeなど)は, パッケージのマニフェスト(`AppxManifest.xml`)からexeの名前を取る.
 - `Enter`: 起動中なら, その窓を前に出す. なければ起動する(C3).
 - `Tab`: `Open new window`(起動中でも新しく起動), `Run as administrator`, `Open file location`, `Copy path`.
 
