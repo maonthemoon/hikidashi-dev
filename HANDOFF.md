@@ -97,6 +97,7 @@
 | K8 | 窓を閉じる | `w `の窓の一覧で, `Tab`のメニューに`Switch to window`と`Close window`(右上の×と同じ. 保存の確認はアプリが出す)を出す. `kill`(強制終了)とは別 | 2026-11-23 |
 | K9 | 行の名前と右端 | 名前に動詞(`Open:`など)を付けない. 貼ったパスも普通のファイルと同じ見た目(名前, 下にフォルダー, 右端に`file`)で1位に出す. 右端は種類(`app`, `file`, `folder`, `bookmark`, `window`, `setting`など. 開く, 前に出す). `Enter`で開く以外のことが起きる行だけ右端を動作にする(`kill`, `copy`, `ChatGPT`, `Google`, `run`). `kill`だけはクレイ色(確認なしで終了するので押す前に気づけるように) | 2026-11-23 |
 | K10 | exeの受け渡し | Raspberry Piでビルドしたexeをリポジトリにcommitし, Windowsでは`git pull`して起動するだけ(返事がないまま案で進めた. 変えたければ言ってもらう) | 2026-11-23 |
+| J9 | 動作確認のページ | 自宅のPCと会社PCで, 「何を押すと何が起きるか」を上から順に試し, OK/NG/メモを付けて結果をコピーして送ってもらう: https://claude.ai/artifact/SJnVAT4q5KRQydtNPUhN2A (元のファイルはscratchpadの`ah/templates/check.html`. 消えていたら`Artifact`の`read`で取り直す). 機能を変えたらこのページも直す | 2026-11-23 |
 | I6 | 性能目標 | ホットキー→表示50ms以内, 1文字打つ→結果が変わるまで30ms以内, メモリ150MB以下. PoCで索引の件数を測って見直す | 2026-11-21 |
 
 ## 4. 回答待ちの項目(要件の確認項目)
@@ -170,7 +171,7 @@
 - 窓の一覧(H4)は窓を出すたびに取り直す. killの一覧は`k `のときだけ取る. Windowsの中心のプロセス(`svchost.exe`など)はkillの一覧に出さない.
 
 ### 次
-1. ユーザーが自宅のPCと会社PCで確認する(確認事項のページ: J9). 結果と`hikidashi.log`をもらって直す.
+1. ユーザーが自宅のPCと会社PCで確認する(確認事項のページ: J9. https://claude.ai/artifact/SJnVAT4q5KRQydtNPUhN2A ). 結果と`hikidashi.log`をもらって直す.
 2. PoCのレポート(`docs/02_PoCの手順.md`)を見て, Boxの扱いとBoxのURL(H1)を決める. 会社PCでのトークンでのclone(I3)も.
 3. 要件定義書(`SPEC.md`)を作る.
 
