@@ -598,7 +598,7 @@ mod tests {
         assert_eq!(rows[0].name, "2024_budget.xlsx");
         assert_eq!(rows.last().unwrap().tag, "copy");
         let (_, rows) = run(&w, "0x1F");
-        assert_eq!(names(&rows[..3]), vec!["0x1F", "31", "0001 1111"]);
+        assert_eq!(names(&rows[..2]), vec!["31", "0001 1111"]);
         let (_, rows) = run(&w, "10nH@2.4GHz");
         assert_eq!(rows[0].name, "150.8 Ω");
     }

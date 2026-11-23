@@ -97,11 +97,12 @@
 | K8 | 窓を閉じる | `w `の窓の一覧で, `Tab`のメニューに`Switch to window`と`Close window`(右上の×と同じ. 保存の確認はアプリが出す)を出す. `kill`(強制終了)とは別 | 2026-11-23 |
 | K9 | 行の名前と右端 | 名前に動詞(`Open:`など)を付けない. 貼ったパスも普通のファイルと同じ見た目(名前, 下にフォルダー, 右端に`file`)で1位に出す. 右端は種類(`app`, `file`, `folder`, `bookmark`, `window`, `setting`など. 開く, 前に出す). `Enter`で開く以外のことが起きる行だけ右端を動作にする(`kill`, `copy`, `ChatGPT`, `Google`, `run`). `kill`だけはクレイ色(確認なしで終了するので押す前に気づけるように) | 2026-11-23 |
 | K10 | exeの受け渡し | Raspberry Piでビルドしたexeをリポジトリにcommitし, Windowsでは`git pull`して起動するだけ(返事がないまま案で進めた. 変えたければ言ってもらう) | 2026-11-23 |
-| J9 | 動作確認のページ | 自宅のPCと会社PCで, 「何を押すと何が起きるか」を上から順に試し, OK/NG/メモを付けて結果をコピーして送ってもらう: https://claude.ai/artifact/SJnVAT4q5KRQydtNPUhN2A (元のファイルはscratchpadの`ah/templates/check.html`. 消えていたら`Artifact`の`read`で取り直す). 機能を変えたらこのページも直す | 2026-11-23 |
+| J9 | 動作確認のページ | 自宅のPCと会社PCで, 「何を押すと何が起きるか」を上から順に試し, OK/NG/メモを付けて結果をコピーして送ってもらう: https://claude.ai/artifact/SJnVAT4q5KRQydtNPUhN2A . 元のファイルは`docs/check-src/index.html`(2026-11-24にscratchpadから移した). `./tools/build-manual.sh`で`docs/check.html`を作り, `Artifact`の`publish`で`url`に上のリンクを渡して出し直す(新しいセッションでは先に`read`が要る). 機能を変えたらこのページも直す | 2026-11-23 |
 | K11 | アイコン | 案A「検索の入力欄」: クレイ色の角丸の四角に, 横長の細い入力欄と, 左に虫眼鏡, 右に打った文字の線. wakudoriと同じ描き方. 引き出しの形はランチャーだとわかりにくいので外した. 案の比較: https://claude.ai/artifact/5PdAQQ2ykj4v1jb3muj1GU . 作り方は`uv run tools/make-icon.py`(`CHOSEN`で案を選ぶ) | 2026-11-23 |
 | K12 | 仕様の置き場所 | 仕様の正本は`SPEC.md`. 仕様のまとめのページ(J8)は2026-11-23時点の記録として残し, 以後は直さない. 動作確認は確認のページ(J9) | 2026-11-23 |
 | K13 | READMEとマニュアル | wakudoriに合わせ, READMEは紹介と使い始め方, マニュアルは`anthropic-html`のdocsテンプレートの1ページのHTMLにする. 元は`docs/manual-src/index.html`, 作るのは`./tools/build-manual.sh`(出力`docs/index.html`. CSSのコメントの他社名も消す). 構成, 各節の状態, 撮る画像, 決めることは`docs/03_READMEとマニュアルの構成.md`. 今は動作確認の前の下書き. 携帯で見る用: https://claude.ai/artifact/EABQUDc1J51YsstoXJE2u7 (`docs/index.html`を作り直したら同じファイルで出し直す) | 2026-11-23 |
 | K14 | マニュアルの開き方 | トレイのメニューに`Manual`を足す. exeに埋め込んだマニュアル(`docs/index.html`)を`%LOCALAPPDATA%\Hikidashi\manual.html`に書き出し(中身が同じなら書かない), 既定のブラウザーで開く. exeは写して動くので, wakudoriの「exeの隣のマニュアル」は使えないため. `tools/build-exe.sh`は元のファイルの方が新しければマニュアルも作り直す. 確認のページにT7を足した | 2026-11-23 |
+| K15 | 計算の直し(ユーザーの指示) | 進数は打った進数以外の2つだけ出す(`0x1F`→10進数と2進数). 印なしでも読む: `1110`(0と1だけ, 2桁以上)は2進数と10進数の両方で読んで4行, `FF`, `1f`(16進数の文字で英字を含む)は16進数として. 英字だけは大文字のときだけ(`ff`, `add`はアプリ名の打ちかけと区別できないため. 仮決め, ユーザーに確認中). `10dBm`はWと50Ωでの電圧の振幅(ピーク. 2行目にVrmsとVpp), dBWは出さない(`1W`も同じ). `vswr 10 il 2dB`で, 挿入損失を通して入力から見たVSWR(リターンロスが2×IL良くなる). `10nH@2G`のように`Hz`を省ける. `3dB`が16進数にならないよう, RFを進数より先に見る. 詳しくはSPEC.mdの6.8 | 2026-11-24 |
 | I6 | 性能目標 | ホットキー→表示50ms以内, 1文字打つ→結果が変わるまで30ms以内, メモリ150MB以下. PoCで索引の件数を測って見直す | 2026-11-21 |
 
 ## 4. 回答待ちの項目(要件の確認項目)
@@ -182,11 +183,13 @@
 - 窓の一覧(H4)は窓を出すたびに取り直す. killの一覧は`k `のときだけ取る. Windowsの中心のプロセス(`svchost.exe`など)はkillの一覧に出さない.
 
 ### 次
-1. ユーザーが自宅のPCと会社PCで確認する(確認事項のページ: J9. https://claude.ai/artifact/SJnVAT4q5KRQydtNPUhN2A ). 結果と`hikidashi.log`をもらって直す.
+0. **新しいセッションの最初に**: このHANDOFFの5章(この節と「自宅のPCでの確認の結果」)を読む. 自宅のPCにはgitがないので, ユーザーはGitHubのページから`bin/Hikidashi.exe`を落として起動する(プロパティで「許可する」にチェック). 直したらpushして, 落とし直してもらう. 携帯から見るページ: マニュアル https://claude.ai/artifact/EABQUDc1J51YsstoXJE2u7 (元`docs/manual-src/index.html`), 確認 https://claude.ai/artifact/SJnVAT4q5KRQydtNPUhN2A (元`docs/check-src/index.html`). どちらも`./tools/build-manual.sh`で作り, `url`を渡して出し直す.
+1. 自宅のPCでの再確認待ち: A3(`winword`. ストア版Officeへの対応. ダメならログの`apps list:`の`Word`の行をもらう), 計算(K15. 確認のページのM1, M2, M4, M5). 会社PCでの確認はまだ(確認事項のページ: J9). 結果と`hikidashi.log`をもらって直す.
 2. PoCのレポート(`docs/02_PoCの手順.md`)を見て, Boxの扱いとBoxのURL(H1)を決める. 会社PCでのトークンでのclone(I3)も.
 3. 要件定義書(`SPEC.md`)は2026-11-23に作った. 決定や仕様が変わったら, README(`README.md`)とマニュアル(`docs/manual-src/index.html`)も一緒に直す(K13).
 4. 確認のあとに, マニュアルとREADMEの画像を入れ, 下書きの注意書きを消す(`docs/03_READMEとマニュアルの構成.md`の4, 5章). 画像(GIFなど)は仕様が固まってから(ユーザー: 「色々決まってからでいい」). Piでスクリプトで描く「イメージ」(wakudoriと同じ)か, Windowsで撮るかはそのときに決める.
 5. 配る前提で作る(I4. `docs/04_配る準備.md`の3章).
+6. ユーザーに提案して返事待ち: 新しいファイルを一覧に足すのを, 全部の作り直しではなく差分にする(待ち時間がなくなる. 会社PCで今の作りが遅いと分かってからがおすすめ). 起動時の作り直しが長ければ, 一覧をファイルに保存して次の起動で読む(Everythingと同じ). どちらも会社PCで測ってから.
 
 ## 6. 会話の記録
 - 2026-11-21 `c60152c3`: 自作の理由を整理し, 検討メモ(`docs/01_自作検討メモ.md`)を作った. wakudoriの記録を読み, 会社PCで自作exeを動かせることを確認した. 技術の推奨をRust + Win32からwakudoriと同じC#に変えた. 要件の確認項目(4章のA〜I)を出した. Aはすべて案どおりに決定した(A1〜A6). Bも決定した(B5だけ案から変更: Enter=ChatGPT, Ctrl+Enter=Google). Cも決定した(追加フォルダー, `Ctrl+Shift+Enter`, 起動中なら窓を前に). Dも決定した(「ネットワークドライブ」はWSLのマウントのことで, 社内サーバーは対象外. Boxは数十万件以上. WSLのフォルダーはWezTermで開く. D7は具体例で聞き直した). Eも決定した(プロフィール1つ, 名前だけ検索, 履歴は次の版, 新しい窓で開く). Fも決定した(会社契約のchatgpt.com, `?q=`で自動送信, `Shift+Enter`で常にChatGPT). Gも決定した(窓のタイトルで並べる, 確認なしで終了, 管理者権限はUAC, WSLは次の版). Hも決定した(パスの貼り付けが一番よく使う機能. BoxのWebのURLにも対応したい. 窓の切り替えは最初から. RFの計算と進数の変換を追加). Iも決定した(wakudoriと同じC#と開発の流れ, リポジトリは非公開でトークンでclone, 配るかも, 性能目標は案どおり). 名前はHikidashiに決め(I5), `~/project/work/hikidashi`の非公開リポジトリに移した(I7). PoCの計測用exeとWSL側のスクリプトを作った.
@@ -197,3 +200,4 @@
 - 2026-11-23 (同じセッション, 続き): wakudoriに合わせてREADMEを紹介向けに書き直し, マニュアルの下書き(`docs/index.html`)と構成のメモ(`docs/03_READMEとマニュアルの構成.md`)を作った(K13).
 - 2026-11-23 (同じセッション, 続き): トレイに`Manual`を足した(K14). 配る前提で考えることにし, `docs/04_配る準備.md`を作った(I4).
 - 2026-11-24 (同じセッション, 続き): 自宅のPCで確認(49件OK). A3, F8, T6を直した(5章の「自宅のPCでの確認の結果」).
+- 2026-11-24 (同じセッション, 続き): 計算を直した(K15). ファイルの一覧の仕組み(dupinはSpotlightに聞く, Hikidashiは自前の一覧. メモリは50万件で約30MB, 作り直すのは起動時と変更時)を説明した. 確認のページの元をリポジトリ(`docs/check-src/`)に移し, 新しいセッションに引き継げるようにした.
