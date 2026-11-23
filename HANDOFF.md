@@ -98,6 +98,7 @@
 | K9 | 行の名前と右端 | 名前に動詞(`Open:`など)を付けない. 貼ったパスも普通のファイルと同じ見た目(名前, 下にフォルダー, 右端に`file`)で1位に出す. 右端は種類(`app`, `file`, `folder`, `bookmark`, `window`, `setting`など. 開く, 前に出す). `Enter`で開く以外のことが起きる行だけ右端を動作にする(`kill`, `copy`, `ChatGPT`, `Google`, `run`). `kill`だけはクレイ色(確認なしで終了するので押す前に気づけるように) | 2026-11-23 |
 | K10 | exeの受け渡し | Raspberry Piでビルドしたexeをリポジトリにcommitし, Windowsでは`git pull`して起動するだけ(返事がないまま案で進めた. 変えたければ言ってもらう) | 2026-11-23 |
 | J9 | 動作確認のページ | 自宅のPCと会社PCで, 「何を押すと何が起きるか」を上から順に試し, OK/NG/メモを付けて結果をコピーして送ってもらう: https://claude.ai/artifact/SJnVAT4q5KRQydtNPUhN2A (元のファイルはscratchpadの`ah/templates/check.html`. 消えていたら`Artifact`の`read`で取り直す). 機能を変えたらこのページも直す | 2026-11-23 |
+| K11 | アイコン | 案A「検索の入力欄」: クレイ色の角丸の四角に, 横長の細い入力欄と, 左に虫眼鏡, 右に打った文字の線. wakudoriと同じ描き方. 引き出しの形はランチャーだとわかりにくいので外した. 案の比較: https://claude.ai/artifact/5PdAQQ2ykj4v1jb3muj1GU . 作り方は`uv run tools/make-icon.py`(`CHOSEN`で案を選ぶ) | 2026-11-23 |
 | I6 | 性能目標 | ホットキー→表示50ms以内, 1文字打つ→結果が変わるまで30ms以内, メモリ150MB以下. PoCで索引の件数を測って見直す | 2026-11-21 |
 
 ## 4. 回答待ちの項目(要件の確認項目)

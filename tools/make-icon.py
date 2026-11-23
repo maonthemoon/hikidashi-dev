@@ -1,67 +1,89 @@
 # /// script
 # requires-python = ">=3.9"
+# dependencies = ["pillow"]
 # ///
-"""Hikidashiのアイコン(assets/hikidashi.ico)を作る. 標準ライブラリだけで描く.
-クレイ色の角丸の四角に, アイボリーの引き出しを2段描く. `uv run tools/make-icon.py`"""
-import struct, zlib, sys, os
+"""Hikidashiのアイコン(assets/hikidashi.ico)を作る. wakudoriと同じ描き方(クレイ色の角丸の四角に, アイボリーの細い線と太いつまみ).
+座標は64×64の格子で決め, 大きさごとに8倍で描いてから縮める.
 
-CLAY = (0xD9, 0x77, 0x57)
-IVORY = (0xFA, 0xF9, 0xF5)
-DARK = (0x14, 0x14, 0x13)
+使い方:
+  uv run tools/make-icon.py            決めた案でassets/hikidashi.icoを作る
+  uv run tools/make-icon.py --preview DIR   全部の案をPNGで書き出す(比べる用)
+"""
+import sys
+from pathlib import Path
 
-def inside_round(x, y, x0, y0, x1, y1, r):
-    if x < x0 or x > x1 or y < y0 or y > y1:
-        return False
-    cx = min(max(x, x0 + r), x1 - r)
-    cy = min(max(y, y0 + r), y1 - r)
-    return (x - cx) ** 2 + (y - cy) ** 2 <= r * r
+from PIL import Image, ImageDraw
 
-def color_at(u, v):
-    # u, vは0〜1. 外側は透明
-    if not inside_round(u, v, 0.04, 0.04, 0.96, 0.96, 0.2):
-        return None
-    for top in (0.22, 0.54):
-        if inside_round(u, v, 0.2, top, 0.8, top + 0.25, 0.05):
-            # 取っ手
-            if inside_round(u, v, 0.4, top + 0.095, 0.6, top + 0.155, 0.03):
-                return DARK
-            return IVORY
-    return CLAY
+CLAY = (0xD9, 0x77, 0x57, 255)
+IVORY = (0xFA, 0xF9, 0xF5, 255)
+SIZES = [16, 20, 24, 32, 40, 48, 64, 128, 256]
+SS = 8
+CHOSEN = "A"
 
-def render(n, ss=4):
-    rows = []
-    for y in range(n):
-        row = bytearray([0])
-        for x in range(n):
-            acc = [0, 0, 0, 0]
-            for sy in range(ss):
-                for sx in range(ss):
-                    c = color_at((x + (sx + 0.5) / ss) / n, (y + (sy + 0.5) / ss) / n)
-                    if c:
-                        acc[0] += c[0]; acc[1] += c[1]; acc[2] += c[2]; acc[3] += 1
-            a = acc[3]
-            if a:
-                row += bytes([acc[0] // a, acc[1] // a, acc[2] // a, 255 * a // (ss * ss)])
-            else:
-                row += bytes([0, 0, 0, 0])
-        rows.append(bytes(row))
-    raw = b"".join(rows)
-    def chunk(t, d):
-        return struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d) & 0xFFFFFFFF)
-    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", n, n, 8, 6, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(raw, 9)) + chunk(b"IEND", b"")
 
-def main():
-    sizes = [16, 20, 24, 32, 40, 48, 64, 256]
-    pngs = [render(n, 8 if n <= 48 else 3) for n in sizes]
-    out = struct.pack("<HHH", 0, 1, len(sizes))
-    offset = 6 + 16 * len(sizes)
-    for n, p in zip(sizes, pngs):
-        out += struct.pack("<BBBBHHII", n % 256, n % 256, 0, 0, 1, 32, len(p), offset)
-        offset += len(p)
-    out += b"".join(pngs)
-    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "assets", "hikidashi.ico")
-    with open(path, "wb") as f:
-        f.write(out)
-    print(path, len(out))
+def pill(d, x1, y1, x2, y2, fill):
+    """両端の丸い太い線(横向き)"""
+    r = (y2 - y1) / 2
+    d.rectangle([x1 + r, y1, x2 - r, y2], fill=fill)
+    d.ellipse([x1, y1, x1 + 2 * r, y2], fill=fill)
+    d.ellipse([x2 - 2 * r, y1, x2, y2], fill=fill)
 
-main()
+
+def stroke(d, pts, w):
+    """角と両端の丸い線"""
+    d.line(pts, fill=IVORY, width=round(w), joint="curve")
+    for x, y in (pts[0], pts[-1]):
+        d.ellipse([x - w / 2, y - w / 2, x + w / 2, y + w / 2], fill=IVORY)
+
+
+def draw(size: int, variant: str) -> Image.Image:
+    n = size * SS
+    k = n / 64.0
+    img = Image.new("RGBA", (n, n), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    d.rounded_rectangle([2 * k, 2 * k, 62 * k, 62 * k], radius=14 * k, fill=CLAY)
+    line = round(max(3 * k, SS * 1.0))
+    knob = max(6 * k, SS * 2.0)
+    if variant == "A":
+        # 検索の入力欄: 横長の細い角丸の枠と, 左に虫眼鏡, 右に打った文字の線. ランチャーの入力欄の形
+        d.rounded_rectangle([8 * k, 21 * k, 56 * k, 43 * k], radius=11 * k, outline=IVORY, width=line)
+        cx, cy, r = 19 * k, 30.5 * k, 4 * k
+        d.ellipse([cx - r, cy - r, cx + r, cy + r], outline=IVORY, width=line)
+        stroke(d, [(cx + r * 0.75, cy + r * 0.75), (cx + r * 1.6, cy + r * 1.6)], line)
+        pill(d, 31 * k, 32 * k - line / 2, 47 * k, 32 * k + line / 2, IVORY)
+    elif variant == "B":
+        # 虫眼鏡: 細い輪と, 太い柄(wakudoriの細い枠と太いつまみと同じ組み合わせ)
+        cx, cy, r = 28 * k, 28 * k, 13 * k
+        d.ellipse([cx - r, cy - r, cx + r, cy + r], outline=IVORY, width=line)
+        w = max(6 * k, SS * 2.0)
+        d.line([cx + r * 0.72, cy + r * 0.72, 48 * k, 48 * k], fill=IVORY, width=round(w))
+        d.ellipse([48 * k - w / 2, 48 * k - w / 2, 48 * k + w / 2, 48 * k + w / 2], fill=IVORY)
+    elif variant == "C":
+        # 小さなランチャーの窓: 上に入力欄(細い枠), 下に結果の行. 選んだ行だけ太い
+        d.rounded_rectangle([12 * k, 12 * k, 52 * k, 26 * k], radius=3 * k, outline=IVORY, width=line)
+        pill(d, 12 * k, 36 * k - knob / 2, 52 * k, 36 * k + knob / 2, IVORY)
+        pill(d, 12 * k, 47 * k - line / 2, 40 * k, 47 * k + line / 2, IVORY)
+    elif variant == "D":
+        # 打つと出る: 細い「›」と, 太いカーソル
+        stroke(d, [(19 * k, 21 * k), (30 * k, 32 * k), (19 * k, 43 * k)], line)
+        pill(d, 34 * k, 43 * k - knob / 2, 47 * k, 43 * k + knob / 2, IVORY)
+    return img.resize((size, size), Image.LANCZOS)
+
+
+def main() -> None:
+    if len(sys.argv) >= 3 and sys.argv[1] == "--preview":
+        out = Path(sys.argv[2])
+        out.mkdir(parents=True, exist_ok=True)
+        for v in "ABCD":
+            for s in (256, 48, 32, 24, 16):
+                draw(s, v).save(out / f"{v}_{s}.png")
+        print(out)
+        return
+    out = Path(__file__).resolve().parent.parent / "assets" / "hikidashi.ico"
+    images = [draw(s, CHOSEN) for s in SIZES]
+    images[-1].save(out, format="ICO", sizes=[(s, s) for s in SIZES], append_images=images[:-1])
+    print(f"{out} (案{CHOSEN})")
+
+
+if __name__ == "__main__":
+    main()
