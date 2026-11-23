@@ -123,17 +123,17 @@ fn bin_row(v: u128, note: &str) -> CalcRow {
     CalcRow { value: grouped.join(" "), copy: format!("0b{bin}"), note: note.into(), base: Some("bin") }
 }
 
-/// 進数の変換. 打った進数以外の2つを出す(2026-11-24).
-/// - `0x1F`, `1Fh`, `0b101`: 印があるので, 検索結果より上に出す.
-/// - `2024`: 10進数として, 16進数と2進数を下に出す.
-/// - `1110`(0と1だけ): 2進数としての10進数・16進数と, 10進数としての16進数・2進数を下に出す.
-/// - `FF`, `1f`(16進数の文字だけで, 英字を含む): 16進数として, 10進数と2進数を下に出す.
-///   英字だけのときは大文字のときだけ(`ff`, `add`はアプリ名の打ちかけと区別できないため).
+/// 進数の変換. 打った進数以外の2つを出す(2026-11-24. K15).
+/// 書き方は3つだけ: 16進数は`0x7E8`, 2進数は`0b11111101000`, 10進数は`2024`(数字だけ).
+/// - `0x`, `0b`の付いたもの: 変換を検索結果より上に出す.
+/// - 数字だけ: 10進数として, 16進数と2進数を検索結果の下に出す.
 fn radix(s: &str) -> Option<Calc> {
     let raw = s.trim();
-    let t: String = raw.chars().filter(|c| *c != '_' && *c != ' ').collect();
+    if raw.contains(char::is_whitespace) {
+        return None;
+    }
+    let t: String = raw.chars().filter(|c| *c != '_').collect();
     let lower = t.to_ascii_lowercase();
-    let is_hex = |h: &str| !h.is_empty() && h.chars().all(|c| c.is_ascii_hexdigit());
     if let Some(h) = lower.strip_prefix("0x") {
         let v = u128::from_str_radix(h, 16).ok()?;
         return Some(Calc { rows: vec![dec_row(v, "dec"), bin_row(v, "bin")], top: true });
@@ -142,35 +142,9 @@ fn radix(s: &str) -> Option<Calc> {
         let v = u128::from_str_radix(b, 2).ok()?;
         return Some(Calc { rows: vec![hex_row(v, "hex"), dec_row(v, "dec")], top: true });
     }
-    if let Some(h) = lower.strip_suffix('h').filter(|h| is_hex(h)) {
-        // 1Fh の形(データシートでよく見る)
-        let v = u128::from_str_radix(h, 16).ok()?;
-        return Some(Calc { rows: vec![dec_row(v, "dec"), bin_row(v, "bin")], top: true });
-    }
-    // ここから下は印のない数. 空白を挟んだもの(`report 2024`など)は検索の文字なので除く
-    if raw.contains(char::is_whitespace) || t.is_empty() {
-        return None;
-    }
-    if t.chars().all(|c| c.is_ascii_digit()) {
+    if !t.is_empty() && t.chars().all(|c| c.is_ascii_digit()) {
         let d = t.parse::<u128>().ok()?;
-        let mut rows = Vec::new();
-        if t.len() >= 2 && t.chars().all(|c| c == '0' || c == '1') {
-            let b = u128::from_str_radix(&t, 2).ok()?;
-            rows.push(dec_row(b, &format!("dec · {t} as binary")));
-            rows.push(hex_row(b, &format!("hex · {t} as binary")));
-            rows.push(hex_row(d, &format!("hex · {t} as decimal")));
-            rows.push(bin_row(d, &format!("bin · {t} as decimal")));
-        } else {
-            rows.push(hex_row(d, "hex"));
-            rows.push(bin_row(d, "bin"));
-        }
-        return Some(Calc { rows, top: false });
-    }
-    let has_digit = t.chars().any(|c| c.is_ascii_digit());
-    let upper = t.chars().all(|c| !c.is_ascii_lowercase());
-    if t.len() >= 2 && is_hex(&t) && (has_digit || upper) {
-        let v = u128::from_str_radix(&t, 16).ok()?;
-        return Some(Calc { rows: vec![dec_row(v, &format!("dec · {t} as hex")), bin_row(v, &format!("bin · {t} as hex"))], top: false });
+        return Some(Calc { rows: vec![hex_row(d, "hex"), bin_row(d, "bin")], top: false });
     }
     None
 }
@@ -235,11 +209,13 @@ fn through_loss(lower: &str) -> Option<Calc> {
         }
     }
     let g_out = g_out?;
+    let vswr_out = (1.0 + g_out) / (1.0 - g_out);
+    let rl_out = -20.0 * g_out.max(1e-12).log10();
     let g_in = g_out * 10f64.powf(-2.0 * il / 20.0);
     let rl_in = -20.0 * g_in.max(1e-12).log10();
     let vswr_in = (1.0 + g_in) / (1.0 - g_in);
     let rows = vec![
-        row(sig4(vswr_in), &format!("VSWR at input · through {} dB loss (return loss +{} dB)", sig4(il), sig4(2.0 * il))),
+        row(sig4(vswr_in), &format!("VSWR at input · output VSWR {} (RL {} dB) through {} dB loss", sig4(vswr_out), fixed2(rl_out), sig4(il))),
         row(format!("{} dB", fixed2(rl_in)), "Return loss at input"),
         row(format!("{:.3}", g_in), "|Γ| at input"),
     ];
@@ -294,7 +270,6 @@ fn rf(s: &str) -> Option<Calc> {
         if let Some(w) = quantity(t, "W") {
             if w > 0.0 {
                 rows.push(row(format!("{} dBm", fixed2(10.0 * (w * 1000.0).log10())), "dBm"));
-                rows.push(voltage_row(w));
                 return Some(Calc { rows, top: true });
             }
         }
@@ -359,35 +334,22 @@ mod tests {
 
     #[test]
     fn radix_conversion() {
-        // 打った進数以外の2つだけ
+        // 打った進数以外の2つだけ. 16進数は0x, 2進数は0b, 10進数は数字だけ
         let c = evaluate("0x1F").unwrap();
         assert!(c.top);
         assert_eq!(vals("0x1F"), vec!["31", "0001 1111"]);
         assert_eq!(c.rows[1].copy, "0b00011111");
-        assert_eq!(vals("1Fh"), vec!["31", "0001 1111"]);
-        assert_eq!(vals("0b101"), vec!["0x5", "5"]);
-        let c = evaluate("2024").unwrap();
+        assert_eq!(vals("0b111011"), vec!["0x3B", "59"]);
+        let c = evaluate("1187").unwrap();
         assert!(!c.top);
-        assert_eq!(vals("2024"), vec!["0x7E8", "0111 1110 1000"]);
+        assert_eq!(vals("1187"), vec!["0x4A3", "0100 1010 0011"]);
+        assert_eq!(vals("1110"), vec!["0x456", "0100 0101 0110"]);
         assert_eq!(vals("2_024"), vec!["0x7E8", "0111 1110 1000"]);
-    }
-
-    #[test]
-    fn bare_binary_and_hex() {
-        // 0と1だけ: 2進数として読んだ値と, 10進数として読んだ値
-        let c = evaluate("1110").unwrap();
-        assert!(!c.top);
-        assert_eq!(vals("1110"), vec!["14", "0xE", "0x456", "0100 0101 0110"]);
-        assert!(c.rows[0].note.contains("as binary"));
-        // 16進数の文字: 英字を含めば16進数として
-        assert_eq!(vals("FF"), vec!["255", "1111 1111"]);
-        assert_eq!(vals("1f"), vec!["31", "0001 1111"]);
-        assert_eq!(vals("12ab"), vec!["4779", "0001 0010 1010 1011"]);
-        // 英字だけの小文字はアプリ名の打ちかけなので計算しない
-        assert!(evaluate("ff").is_none());
-        assert!(evaluate("add").is_none());
-        assert!(evaluate("dB").is_none());
-        assert!(evaluate("F").is_none());
+        // 印のない16進数は読まない(アプリ名の打ちかけと区別できないため)
+        assert!(evaluate("FF").is_none());
+        assert!(evaluate("1Fh").is_none());
+        assert!(evaluate("12ab").is_none());
+        assert!(evaluate("each").is_none());
     }
 
     #[test]
@@ -410,8 +372,8 @@ mod tests {
         assert!(c.rows[1].note.contains("Vrms 707.1 mV"), "{}", c.rows[1].note);
         assert!(c.rows[1].note.contains("Vpp 2 V"), "{}", c.rows[1].note);
         assert_eq!(vals("-30 dBm"), vec!["1 µW", "10 mV"]);
-        assert_eq!(vals("1W"), vec!["30.00 dBm", "10 V"]);
-        assert_eq!(vals("100mW"), vec!["20.00 dBm", "3.162 V"]);
+        assert_eq!(vals("1W"), vec!["30.00 dBm"]);
+        assert_eq!(vals("100mW"), vec!["20.00 dBm"]);
         assert_eq!(vals("3dB"), vec!["x1.995", "x1.413"]);
         assert_eq!(vals("x2"), vec!["3.01 dB", "6.02 dB"]);
     }
@@ -437,6 +399,8 @@ mod tests {
         assert_eq!(vals("VSWR 10 IL 2 dB"), v);
         // リターンロスからでも
         assert_eq!(vals("rl 10 il 1")[1], "12.00 dB");
+        let c = evaluate("vswr 10 il 2dB").unwrap();
+        assert!(c.rows[0].note.contains("output VSWR 10 (RL 1.74 dB)"), "{}", c.rows[0].note);
         assert!(evaluate("vswr 0.5 il 2").is_none());
     }
 

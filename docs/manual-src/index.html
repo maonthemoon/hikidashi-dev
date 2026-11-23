@@ -325,27 +325,24 @@ git clone https://github.com/maonthemoon/hikidashi.git</code></pre>
         <h2 id="calc">計算</h2>
         <p>数や式を打つと, 計算の結果が出ます. <kbd>Enter</kbd>で結果をコピーします.</p>
         <h3 id="calc-base">進数</h3>
-        <p>数を打つと, 打った進数<strong>以外</strong>の2つが出ます. 2進数は4桁ごとに区切って見せ, コピーは<code>0b</code>付きで区切りなしです. 16進数のコピーは<code>0x</code>付きです.</p>
+        <p>16進数は<code>0x</code>, 2進数は<code>0b</code>を付けて打ち, 10進数は数字だけで打ちます. 打った進数<strong>以外</strong>の2つが出ます. 2進数は4桁ごとに区切って見せ, コピーは<code>0b</code>付きで区切りなしです. 16進数のコピーは<code>0x</code>付きです.</p>
         <div class="table-wrap">
           <table>
             <thead><tr><th>打つもの</th><th>出るもの</th><th>出る場所</th></tr></thead>
             <tbody>
-              <tr><td><code>0x1F</code>, <code>1Fh</code></td><td>10進数, 2進数</td><td>一覧の上</td></tr>
-              <tr><td><code>0b101</code></td><td>16進数, 10進数</td><td>一覧の上</td></tr>
-              <tr><td><code>2024</code>(数字だけ)</td><td>16進数, 2進数</td><td>検索の結果の下</td></tr>
-              <tr><td><code>1110</code>(0と1だけ)</td><td>2進数として読んだ10進数と16進数, 10進数として読んだ16進数と2進数の4行</td><td>検索の結果の下</td></tr>
-              <tr><td><code>FF</code>, <code>1f</code>(16進数の文字だけで英字を含む)</td><td>10進数, 2進数</td><td>検索の結果の下</td></tr>
+              <tr><td><code>0x1F</code></td><td>10進数, 2進数</td><td>一覧の上</td></tr>
+              <tr><td><code>0b111011</code></td><td>16進数, 10進数</td><td>一覧の上</td></tr>
+              <tr><td><code>1187</code>(数字だけ)</td><td>16進数, 2進数</td><td>検索の結果の下</td></tr>
             </tbody>
           </table>
         </div>
-        <p>英字だけの16進数は, 大文字で打ったときだけ計算します. <code>ff</code>や<code>add</code>のような小文字は, アプリの名前を打ちかけたのと区別できないためです.</p>
         <h3 id="calc-rf">RF</h3>
         <div class="table-wrap">
           <table>
             <thead><tr><th>打つもの</th><th>出るもの</th></tr></thead>
             <tbody>
               <tr><td><code>10dBm</code></td><td>W, 50Ωにかけたときの電圧の振幅(ピーク. 2行目に実効値とピークtoピーク)</td></tr>
-              <tr><td><code>1W</code>, <code>100mW</code></td><td>dBm, 50Ωにかけたときの電圧の振幅</td></tr>
+              <tr><td><code>1W</code>, <code>100mW</code></td><td>dBm</td></tr>
               <tr><td><code>3dB</code></td><td>電力比, 電圧比</td></tr>
               <tr><td><code>x2</code></td><td>dB</td></tr>
               <tr><td><code>vswr 1.5</code>, <code>rl 20</code>, <code>gamma 0.2</code></td><td>VSWR, リターンロス, |Γ|, 反射電力, ミスマッチロス</td></tr>
@@ -355,7 +352,7 @@ git clone https://github.com/maonthemoon/hikidashi.git</code></pre>
             </tbody>
           </table>
         </div>
-        <p><code>vswr 10 il 2dB</code>は, 出力側でVSWRが10のとき, 損失2dBの部品(ケーブルやフィルターなど)の手前から見た値です. 反射は行きと帰りで損失を2回通るので, リターンロスが4dB良くなります. <code>rl</code>や<code>gamma</code>でも使えて, <code>dB</code>は省けます.</p>
+        <p><code>vswr 10 il 2dB</code>は, 部品の出力端から負荷を見たVSWRが10(リターンロス1.74dB)のとき, 損失2dBの部品(ケーブルやフィルターなど)の入力から見た値です. 部品そのものの反射はないとみなします. 反射は行きと帰りで損失を2回通るので, リターンロスが4dB良くなります. <code>rl</code>や<code>gamma</code>でも使えて, <code>dB</code>は省けます.</p>
         <p>結果は有効数字4桁です.</p>
 
         <h2 id="command">別名と自作コマンド</h2>
