@@ -1,0 +1,8 @@
+[package]
+name = "hikidashi"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+hikidashi-core = { path = "../core" }

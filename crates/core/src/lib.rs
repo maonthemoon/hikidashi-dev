@@ -1,0 +1,14 @@
+//! Hikidashiの, 画面とOSに頼らない部分. Raspberry Piの`cargo test`で確かめる.
+
+pub mod fuzzy;
+pub mod calc;
+pub mod pathlike;
+pub mod migemo;
+pub mod romaji;
+pub mod catalog;
+pub mod files;
+pub mod search;
+pub mod builtin;
+pub mod config;
+pub mod learn;
+pub mod router;

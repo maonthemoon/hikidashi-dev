@@ -1,0 +1,633 @@
+//! 入力から一覧の行を作る. 接頭辞(B1, K3), パスの貼り付け(H1), 自作コマンド(H2), 計算(H5, K6),
+//! 各一覧の検索と学習(B4), ヒットなしのChatGPT(B5)をまとめ, 最大8行(A4)にする.
+
+use crate::calc;
+use crate::catalog::{Catalog, Hit, Item, Kind};
+use crate::config::Config;
+use crate::files::{FileHit, FileTable};
+use crate::learn::Learn;
+use crate::pathlike::{self, Pasted};
+use crate::search::Prepared;
+use std::collections::BTreeMap;
+
+pub const MAX_ROWS: usize = 8;
+
+/// 種類の絞り込み
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Mode {
+    All,
+    App,
+    File,
+    Bookmark,
+    Kill,
+    Window,
+}
+
+impl Mode {
+    /// 入力欄の左に出す印(英語. K1)
+    pub fn label(self) -> &'static str {
+        match self {
+            Mode::All => "",
+            Mode::App => "app",
+            Mode::File => "file",
+            Mode::Bookmark => "bookmark",
+            Mode::Kill => "kill",
+            Mode::Window => "window",
+        }
+    }
+}
+
+/// 先頭の接頭辞(`f `など)を読み取る. 返り値は(種類, 残りの文字).
+pub fn parse<'a>(input: &'a str, prefixes: &[(String, Mode)]) -> (Mode, &'a str) {
+    for (p, mode) in prefixes {
+        if input.len() > p.len() && input[..p.len()].eq_ignore_ascii_case(p) && input[p.len()..].starts_with(' ') {
+            return (*mode, input[p.len() + 1..].trim_start());
+        }
+    }
+    (Mode::All, input)
+}
+
+/// 行の元になった一覧
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Source {
+    Apps,
+    Bookmarks,
+    Windows,
+    Processes,
+    Settings,
+    System,
+    Commands,
+}
+
+/// `Enter`で行うこと
+#[derive(Debug, Clone, PartialEq)]
+pub enum Action {
+    /// 一覧の項目(アプリ, ブックマーク, 窓, プロセス, 設定, 操作, 自作コマンド)
+    Item { source: Source, index: usize },
+    /// 索引のファイルかフォルダー
+    File { table: usize, id: u32 },
+    /// 貼り付けたパス(環境変数は展開済み)
+    Path(String),
+    /// BoxのWebのURL
+    BoxUrl { url: String, id: String, folder: bool },
+    /// 計算の結果をコピー
+    Copy(String),
+    ChatGpt(String),
+    Google(String),
+    /// 自作コマンドのURL
+    OpenUrl(String),
+    /// 自作コマンドの実行
+    Run(String),
+}
+
+/// アイコンの手がかり(K2). 画面の側でWindowsのアイコンを引く.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Icon {
+    /// このパスのアイコン(アプリ, ファイル, フォルダー)
+    Path(String),
+    /// 種類ごとの決まったアイコン
+    Kind(Kind),
+    Calc,
+    ChatGpt,
+    Google,
+    Web,
+}
+
+/// 一覧の1行
+#[derive(Debug, Clone, PartialEq)]
+pub struct Row {
+    pub name: String,
+    pub sub: String,
+    /// 右端の文字(K9)
+    pub tag: &'static str,
+    /// 太字にする文字の位置(J7)
+    pub positions: Vec<u32>,
+    pub action: Action,
+    /// 選んだときに学習する鍵(B4)
+    pub learn_key: Option<String>,
+    /// 右端をクレイ色にする(kill. K9)
+    pub warn: bool,
+    pub icon: Icon,
+    pub score: i32,
+}
+
+/// パスがあるかどうか
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PathKind {
+    File,
+    Dir,
+    Missing,
+}
+
+/// OSに頼る部分. 画面の側が実装する(テストでは偽物を使う).
+pub trait Env {
+    /// `%USERPROFILE%`などを展開する
+    fn expand(&self, path: &str) -> String;
+    fn path_kind(&self, path: &str) -> PathKind;
+    /// WSLのパスをWindowsから開ける形にする. WSLが使えなければNone
+    fn wsl_unc(&self, path: &str) -> Option<String>;
+}
+
+/// 検索に使う一覧
+pub struct Sources<'a> {
+    pub apps: &'a Catalog,
+    pub bookmarks: &'a Catalog,
+    pub windows: &'a Catalog,
+    pub processes: &'a Catalog,
+    pub settings: &'a Catalog,
+    pub system: &'a Catalog,
+    pub commands: &'a Catalog,
+}
+
+impl<'a> Sources<'a> {
+    pub fn get(&self, s: Source) -> &'a Catalog {
+        match s {
+            Source::Apps => self.apps,
+            Source::Bookmarks => self.bookmarks,
+            Source::Windows => self.windows,
+            Source::Processes => self.processes,
+            Source::Settings => self.settings,
+            Source::System => self.system,
+            Source::Commands => self.commands,
+        }
+    }
+
+    pub fn item(&self, s: Source, index: usize) -> Option<&'a Item> {
+        self.get(s).items.get(index)
+    }
+}
+
+/// 一覧を作る材料
+pub struct Ctx<'a> {
+    pub config: &'a Config,
+    pub sources: Sources<'a>,
+    pub tables: &'a [&'a FileTable],
+    pub learn: &'a Learn,
+    pub now: u64,
+    pub env: &'a dyn Env,
+}
+
+/// 種類ごとの小さな加点. 同じくらい一致したら, アプリ > フォルダー > ファイル > 設定の順にする.
+fn kind_weight(k: Kind) -> i32 {
+    match k {
+        Kind::App => 12,
+        Kind::Command => 6,
+        Kind::Folder => 2,
+        Kind::Bookmark | Kind::File | Kind::Window | Kind::Process => 0,
+        Kind::Setting | Kind::System => -6,
+    }
+}
+
+fn item_icon(it: &Item) -> Icon {
+    match it.kind {
+        Kind::App | Kind::File | Kind::Folder => Icon::Path(it.target.clone()),
+        Kind::Window | Kind::Process if !it.args.is_empty() => Icon::Path(it.args.clone()),
+        k => Icon::Kind(k),
+    }
+}
+
+fn item_row(src: Source, index: usize, it: &Item, hit: &Hit, ctx: &Ctx, query: &str) -> Row {
+    let key = it.learn_key();
+    let score = hit.score + kind_weight(it.kind) + ctx.learn.boost(query, &key, ctx.now);
+    let sub = match &hit.via {
+        // 別名で一致したときは2行目にその語を出す(なぜ出たかがわかるように)
+        Some(v) if !v.eq_ignore_ascii_case(&it.name) => {
+            if it.sub.is_empty() { v.clone() } else { format!("{} · {}", v, it.sub) }
+        }
+        _ => it.sub.clone(),
+    };
+    Row {
+        name: it.name.clone(),
+        sub,
+        tag: it.kind.tag(),
+        positions: hit.positions.clone(),
+        action: Action::Item { source: src, index },
+        learn_key: Some(key),
+        warn: it.kind == Kind::Process,
+        icon: item_icon(it),
+        score,
+    }
+}
+
+/// 貼り付けたパスの行(H1, K9: 普通のファイルと同じ見た目)
+fn path_row(p: Pasted, ctx: &Ctx) -> Row {
+    match p {
+        Pasted::WinPath(raw) => {
+            let full = ctx.env.expand(&raw);
+            let kind = ctx.env.path_kind(&full);
+            path_like_row(full, kind)
+        }
+        Pasted::WslPath(raw) => match ctx.env.wsl_unc(&raw) {
+            Some(unc) => {
+                let kind = ctx.env.path_kind(&unc);
+                path_like_row(unc, kind)
+            }
+            None => Row {
+                name: raw.clone(),
+                sub: "WSL is not available".into(),
+                tag: "file",
+                positions: vec![],
+                action: Action::Path(raw),
+                learn_key: None,
+                warn: false,
+                icon: Icon::Kind(Kind::File),
+                score: 0,
+            },
+        },
+        Pasted::BoxUrl { url, id, folder } => Row {
+            name: format!("Box {} {}", if folder { "folder" } else { "file" }, id),
+            sub: url.clone(),
+            tag: if folder { "folder" } else { "file" },
+            positions: vec![],
+            action: Action::BoxUrl { url, id, folder },
+            learn_key: None,
+            warn: false,
+            icon: Icon::Kind(if folder { Kind::Folder } else { Kind::File }),
+            score: 0,
+        },
+    }
+}
+
+fn path_like_row(full: String, kind: PathKind) -> Row {
+    let (name, parent) = pathlike::split_name(&full);
+    let name = if name.is_empty() { full.clone() } else { name.to_string() };
+    let (tag, sub) = match kind {
+        PathKind::Dir => ("folder", parent.to_string()),
+        PathKind::File => ("file", parent.to_string()),
+        PathKind::Missing => ("file", format!("Not found · {}", parent)),
+    };
+    Row {
+        name,
+        sub,
+        tag,
+        positions: vec![],
+        action: Action::Path(full.clone()),
+        learn_key: None,
+        warn: false,
+        icon: if kind == PathKind::Dir { Icon::Kind(Kind::Folder) } else { Icon::Path(full) },
+        score: 0,
+    }
+}
+
+/// 自作コマンドの一覧(H2). 名前で探せるようにする.
+pub fn command_items(cfg: &Config) -> Vec<Item> {
+    cfg.command
+        .iter()
+        .map(|c| {
+            let title = c.title.clone().unwrap_or_else(|| c.name.clone());
+            let (target, sub) = match (&c.url, &c.run) {
+                (Some(u), _) => (u.clone(), u.clone()),
+                (None, Some(r)) => (r.clone(), r.clone()),
+                _ => (String::new(), String::new()),
+            };
+            let mut it = Item::new(Kind::Command, title, sub, target);
+            it.keys = vec![c.name.clone()];
+            it.args = if c.url.is_some() { "url".into() } else { "run".into() };
+            it
+        })
+        .collect()
+}
+
+/// アプリの別名(J6)を足す. `ppt = "PowerPoint"`ならPowerPointに`ppt`で一致させる.
+pub fn apply_aliases(apps: &mut [Item], alias: &BTreeMap<String, String>) {
+    for (a, target) in alias {
+        for it in apps.iter_mut().filter(|it| it.name.eq_ignore_ascii_case(target)) {
+            if !it.keys.iter().any(|k| k.eq_ignore_ascii_case(a)) {
+                it.keys.push(a.clone());
+            }
+        }
+    }
+}
+
+/// `jira ABC-123`のように, 自作コマンドの名前の後ろに文字があれば, そのコマンドの行を作る.
+fn command_with_arg(text: &str, cfg: &Config) -> Option<Row> {
+    let (head, rest) = text.trim().split_once(char::is_whitespace)?;
+    let rest = rest.trim();
+    if rest.is_empty() {
+        return None;
+    }
+    let c = cfg.command.iter().find(|c| c.name.eq_ignore_ascii_case(head))?;
+    let title = c.title.clone().unwrap_or_else(|| c.name.clone());
+    let (action, tag, icon) = if let Some(u) = &c.url {
+        (Action::OpenUrl(u.replace("{q}", &url_encode(rest))), "url", Icon::Web)
+    } else {
+        let r = c.run.clone().unwrap_or_default();
+        let cmd = if r.contains("{q}") { r.replace("{q}", rest) } else { format!("{r} {rest}") };
+        (Action::Run(cmd), "run", Icon::Kind(Kind::Command))
+    };
+    Some(Row { name: rest.to_string(), sub: title, tag, positions: vec![], action, learn_key: None, warn: false, icon, score: 0 })
+}
+
+/// URLに入れる文字の変換(英数字と一部の記号以外を%XXにする)
+pub fn url_encode(s: &str) -> String {
+    let mut out = String::new();
+    for b in s.bytes() {
+        match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => out.push(b as char),
+            b' ' => out.push_str("%20"),
+            _ => out.push_str(&format!("%{b:02X}")),
+        }
+    }
+    out
+}
+
+fn calc_rows(c: &calc::Calc) -> Vec<Row> {
+    c.rows
+        .iter()
+        .map(|r| Row {
+            name: r.value.clone(),
+            sub: r.note.clone(),
+            tag: "copy",
+            positions: vec![],
+            action: Action::Copy(r.copy.clone()),
+            learn_key: None,
+            warn: false,
+            icon: Icon::Calc,
+            score: 0,
+        })
+        .collect()
+}
+
+/// ヒットなしのときの行(B5): `Enter`でChatGPT
+pub fn chatgpt_row(text: &str) -> Row {
+    Row {
+        name: text.trim().to_string(),
+        sub: "No results · Ctrl+Enter for Google".into(),
+        tag: "ChatGPT",
+        positions: vec![],
+        action: Action::ChatGpt(text.trim().to_string()),
+        learn_key: None,
+        warn: false,
+        icon: Icon::ChatGpt,
+        score: 0,
+    }
+}
+
+/// 一覧の行を作る. `file_hits`はファイルの検索の結果(まだなら空. 遅い検索は見つかった分から足す. J1).
+pub fn build(input: &str, ctx: &Ctx, prep: &Prepared, file_hits: &[(usize, FileHit)]) -> (Mode, Vec<Row>) {
+    let prefixes = ctx.config.prefixes();
+    let (mode, text) = parse(input, &prefixes);
+    let text_trim = text.trim();
+    if text_trim.is_empty() {
+        return (mode, vec![]);
+    }
+    if mode == Mode::All {
+        if let Some(p) = pathlike::detect(input) {
+            return (mode, vec![path_row(p, ctx)]);
+        }
+    }
+    let mut rows: Vec<Row> = Vec::new();
+    let mut head: Vec<Row> = Vec::new();
+    if mode == Mode::All {
+        if let Some(r) = command_with_arg(text_trim, ctx.config) {
+            head.push(r);
+        }
+    }
+    let calc = if mode == Mode::All { calc::evaluate(text_trim) } else { None };
+
+    let sources: &[Source] = match mode {
+        Mode::All => &[Source::Apps, Source::Bookmarks, Source::Settings, Source::System, Source::Commands],
+        Mode::App => &[Source::Apps],
+        Mode::Bookmark => &[Source::Bookmarks],
+        Mode::Kill => &[Source::Processes],
+        Mode::Window => &[Source::Windows],
+        Mode::File => &[],
+    };
+    for &s in sources {
+        let cat = ctx.sources.get(s);
+        for h in cat.search(prep, 24, |_| true) {
+            rows.push(item_row(s, h.index, &cat.items[h.index], &h, ctx, text_trim));
+        }
+    }
+    if matches!(mode, Mode::All | Mode::File) {
+        for (t, h) in file_hits {
+            let Some(table) = ctx.tables.get(*t) else { continue };
+            let path = table.path(h.id);
+            let is_dir = table.is_dir(h.id);
+            let kind = if is_dir { Kind::Folder } else { Kind::File };
+            let key = format!("path:{}", path.to_lowercase());
+            let score = h.score + kind_weight(kind) + ctx.learn.boost(text_trim, &key, ctx.now);
+            rows.push(Row {
+                name: table.name(h.id).to_string(),
+                sub: table.parent_path(h.id),
+                tag: kind.tag(),
+                positions: h.positions.clone(),
+                action: Action::File { table: *t, id: h.id },
+                learn_key: Some(key),
+                warn: false,
+                icon: if is_dir { Icon::Kind(Kind::Folder) } else { Icon::Path(path) },
+                score,
+            });
+        }
+    }
+    rows.sort_by(|a, b| b.score.cmp(&a.score).then_with(|| a.name.len().cmp(&b.name.len())));
+    // 同じものが2回出ないようにする(アプリの一覧とファイルの索引の両方にあるなど)
+    let mut seen = std::collections::HashSet::new();
+    rows.retain(|r| r.learn_key.as_ref().map_or(true, |k| seen.insert(k.clone())));
+
+    let mut out = head;
+    match &calc {
+        Some(c) if c.top => {
+            out.extend(calc_rows(c));
+            out.extend(rows);
+        }
+        Some(c) => {
+            let cr = calc_rows(c);
+            let room = MAX_ROWS.saturating_sub(out.len() + cr.len());
+            out.extend(rows.into_iter().take(room));
+            out.extend(cr);
+        }
+        None => out.extend(rows),
+    }
+    out.truncate(MAX_ROWS);
+    if out.is_empty() && mode == Mode::All {
+        out.push(chatgpt_row(text_trim));
+    }
+    (mode, out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::builtin;
+    use std::sync::atomic::AtomicBool;
+
+    struct FakeEnv;
+    impl Env for FakeEnv {
+        fn expand(&self, p: &str) -> String {
+            p.replace("%USERPROFILE%", r"C:\Users\me")
+        }
+        fn path_kind(&self, p: &str) -> PathKind {
+            if p.ends_with(".docx") { PathKind::File } else if p.ends_with("Missing") { PathKind::Missing } else { PathKind::Dir }
+        }
+        fn wsl_unc(&self, p: &str) -> Option<String> {
+            Some(pathlike::wsl_to_unc(p, "Ubuntu", Some("/home/me")))
+        }
+    }
+
+    struct World {
+        cfg: Config,
+        apps: Catalog,
+        bms: Catalog,
+        wins: Catalog,
+        procs: Catalog,
+        sets: Catalog,
+        sys: Catalog,
+        cmds: Catalog,
+        table: FileTable,
+        learn: Learn,
+    }
+
+    fn world() -> World {
+        let cfg = Config::parse("[alias]\nppt = \"PowerPoint\"\n[[command]]\nname = \"jira\"\nurl = \"https://jira.example.com/browse/{q}\"\n[[command]]\nname = \"dot\"\ntitle = \"Open dotfile\"\nrun = 'code C:\\dot'\n").unwrap();
+        let mut apps = vec![
+            Item::new(Kind::App, "PowerPoint", "", r"C:\ProgramData\Start Menu\PowerPoint.lnk").with_keys(&["powerpnt"]),
+            Item::new(Kind::App, "Notepad", "", r"C:\Start Menu\Notepad.lnk").with_keys(&["notepad"]),
+        ];
+        apply_aliases(&mut apps, &cfg.alias);
+        let mut table = FileTable::new('\\');
+        let root = table.push(None, r"C:\Users\me", true);
+        let docs = table.push(Some(root), "Documents", true);
+        table.push(Some(docs), "proposal.docx", false);
+        table.push(Some(docs), "2024_budget.xlsx", false);
+        table.push(Some(docs), "定例会議.xlsx", false);
+        let mut kill = Item::new(Kind::Process, "chrome.exe ×20", "No window", "chrome.exe");
+        kill.data = 1;
+        World {
+            apps: Catalog::new(apps),
+            bms: Catalog::new(vec![Item::new(Kind::Bookmark, "Project board", "Bookmarks bar", "https://example.com/board")]),
+            wins: Catalog::new(vec![Item::new(Kind::Window, "proposal.docx - Word", "WINWORD.EXE", "")]),
+            procs: Catalog::new(vec![kill]),
+            sets: Catalog::new(builtin::settings_items()),
+            sys: Catalog::new(builtin::system_items()),
+            cmds: Catalog::new(command_items(&cfg)),
+            cfg,
+            table,
+            learn: Learn::default(),
+        }
+    }
+
+    fn run(w: &World, input: &str) -> (Mode, Vec<Row>) {
+        let tables = [&w.table];
+        let ctx = Ctx {
+            config: &w.cfg,
+            sources: Sources { apps: &w.apps, bookmarks: &w.bms, windows: &w.wins, processes: &w.procs, settings: &w.sets, system: &w.sys, commands: &w.cmds },
+            tables: &tables,
+            learn: &w.learn,
+            now: 0,
+            env: &FakeEnv,
+        };
+        let (_, text) = parse(input, &w.cfg.prefixes());
+        let prep = Prepared::new(text, None);
+        let cancel = AtomicBool::new(false);
+        let hits: Vec<(usize, FileHit)> = w.table.search(&prep, 50, &cancel).into_iter().map(|h| (0, h)).collect();
+        build(input, &ctx, &prep, &hits)
+    }
+
+    fn names(rows: &[Row]) -> Vec<&str> {
+        rows.iter().map(|r| r.name.as_str()).collect()
+    }
+
+    #[test]
+    fn prefixes() {
+        let p = Config::default().prefixes();
+        assert_eq!(parse("f report", &p), (Mode::File, "report"));
+        assert_eq!(parse("k chrome", &p), (Mode::Kill, "chrome"));
+        assert_eq!(parse("fo", &p), (Mode::All, "fo"));
+        assert_eq!(parse("f", &p), (Mode::All, "f"));
+    }
+
+    #[test]
+    fn pasted_path_is_only_row() {
+        let w = world();
+        let (_, rows) = run(&w, r#""%USERPROFILE%\Documents\報告書.docx""#);
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].name, "報告書.docx");
+        assert_eq!(rows[0].sub, r"C:\Users\me\Documents");
+        assert_eq!(rows[0].tag, "file");
+        assert_eq!(rows[0].action, Action::Path(r"C:\Users\me\Documents\報告書.docx".into()));
+        let (_, rows) = run(&w, r"C:\Users\me\Missing");
+        assert!(rows[0].sub.starts_with("Not found"));
+        let (_, rows) = run(&w, "~/project");
+        assert_eq!(rows[0].action, Action::Path(r"\\wsl.localhost\Ubuntu\home\me\project".into()));
+    }
+
+    #[test]
+    fn mixed_search_and_tags() {
+        let w = world();
+        let (_, rows) = run(&w, "pwpt");
+        assert_eq!(rows[0].name, "PowerPoint");
+        assert_eq!(rows[0].tag, "app");
+        let (_, rows) = run(&w, "ppt");
+        assert_eq!(rows[0].name, "PowerPoint");
+        assert_eq!(rows[0].sub, "ppt");
+        let (_, rows) = run(&w, "prop");
+        assert_eq!(rows[0].name, "proposal.docx");
+        assert_eq!(rows[0].tag, "file");
+        // 窓とプロセスは混ぜない
+        assert!(!rows.iter().any(|r| r.tag == "window" || r.tag == "kill"));
+    }
+
+    #[test]
+    fn modes() {
+        let w = world();
+        let (m, rows) = run(&w, "k chr");
+        assert_eq!(m, Mode::Kill);
+        assert_eq!(rows[0].tag, "kill");
+        assert!(rows[0].warn);
+        let (_, rows) = run(&w, "w prop");
+        assert_eq!(rows[0].tag, "window");
+        let (_, rows) = run(&w, "f doc");
+        assert!(rows.iter().all(|r| r.tag == "file" || r.tag == "folder"));
+        let (_, rows) = run(&w, "b proj");
+        assert_eq!(names(&rows), vec!["Project board"]);
+    }
+
+    #[test]
+    fn numbers_and_calc() {
+        let w = world();
+        let (_, rows) = run(&w, "2024");
+        assert_eq!(rows[0].name, "2024_budget.xlsx");
+        assert_eq!(rows.last().unwrap().tag, "copy");
+        let (_, rows) = run(&w, "0x1F");
+        assert_eq!(names(&rows[..3]), vec!["0x1F", "31", "0001 1111"]);
+        let (_, rows) = run(&w, "10nH@2.4GHz");
+        assert_eq!(rows[0].name, "150.8 Ω");
+    }
+
+    #[test]
+    fn commands_and_chatgpt() {
+        let w = world();
+        let (_, rows) = run(&w, "jira ABC-123");
+        assert_eq!(rows[0].action, Action::OpenUrl("https://jira.example.com/browse/ABC-123".into()));
+        let (_, rows) = run(&w, "dot");
+        assert_eq!(rows[0].name, "Open dotfile");
+        assert_eq!(rows[0].tag, "run");
+        let (_, rows) = run(&w, "how to rename a branch");
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].tag, "ChatGPT");
+        assert_eq!(rows[0].action, Action::ChatGpt("how to rename a branch".into()));
+    }
+
+    #[test]
+    fn settings_and_system() {
+        let w = world();
+        let (_, rows) = run(&w, "display");
+        assert_eq!(rows[0].name, "Display");
+        assert_eq!(rows[0].tag, "setting");
+        let (_, rows) = run(&w, "shut");
+        assert_eq!(rows[0].name, "Shut down");
+        assert_eq!(rows[0].tag, "system");
+    }
+
+    #[test]
+    fn learning_moves_item_up() {
+        let mut w = world();
+        let (_, rows) = run(&w, "no");
+        let first = rows[0].name.clone();
+        let other = rows.iter().find(|r| r.name != first).unwrap().clone();
+        w.learn.record("no", other.learn_key.as_ref().unwrap(), 0);
+        let (_, rows) = run(&w, "no");
+        assert_eq!(rows[0].name, other.name);
+    }
+}

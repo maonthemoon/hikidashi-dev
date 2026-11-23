@@ -6,3 +6,5 @@ Thumbs.db
 desktop.ini
 .vs/
 *.user
+/target/
+!/bin/Hikidashi.exe

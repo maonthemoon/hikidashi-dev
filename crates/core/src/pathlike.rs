@@ -1,0 +1,220 @@
+//! パスの貼り付け(H1)の見分け. パスの形をした入力は検索より先に1位に出す.
+
+/// 貼り付けられた入力の種類
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Pasted {
+    /// Windowsのパス(`C:\...`, `\\server\share\...`, `%USERPROFILE%\...`). 区切りは`\`にそろえてある.
+    WinPath(String),
+    /// WSLのパス(`/home/...`など). `/mnt/c/...`はWinPathに変える.
+    WslPath(String),
+    /// BoxのWebのURL. IDから手元のパスを引く(PoC待ち). 引けなければURLを開く.
+    BoxUrl { url: String, folder: bool, id: String },
+}
+
+/// 前後の空白, 引用符, `<>`, 末尾の句読点を取る.
+pub fn clean(input: &str) -> &str {
+    const OPEN: &[char] = &['"', '\'', '<', '“', '‘', '「', '『', '(', '（', '`'];
+    const CLOSE: &[char] = &['"', '\'', '>', '”', '’', '」', '』', ')', '）', '`'];
+    const TAIL: &[char] = &['.', ',', '。', '、', ';', '；', '．', '，'];
+    let mut s = input.trim();
+    loop {
+        let before = s.len();
+        s = s.trim_start_matches(OPEN).trim_end_matches(CLOSE).trim();
+        // 末尾の句読点. ただし`C:\.`のような意味のある点は残さない場面がほぼないので, まとめて取る
+        s = s.trim_end_matches(TAIL).trim();
+        if s.len() == before {
+            break;
+        }
+    }
+    s
+}
+
+fn is_drive_path(s: &str) -> bool {
+    let b = s.as_bytes();
+    b.len() >= 3 && b[0].is_ascii_alphabetic() && b[1] == b':' && (b[2] == b'\\' || b[2] == b'/')
+}
+
+fn percent_decode(s: &str) -> String {
+    let b = s.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'%' && i + 2 < b.len() {
+            if let Ok(v) = u8::from_str_radix(&s[i + 1..i + 3], 16) {
+                out.push(v);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(b[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+/// 入力がパスやBoxのURLの形なら, その種類を返す. 複数行のときは1行目だけを見る.
+pub fn detect(input: &str) -> Option<Pasted> {
+    let first = input.lines().find(|l| !l.trim().is_empty())?;
+    let s = clean(first);
+    if s.is_empty() || s.chars().count() < 3 {
+        return None;
+    }
+    // file:///C:/... の形
+    if let Some(rest) = s.strip_prefix("file:///") {
+        let p = percent_decode(rest).replace('/', "\\");
+        if is_drive_path(&p) {
+            return Some(Pasted::WinPath(p));
+        }
+    }
+    if let Some(rest) = s.strip_prefix("file://") {
+        let p = format!("\\\\{}", percent_decode(rest).replace('/', "\\"));
+        return Some(Pasted::WinPath(p));
+    }
+    if is_drive_path(s) {
+        return Some(Pasted::WinPath(s.replace('/', "\\")));
+    }
+    if s.starts_with("\\\\") && s.len() > 3 {
+        return Some(Pasted::WinPath(s.to_string()));
+    }
+    if s.starts_with('%') {
+        if let Some(end) = s[1..].find('%') {
+            let var = &s[1..1 + end];
+            let after = &s[2 + end..];
+            if !var.is_empty()
+                && var.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '(' || c == ')')
+                && (after.is_empty() || after.starts_with('\\') || after.starts_with('/'))
+            {
+                return Some(Pasted::WinPath(s.replace('/', "\\")));
+            }
+        }
+    }
+    if let Some(rest) = s.strip_prefix("/mnt/") {
+        let mut it = rest.splitn(2, '/');
+        let drive = it.next().unwrap_or("");
+        if drive.len() == 1 && drive.as_bytes()[0].is_ascii_alphabetic() {
+            let tail = it.next().unwrap_or("").replace('/', "\\");
+            return Some(Pasted::WinPath(format!("{}:\\{}", drive.to_ascii_uppercase(), tail)));
+        }
+    }
+    if (s.starts_with("/home/") || s.starts_with("~/") || s.starts_with("/etc/") || s.starts_with("/usr/") || s.starts_with("/opt/") || s.starts_with("/tmp/"))
+        && !s.contains(char::is_whitespace)
+    {
+        return Some(Pasted::WslPath(s.to_string()));
+    }
+    if let Some(b) = box_url(s) {
+        return Some(b);
+    }
+    None
+}
+
+/// `https://app.box.com/file/123`, `https://<会社>.app.box.com/folder/456`などを見分ける.
+fn box_url(s: &str) -> Option<Pasted> {
+    let rest = s.strip_prefix("https://").or_else(|| s.strip_prefix("http://"))?;
+    let (host, path) = rest.split_once('/')?;
+    if !(host == "app.box.com" || host.ends_with(".app.box.com") || host == "box.com" || host.ends_with(".box.com")) {
+        return None;
+    }
+    let mut parts = path.split(['/', '?', '#']);
+    let kind = parts.next()?;
+    let folder = match kind {
+        "file" => false,
+        "folder" => true,
+        _ => return None,
+    };
+    let id: String = parts.next()?.chars().take_while(|c| c.is_ascii_digit()).collect();
+    if id.is_empty() {
+        return None;
+    }
+    Some(Pasted::BoxUrl { url: s.to_string(), folder, id })
+}
+
+/// WindowsのパスをWSLの形にする(`C:\a\b` → `/mnt/c/a/b`). Tabの`Copy WSL path`(D7)に使う.
+pub fn to_wsl(win: &str) -> Option<String> {
+    if is_drive_path(win) {
+        let drive = win[..1].to_ascii_lowercase();
+        let tail = win[3..].replace('\\', "/");
+        return Some(if tail.is_empty() { format!("/mnt/{drive}") } else { format!("/mnt/{drive}/{tail}") });
+    }
+    // \\wsl.localhost\<distro>\home\... や \\wsl$\<distro>\...
+    for pre in ["\\\\wsl.localhost\\", "\\\\wsl$\\"] {
+        if let Some(rest) = win.strip_prefix(pre) {
+            let (_, tail) = rest.split_once('\\').unwrap_or((rest, ""));
+            return Some(format!("/{}", tail.replace('\\', "/")));
+        }
+    }
+    None
+}
+
+/// WSLのパスをWindowsから開ける形にする(`/home/me/a` → `\\wsl.localhost\<distro>\home\me\a`).
+pub fn wsl_to_unc(path: &str, distro: &str, home: Option<&str>) -> String {
+    let p = match (path.strip_prefix("~/"), home) {
+        (Some(rest), Some(h)) => format!("{}/{}", h.trim_end_matches('/'), rest),
+        _ => path.to_string(),
+    };
+    format!("\\\\wsl.localhost\\{}{}", distro, p.replace('/', "\\"))
+}
+
+/// パスの最後の部分(ファイル名)と, その親のパス.
+pub fn split_name(path: &str) -> (&str, &str) {
+    let t = path.trim_end_matches(['\\', '/']);
+    match t.rfind(['\\', '/']) {
+        Some(i) => (&t[i + 1..], &t[..i]),
+        None => (t, ""),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn win(s: &str) -> Pasted {
+        Pasted::WinPath(s.into())
+    }
+
+    #[test]
+    fn drive_paths() {
+        assert_eq!(detect(r"C:\Users\me\報告書.docx"), Some(win(r"C:\Users\me\報告書.docx")));
+        assert_eq!(detect(r#""C:\Users\me\a b.txt""#), Some(win(r"C:\Users\me\a b.txt")));
+        assert_eq!(detect(r"<C:\Users\me\a.txt>"), Some(win(r"C:\Users\me\a.txt")));
+        assert_eq!(detect(r"「C:\Users\me\a.txt」。"), Some(win(r"C:\Users\me\a.txt")));
+        assert_eq!(detect("C:/Users/me/a.txt."), Some(win(r"C:\Users\me\a.txt")));
+        assert_eq!(detect(r"  c:\temp  "), Some(win(r"c:\temp")));
+    }
+
+    #[test]
+    fn unc_env_file_wsl() {
+        assert_eq!(detect(r"\\server\share\a"), Some(win(r"\\server\share\a")));
+        assert_eq!(detect(r"%USERPROFILE%\Box\a.xlsx"), Some(win(r"%USERPROFILE%\Box\a.xlsx")));
+        assert_eq!(detect("file:///C:/Users/me/a%20b.txt"), Some(win(r"C:\Users\me\a b.txt")));
+        assert_eq!(detect("/mnt/c/Users/me"), Some(win(r"C:\Users\me")));
+        assert_eq!(detect("/home/me/project"), Some(Pasted::WslPath("/home/me/project".into())));
+        assert_eq!(detect("~/project/work"), Some(Pasted::WslPath("~/project/work".into())));
+    }
+
+    #[test]
+    fn not_paths() {
+        assert_eq!(detect("pwpt"), None);
+        assert_eq!(detect("how to rename a branch"), None);
+        assert_eq!(detect("C:"), None);
+        assert_eq!(detect("100%"), None);
+        assert_eq!(detect("https://example.com/file/1"), None);
+    }
+
+    #[test]
+    fn box_urls() {
+        assert_eq!(
+            detect("https://app.box.com/file/123456?s=abc"),
+            Some(Pasted::BoxUrl { url: "https://app.box.com/file/123456?s=abc".into(), folder: false, id: "123456".into() })
+        );
+        assert!(matches!(detect("https://acme.app.box.com/folder/789"), Some(Pasted::BoxUrl { folder: true, .. })));
+    }
+
+    #[test]
+    fn wsl_conversions() {
+        assert_eq!(to_wsl(r"C:\Users\me\a.txt").as_deref(), Some("/mnt/c/Users/me/a.txt"));
+        assert_eq!(to_wsl(r"\\wsl.localhost\Ubuntu\home\me").as_deref(), Some("/home/me"));
+        assert_eq!(wsl_to_unc("/home/me/a", "Ubuntu", None), r"\\wsl.localhost\Ubuntu\home\me\a");
+        assert_eq!(wsl_to_unc("~/a", "Ubuntu", Some("/home/me")), r"\\wsl.localhost\Ubuntu\home\me\a");
+        assert_eq!(split_name(r"C:\a\b.txt"), ("b.txt", r"C:\a"));
+    }
+}
