@@ -148,18 +148,35 @@
 - 会社PCで非公開リポジトリをトークンでcloneできるか(I3).
 
 ## 5. 次にやること
-1. PoC: 計測用のexe(`probe/`, `build-probe.cmd`→`bin\HikidashiProbe.exe`)とWSL側のスクリプト(`tools/wsl-scan.sh`)を作った(2026-11-21). 自宅のWindowsと会社PCで`README.md`の手順どおりに動かし, レポートを送ってもらう(回答待ち). 自宅のWindowsでは, clone, `build-probe.cmd`でのビルド, exeの起動までできた(2026-11-21. スマートアプリコントロールをオフにして起動. I8).
-   - exeが測るもの: PCの情報(Windowsの版, .NET, ドライブとWSLのマウント, WSLのディストリ, Chromeのプロフィールとブックマーク数), ユーザーフォルダー(AppDataとBoxを除く)・Box・WSLのホーム(`\\wsl.localhost`経由)の件数と時間(1回目と2回目), フォルダー1つを読む時間の最大値(Boxのクラウド問い合わせの手がかり), ファイルの属性と再解析ポイントの種類(Box Driveの正体の手がかり), 名前と親の番号だけの索引のメモリ, 10個の入力での名前のあいまい一致の時間(素朴, 文字のふるい付き, 並列), Boxの変更監視テスト(手で名前を変える), ChatGPTの`?q=`テスト(手で結果を答える), Box Driveの手元のデータのファイル名と大きさ(H1のIDからパスを引く手がかり).
-   - レポートにはファイル名やフォルダー名を書かない. ユーザーフォルダーのパスは`%USERPROFILE%`に, WSL以外のネットワークドライブの接続先は伏せる.
-   - Raspberry Piでのコンパイル確認(警告0件): scratchpadに.NET 8 SDK(`dotnet-install.sh --channel 8.0`)とnet48の参照アセンブリ(NuGetの`Microsoft.NETFramework.ReferenceAssemblies.net48` 1.0.3)を入れ, `dotnet <sdk>/Roslyn/bincore/csc.dll -nologo -noconfig -nostdlib -langversion:5 -target:exe -codepage:65001 -r:<ref>/mscorlib.dll -r:<ref>/System.dll -r:<ref>/System.Core.dll probe/*.cs`. scratchpadは消えることがあるので, そのときは入れ直す. Windowsでのビルドと起動は自宅のWindowsで確認済み.
-   - Rustの環境(2026-11-23): rustup(`~/.cargo`. `--no-modify-path`で入れたので, シェルの`PATH`には入っていない. コマンドは`~/.cargo/bin/cargo`で呼ぶ). 目標は`x86_64-pc-windows-gnu`. リンカーはaptの`gcc-mingw-w64-x86-64`(`x86_64-w64-mingw32-gcc`. GCC 13. 2026-11-23にユーザーがsudoで入れた). `.cargo/config.toml`に`[target.x86_64-pc-windows-gnu] linker = "x86_64-w64-mingw32-gcc"`を書く. hello worldで確認済み: 依存はWindows標準のDLL(KERNEL32, msvcrt, ntdllなど)だけで, mingwのDLLは要らない. Windowsでの実行は未確認. 一度自分のフォルダーにllvm-mingwを入れたが, ユーザーの希望で消した.
-2. 言語の確認: Rustの確認用exe(ホットキー, 日本語入力できる窓と一覧, 50万件のあいまい一致の時間とメモリ. C#の計測用exeと同じ測り方)を作り, 自宅のPCと会社PCで動かす. 結果と1章の返事でI1を決める.
-3. 試作(2026-11-22〜23の休みに, 自宅のWindowsで確かめられる範囲): (1) 土台(ホットキー, 窓, テーマ, 常駐, 入力の振り分け), (2) パスの貼り付け(H1)とChatGPT・Google(F4), (3) アプリとChromeのブックマーク, (4) ユーザーフォルダーのファイル検索(まず全件走査), (5) kill, 窓の切り替え, 進数の変換, RFの計算. Box, WSL, BoxのURL, Migemoは会社PCで試すときに入れる(つなぎ口だけ作る). 自宅のPCにはBoxがなく, WSLも未設定.
-4. レポートを見て, 索引の作り方(全件をメモリに置けるか, Boxをどう扱うか, 検索の工夫がどこまで要るか)と性能目標(I6)を見直す.
-5. 要件定義書(`SPEC.md`)を作る.
+
+### いまの状態(2026-11-23)
+- 完成形まで一通り作った(ユーザーの依頼: 出先で確認できないので, 思う完成形まで作り, 確認はまとめて行う). Windowsでは一度も動かしていない.
+- 構成: `crates/core`(Windowsに依存しない. 検索, あいまい一致, Migemo, パスの見分け, 計算, 学習, 履歴, 設定, 一覧の組み立て. `cargo test`で57件), `crates/app`(Win32の画面. GDIで描く). `tools/build-exe.sh`でテストとビルドをして`bin/Hikidashi.exe`を置く(K10).
+- 起動の流れ: `bin\Hikidashi.exe`を起動すると`%LOCALAPPDATA%\Hikidashi\Hikidashi.exe`に写してそちらを起動する(動いていれば終わらせてから置き換える). なので動かしたまま`git pull`でき, 更新は「`git pull`して`bin\Hikidashi.exe`をもう一度起動」. `%LOCALAPPDATA%`からの実行が会社で禁止されていたら, 元の場所でそのまま動く.
+- 計測: 入力欄に`:stats`で, ファイルの件数, 索引とプロセスのメモリ, 最後のファイル検索の時間, 最後の表示の時間が出る(I6の確認用. 別の確認用exeは作らないことにした).
+- 50万件の検索はRaspberry Pi(4コア)で25〜75ms, メモリ約50MB. 1文字だけのときはファイルを探さない(速さのため).
+- 記録: `%APPDATA%\Hikidashi\hikidashi.log`に索引の件数と時間, エラー, パニックを書く. 不具合のときはこれを送ってもらう.
+
+### 仮に決めて作ったところ(確認のときに見てもらう)
+- 窓の幅680px, 1行52px, 入力欄の文字20px. 色はwakudoriと同じ. Windows 11では角を丸くする.
+- アイコンの文字はSegoe Fluent Icons(なければSegoe MDL2 Assets).
+- ユーザーフォルダーの変更は, 除いた場所(AppDataなど)とBoxを無視し, 変更が3秒止まったら作り直す(15秒に1回まで).
+- WSLは`wsl.exe -e sh -c "find ..."`で一覧をもらう(30分ごと). ディストリ名とホームはWSLから取る.
+- BoxのURLは, IDから手元のパスを引けるか分かるまで, Chromeで開く(H1. PoC待ち).
+- 自作コマンドの`run`は`cmd.exe /c`で窓を出さずに動かす.
+- 電源の操作は`shutdown.exe`(再起動`/r`, シャットダウン`/s`, サインアウト`/l`).
+- ごみ箱を空にするのは確認なし(K7で2回押しは再起動・シャットダウン・サインアウトだけ).
+- 2進数の行のコピーは`0b`付きで区切りなし(表示は4桁区切り).
+- 窓の一覧(H4)は窓を出すたびに取り直す. killの一覧は`k `のときだけ取る. Windowsの中心のプロセス(`svchost.exe`など)はkillの一覧に出さない.
+
+### 次
+1. ユーザーが自宅のPCと会社PCで確認する(確認事項のページ: J9). 結果と`hikidashi.log`をもらって直す.
+2. PoCのレポート(`docs/02_PoCの手順.md`)を見て, Boxの扱いとBoxのURL(H1)を決める. 会社PCでのトークンでのclone(I3)も.
+3. 要件定義書(`SPEC.md`)を作る.
 
 ## 6. 会話の記録
 - 2026-11-21 `c60152c3`: 自作の理由を整理し, 検討メモ(`docs/01_自作検討メモ.md`)を作った. wakudoriの記録を読み, 会社PCで自作exeを動かせることを確認した. 技術の推奨をRust + Win32からwakudoriと同じC#に変えた. 要件の確認項目(4章のA〜I)を出した. Aはすべて案どおりに決定した(A1〜A6). Bも決定した(B5だけ案から変更: Enter=ChatGPT, Ctrl+Enter=Google). Cも決定した(追加フォルダー, `Ctrl+Shift+Enter`, 起動中なら窓を前に). Dも決定した(「ネットワークドライブ」はWSLのマウントのことで, 社内サーバーは対象外. Boxは数十万件以上. WSLのフォルダーはWezTermで開く. D7は具体例で聞き直した). Eも決定した(プロフィール1つ, 名前だけ検索, 履歴は次の版, 新しい窓で開く). Fも決定した(会社契約のchatgpt.com, `?q=`で自動送信, `Shift+Enter`で常にChatGPT). Gも決定した(窓のタイトルで並べる, 確認なしで終了, 管理者権限はUAC, WSLは次の版). Hも決定した(パスの貼り付けが一番よく使う機能. BoxのWebのURLにも対応したい. 窓の切り替えは最初から. RFの計算と進数の変換を追加). Iも決定した(wakudoriと同じC#と開発の流れ, リポジトリは非公開でトークンでclone, 配るかも, 性能目標は案どおり). 名前はHikidashiに決め(I5), `~/project/work/hikidashi`の非公開リポジトリに移した(I7). PoCの計測用exeとWSL側のスクリプトを作った.
 - 補足: この行までのセッション履歴は`~/.claude/projects/-home-maon-project-scratch-20261120-windows-lancher/*.jsonl`にある.
 - 2026-11-22 (このセッション): 自宅のWindowsでclone, ビルド, 計測用exeの起動まで確認(`System32`での`Permission denied`と, スマートアプリコントロールのブロックに対処. I8). dupinを読み, 考え方だけ取り入れることにした(J1〜J3). 足す案J4〜J6を出した. 試作の進め方を決めた(5章の2).
 - 2026-11-23 (同じセッション): 「はい」はJ4〜J6への返事ではなかったので確認中に戻した. Rustにしない理由を深掘りし, 確認用exeで決めることにした. wakudoriのexeをzipで持ち込めた実績を記録. Raspberry PiにRustとllvm-mingwを入れた. 仕様のまとめのページを作った(J8).
+- 2026-11-23 (同じセッション, 後半): 細部の確認ページ(https://claude.ai/artifact/E4CsT2eNEyakVvkbsDKLSZ)でK1〜K9を決めた(全部おすすめ). ユーザーは出先で確認できないため, 完成形まで作ってからまとめて確認することにした. Rustで中心部と画面を作り, exeをbin/に置いた.
