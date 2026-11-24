@@ -346,6 +346,7 @@ pub fn ask_chatgpt_long(hwnd: HWND, text: &str, cfg: &Config) -> Result<(), Stri
                 if enter {
                     press_enter();
                     super::storage::log("chatgpt: sent Enter");
+                    enter_again();
                 }
                 // 貼り付けが終わってから戻す
                 std::thread::sleep(std::time::Duration::from_millis(1500));
@@ -394,6 +395,7 @@ fn send_enter_to_chatgpt(delay_ms: u32) {
             if last.contains("ChatGPT") && !held {
                 press_enter();
                 super::storage::log("chatgpt: sent Enter");
+                enter_again();
                 return;
             }
             std::thread::sleep(std::time::Duration::from_millis(250));
@@ -406,6 +408,23 @@ fn window_text(h: HWND) -> String {
     let mut buf = [0u16; 512];
     let n = unsafe { GetWindowTextW(h, &mut buf) }.max(0) as usize;
     String::from_utf16_lossy(&buf[..n])
+}
+
+/// 念のため, 間を空けてEnterを2回押し直す(K27). ChatGPTがページを用意する前に押したEnterは効かず,
+/// 質問が入力欄に入ったまま止まった(2026-11-24の会社PC. ログは`sent Enter`). 送れたあとの入力欄は空なので,
+/// 押し直しても何も起きない. ChatGPTが前にないときや修飾キーが押されているときは押さない
+fn enter_again() {
+    for wait in [1500u64, 2500] {
+        std::thread::sleep(std::time::Duration::from_millis(wait));
+        let front = window_text(unsafe { GetForegroundWindow() });
+        let held = [VK_SHIFT, VK_CONTROL, VK_MENU].iter().any(|k| unsafe { GetAsyncKeyState(k.0 as i32) } < 0);
+        if !front.contains("ChatGPT") || held {
+            super::storage::log(&format!("chatgpt: Enter not repeated (window in front: {front})"));
+            return;
+        }
+        press_enter();
+    }
+    super::storage::log("chatgpt: sent Enter again twice");
 }
 
 fn press_enter() {
