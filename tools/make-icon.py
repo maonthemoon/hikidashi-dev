@@ -82,6 +82,21 @@ def draw(size: int, variant: str) -> Image.Image:
         x1, y1 = cx + r * 0.62, cy + r * 0.62
         d.line([x1, y1, 50 * k, 50 * k], fill=FG, width=round(w))
         d.ellipse([50 * k - w / 2, 50 * k - w / 2, 50 * k + w / 2, 50 * k + w / 2], fill=FG)
+    elif variant in ("A3", "A4"):
+        # 入力欄だけ(虫眼鏡なし): 太い枠に, 打った文字の線. A4は文字の後ろにカーソルの縦線を足す(K19)
+        small = size <= 24
+        line = round(SS * 1.5) if small else round(5 * k)
+        if small:
+            d.rounded_rectangle([4 * k, 13 * k, 60 * k, 51 * k], radius=19 * k, outline=FG, width=line)
+        else:
+            d.rounded_rectangle([7 * k, 15 * k, 57 * k, 49 * k], radius=17 * k, outline=FG, width=line)
+        t = 2 * SS if small else 7 * k
+        if variant == "A3":
+            pill(d, 18 * k, 32 * k - t / 2, 46 * k, 32 * k + t / 2, FG)
+        else:
+            pill(d, 17 * k, 32 * k - t / 2, 36 * k, 32 * k + t / 2, FG)
+            cw = line
+            d.rectangle([43 * k - cw / 2, 23 * k, 43 * k + cw / 2, 41 * k], fill=FG)
     elif variant == "A2":
         # 太い入力欄: Aの形のまま, 縦に大きくして線を太くする(K19)
         if size <= 24:
