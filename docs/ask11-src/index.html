@@ -1,0 +1,284 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>dupinに寄せる整理</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;600;700&family=Noto+Serif+JP:wght@500;600;700&family=Noto+Sans+Mono:wght@400;700&display=swap">
+  <link rel="stylesheet" href="base.css">
+  <script src="theme.js"></script>
+  <style>
+    /* 上: 差別化の軸(A/B/Cを選ぶ) → 機能(取り入れるかをチェック. 試作付き) → 打ち出し方 → 回答のコピー */
+    /* 試作はHikidashiの実際の色(ライトだけ)で描く. ページのテーマが暗くても試作は明るいまま */
+    :root {
+      --hk-bg: #FAF9F5; --hk-subtle: #F0EEE6; --hk-muted: #E8E6DC; --hk-text: #141413;
+      --hk-text2: #3D3D3A; --hk-text3: #5E5D59; --hk-border: #D1CFC5; --hk-faint: #E8E6DC;
+      --hk-accent: #D97757; --hk-accent-text: #A9472A; --hk-sel: #E8E6DC;
+    }
+    .read { max-width: var(--reading-max); }
+    .part { margin-top: var(--section-md, var(--section-sm)); display: grid; gap: var(--space-8); }
+    .part h2 { margin: 0; }
+    .part > p { margin: 0; }
+    .q { margin-top: var(--section-sm); display: grid; gap: var(--space-16); }
+    .q h3 { margin: 0; }
+    .q > p { margin: 0; }
+    .cmp { margin: 0; font-size: var(--fs-body-sm); color: var(--text-secondary); display: grid; gap: var(--space-4); }
+    .cmp b { color: var(--text); font-weight: 600; }
+    .opts { display: grid; gap: var(--space-16); grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }
+    .opt { display: grid; gap: var(--space-8); align-content: start; padding: var(--space-16); border-radius: var(--radius-md); background: var(--surface); border: 2px solid var(--border-faint); cursor: pointer; text-align: left; font: inherit; color: var(--text); min-width: 0; }
+    .opt[aria-pressed="true"] { border-color: var(--accent); }
+    .opt:focus-visible, .feat input:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+    .opt__head { display: flex; gap: var(--space-8); align-items: baseline; flex-wrap: wrap; }
+    .opt__key { font-weight: 700; }
+    .opt__rec { font-size: var(--fs-caption); color: var(--accent-text, var(--accent)); }
+    .opt__desc { margin: 0; font-size: var(--fs-body-sm); color: var(--text-secondary); line-height: var(--lh-ui); }
+    .memo { font: inherit; font-size: var(--fs-body-sm); padding: 0.45em 0.7em; border: 1px solid var(--border); border-radius: var(--radius-xs); background: var(--bg); color: var(--text); width: 100%; box-sizing: border-box; }
+    .note { padding: var(--space-16) var(--space-24); border-radius: var(--radius-md); background: var(--bg-muted); }
+    .note p, .note ul { margin: 0; }
+    .note ul { padding-left: 1.2em; display: grid; gap: var(--space-4); }
+
+    /* 機能のカード */
+    .feats { display: grid; gap: var(--space-16); grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); align-items: start; margin-top: var(--space-16); }
+    .feat { display: grid; gap: var(--space-12); padding: var(--space-16); border-radius: var(--radius-md); background: var(--surface); border: 2px solid var(--border-faint); min-width: 0; }
+    .feat.on { border-color: var(--accent); }
+    .feat__head { display: flex; gap: var(--space-12); align-items: baseline; cursor: pointer; }
+    .feat__head input { width: 1.15em; height: 1.15em; accent-color: var(--accent); flex: none; transform: translateY(0.15em); }
+    .feat__title { font-weight: 700; }
+    .feat__id { color: var(--text-tertiary); font-size: var(--fs-caption); margin-left: var(--space-4); }
+    .feat__desc { margin: 0; font-size: var(--fs-body-sm); color: var(--text-secondary); line-height: var(--lh-ui); }
+    .feat__desc code { font-size: 0.95em; }
+    .tag { font-size: var(--fs-caption); padding: 1px 8px; border-radius: 999px; background: var(--bg-muted); color: var(--text-secondary); white-space: nowrap; }
+    .tag--rec { color: var(--accent-text, var(--accent)); }
+    .skip { margin-top: var(--space-16); }
+    .skip .feat { padding: var(--space-12) var(--space-16); }
+
+    /* Hikidashiの窓の試作 */
+    .hk { background: var(--hk-bg); color: var(--hk-text); border: 1px solid var(--hk-border); border-radius: var(--radius-md); overflow: hidden; font-family: var(--font-sans); letter-spacing: 0; }
+    .hk__in { display: flex; align-items: center; gap: var(--space-8); padding: 0 var(--space-12); height: 44px; border-bottom: 1px solid var(--hk-faint); font-size: 16px; white-space: nowrap; overflow: hidden; }
+    .hk__chip { background: var(--hk-muted); color: var(--hk-text); border-radius: 6px; padding: 1px 7px; font-size: 13px; }
+    .hk__caret { display: inline-block; width: 1px; height: 1.1em; background: var(--hk-text); vertical-align: middle; margin-left: 1px; }
+    .hk__ph { color: var(--hk-text3); }
+    .hk__rows { padding: 4px; }
+    .hk__row { display: grid; grid-template-columns: 24px minmax(0, 1fr) auto; gap: var(--space-8); align-items: center; padding: 5px 8px; border-radius: 8px; }
+    .hk__row.sel { background: var(--hk-sel); }
+    .hk__ico { width: 24px; height: 24px; border-radius: 6px; background: var(--hk-subtle); border: 1px solid var(--hk-faint); display: grid; place-items: center; font-size: 12px; color: var(--hk-text2); }
+    .hk__name { font-size: 14px; line-height: 1.3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .hk__name b { font-weight: 700; }
+    .hk__sub { font-size: 12px; color: var(--hk-text3); line-height: 1.3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .hk__tag { font-size: 12px; color: var(--hk-text3); white-space: nowrap; }
+    .hk__tag.acc { color: var(--hk-accent-text); }
+    .hk__pre { font-size: 12px; color: var(--hk-text3); padding: 6px 12px 2px; }
+    .hk__mail { background: #fff; color: var(--hk-text); border: 1px solid var(--hk-border); border-radius: var(--radius-md); padding: 8px 12px; font-size: 13px; line-height: 1.6; }
+    .hk__mail mark { background: #CCE0F5; color: inherit; }
+    .flow { display: grid; gap: var(--space-8); }
+    .flow__arrow { font-size: var(--fs-caption); color: var(--text-tertiary); }
+
+    .summary { margin-top: var(--section-sm); display: grid; gap: var(--space-16); padding: var(--space-24); border-radius: var(--radius-md); background: var(--bg-muted); }
+    .summary h2 { margin: 0; }
+    .summary pre { margin: 0; white-space: pre-wrap; max-height: 360px; overflow: auto; }
+    .row { display: flex; flex-wrap: wrap; gap: var(--space-12); align-items: center; }
+    .progress { color: var(--text-secondary); font-size: var(--fs-body-sm); }
+  </style>
+</head>
+<body>
+  <header class="site-header">
+    <div class="container site-header__inner">
+      <span class="brand">Hikidashi</span>
+      <nav class="site-nav"><button class="theme-toggle" type="button" data-theme-toggle aria-label="テーマを切り替える">☾</button></nav>
+    </div>
+  </header>
+
+  <main class="container" style="padding-block: var(--space-64) var(--space-96)">
+    <header class="stack read" style="--stack: var(--space-16)">
+      <p class="eyebrow">相談 · 2026年11月24日 · dupin(2026-11-24の版)との比較から</p>
+      <h1>dupinに寄せて, 何を取り入れるか</h1>
+      <p class="lead">dupinの「差別化の軸」と「機能」に分けて, Hikidashiに取り入れるかを選べるようにしました. おすすめを初めから選んでいます. 変えたいところだけ押して, 最後に「回答をコピー」の中身をチャットに貼ってください.</p>
+    </header>
+
+    <section class="part" aria-labelledby="p0">
+      <h2 id="p0">dupinの立ち位置(読み取ったもの)</h2>
+      <div class="note read">
+        <ul>
+          <li>標語は「The simplicity of Alfred, with Raycast-style extensions on the way.」. 毎日の使い方はAlfredのように「呼ぶ, 打つ, 選ぶ」だけにし, 機能はRaycastのように拡張で足す.</li>
+          <li>違いを出しているのは5つ: <b>常駐してすぐ出る速さを数字で守る</b>, <b>安全で手軽な拡張</b>, <b>AIエージェントが扱える</b>, <b>無料でサーバーもアカウントもない</b>, <b>開発者好みの設定と見た目</b>. ほかに<b>自動更新</b>.</li>
+          <li>Hikidashiの軸は「日本語の職場の毎日」(ローマ字で日本語, パスを貼る, ChatGPT, Box, WSL, RFの計算). この軸は変えず, dupinの軸のうち合うものを足す, という整理にしています.</li>
+        </ul>
+      </div>
+    </section>
+
+    <section class="part" aria-labelledby="p1">
+      <h2 id="p1">1. 差別化の軸</h2>
+      <p class="read">dupinの軸ごとに, 今のHikidashiと案を並べました.</p>
+    </section>
+    <div id="qs"></div>
+
+    <section class="part" aria-labelledby="p2">
+      <h2 id="p2">2. 機能</h2>
+      <p class="read">チェックしたものを作ります. 上の段がおすすめ(取り入れる), 下の段は見送りをおすすめするもの(Windowsにすでにある, など)です. 試作は打ったときの窓の見え方です.</p>
+      <div class="feats" id="feats"></div>
+      <h3 class="skip">見送りをおすすめするもの</h3>
+      <div class="feats" id="skips"></div>
+      <input class="memo" type="text" id="memo-f" placeholder="機能についてのメモ(任意)" aria-label="機能についてのメモ" style="margin-top: var(--space-16)">
+    </section>
+
+    <section class="summary" aria-labelledby="hs">
+      <h2 id="hs">回答</h2>
+      <pre id="out"></pre>
+      <div class="row"><button class="btn btn--accent" type="button" id="copy">回答をコピー</button><span id="copied" class="progress" aria-live="polite"></span></div>
+    </section>
+  </main>
+
+  <script>
+    (function () {
+      function esc(s) { return String(s); }
+      // 窓の試作: chip, 入力, 行[[アイコン, 名前, 2行目, 右端, 選択, 右端をクレイ色]], 上の小さい字
+      function mk(chip, input, rows, pre) {
+        var h = '<div class="hk" role="img" aria-label="Hikidashiの窓の試作">';
+        h += '<div class="hk__in">' + (chip ? '<span class="hk__chip">' + chip + "</span>" : "") + (input ? "<span>" + input + '</span><span class="hk__caret"></span>' : '<span class="hk__caret"></span><span class="hk__ph">Search apps, files, bookmarks, or paste a path</span>') + "</div>";
+        if (pre) h += '<div class="hk__pre">' + pre + "</div>";
+        h += '<div class="hk__rows">';
+        rows.forEach(function (r, i) {
+          h += '<div class="hk__row' + (r[4] || (i === 0 && r[4] !== false) ? " sel" : "") + '"><span class="hk__ico">' + r[0] + '</span><span style="min-width:0"><div class="hk__name">' + r[1] + "</div>" + (r[2] ? '<div class="hk__sub">' + r[2] + "</div>" : "") + '</span><span class="hk__tag' + (r[5] ? " acc" : "") + '">' + (r[3] || "") + "</span></div>";
+        });
+        return h + "</div></div>";
+      }
+
+      // 差別化の軸: [番号, 見出し, [dupin, Hikidashiの今], 選択肢[[記号, 名前, 説明]]]. Aがおすすめ
+      var QS = [
+        ["1", "問1. 速さを数字で守る", ["キーを押してから結果が出るまでをCIで毎回測り, 前より遅くなるとCIが通らない.", "目標(表示50ms, 1文字30ms, 150MB. I6)はあるが, 測るのは手で<code>:stats</code>を見るときだけ. サイトには「メモリ約20MB, 検索1ms以下」と書いている."],
+          [["A", "検索の速さをテストで測る", "Raspberry Piの<code>cargo test</code>で, 50万件の架空の一覧を1文字ずつ探す時間を測り, 決めた時間(例: 1文字10ms)を超えたら落とす. 速さを崩す変更にすぐ気づける. 画面の描画は測れない(Windowsが要るため)."],
+           ["B", "今のまま", "<code>:stats</code>と会社PCでの確認で見る."]]],
+        ["2", "問2. 機能の足し方(拡張)", ["JavaScriptの拡張. 別のプロセスに閉じ込め, 権限は拡張ごとに利用者が許可する. Gitのリポジトリから入れる.", "設定ファイルに書く自作コマンド(URLのひな形か, <code>cmd.exe /c</code>で実行)だけ. 結果は窓に出ない. JavaScriptの拡張はJ3で見送り済み."],
+          [["A", "スクリプトのフォルダー", "<code>%APPDATA%\\Hikidashi\\scripts</code>に<code>.ps1</code>, <code>.bat</code>, <code>.py</code>を置くと一覧に出る. 先頭のコメントに名前と引数を書く(<code># @hikidashi.title 社内Wikiを探す</code>). 出力は窓の中に出し, <code>Enter</code>でコピー. dupinのscript commandsと同じ考え方で, 権限の仕組みは要らない(自分で置いたものだけ動く)."],
+           ["B", "今の自作コマンドのまま", "設定ファイルに1行ずつ書く今の形."],
+           ["C", "JavaScriptの拡張", "dupinと同じ方向. 実行の仕組み, 権限, 配り方まで要り, 今の規模の数倍の作業になる. J3の見送りを取り消すことになる."]]],
+        ["3", "問3. AIエージェントから扱う", ["サイトに「エージェントに渡す設定のプロンプト」のコピーボタン. CLIで窓を出す, 設定をJSONで読み書き, MCPでClaude Codeから操作.", "なし. 設定は<code>config.toml</code>を手で書くか設定画面."],
+          [["A", "プロンプトとCLIの入口", "サイトとマニュアルに「Claude Codeなどに渡すと設定を書いてくれるプロンプト」のコピーボタンを置く(別名, 自作コマンド, 定型文を<code>config.toml</code>に書かせる). <code>Hikidashi.exe --query \"kaigi\"</code>で, その文字を入れた窓を出せるようにする(ほかの道具やホットキーから呼べる)."],
+           ["B", "AにMCPも足す", "Claude Codeから窓を出す, 設定を読み書きする. WSLのClaude CodeからWindowsのexeを呼ぶ形になる. 使う場面がまだ見えていない."],
+           ["C", "入れない", ""]]],
+        ["4", "問4. 自動更新", ["6時間ごとに新しい版を確かめ, 署名を確かめて自分で入れ替える.", "なし. 会社PCは<code>git pull</code>, 配る相手はZIPを取り直す."],
+          [["A", "新しい版を知らせるだけ", "起動時と1日1回, GitHubのReleasesの最新の版を見て, 新しければトレイと窓の下に「v0.2.0があります」と出す. 押すとReleasesのページを開く. gitで入れたPCでは知らせない(<code>git pull</code>と食い違うため). 署名がないので自分で入れ替えるのは避ける."],
+           ["B", "自分で入れ替える", "ZIPを取ってきて, 次に起動したときに入れ替える. 会社のプロキシやスマートアプリコントロールで止まる場合の扱いが要る."],
+           ["C", "入れない", ""]]],
+        ["5", "問5. 見た目", ["macOSのLiquid Glass. 背景にWGSLのシェーダーを描ける(初期設定はオフ).", "wakudoriと同じライトのテーマ. 打つたびに下の線が光る(J2b). 背景のアニメーションはJ2で見送り."],
+          [["A", "今のまま", "速さとメモリを優先する. ダークも作らない(A5)."],
+           ["B", "Windows 11のすりガラス", "背景をWindows 11のMica(壁紙の色がうっすら透ける)にする. 文字の描き方を変える必要があり, 古いWindowsでは今の色に戻す."]]],
+        ["6", "問6. 打ち出し方(サイトとREADME)", ["「Alfredの手軽さに, Raycastのような拡張」と, 既存のツールの名前を出して位置を示している.", "「打って, 開く. 日本語の名前も.」と, 「こんなとき→Hikidashiでは」の表とカード. 既存のツールの名前は「PowerToys Runなどと同じく」の1か所だけ."],
+          [["A", "比べる表を足す", "Windowsの検索, PowerToys Run, Flow Launcherと並べた表(ローマ字で日本語, パスを貼る, ChatGPT, Box, WSL, RFの計算, 軽さ)をサイトとREADMEに足す. 標語の下に「PowerToys Runの手軽さで, 日本語の職場の道具を」のような位置づけの一文を置く. 各ツールの今の機能は作るときに調べて確かめる."],
+           ["B", "今のまま", "「こんなとき」の表とカードだけ."]]],
+        ["7", "問7. 複数のPCで設定をそろえる", ["サーバーなしで, iCloud Driveなどのフォルダーを通して暗号化して同期する設計(まだ作っていない).", "設定は<code>%APPDATA%\\Hikidashi</code>に1つ. 今は会社PCだけで使う."],
+          [["A", "入れない", "使うPCが1台なので要らない. 必要になったら, 設定ファイルの置き場所を選べるようにする(OneDriveやBoxのフォルダーに置く)だけで足りる."],
+           ["B", "設定の置き場所を選べる", "設定画面で<code>config.toml</code>の場所を選べるようにし, 同期するフォルダーに置けば複数のPCでそろう."]]]
+      ];
+
+      // 機能: [鍵, 名前, おすすめ, 説明, 試作, 目安]
+      var FEATS = [
+        ["calc", "ふつうの計算", true, "<code>(12+3)*4</code>, <code>2^10</code>, <code>1500*1.1</code>, <code>15%</code>の付く計算を打つだけで答えを出し, <code>Enter</code>でコピー. 今は進数とRFの計算だけで, 四則演算がない. RFの計算と組み合わせ(<code>10dBm*2</code>など)はしない.",
+          mk("", "(12+3)*4", [["=", "<b>60</b>", "(12+3)*4", "copy"], ["P", "...", "ファイルがあれば計算の上に出る(K15と同じ)", "", false]]), "小"],
+        ["sel", "選んだ文字で開く", true, "メールやTeamsで文字を選び, 別のホットキー(例: <code>Ctrl+Alt+Space</code>)を押すと, その文字が入った窓が出る. パスならそのまま<code>Enter</code>で開け, 文なら<code>Ctrl+Enter</code>でChatGPTに聞ける. Windowsでは<code>Ctrl+C</code>を送って読み, クリップボードは元に戻す. ターミナル(WezTerm, Windows Terminal)では<code>Ctrl+C</code>が中断になるので送らない.",
+          '<div class="flow"><div class="hk__mail">資料はこちらに置きました.<br><mark>\\\\fileserver\\share\\2026\\見積</mark><br>ご確認ください.</div><div class="flow__arrow">選んで Ctrl+Alt+Space</div>' + mk("", "\\\\fileserver\\share\\2026\\見積", [["F", "見積", "\\\\fileserver\\share\\2026", "folder"]]) + "</div>", "中"],
+        ["snip", "定型文", true, "<code>s </code>のあとに打って, 設定に書いた文を探す. <code>Enter</code>で前に使っていたアプリに貼り付け, <code>Tab</code>のメニューでコピーだけもできる. <code>{date}</code>(2026-11-24), <code>{time}</code>, <code>{clipboard}</code>を差し込める. よく使うものが上に出る.",
+          mk("snip", "mtg", [["T", "<b>mtg</b>: 打ち合わせのお礼", "本日はお時間をいただきありがとうございました. {date}の打ち合わせの…", "paste"], ["T", "<b>m</b>y-address", "〒000-0000 …", "paste", false]]), "小"],
+        ["copyfile", "Tabのメニューに「ファイルをコピー」", true, "ファイルそのものをクリップボードに入れる(Explorerで<code>Ctrl+C</code>したのと同じ). TeamsやOutlookにそのまま貼って送れる. 設定の<code>Tab menu</code>で消せる.",
+          '<div class="hk" role="img" aria-label="Tabのメニューの試作"><div class="hk__pre">Tab: 見積_2026.xlsx</div><div class="hk__rows"><div class="hk__row sel"><span class="hk__ico">⧉</span><span class="hk__name">Copy file</span><span class="hk__tag"></span></div><div class="hk__row"><span class="hk__ico">⌂</span><span class="hk__name">Open folder</span><span class="hk__tag"></span></div><div class="hk__row"><span class="hk__ico">⎘</span><span class="hk__name">Copy path</span><span class="hk__tag"></span></div></div></div>', "小"],
+        ["filter", "ファイルの絞り込み", true, "<code>ext:pdf</code>(拡張子), <code>in:案件</code>(その名前のフォルダーの中), <code>modified:7d</code>(7日以内に変えたもの)を打った文に混ぜて絞る. <code>modified</code>のために索引に更新日時を持たせるので, メモリが少し増える(50万件で約4MB).",
+          mk("file", "見積 ext:pdf modified:7d", [["P", "<b>見積</b>書_A社.pdf", "Documents\\案件\\A社 · 2日前", "file"], ["P", "<b>見積</b>_改訂.pdf", "Downloads · 5日前", "file", false]]), "中"],
+        ["recent", "空のときに最近のもの", true, "窓を出すと前回の入力が残る今の形(A3)はそのまま. 入力を消して空にしたときだけ, 最近開いたもの10件を出す. 空で<code>↑</code>の履歴の呼び出し(J5)はそのまま.",
+          mk("", "", [["W", "PowerPoint", "最近 · 今日 9:40", "app"], ["X", "見積_2026.xlsx", "最近 · 昨日", "file", false], ["F", "案件", "最近 · 昨日", "folder", false]]), "小"],
+        ["hotkeys", "アプリやコマンドを別のホットキーに", false, "設定に<code>Ctrl+Alt+T = WezTerm</code>のように書くと, Hikidashiを出さずにそのキーでアプリを起動するか前に出す. 自作コマンドやスクリプトも割り当てられる. AutoHotkeyやPowerToysで足りていれば要らない.",
+          "", "小"]
+      ];
+      var SKIPS = [
+        ["units", "単位の換算", "<code>5 km to mi</code>, <code>100 f to c</code>, <code>1 GiB in MB</code>. RFの計算で足りていれば要らない."],
+        ["clip", "クリップボードの履歴", "Windowsの<code>Win+V</code>で足りる."],
+        ["window", "窓の整列(左半分など)", "Windowsの<code>Win+←</code>などで足りる."],
+        ["emoji", "絵文字と記号", "Windowsの<code>Win+.</code>で足りる."],
+        ["content", "ファイルの中身の検索", "Windows Searchの索引に頼ることになり, 会社PCでは索引の範囲が分からない. 遅くなりやすい."],
+        ["actions", "名前の変更, 移動, ごみ箱へ", "Tabのメニューから. 間違えて消す怖さのわりに, Explorerを開けば済む."]
+      ];
+
+      var KEY = "hikidashi-ask11-v1";
+      var state = { a: {}, f: {}, memo: {} };
+      try { var saved = JSON.parse(localStorage.getItem(KEY) || "null"); if (saved && saved.a) state = saved; } catch (e) {}
+      function save() { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {} }
+      QS.forEach(function (q) { if (!state.a[q[0]]) state.a[q[0]] = "A"; });
+      FEATS.forEach(function (f) { if (state.f[f[0]] === undefined) state.f[f[0]] = f[2]; });
+      SKIPS.forEach(function (f) { if (state.f[f[0]] === undefined) state.f[f[0]] = false; });
+
+      var html = "";
+      QS.forEach(function (q) {
+        html += '<section class="q" aria-labelledby="hq' + q[0] + '"><h3 id="hq' + q[0] + '">' + q[1] + '</h3><div class="cmp read"><div><b>dupin:</b> ' + q[2][0] + "</div><div><b>Hikidashiの今:</b> " + q[2][1] + '</div></div><div class="opts">';
+        q[3].forEach(function (o) {
+          html += '<button type="button" class="opt" data-q="' + q[0] + '" data-v="' + o[0] + '" aria-pressed="false"><span class="opt__head"><span class="opt__key">' + o[0] + "</span><span>" + o[1] + "</span>" + (o[0] === "A" ? '<span class="opt__rec">おすすめ</span>' : "") + "</span>" + (o[2] ? '<p class="opt__desc">' + o[2] + "</p>" : "") + "</button>";
+        });
+        html += '</div><input class="memo" type="text" id="memo-' + q[0] + '" placeholder="メモ(任意)" aria-label="問' + q[0] + 'のメモ"></section>';
+      });
+      document.getElementById("qs").innerHTML = html;
+
+      var fh = "";
+      FEATS.forEach(function (f, i) {
+        fh += '<div class="feat" data-card="' + f[0] + '"><label class="feat__head"><input type="checkbox" id="f-' + f[0] + '" data-f="' + f[0] + '"><span><span class="feat__title">' + f[1] + '</span><span class="feat__id">F' + (i + 1) + "</span></span>" +
+          '<span style="margin-left:auto; display:flex; gap:6px">' + (f[2] ? '<span class="tag tag--rec">おすすめ</span>' : "") + '<span class="tag">作る量: ' + f[5] + "</span></span></label>" +
+          '<p class="feat__desc">' + f[3] + "</p>" + (f[4] || "") + "</div>";
+      });
+      document.getElementById("feats").innerHTML = fh;
+      var sh = "";
+      SKIPS.forEach(function (f) {
+        sh += '<div class="feat" data-card="' + f[0] + '"><label class="feat__head"><input type="checkbox" id="f-' + f[0] + '" data-f="' + f[0] + '"><span class="feat__title">' + f[1] + '</span></label><p class="feat__desc">' + f[2] + "</p></div>";
+      });
+      document.getElementById("skips").innerHTML = sh;
+
+      function name(k) {
+        var all = FEATS.map(function (f, i) { return [f[0], "F" + (i + 1) + " " + f[1]]; }).concat(SKIPS.map(function (f) { return [f[0], f[1]]; }));
+        for (var i = 0; i < all.length; i++) if (all[i][0] === k) return all[i][1];
+        return k;
+      }
+      function render() {
+        document.querySelectorAll(".opt").forEach(function (b) { b.setAttribute("aria-pressed", String(state.a[b.dataset.q] === b.dataset.v)); });
+        document.querySelectorAll(".feat input").forEach(function (c) { c.checked = !!state.f[c.dataset.f]; c.closest(".feat").classList.toggle("on", c.checked); });
+        document.querySelectorAll(".memo").forEach(function (i) { if (document.activeElement !== i) i.value = state.memo[i.id] || ""; });
+        document.getElementById("out").textContent = summary();
+      }
+      function summary() {
+        var lines = ["Q11(dupinに寄せる)"];
+        QS.forEach(function (q) {
+          var m = state.memo["memo-" + q[0]];
+          var o = q[3].filter(function (x) { return x[0] === state.a[q[0]]; })[0];
+          lines.push("問" + q[0] + " " + state.a[q[0]] + "(" + o[1] + ")" + (m ? ": " + m : ""));
+        });
+        var on = [], diff = [];
+        FEATS.forEach(function (f) { if (state.f[f[0]]) on.push(name(f[0])); if (!!state.f[f[0]] !== f[2]) diff.push(name(f[0]) + (state.f[f[0]] ? "を作る" : "を見送る")); });
+        SKIPS.forEach(function (f) { if (state.f[f[0]]) { on.push(f[1]); diff.push(f[1] + "を作る"); } });
+        lines.push("機能: " + (on.join(", ") || "なし"));
+        lines.push(diff.length ? "機能のおすすめから変更: " + diff.join(", ") : "機能はおすすめのまま");
+        if (state.memo["memo-f"]) lines.push("機能のメモ: " + state.memo["memo-f"]);
+        return lines.join("\n");
+      }
+      document.addEventListener("click", function (e) {
+        var b = e.target.closest(".opt");
+        if (b) { state.a[b.dataset.q] = b.dataset.v; save(); render(); }
+      });
+      document.addEventListener("change", function (e) {
+        if (e.target.matches(".feat input")) { state.f[e.target.dataset.f] = e.target.checked; save(); render(); }
+      });
+      document.addEventListener("input", function (e) {
+        if (!e.target.matches(".memo")) return;
+        state.memo[e.target.id] = e.target.value; save();
+        document.getElementById("out").textContent = summary();
+      });
+      document.getElementById("copy").addEventListener("click", function () {
+        var t = summary(), msg = document.getElementById("copied");
+        function fallback() {
+          var rg = document.createRange(); rg.selectNodeContents(document.getElementById("out"));
+          var sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(rg);
+          msg.textContent = "選択しました. コピーしてください";
+        }
+        try { navigator.clipboard.writeText(t).then(function () { msg.textContent = "コピーしました"; }, fallback); } catch (err) { fallback(); }
+      });
+      render();
+    })();
+  </script>
+</body>
+</html>
