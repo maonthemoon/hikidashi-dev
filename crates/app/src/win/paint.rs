@@ -225,9 +225,9 @@ fn chip_label(app: &App) -> String {
     app.mode.label().to_string()
 }
 
-/// 入力欄の下の線の場所
-fn line_rect(app: &App, width: i32) -> RECT {
-    let y = s(INPUT_H, app.dpi) - s(2, app.dpi);
+/// 入力欄の下の線の場所. 書く窓(K22)では下の案内の上
+fn line_rect(app: &App, width: i32, height: i32) -> RECT {
+    let y = if app.composing() { height - s(STATUS_H, app.dpi) - s(2, app.dpi) } else { s(INPUT_H, app.dpi) - s(2, app.dpi) };
     RECT { left: 0, top: y, right: width, bottom: y + s(2, app.dpi) }
 }
 
@@ -235,7 +235,7 @@ pub fn invalidate_line(app: &App) {
     unsafe {
         let mut rc = RECT::default();
         let _ = windows::Win32::UI::WindowsAndMessaging::GetClientRect(app.hwnd, &mut rc);
-        let lr = line_rect(app, rc.right);
+        let lr = line_rect(app, rc.right, rc.bottom);
         let _ = InvalidateRect(Some(app.hwnd), Some(&lr), false);
     }
 }
@@ -267,6 +267,16 @@ pub fn paint(app: &mut App) {
         fill(mem, &rc, BG);
         let d = app.dpi;
 
+        if app.composing() {
+            paint_compose(mem, app, w, h);
+            let _ = BitBlt(hdc, 0, 0, w, h, Some(mem), 0, 0, SRCCOPY);
+            SelectObject(mem, old_bmp);
+            let _ = DeleteObject(bmp.into());
+            let _ = DeleteDC(mem);
+            let _ = EndPaint(app.hwnd, &ps);
+            return;
+        }
+
         // 入力欄の左の印
         let label = chip_label(app);
         if !label.is_empty() {
@@ -280,7 +290,7 @@ pub fn paint(app: &mut App) {
         }
 
         // 入力欄の下の線. 打つたびに一瞬クレイ色に光る(J2b)
-        let lr = line_rect(app, w);
+        let lr = line_rect(app, w, h);
         let base = RECT { left: 0, top: lr.bottom - s(1, d).max(1), right: w, bottom: lr.bottom };
         fill(mem, &lr, BG);
         fill(mem, &base, BORDER_FAINT);
@@ -353,6 +363,38 @@ pub fn paint(app: &mut App) {
         let _ = DeleteDC(mem);
         let _ = EndPaint(app.hwnd, &ps);
     }
+}
+
+/// 下の線(J2b)を描く. 打つたびに一瞬クレイ色に光る
+fn draw_line(hdc: HDC, app: &App, w: i32, h: i32) {
+    let d = app.dpi;
+    let lr = line_rect(app, w, h);
+    let base = RECT { left: 0, top: lr.bottom - s(1, d).max(1), right: w, bottom: lr.bottom };
+    fill(hdc, &lr, BG);
+    fill(hdc, &base, BORDER_FAINT);
+    if let Some(g) = app.glow {
+        let e = g.elapsed().as_secs_f32() * 1000.0;
+        let k = if e < 80.0 { e / 80.0 } else { 1.0 - (e - 80.0) / 600.0 };
+        if k > 0.0 {
+            fill(hdc, &lr, mix(BORDER_FAINT, ACCENT, k));
+        }
+    }
+}
+
+/// 長い質問を書く窓(K22). 中身はRichEditが描くので, 下の線と案内だけ
+fn paint_compose(hdc: HDC, app: &App, w: i32, h: i32) {
+    let d = app.dpi;
+    draw_line(hdc, app, w, h);
+    let top = h - s(STATUS_H, d);
+    fill(hdc, &RECT { left: 0, top, right: w, bottom: h }, BG_SUBTLE);
+    let n = app.compose.as_ref().map(|c| c.chars()).unwrap_or(0);
+    let count = format!("{} chars", n);
+    let cw = text_width(hdc, app.fonts.sub, &count);
+    let mut crc = RECT { left: w - s(PAD_X, d) - cw, top, right: w - s(PAD_X, d), bottom: h };
+    draw_text(hdc, app.fonts.sub, &count, TEXT_TERTIARY, &mut crc, DT_VCENTER | DT_RIGHT);
+    let (t, err) = app.status_text().unwrap_or_else(|| ("Enter  Send to ChatGPT     Shift+Enter  New line     Esc  Back to search".into(), false));
+    let mut src = RECT { left: s(PAD_X, d), top, right: crc.left - s(12, d), bottom: h };
+    draw_text(hdc, app.fonts.sub, &t, if err { DANGER } else { TEXT_TERTIARY }, &mut src, DT_VCENTER | DT_END_ELLIPSIS);
 }
 
 fn draw_row(hdc: HDC, app: &mut App, row: &Row, selected: bool, pad: i32, y: i32, w: i32) {

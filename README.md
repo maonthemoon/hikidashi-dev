@@ -45,7 +45,7 @@ Hikidashiは自分を`%LOCALAPPDATA%\Hikidashi\Hikidashi.exe`に写してから,
 |---|---|
 | ホットキー | 窓を出す. もう一度押すと隠れる. 前回の入力が全選択で残る |
 | `Enter` | 選んだ行を開く. 一致がなければChatGPTに聞く |
-| `Shift+Enter` | 一致があってもChatGPTに聞く |
+| `Shift+Enter` | 改行して長い質問を書く窓にする. 見出しや太字を整えて見せ, `Enter`でChatGPTに送る |
 | `Ctrl+Enter` | Googleで検索する |
 | `Ctrl+Shift+Enter` | 管理者として実行する |
 | `Alt+Enter` | ターミナル(WezTermかWindows Terminal)で, そのフォルダーに入る |

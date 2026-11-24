@@ -105,6 +105,15 @@ pub fn save_history(h: &History) {
     write("history.txt", &h.to_text());
 }
 
+/// 長い質問の書きかけと送った文(K22)
+pub fn load_drafts() -> hikidashi_core::compose::Drafts {
+    read("compose.json").map(|s| hikidashi_core::compose::Drafts::from_json(&s)).unwrap_or_default()
+}
+
+pub fn save_drafts(d: &hikidashi_core::compose::Drafts) {
+    write("compose.json", &d.to_json());
+}
+
 /// 動いている場所(`%LOCALAPPDATA%\Hikidashi`). リポジトリの`bin\Hikidashi.exe`を
 /// ここに写してから動かすので, 動かしたまま`git pull`でexeを置き換えられる.
 pub fn install_dir() -> PathBuf {

@@ -16,3 +16,5 @@ pub mod learn;
 pub mod router;
 pub mod hotkey;
 pub mod openwith;
+pub mod markdown;
+pub mod compose;

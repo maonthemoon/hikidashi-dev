@@ -10,7 +10,7 @@ use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use windows::core::PCWSTR;
 use windows::Win32::Foundation::{CloseHandle, GlobalFree, HANDLE, HWND, LPARAM, WPARAM};
-use windows::Win32::System::DataExchange::{CloseClipboard, EmptyClipboard, OpenClipboard, SetClipboardData};
+use windows::Win32::System::DataExchange::{CloseClipboard, EmptyClipboard, GetClipboardData, IsClipboardFormatAvailable, OpenClipboard, SetClipboardData};
 use windows::Win32::System::Memory::{GlobalAlloc, GlobalLock, GlobalUnlock, GMEM_MOVEABLE};
 use windows::Win32::System::Ole::CF_UNICODETEXT;
 use windows::Win32::System::Power::SetSuspendState;
@@ -18,7 +18,7 @@ use windows::Win32::System::Shutdown::LockWorkStation;
 use windows::Win32::System::Threading::{OpenProcess, TerminateProcess, PROCESS_TERMINATE};
 use windows::Win32::UI::Shell::{SHEmptyRecycleBinW, ShellExecuteW, SHERB_NOCONFIRMATION, SHERB_NOSOUND};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    GetAsyncKeyState, SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYBD_EVENT_FLAGS, KEYEVENTF_KEYUP, VK_CONTROL, VK_MENU, VK_RETURN, VK_SHIFT,
+    GetAsyncKeyState, SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYBD_EVENT_FLAGS, KEYEVENTF_KEYUP, VIRTUAL_KEY, VK_CONTROL, VK_MENU, VK_RETURN, VK_SHIFT, VK_V,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     GetForegroundWindow, GetWindowTextW, IsIconic, PostMessageW, SetForegroundWindow, ShowWindow, SW_HIDE, SW_RESTORE, SW_SHOWNORMAL, WM_CLOSE,
@@ -262,6 +262,97 @@ pub fn ask_chatgpt(hwnd: HWND, q: &str, cfg: &Config) -> Result<(), String> {
             send_enter_to_chatgpt(cfg.chatgpt.send_delay_ms);
         }
         Ok(())
+    }
+}
+
+/// クリップボードの文字(なければ, 文字でなければNone)
+pub fn clipboard_text(hwnd: HWND) -> Option<String> {
+    unsafe {
+        if IsClipboardFormatAvailable(CF_UNICODETEXT.0 as u32).is_err() {
+            return None;
+        }
+        OpenClipboard(Some(hwnd)).ok()?;
+        let mut out = None;
+        if let Ok(h) = GetClipboardData(CF_UNICODETEXT.0 as u32) {
+            let hg = windows::Win32::Foundation::HGLOBAL(h.0);
+            let p = GlobalLock(hg) as *const u16;
+            if !p.is_null() {
+                let mut n = 0usize;
+                while *p.add(n) != 0 {
+                    n += 1;
+                }
+                out = Some(String::from_utf16_lossy(std::slice::from_raw_parts(p, n)));
+                let _ = GlobalUnlock(hg);
+            }
+        }
+        let _ = CloseClipboard();
+        out
+    }
+}
+
+/// クリップボードを元に戻す頼み(貼り付けたあと. K22). `lparam`は`Box<ClipRestore>`
+pub const WM_APP_CLIP_RESTORE: u32 = 0x8000 + 6;
+
+pub struct ClipRestore {
+    /// 貼り付けに使った文字. クリップボードがまだこれなら戻す(その間にほかの物をコピーしていたら戻さない)
+    pub ours: String,
+    pub prev: String,
+}
+
+/// 長い質問(K22)を送る. URLに入りきらないので, クリップボードに入れてChatGPTを開き, 窓を確かめてから貼り付けてEnterを押す(Q4のA).
+/// `mode = "clipboard"`ならコピーして開くだけ. `send_enter = false`なら貼り付けで止める
+pub fn ask_chatgpt_long(hwnd: HWND, text: &str, cfg: &Config) -> Result<(), String> {
+    let prev = clipboard_text(hwnd);
+    copy_text(hwnd, text)?;
+    open_url(&cfg.chatgpt.home, cfg)?;
+    if cfg.chatgpt.mode == "clipboard" {
+        return Ok(());
+    }
+    let (h, delay, enter, ours) = (hwnd.0 as isize, cfg.chatgpt.send_delay_ms, cfg.chatgpt.send_enter, text.to_string());
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(delay as u64));
+        let mut last = String::new();
+        for _ in 0..40 {
+            last = window_text(unsafe { GetForegroundWindow() });
+            let held = [VK_SHIFT, VK_CONTROL, VK_MENU].iter().any(|k| unsafe { GetAsyncKeyState(k.0 as i32) } < 0);
+            if last.contains("ChatGPT") && !held {
+                press(&[VK_CONTROL, VK_V]);
+                super::storage::log(&format!("chatgpt: pasted a long question ({} chars)", ours.chars().count()));
+                std::thread::sleep(std::time::Duration::from_millis(600));
+                if enter {
+                    press_enter();
+                    super::storage::log("chatgpt: sent Enter");
+                }
+                // 貼り付けが終わってから戻す
+                std::thread::sleep(std::time::Duration::from_millis(1500));
+                if let Some(prev) = prev {
+                    let b = Box::new(ClipRestore { ours, prev });
+                    unsafe {
+                        if PostMessageW(Some(HWND(h as *mut _)), WM_APP_CLIP_RESTORE, WPARAM(0), LPARAM(Box::into_raw(b) as isize)).is_err() {
+                            // 届かなければ捨てる(戻さない)
+                        }
+                    }
+                }
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(250));
+        }
+        // ChatGPTが前に出なかった. 質問はクリップボードに残す(自分で貼れるように)
+        super::storage::log(&format!("chatgpt: not pasted (window in front: {last}). The question is left on the clipboard"));
+    });
+    Ok(())
+}
+
+/// 修飾キーと一緒にキーを押して離す(例: Ctrl+V)
+fn press(keys: &[VIRTUAL_KEY]) {
+    let key = |vk: VIRTUAL_KEY, up: bool| INPUT {
+        r#type: INPUT_KEYBOARD,
+        Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: vk, wScan: 0, dwFlags: if up { KEYEVENTF_KEYUP } else { KEYBD_EVENT_FLAGS(0) }, time: 0, dwExtraInfo: 0 } },
+    };
+    let mut inputs: Vec<INPUT> = keys.iter().map(|k| key(*k, false)).collect();
+    inputs.extend(keys.iter().rev().map(|k| key(*k, true)));
+    unsafe {
+        SendInput(&inputs, std::mem::size_of::<INPUT>() as i32);
     }
 }
 

@@ -87,6 +87,7 @@ const ID_GPT_URL: i32 = 511;
 const ID_GOOGLE: i32 = 512;
 const ID_GPT_SEND: i32 = 513;
 const ID_GPT_DELAY: i32 = 514;
+const ID_GPT_HIDE: i32 = 515;
 const ID_ALIASES: i32 = 600;
 const ID_ALIAS_ADD: i32 = 601;
 const ID_ALIAS_EDIT: i32 = 602;
@@ -957,6 +958,7 @@ fn build(hwnd: HWND, hinst: windows::Win32::Foundation::HINSTANCE, a: OpenArgs, 
             it(m.edit(ID_GPT_DELAY, &c.chatgpt.send_delay_ms.to_string(), true), W::Px(70), 26),
             it(m.hint("ms (only when ChatGPT is in front)"), W::Fill, 20),
         ]));
+        rows.push(row(vec![gap(L), it(m.check(ID_GPT_HIDE, "Long questions (Shift+Enter): hide Markdown marks except on the line you edit", c.chatgpt.hide_marks), W::Fill, 26)]));
         rows.push(row(vec![it(m.label("ChatGPT URL"), W::Px(L), 26), it(m.edit(ID_GPT_URL, &c.chatgpt.url, false), W::Fill, 26)]));
         rows.push(row(vec![it(m.label("Google URL"), W::Px(L), 26), it(m.edit(ID_GOOGLE, &c.google.url, false), W::Fill, 26)]));
         rows.push(row(vec![gap(L), it(m.hint("{q} is replaced with what you type."), W::Fill, 20)]));
@@ -1122,6 +1124,7 @@ impl Settings {
         let ti = unsafe { SendMessageW(item(h, ID_TERMINAL), CB_GETCURSEL, None, None).0 };
         c.tools.terminal = if ti >= 1 { c.open_with.get(ti as usize - 1).map(|o| o.name.clone()).unwrap_or_default() } else { String::new() };
         c.chatgpt.send_enter = checked(item(h, ID_GPT_SEND));
+        c.chatgpt.hide_marks = checked(item(h, ID_GPT_HIDE));
         c.chatgpt.send_delay_ms = t(ID_GPT_DELAY).parse().map_err(|_| "Wait before Enter must be a number of ms.".to_string())?;
         c.browser.browser = selected_key(item(h, ID_BROWSER), &BROWSERS);
         c.browser.open_in = selected_key(item(h, ID_OPEN_IN), &OPEN_IN);

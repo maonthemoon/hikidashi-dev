@@ -146,6 +146,8 @@ pub struct ChatGpt {
     pub send_enter: bool,
     /// Enterを送るまで待つ時間(ミリ秒. ページが読み込めたころ)
     pub send_delay_ms: u32,
+    /// 長い質問を書く窓(K22)で, カーソルのない行のMarkdownの記号を隠す. falseなら薄く見せる
+    pub hide_marks: bool,
 }
 
 #[derive(Debug, Clone, Deserialize, PartialEq)]
@@ -250,7 +252,7 @@ impl Default for Chrome {
 
 impl Default for ChatGpt {
     fn default() -> Self {
-        ChatGpt { mode: "url".into(), url: "https://chatgpt.com/?q={q}".into(), home: "https://chatgpt.com/".into(), send_enter: true, send_delay_ms: 5000 }
+        ChatGpt { mode: "url".into(), url: "https://chatgpt.com/?q={q}".into(), home: "https://chatgpt.com/".into(), send_enter: true, send_delay_ms: 5000, hide_marks: true }
     }
 }
 
@@ -473,6 +475,8 @@ pub fn to_toml(c: &Config) -> String {
     line("# With \"url\", press Enter in ChatGPT after it opens (only when the window in front is ChatGPT).");
     line(&format!("send_enter = {}", c.chatgpt.send_enter));
     line(&format!("send_delay_ms = {}", c.chatgpt.send_delay_ms));
+    line("# Long questions (Shift+Enter): hide Markdown marks such as ** and # except on the line you are editing. false shows them faintly.");
+    line(&format!("hide_marks = {}", c.chatgpt.hide_marks));
     line("");
     line("[google]");
     line(&format!("url = {}", q(&c.google.url)));
@@ -605,6 +609,7 @@ mod tests {
         c.tools.terminal = "Windows Terminal".into();
         c.chatgpt.send_enter = false;
         c.chatgpt.send_delay_ms = 5000;
+        c.chatgpt.hide_marks = false;
         assert_eq!(Config::parse(&to_toml(&c)).unwrap(), c);
         // 全部消したときは空のまま(初めの一覧に戻らない)
         c.open_with.clear();
