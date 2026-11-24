@@ -986,6 +986,7 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
           <li><b>メモリ</b>: Direct2Dを使うと数MB〜10MBほど増える見込みです(今は約20MB. 目標の150MBには十分収まる). 会社PCで測るまでは見込みです.</li>
           <li><b>確かめにくい</b>: 見た目はWindowsでしか確かめられず, 色の濃さやぼかしの調整は会社PCでの確認と往復になります.</li>
           <li><b>wakudoriとそろわなくなる</b>: wakudoriは今の不透明な色のままです.</li>
+          <li><b>ダークモード(K39)も合わせて直す</b>: すりガラスはWindowsのライトとダークで色が変わるので, ダークの色の組もすりガラスの上で読めるように調整し直します.</li>
         </ul>
       </div>
       <div class="opts" id="q5"></div>
@@ -1025,7 +1026,7 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
           rows.map(function (r, i) { return '<div class="r' + (i === 0 ? " sel" : "") + '"><span class="ico">' + r[0] + '</span><span style="min-width:0"><div class="nm">' + r[1] + '</div><div class="sb">' + r[2] + '</div></span><span class="tg">' + r[3] + "</span></div>"; }).join("") + "</div></div>";
       }
 
-      var Q5 = ["5", [["A", "今のまま", "読みやすさと軽さを優先し, 描く仕組みも作り直さない."], ["B", "Mica", "Windows 11の設定やエクスプローラーと同じ質感. 描く仕組みの作り直しが要る."], ["C", "Acrylic", "スタートメニューと同じ. 一番ガラスらしい. 描く仕組みの作り直しが要る."]]];
+      var Q5 = ["5", [["A", "今のまま", "読みやすさと軽さを優先し, 描く仕組みも作り直さない. ダークモード(K39. 別の作業で作った)もそのまま使える."], ["B", "Mica", "Windows 11の設定やエクスプローラーと同じ質感. 描く仕組みの作り直しが要る."], ["C", "Acrylic", "スタートメニューと同じ. 一番ガラスらしい. 描く仕組みの作り直しが要る."]]];
 
       // クリップボードの履歴: [番号, 見出し, 説明, 選択肢[[記号, 名前, 説明, 試作]]]. Aがおすすめ
       var QS = [
