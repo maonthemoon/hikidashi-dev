@@ -2,7 +2,7 @@
 # requires-python = ">=3.9"
 # dependencies = ["pillow"]
 # ///
-"""Hikidashiのアイコン(assets/hikidashi.ico)を作る. wakudoriと同じ描き方で, 色はwakudoriの反対(アイボリーの角丸の四角に, クレイ色の線). 並べたときに見分けるため(K19).
+"""Hikidashiのアイコン(assets/hikidashi.ico)を作る. wakudoriと同じ描き方で, 色は墨(ほぼ黒)の角丸の四角に, アイボリーの線. 並べたときに見分けるため(K19).
 座標は64×64の格子で決め, 大きさごとに8倍で描いてから縮める.
 
 使い方:
@@ -16,9 +16,10 @@ from PIL import Image, ImageDraw
 
 CLAY = (0xD9, 0x77, 0x57, 255)
 IVORY = (0xFA, 0xF9, 0xF5, 255)
-# 地と線の色. wakudori(クレイの地にアイボリーの線)と見分けるため反対にした(K19)
-BG = IVORY
-FG = CLAY
+# 地と線の色. wakudori(クレイの地にアイボリーの線)と見分けるため, 地を墨にした(K19)
+INK = (0x14, 0x14, 0x13, 255)
+BG = INK
+FG = IVORY
 SIZES = [16, 20, 24, 32, 40, 48, 64, 128, 256]
 SS = 8
 CHOSEN = "A"
