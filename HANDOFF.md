@@ -23,7 +23,7 @@
 - クレートは`windows`, `serde`, `toml`, `serde_json`, `rusqlite`(bundled)だけ. `windows`の機能を足すのはよい.
 
 ## 今の状態と次にやること(2026-11-24夜の終わり)
-- **辞書はZIPに同梱する形に変えた(K35)**: ZIPに`SKK-JISYO.L`とGPLの本文. exeと一緒に`%LOCALAPPDATA%\Hikidashi`に写す. 確認用の`dev/bin/`にも辞書(UTF-8版)を置いた. ネットから取るのは, exeの隣に辞書がないときだけ.
+- **辞書はexeと別のファイルで同梱する形に変えた(K35, K36)**: 公開リポジトリの`bin/`とZIPに`SKK-JISYO.L`とGPLの本文(`tools/update-dict.sh`). exeと一緒に`%LOCALAPPDATA%\Hikidashi`に写す. 確認用の`dev/bin/`にも辞書(UTF-8版)を置いた. ネットから取るのは, exeの隣に辞書がないときだけ.
 - **リポジトリを分けた(K34)**: 公開用の`hikidashi`(新しい履歴. **まだ非公開**)と, 開発用の`hikidashi-dev`(この`dev/`. 古い履歴ごと). 配る準備の1.〜6.は済み(K33, K34). **Windowsでは未確認**: 辞書を写して読む形(K35. `:stats`のDictionaryが約147,000, `kaigi`で会議), ActionsのZIP.
 - **会社PCでやること(ユーザーに伝えた)**: 今のcloneで`git remote set-url origin https://github.com/maonthemoon/hikidashi-dev.git`→`git pull`. 以後も`bin\Hikidashi.exe`で確かめる.
 - **次は7.(公開. ユーザーの了承を得てから)**: 公開用のリポジトリで会社の情報がないかを最後に確かめ, 公開にし, GitHub Pagesでマニュアル(`docs/index.html`)を出し, `v0.1.0`のタグでリリース. その前に会社PCでK35を確かめるかはユーザーに聞く.

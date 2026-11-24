@@ -539,8 +539,8 @@ run = 'code "C:\Users\me\project\work\dotfile"'</code></pre>
 
         <h3 id="faq-romaji">ローマ字で日本語の名前が出ない</h3>
         <p>ローマ字で日本語を探すのは, 英字を3文字以上打ったときです. 起動した直後は辞書を読んでいるので, 漢字に広げて探すのはそのあとになります.</p>
-        <p>漢字に広げるための辞書(<code>SKK-JISYO.L</code>)は, ライセンス(GPL)の都合でexeには入れず, ZIPに別のファイルとして入れています. <code>Hikidashi.exe</code>と同じフォルダーに置いたまま起動すると, exeと一緒に<code>%LOCALAPPDATA%\Hikidashi\SKK-JISYO.L</code>へ写して使います. exeだけを別の場所に移して起動した場合は, 辞書も同じフォルダーに置いてください.</p>
-        <p>exeの隣に辞書がないとき(gitで入れた場合など)は, 初めて起動したときに<a href="https://github.com/skk-dev/dict">SKKの辞書の公開場所</a>から取ってきます(約5MB. 取ってくる間は窓の一番下に<code>Downloading the dictionary…</code>と出ます). 取れるまでは, ローマ字はひらがなとカタカナにだけ広げます(<code>pawa-</code>→パワーは出ますが, <code>kaigi</code>→会議は出ません).</p>
+        <p>漢字に広げるための辞書(<code>SKK-JISYO.L</code>)は, ライセンス(GPL)の都合でexeには入れず, 別のファイルとしてZIPに入れています(gitで入れた場合は<code>bin\</code>にあります). <code>Hikidashi.exe</code>と同じフォルダーに置いたまま起動すると, exeと一緒に<code>%LOCALAPPDATA%\Hikidashi\SKK-JISYO.L</code>へ写して使います. exeだけを別の場所に移して起動した場合は, 辞書も同じフォルダーに置いてください.</p>
+        <p>exeの隣に辞書がないとき(exeだけを移した場合など)は, 初めて起動したときに<a href="https://github.com/skk-dev/dict">SKKの辞書の公開場所</a>から取ってきます(約5MB. 取ってくる間は窓の一番下に<code>Downloading the dictionary…</code>と出ます). 取れるまでは, ローマ字はひらがなとカタカナにだけ広げます(<code>pawa-</code>→パワーは出ますが, <code>kaigi</code>→会議は出ません).</p>
         <p>会社のネットワークなどで取れないときは, 窓の一番下に<code>Couldn't download the dictionary…</code>と出ます. 次に起動したときにもう一度試します. 取れない場合は, ZIPの<code>SKK-JISYO.L</code>を使うか, 取れるPCで<a href="https://raw.githubusercontent.com/skk-dev/dict/master/SKK-JISYO.L"><code>SKK-JISYO.L</code></a>を保存し, 上の場所に置いてからHikidashiを起動し直します(タスクトレイの<code>Quit</code>で止めて, もう一度起動します).</p>
 
         <h3 id="faq-log">動きがおかしいとき</h3>
