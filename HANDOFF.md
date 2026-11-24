@@ -194,6 +194,7 @@
 - 窓の一覧(H4)は窓を出すたびに取り直す. killの一覧は`k `のときだけ取る. Windowsの中心のプロセス(`svchost.exe`など)はkillの一覧に出さない.
 
 ### 次
+0. **2026-11-24の次のセッション**: ユーザーは追加の確認のページ https://claude.ai/artifact/UXvvzRRvvpRbGpM5EeRAHB (元`docs/check2-src/index.html`. 11/24の版で直した・足した項目だけ: H1〜H3 ホットキー, X1〜X5, W2〜W8, G13, P5, C2, C4, B7, B2, B3, G9, G11, G12, と最後にQ6の選択)の「結果をコピー」を貼るところから始める. その回答とログで直し, 続けてQ3(Box: 選んだフォルダーだけ+`bx 語`), Q4(ChatGPTの自動Enter), Q5(「〜で開く」の一覧), Q6を作る. 出し直すときは`build_html.py`でこの元から作り, `url`を渡す.
 0. **新しいセッションの最初に**: このHANDOFFの5章(この節と「自宅のPCでの確認の結果」)を読む. 自宅のPCにはgitがないので, ユーザーはGitHubのページから`bin/Hikidashi.exe`を落として起動する(プロパティで「許可する」にチェック). 直したらpushして, 落とし直してもらう. 携帯から見るページ: マニュアル https://claude.ai/artifact/EABQUDc1J51YsstoXJE2u7 (元`docs/manual-src/index.html`), 確認 https://claude.ai/artifact/SJnVAT4q5KRQydtNPUhN2A (元`docs/check-src/index.html`). どちらも`./tools/build-manual.sh`で作り, `url`を渡して出し直す.
 1. 自宅のPCでの再確認待ち: A3(ユーザーは`winword`ではなく`word`や`wrd`で探すと言った. `wrd`で出ればよい. `winword`はストア版Officeへの対応を入れたが, 出なくても急がない. 原因を追うときはログの`apps list:`の`Word`の行), 計算(K15. 確認のページのM1, M2, M4, M5). 会社PCでの確認はまだ(確認事項のページ: J9). 結果と`hikidashi.log`をもらって直す.
 2. PoCのレポート(`docs/02_PoCの手順.md`)を見て, Boxの扱いとBoxのURL(H1)を決める. 会社PCでのトークンでのclone(I3)も.
