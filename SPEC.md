@@ -24,7 +24,7 @@
 
 - **出る場所:** マウスカーソルがあるモニターの, 中央やや上(上から22%)(A2).
 - **大きさ:** 幅680px(画面の拡大率に合わせる). 高さは行の数に合わせて伸び縮みする.
-- **色:** wakudoriと同じAnthropic風のライトテーマ. ダークは作らない(A5). Windows 11では角を丸くする.
+- **色:** wakudoriと同じAnthropic風のライトテーマ. ダークはK39, K43(8章の設定画面). Windows 11では角を丸くする.
 - **入力欄:** Windows標準のテキストボックス(日本語入力のため). 何も打っていないときは`Search apps, files, bookmarks, or paste a path`と薄く出る.
 - **入力欄の下の線:** 1文字打つたびに, 一瞬クレイ色に光って消える(J2b). Windowsのアニメーションの設定がオフなら光らない.
 - **入力欄の左の印:** 接頭辞で種類を絞ったとき, `file`などの印が出る(K3).
@@ -192,8 +192,9 @@
 - `config.toml`は保存するとすぐ反映する. 書き間違いは`config.toml line 3: …`のように一番下の行に赤く出し, その間は初期値で動く(K4).
 
 ### 設定画面(K16. 2026-11-24)
+- 区分の中身が入りきらないときは, 右にスクロールの帯を出す(ホイール, `Tab`での移動でも動く). 画面が低ければ窓も低くする(K43).
 - トレイの`Settings`で開く. 左に区分(`General`, `Search`, `Box and WSL`, `Apps`, `Tab menu`, `Web`, `Aliases`, `Commands`), 右に中身, 下に`Open config file`, `Cancel`, `Save`(Q1).
-- テーマ(K39): `General`の`Theme`で`Same as the app mode of Windows`(初め), `Light`, `Dark`を選ぶ. ランチャーの窓と書く窓の色が変わる(保存してすぐ). 「自動」のときは, Windowsの設定の「既定のアプリモード」(`AppsUseLightTheme`)を起動時と`WM_SETTINGCHANGE`(`ImmersiveColorSet`)で読み, 動いている間に切り替えても追いかける. ダークは暖かい黒(窓`#1F1E1D`, 帯`#262624`, 選んだ行`#30302E`, 文字`#FAF9F5`, クレイの文字は`#E8956F`). 設定画面とトレイのメニューはライトのまま(標準の部品をダークにするには公開されていない手段が要るため). 設定ファイルは`[ui] theme`(`auto`, `light`, `dark`).
+- テーマ(K39): `General`の`Theme`で`Same as the app mode of Windows`(初め), `Light`, `Dark`を選ぶ. ランチャーの窓, 書く窓, 設定画面, トレイのメニューの色が変わる(保存してすぐ. 開いている設定画面も). 「自動」のときは, Windowsの設定の「既定のアプリモード」(`AppsUseLightTheme`)を起動時と`WM_SETTINGCHANGE`(`ImmersiveColorSet`)で読み, 動いている間に切り替えても追いかける. ダークは暖かい黒(窓`#1F1E1D`, 帯`#262624`, 選んだ行`#30302E`, 文字`#FAF9F5`, クレイの文字は`#E8956F`). 設定画面とトレイのメニューも変わる(K43. 標準の部品のダークは, 公開されていない`uxtheme.dll`の番号の関数で入れる. 使えないWindowsでは, 標準の部品だけ一部ライトのまま). 設定ファイルは`[ui] theme`(`auto`, `light`, `dark`).
 - 言語(K24): `General`の`Language / 言語`で`Same as Windows / Windowsに合わせる`(初め), `日本語`, `English`を選ぶ. 設定画面の文字, 知らせ, トレイのメニューが変わる(保存して次に開いたときから). ランチャーの画面は英語のまま.
 - `Tab menu`(K24): 行が項目, 列がアプリ・ファイル・フォルダーのチェック. 種類に合わない所は「—」.
 - 全部の設定を画面で変えられる. 別名と自作コマンドは表で, `Add…`, `Edit…`, `Remove`(Q2). 画面に出さないのは`[browser]`の`chrome_user_data`と`edge_exe`, ChatGPTの`home`, Boxの`box_dir`と`box_db`(K26. いつも自動で見つかるので入力欄をなくした)だけ(ファイルで直す).
