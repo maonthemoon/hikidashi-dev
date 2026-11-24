@@ -24,7 +24,7 @@
 
 ## 今の状態と次にやること(2026-11-24夜)
 - **確認は会社PCだけ**(自宅のPCは対象外. ユーザーの指示). 会社PCでは`git pull`して`bin\Hikidashi.exe`をもう一度起動すれば更新される. 確認のページにPCの切り替えは付けない. 試す文はコピーボタンで渡す(メモリ`check-page-steps`).
-- **待っているもの**: (0) 追加の相談 https://claude.ai/artifact/KttpycJByTRjPTxXZkMeMj (元`docs/ask9-src/index.html`, 出力`docs/ask9.html`)の「回答をコピー」. 中身: `c `でChatGPTのモード(Q1), 書く窓にChatGPTの印(Q2), 窓の切り替えをやめて`w `をWSLにする・WSLの読み直し(Q3, Q4), 設定画面の日本語と英語の切り替え(Q5), ファイルのTabのメニューを設定で消せるようにする(Q6). 設定のBoxの間隔の欄は今の動き(`sync.db`の日時を1分ごとに見る)と合わないので消す. 回答が来たら決定事項に足して作る. (1) P5の再確認: `%APPDATA%\hiki`を貼り, `→`を何回か押しても`%APPDATA%\Hikidashi\`のまま(`Hikidashi`が重ならない). 2026-11-24に直してpush済み. (2) 最初の確認(J9) https://claude.ai/artifact/SJnVAT4q5KRQydtNPUhN2A をそのとき試したブラウザーで開いて「結果をコピー」(どの項目が未確認かを出すため).
+- **待っているもの**: (0) Tabのメニューの整理 https://claude.ai/artifact/6mCZqMxAXPu6FX5YvW8esK (元`docs/ask10-src/index.html`, 出力`docs/ask10.html`. 項目×アプリ/ファイル/フォルダーの表)の「回答をコピー」. 来たらK24(Q1〜Q5は決定済み. `c `ですぐ書く窓, 書く窓の上にChatGPTの帯, `w `をWSLにして`w `のときに読み直す, 窓の検索を消す, 設定とトレイの日本語)とまとめて作る. (1) P5の再確認: `%APPDATA%\hiki`を貼り, `→`を何回か押しても`%APPDATA%\Hikidashi\`のまま(`Hikidashi`が重ならない). 2026-11-24に直してpush済み. (2) 最初の確認(J9) https://claude.ai/artifact/SJnVAT4q5KRQydtNPUhN2A をそのとき試したブラウザーで開いて「結果をコピー」(どの項目が未確認かを出すため).
 - **済んだもの**: 確認8(K23. Enterのキー, パスの補完, ブックマークとfavicon)は15件OK. 長い質問(K22)は確認が全部通った. Box(K18, K20), ChatGPTの自動のEnter, 「〜で開く」, WezTermの件も通っている.
 - **今は不要と言われたもの**: 書く窓の整え直しの速さ(50字で50〜60ms. 遅さは感じないとのこと). バッククォートを打たずにコードを書く工夫(「何もしない」).
 - **返事待ちの提案**: 新しいファイルを一覧に足すのを差分にする件(`docs/handoff/確認の記録.md`の経過の7.).

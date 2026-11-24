@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Tabのメニューの整理</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;600;700&family=Noto+Serif+JP:wght@500;600;700&family=Noto+Sans+Mono:wght@400;700&display=swap">
+  <link rel="stylesheet" href="base.css">
+  <script src="theme.js"></script>
+  <style>
+    /* 上: 考え方 → 項目×種類の表(チェックで選ぶ) → 種類ごとのメニューの試作 → 回答のコピー */
+    :root {
+      --hk-bg: #FAF9F5; --hk-subtle: #F0EEE6; --hk-muted: #E8E6DC; --hk-text: #141413;
+      --hk-text3: #5E5D59; --hk-border: #D1CFC5; --hk-faint: #E8E6DC;
+    }
+    .read { max-width: var(--reading-max); }
+    .sec { margin-top: var(--section-sm); display: grid; gap: var(--space-16); }
+    .sec h2, .sec > p { margin: 0; }
+    .note { padding: var(--space-16) var(--space-24); border-radius: var(--radius-md); background: var(--bg-muted); }
+    .note ul { margin: 0; padding-left: 1.2em; display: grid; gap: var(--space-4); }
+    td.c, th.c { text-align: center; }
+    td.c input { width: 1.2em; height: 1.2em; accent-color: var(--accent); }
+    td.c input:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+    .na { color: var(--text-tertiary); }
+    .now { display: block; font-size: var(--fs-caption); color: var(--text-tertiary); }
+    .why { font-size: var(--fs-caption); color: var(--text-secondary); }
+    .menus { display: grid; gap: var(--space-16); grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); align-items: start; }
+    .hk { background: var(--hk-bg); color: var(--hk-text); border: 1px solid var(--hk-border); border-radius: var(--radius-md); overflow: hidden; letter-spacing: 0; }
+    .hk__t { font-size: 14px; color: var(--hk-text3); padding: 8px 14px 4px; }
+    .hk__l { padding: 0 4px 6px; }
+    .hk__mi { padding: 5px 10px; font-size: 15px; border-radius: 8px; }
+    .hk__mi:first-child { background: var(--hk-muted); }
+    .hk__empty { padding: 5px 10px 8px; font-size: 14px; color: var(--hk-text3); }
+    .memo { font: inherit; font-size: var(--fs-body-sm); padding: 0.45em 0.7em; border: 1px solid var(--border); border-radius: var(--radius-xs); background: var(--bg); color: var(--text); width: 100%; box-sizing: border-box; }
+    .summary { margin-top: var(--section-sm); display: grid; gap: var(--space-16); padding: var(--space-24); border-radius: var(--radius-md); background: var(--bg-muted); }
+    .summary h2 { margin: 0; }
+    .summary pre { margin: 0; white-space: pre-wrap; max-height: 320px; overflow: auto; }
+    .row { display: flex; flex-wrap: wrap; gap: var(--space-12); align-items: center; }
+    .progress { color: var(--text-secondary); font-size: var(--fs-body-sm); }
+  </style>
+</head>
+<body>
+  <header class="site-header">
+    <div class="container site-header__inner">
+      <span class="brand">Hikidashi</span>
+      <nav class="site-nav"><button class="theme-toggle" type="button" data-theme-toggle aria-label="テーマを切り替える">☾</button></nav>
+    </div>
+  </header>
+
+  <main class="container" style="padding-block: var(--space-64) var(--space-96)">
+    <header class="stack read" style="--stack: var(--space-16)">
+      <p class="eyebrow">相談 · 2026年11月24日 · 問6の続き</p>
+      <h1>Tabのメニューを種類ごとに整理する</h1>
+      <p class="lead">アプリ, ファイル, フォルダーで出せるものが違うので, 項目と種類の表にしました. おすすめを初めからチェックしています. 変えたいところだけ押して, 最後に「回答をコピー」の中身を貼ってください.</p>
+    </header>
+
+    <section class="sec" aria-labelledby="h1">
+      <h2 id="h1">おすすめの考え方</h2>
+      <div class="note read">
+        <ul>
+          <li><b>キーでできることはメニューに出さない.</b> フォルダーの<b>Open in Explorer</b>は<code>Enter</code>と同じ, ターミナルは<code>Alt+Enter</code>, 管理者として実行は<code>Ctrl+Shift+Enter</code>でできます.</li>
+          <li><b>意味のない組み合わせは出さない.</b> 今はフォルダーにも<b>Run as administrator</b>が出ていますが, 何も起きないのでなくします.</li>
+          <li><b>同じ役目の項目は同じ行にまとめる.</b> 「場所を開く」はアプリでは<b>Open file location</b>, ファイルでは<b>Open folder</b>, フォルダーでは<b>Open parent folder</b>と呼び分けますが, 設定では1行で選べます.</li>
+          <li>設定画面には, この表と同じ形(行が項目, 列がアプリ・ファイル・フォルダー)でチェックを並べます. どれも消すと, その種類では<code>Tab</code>を押しても何も起きません.</li>
+          <li>Boxのリンクの<b>Open in browser</b>, <b>Copy URL</b>と, ブックマーク, kill, 設定のページなどの短いメニューは, 今のまま変えません.</li>
+        </ul>
+      </div>
+    </section>
+
+    <section class="sec" aria-labelledby="h2">
+      <h2 id="h2">項目と種類の表</h2>
+      <p class="read">チェックした所がメニューに出ます. 「—」はその種類では意味がないので出しません. 小さい字は今の動きです.</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>項目</th><th class="c">アプリ</th><th class="c">ファイル</th><th class="c">フォルダー</th><th>おすすめの理由</th></tr></thead>
+          <tbody id="grid"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="sec" aria-labelledby="h3">
+      <h2 id="h3">こうなります</h2>
+      <div class="menus" id="menus"></div>
+      <input class="memo" type="text" id="memo" placeholder="メモ(任意)" aria-label="メモ">
+    </section>
+
+    <section class="summary" aria-labelledby="hs">
+      <h2 id="hs">回答</h2>
+      <pre id="out"></pre>
+      <div class="row"><button class="btn btn--accent" type="button" id="copy">回答をコピー</button><span id="copied" class="progress" aria-live="polite"></span></div>
+    </section>
+  </main>
+
+  <script>
+    (function () {
+      // [鍵, 項目, [アプリ, ファイル, フォルダー]の各セル: null=意味なし, それ以外=[おすすめ(bool), 種類ごとの表示名, 今出ているか], 理由]
+      var ITEMS = [
+        ["reveal", "場所を開く", [[true, "Open file location", true], [true, "Open folder", true], [true, "Open parent folder", true]], "選んでいただいたもの. Explorerでそれを選んだ状態で開く"],
+        ["copy", "Copy path", [[true, "Copy path", true], [true, "Copy path", true], [true, "Copy path", true]], "選んでいただいたもの"],
+        ["newwin", "Open new window", [[true, "Open new window", true], null, null], "アプリの<code>Enter</code>は起動中なら前に出すので, 2つ目を開く手段はこれだけ"],
+        ["vscode", "Open in VS Code", [null, [false, "Open in VS Code", true], [false, "Open in VS Code", true]], "問6で選ばれなかった. フォルダーだけ残すのもあり"],
+        ["terminal", "Open in ターミナル", [null, [false, "Open in WezTerm", true], [false, "Open in WezTerm", true]], "<code>Alt+Enter</code>でできる. 設定のターミナル以外(Windows Terminalなど)も同じ扱い"],
+        ["admin", "Run as administrator", [[false, "Run as administrator", true], [false, "Run as administrator", true], null], "<code>Ctrl+Shift+Enter</code>でできる. フォルダーは意味がないのでなくす"],
+        ["copywsl", "Copy WSL path", [null, [false, "Copy WSL path", true], [false, "Copy WSL path", true]], "問6で選ばれなかった"],
+        ["explorer", "Open in Explorer", [null, null, [false, "Open in Explorer", true]], "フォルダーの<code>Enter</code>と同じ"]
+      ];
+      var KINDS = ["アプリ", "ファイル", "フォルダー"];
+      var NAMES = ["EXCEL.EXE", "見積.xlsx", "project"];
+
+      var KEY = "hikidashi-ask10-v1";
+      var state = { on: {}, memo: "" };
+      try { var saved = JSON.parse(localStorage.getItem(KEY) || "null"); if (saved && saved.on) state = saved; } catch (e) {}
+      function save() { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {} }
+      ITEMS.forEach(function (it) { it[2].forEach(function (c, k) { var id = it[0] + k; if (c && state.on[id] === undefined) state.on[id] = c[0]; }); });
+
+      var g = "";
+      ITEMS.forEach(function (it) {
+        g += "<tr><td>" + it[1] + "</td>";
+        it[2].forEach(function (c, k) {
+          if (!c) { g += '<td class="c na">—</td>'; return; }
+          g += '<td class="c"><input type="checkbox" data-id="' + it[0] + k + '" aria-label="' + KINDS[k] + "の" + it[1] + '"><span class="now">今: ' + (c[2] ? "出る" : "出ない") + "</span></td>";
+        });
+        g += '<td class="why">' + it[3] + "</td></tr>";
+      });
+      document.getElementById("grid").innerHTML = g;
+
+      function render() {
+        document.querySelectorAll("#grid input").forEach(function (c) { c.checked = !!state.on[c.dataset.id]; });
+        var m = "";
+        KINDS.forEach(function (kind, k) {
+          var list = ITEMS.filter(function (it) { return it[2][k] && state.on[it[0] + k]; }).map(function (it) { return it[2][k][1]; });
+          m += '<div><p class="caption" style="margin:0 0 var(--space-8)">' + kind + '</p><div class="hk" role="img" aria-label="' + kind + 'のTabのメニュー"><div class="hk__t">Tab: ' + NAMES[k] + '</div><div class="hk__l">' +
+            (list.length ? list.map(function (l) { return '<div class="hk__mi">' + l + "</div>"; }).join("") : '<div class="hk__empty">(Tabを押しても何も起きない)</div>') + "</div></div></div>";
+        });
+        document.getElementById("menus").innerHTML = m;
+        var memo = document.getElementById("memo");
+        if (document.activeElement !== memo) memo.value = state.memo || "";
+        document.getElementById("out").textContent = summary();
+      }
+      function summary() {
+        var lines = [], diff = [];
+        KINDS.forEach(function (kind, k) {
+          var list = ITEMS.filter(function (it) { return it[2][k] && state.on[it[0] + k]; }).map(function (it) { return it[2][k][1]; });
+          lines.push(kind + ": " + (list.join(", ") || "なし"));
+        });
+        ITEMS.forEach(function (it) { it[2].forEach(function (c, k) { if (c && !!state.on[it[0] + k] !== c[0]) diff.push(KINDS[k] + "の" + it[1] + (state.on[it[0] + k] ? "を出す" : "を出さない")); }); });
+        lines.unshift(diff.length ? "Q6 おすすめから変更: " + diff.join(", ") : "Q6 おすすめのまま");
+        if (state.memo) lines.push("メモ: " + state.memo);
+        return lines.join("\n");
+      }
+      document.addEventListener("change", function (e) {
+        if (e.target.matches("#grid input")) { state.on[e.target.dataset.id] = e.target.checked; save(); render(); }
+      });
+      document.getElementById("memo").addEventListener("input", function (e) { state.memo = e.target.value; save(); document.getElementById("out").textContent = summary(); });
+      document.getElementById("copy").addEventListener("click", function () {
+        var t = summary(), msg = document.getElementById("copied");
+        function fallback() {
+          var rg = document.createRange(); rg.selectNodeContents(document.getElementById("out"));
+          var sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(rg);
+          msg.textContent = "選択しました. コピーしてください";
+        }
+        try { navigator.clipboard.writeText(t).then(function () { msg.textContent = "コピーしました"; }, fallback); } catch (err) { fallback(); }
+      });
+      render();
+    })();
+  </script>
+</body>
+</html>
