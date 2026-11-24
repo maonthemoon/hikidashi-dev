@@ -8,7 +8,7 @@ use super::theme::*;
 use super::util::{from_wide, hiword, loword, rgb, wide, WStr};
 use super::{actions, paint};
 use hikidashi_core::builtin;
-use hikidashi_core::config::{self, Command, Config, Files};
+use hikidashi_core::config::{self, Command, Config, Files, OpenWith};
 use hikidashi_core::pathlike;
 use std::cell::RefCell;
 use std::sync::OnceLock;
@@ -71,10 +71,11 @@ const ID_WSL_EXCLUDE: i32 = 312;
 const ID_APPDIRS: i32 = 400;
 const ID_APPDIRS_ADD: i32 = 401;
 const ID_APPDIRS_DEL: i32 = 402;
-const ID_VSCODE: i32 = 410;
-const ID_VSCODE_BROWSE: i32 = 411;
-const ID_WEZ: i32 = 412;
-const ID_WEZ_BROWSE: i32 = 413;
+const ID_OPENWITH: i32 = 410;
+const ID_OW_ADD: i32 = 411;
+const ID_OW_EDIT: i32 = 412;
+const ID_OW_DEL: i32 = 413;
+const ID_TERMINAL: i32 = 414;
 const ID_CHROME: i32 = 500;
 const ID_CHROME_BROWSE: i32 = 501;
 const ID_PROFILE: i32 = 502;
@@ -84,6 +85,8 @@ const ID_EDGE_PROFILE: i32 = 505;
 const ID_GPT_MODE: i32 = 510;
 const ID_GPT_URL: i32 = 511;
 const ID_GOOGLE: i32 = 512;
+const ID_GPT_SEND: i32 = 513;
+const ID_GPT_DELAY: i32 = 514;
 const ID_ALIASES: i32 = 600;
 const ID_ALIAS_ADD: i32 = 601;
 const ID_ALIAS_EDIT: i32 = 602;
@@ -777,6 +780,33 @@ fn command_rows(c: &Config) -> Vec<Vec<String>> {
         .collect()
 }
 
+fn open_with_rows(c: &Config) -> Vec<Vec<String>> {
+    c.open_with
+        .iter()
+        .map(|o| {
+            let exe = if o.exe.is_empty() { "(find automatically)".to_string() } else { o.exe.clone() };
+            let args = if o.args.is_empty() { "(usual way)".to_string() } else { o.args.clone() };
+            let found = if actions::find_exe(o).is_some() { "" } else { "  · not installed" };
+            vec![format!("{}{found}", o.name), exe, args]
+        })
+        .collect()
+}
+
+const TERMINAL_AUTO: &str = "Automatic (WezTerm, then Windows Terminal)";
+
+/// `Alt+Enter`のターミナルの選び(初めは自動, あとは「〜で開く」の名前)
+fn fill_terminals(h: HWND, c: &Config) {
+    unsafe { SendMessageW(h, CB_RESETCONTENT, None, None) };
+    let mut names = vec![TERMINAL_AUTO.to_string()];
+    names.extend(c.open_with.iter().map(|o| o.name.clone()));
+    for n in &names {
+        let t = WStr::new(n);
+        unsafe { SendMessageW(h, CB_ADDSTRING, None, Some(LPARAM(t.pcwstr().0 as isize))) };
+    }
+    let cur = c.open_with.iter().position(|o| o.name.eq_ignore_ascii_case(c.tools.terminal.trim())).map_or(0, |i| i + 1);
+    unsafe { SendMessageW(h, CB_SETCURSEL, Some(WPARAM(cur)), None) };
+}
+
 fn build(hwnd: HWND, hinst: windows::Win32::Foundation::HINSTANCE, a: OpenArgs, dpi: u32) -> Settings {
     let c = &a.config;
     let mut m = Maker { parent: hwnd, hinst, made: vec![] };
@@ -876,9 +906,19 @@ fn build(hwnd: HWND, hinst: windows::Win32::Foundation::HINSTANCE, a: OpenArgs, 
         rows.push(row(vec![it(m.sub("More folders with apps"), W::Px(200), 22), it(m.hint(".exe files here are listed as apps"), W::Fill, 20)]));
         rows.push(row(vec![it(m.list(ID_APPDIRS, &c.apps.extra_dirs), W::Fill, 88)]));
         rows.push(row(vec![it(m.button(ID_APPDIRS_ADD, "Add…"), W::Px(96), 28), it(m.button(ID_APPDIRS_DEL, "Remove"), W::Px(96), 28)]));
-        rows.push(row_gap(14, vec![it(m.sub("Tools in the Tab menu"), W::Px(200), 22), it(m.hint("leave empty to find them automatically"), W::Fill, 20)]));
-        rows.push(row(vec![it(m.label("VS Code"), W::Px(L), 26), it(m.edit(ID_VSCODE, &c.tools.vscode, false), W::Fill, 26), it(m.button(ID_VSCODE_BROWSE, "Browse…"), W::Px(96), 28)]));
-        rows.push(row(vec![it(m.label("WezTerm"), W::Px(L), 26), it(m.edit(ID_WEZ, &c.tools.wezterm, false), W::Fill, 26), it(m.button(ID_WEZ_BROWSE, "Browse…"), W::Px(96), 28)]));
+        rows.push(row_gap(14, vec![it(m.sub("Open with"), W::Px(200), 22), it(m.hint("\"Open in …\" in the Tab menu. Apps that are not installed are not shown."), W::Fill, 20)]));
+        let t = m.table(ID_OPENWITH, &[("Name", s(170, dpi)), ("App", s(190, dpi)), ("Passes", s(150, dpi))]);
+        table_fill(t, &open_with_rows(c));
+        rows.push(row(vec![it(t, W::Fill, 120)]));
+        rows.push(row(vec![
+            it(m.button(ID_OW_ADD, "Add…"), W::Px(96), 28),
+            it(m.button(ID_OW_EDIT, "Edit…"), W::Px(96), 28),
+            it(m.button(ID_OW_DEL, "Remove"), W::Px(96), 28),
+        ]));
+        let tc = m.combo(ID_TERMINAL, &[], false);
+        fill_terminals(tc, c);
+        rows.push(row_gap(10, vec![it(m.label("Alt+Enter opens"), W::Px(L), 26), combo_it(tc, W::Fill)]));
+        rows.push(row(vec![gap(L), it(m.hint("Alt+Enter goes into the folder of the selected file or folder in this terminal."), W::Fill, 20)]));
         sections.push(rows);
     }
     // Web
@@ -911,6 +951,12 @@ fn build(hwnd: HWND, hinst: windows::Win32::Foundation::HINSTANCE, a: OpenArgs, 
         unsafe { SendMessageW(gm, CB_SETCURSEL, Some(WPARAM(cur)), None) };
         rows.push(row_gap(10, vec![it(m.label("ChatGPT"), W::Px(L), 26), combo_it(gm, W::Fill)]));
         rows.push(row(vec![gap(L), it(m.hint("Use \"Copy the question\" if the question stops being sent."), W::Fill, 20)]));
+        rows.push(row(vec![
+            gap(L),
+            it(m.check(ID_GPT_SEND, "Press Enter in ChatGPT after", c.chatgpt.send_enter), W::Px(230), 26),
+            it(m.edit(ID_GPT_DELAY, &c.chatgpt.send_delay_ms.to_string(), true), W::Px(70), 26),
+            it(m.hint("ms (only when ChatGPT is in front)"), W::Fill, 20),
+        ]));
         rows.push(row(vec![it(m.label("ChatGPT URL"), W::Px(L), 26), it(m.edit(ID_GPT_URL, &c.chatgpt.url, false), W::Fill, 26)]));
         rows.push(row(vec![it(m.label("Google URL"), W::Px(L), 26), it(m.edit(ID_GOOGLE, &c.google.url, false), W::Fill, 26)]));
         rows.push(row(vec![gap(L), it(m.hint("{q} is replaced with what you type."), W::Fill, 20)]));
@@ -1027,7 +1073,7 @@ impl Settings {
         apply_fonts(&self.made, &self.fonts);
         delete_fonts(&old);
         // 表の列の幅
-        let cols: [(i32, &[i32]); 2] = [(ID_ALIASES, &[150, 360]), (ID_CMDS, &[100, 150, 280])];
+        let cols: [(i32, &[i32]); 3] = [(ID_ALIASES, &[150, 360]), (ID_CMDS, &[100, 150, 280]), (ID_OPENWITH, &[170, 190, 150])];
         for (id, ws) in cols {
             for (i, wv) in ws.iter().enumerate() {
                 unsafe { SendMessageW(item(self.hwnd, id), LVM_SETCOLUMNWIDTH, Some(WPARAM(i)), Some(LPARAM(s(*wv, dpi) as isize))) };
@@ -1073,8 +1119,10 @@ impl Settings {
         c.wsl.enabled = checked(item(h, ID_WSL_ON));
         c.wsl.distro = t(ID_WSL_DISTRO);
         c.wsl.exclude = t(ID_WSL_EXCLUDE).split_whitespace().map(str::to_string).collect();
-        c.tools.vscode = t(ID_VSCODE);
-        c.tools.wezterm = t(ID_WEZ);
+        let ti = unsafe { SendMessageW(item(h, ID_TERMINAL), CB_GETCURSEL, None, None).0 };
+        c.tools.terminal = if ti >= 1 { c.open_with.get(ti as usize - 1).map(|o| o.name.clone()).unwrap_or_default() } else { String::new() };
+        c.chatgpt.send_enter = checked(item(h, ID_GPT_SEND));
+        c.chatgpt.send_delay_ms = t(ID_GPT_DELAY).parse().map_err(|_| "Wait before Enter must be a number of ms.".to_string())?;
         c.browser.browser = selected_key(item(h, ID_BROWSER), &BROWSERS);
         c.browser.open_in = selected_key(item(h, ID_OPEN_IN), &OPEN_IN);
         c.browser.chrome_exe = t(ID_CHROME);
@@ -1170,8 +1218,6 @@ impl Settings {
             ID_APPDIRS_ADD => self.list_add(ID_APPDIRS, p),
             ID_BOX_BROWSE => set_text(item(self.hwnd, ID_BOX), &p),
             ID_BOX_DB_BROWSE => set_text(item(self.hwnd, ID_BOX_DB), &p),
-            ID_VSCODE_BROWSE => set_text(item(self.hwnd, ID_VSCODE), &p),
-            ID_WEZ_BROWSE => set_text(item(self.hwnd, ID_WEZ), &p),
             ID_CHROME_BROWSE => set_text(item(self.hwnd, ID_CHROME), &p),
             _ => {}
         }
@@ -1205,6 +1251,11 @@ impl Settings {
                 let i = table_sel(item(self.hwnd, ID_CMDS))?;
                 let c = self.work.command.get(i)?.clone();
                 Some(Task::Editor(EditKind::Command { index: Some(i), cmd: c }))
+            }
+            ID_OPENWITH => {
+                let i = table_sel(item(self.hwnd, ID_OPENWITH))?;
+                let o = self.work.open_with.get(i)?.clone();
+                Some(Task::Editor(EditKind::OpenWith { index: Some(i), ow: o }))
             }
             _ => None,
         }
@@ -1257,13 +1308,70 @@ impl Settings {
                 table_fill(t, &command_rows(&self.work));
                 table_select(t, i);
             }
+            EditKind::OpenWith { index, ow } => {
+                if ow.name.is_empty() {
+                    return Err("Type a name.".into());
+                }
+                if ow.exe.is_empty() && hikidashi_core::openwith::ToolKind::of(ow) == hikidashi_core::openwith::ToolKind::Other {
+                    return Err("Type where the .exe is (only VS Code, WezTerm and Windows Terminal are found automatically).".into());
+                }
+                if self.work.open_with.iter().enumerate().any(|(i, o)| Some(i) != *index && o.name.eq_ignore_ascii_case(&ow.name)) {
+                    return Err(format!("\"{}\" is already in the list.", ow.name));
+                }
+                // 名前を変えたら, Alt+Enterの選びも付いていく
+                let term = self.terminal_name();
+                let i = match index {
+                    Some(i) if *i < self.work.open_with.len() => {
+                        let old = std::mem::replace(&mut self.work.open_with[*i], ow.clone());
+                        if term.eq_ignore_ascii_case(&old.name) {
+                            self.work.tools.terminal = ow.name.clone();
+                        } else {
+                            self.work.tools.terminal = term;
+                        }
+                        *i
+                    }
+                    _ => {
+                        self.work.tools.terminal = term;
+                        self.work.open_with.push(ow.clone());
+                        self.work.open_with.len() - 1
+                    }
+                };
+                self.refresh_open_with(Some(i));
+            }
         }
         Ok(())
+    }
+
+    /// 画面で選んでいる`Alt+Enter`のターミナルの名前(自動なら空)
+    fn terminal_name(&self) -> String {
+        let ti = unsafe { SendMessageW(item(self.hwnd, ID_TERMINAL), CB_GETCURSEL, None, None).0 };
+        if ti >= 1 { self.work.open_with.get(ti as usize - 1).map(|o| o.name.clone()).unwrap_or_default() } else { String::new() }
+    }
+
+    /// 「〜で開く」の表と, Alt+Enterの選びを作り直す
+    fn refresh_open_with(&mut self, sel: Option<usize>) {
+        let t = item(self.hwnd, ID_OPENWITH);
+        table_fill(t, &open_with_rows(&self.work));
+        if let Some(i) = sel.filter(|_| !self.work.open_with.is_empty()) {
+            table_select(t, i.min(self.work.open_with.len() - 1));
+        }
+        if !self.work.open_with.iter().any(|o| o.name.eq_ignore_ascii_case(&self.work.tools.terminal)) {
+            self.work.tools.terminal.clear();
+        }
+        fill_terminals(item(self.hwnd, ID_TERMINAL), &self.work);
     }
 
     fn remove_selected(&mut self, id: i32) {
         let t = item(self.hwnd, id);
         let Some(i) = table_sel(t) else { return };
+        if id == ID_OPENWITH {
+            self.work.tools.terminal = self.terminal_name();
+            if i < self.work.open_with.len() {
+                self.work.open_with.remove(i);
+            }
+            self.refresh_open_with(Some(i));
+            return;
+        }
         if id == ID_ALIASES {
             if let Some(k) = self.alias_keys().get(i) {
                 self.work.alias.remove(k);
@@ -1296,7 +1404,7 @@ impl Settings {
                     self.add_name();
                     return vec![];
                 }
-                for t in [ID_ALIASES, ID_CMDS] {
+                for t in [ID_ALIASES, ID_CMDS, ID_OPENWITH] {
                     if f == item(self.hwnd, t) {
                         return self.edit_selected(t).into_iter().collect();
                     }
@@ -1311,8 +1419,6 @@ impl Settings {
             ID_APPDIRS_ADD => vec![Task::Pick { id, folder: true, title: "Choose a folder with apps" }],
             ID_BOX_BROWSE => vec![Task::Pick { id, folder: true, title: "Choose your Box folder" }],
             ID_BOX_DB_BROWSE => vec![Task::Pick { id, folder: false, title: "Choose sync.db of Box Drive" }],
-            ID_VSCODE_BROWSE => vec![Task::Pick { id, folder: false, title: "Choose Code.exe" }],
-            ID_WEZ_BROWSE => vec![Task::Pick { id, folder: false, title: "Choose wezterm-gui.exe" }],
             ID_CHROME_BROWSE => vec![Task::Pick { id, folder: false, title: "Choose chrome.exe" }],
             ID_ROOTS_DEL => {
                 self.list_remove(ID_ROOTS);
@@ -1349,6 +1455,12 @@ impl Settings {
             }
             ID_CMD_DEL => {
                 self.remove_selected(ID_CMDS);
+                vec![]
+            }
+            ID_OW_ADD => vec![Task::Editor(EditKind::OpenWith { index: None, ow: OpenWith { name: String::new(), exe: String::new(), args: String::new() } })],
+            ID_OW_EDIT => self.edit_selected(ID_OPENWITH).into_iter().collect(),
+            ID_OW_DEL => {
+                self.remove_selected(ID_OPENWITH);
                 vec![]
             }
             _ => vec![],
@@ -1436,7 +1548,7 @@ fn settings_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESU
             }
             WM_NOTIFY => {
                 let nm = unsafe { &*(lparam.0 as *const NMHDR) };
-                if nm.code == NM_DBLCLK && (nm.idFrom as i32 == ID_ALIASES || nm.idFrom as i32 == ID_CMDS) {
+                if nm.code == NM_DBLCLK && [ID_ALIASES, ID_CMDS, ID_OPENWITH].contains(&(nm.idFrom as i32)) {
                     tasks = st.edit_selected(nm.idFrom as i32).into_iter().collect();
                     return Some(LRESULT(0));
                 }
@@ -1471,6 +1583,7 @@ fn settings_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESU
 enum EditKind {
     Alias { orig: Option<String>, name: String, app: String, apps: Vec<String> },
     Command { index: Option<usize>, cmd: Command },
+    OpenWith { index: Option<usize>, ow: OpenWith },
 }
 
 struct Editor {
@@ -1492,6 +1605,8 @@ fn open_editor(owner: HWND, kind: EditKind) {
         EditKind::Alias { .. } => ("Edit alias", 210),
         EditKind::Command { index: None, .. } => ("Add command", 300),
         EditKind::Command { .. } => ("Edit command", 300),
+        EditKind::OpenWith { index: None, .. } => ("Add app to open with", 290),
+        EditKind::OpenWith { .. } => ("Edit app to open with", 290),
     };
     let style = WS_POPUP | WS_CAPTION | WS_SYSMENU;
     let mut r = RECT { left: 0, top: 0, right: s(ED_W, dpi), bottom: s(ch, dpi) };
@@ -1538,6 +1653,14 @@ fn open_editor(owner: HWND, kind: EditKind) {
             let value = cmd.url.clone().or(cmd.run.clone()).unwrap_or_default();
             rows.push(row(vec![it(vl, W::Px(L), 26), it(m.edit(E_VALUE, &value, false), W::Fill, 26)]));
             rows.push(row(vec![gap(L), it(m.hint("{q} is replaced with what you type after the name."), W::Fill, 20)]));
+        }
+        EditKind::OpenWith { ow, .. } => {
+            rows.push(row(vec![it(m.label("Name"), W::Px(L), 26), it(m.edit(E_NAME, &ow.name, false), W::Fill, 26)]));
+            rows.push(row(vec![gap(L), it(m.hint("shown as \"Open in <name>\""), W::Fill, 20)]));
+            rows.push(row(vec![it(m.label("App (.exe)"), W::Px(L), 26), it(m.edit(E_VALUE, &ow.exe, false), W::Fill, 26)]));
+            rows.push(row(vec![gap(L), it(m.hint("Empty: find VS Code, WezTerm or Windows Terminal by the name."), W::Fill, 20)]));
+            rows.push(row(vec![it(m.label("Passes"), W::Px(L), 26), it(m.edit(E_TITLE, &ow.args, false), W::Fill, 26)]));
+            rows.push(row(vec![gap(L), it(m.hint("{path} file or folder, {dir} folder. Empty: the usual way."), W::Fill, 20)]));
         }
     }
     let err = m.raw(w!("STATIC"), "", (SS_LEFT.0 | SS_NOPREFIX.0) as u32, WINDOW_EX_STYLE(0), E_ERROR, F_BODY);
@@ -1603,6 +1726,7 @@ fn editor_values(hwnd: HWND, kind: &EditKind) -> EditKind {
                 },
             }
         }
+        EditKind::OpenWith { index, .. } => EditKind::OpenWith { index: *index, ow: OpenWith { name: t(E_NAME), exe: t(E_VALUE), args: t(E_TITLE) } },
     }
 }
 

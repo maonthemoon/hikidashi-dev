@@ -72,8 +72,10 @@ pub enum MenuAct {
     Reveal,
     CopyPath,
     CopyWslPath,
-    VsCode,
-    WezTerm,
+    /// フォルダーをExplorerで開く(Q6)
+    Explorer,
+    /// 「〜で開く」(Q5)
+    OpenWith(hikidashi_core::config::OpenWith),
     Admin,
     NewInstance,
     CopyText(String),
@@ -804,7 +806,11 @@ impl App {
         }
         match vk {
             v if v == VK_RETURN.0 => {
-                self.on_enter(ctrl, shift);
+                if alt && !ctrl && !shift {
+                    self.on_alt_enter();
+                } else {
+                    self.on_enter(ctrl, shift);
+                }
                 true
             }
             v if v == VK_TAB.0 => {
@@ -1050,6 +1056,40 @@ impl App {
         }
     }
 
+    /// 行がフォルダーか(ファイルやフォルダーの行だけ)
+    fn row_is_dir(&self, row: &Row) -> bool {
+        match &row.action {
+            Action::File { table, id } => self.tables.get(*table).is_some_and(|t| t.is_dir(*id)),
+            Action::Path(p) => Path::new(p).is_dir(),
+            Action::BoxUrl { local: Some(_), folder, .. } => *folder,
+            Action::Item { source, index } => self.item(*source, *index).is_some_and(|it| it.kind == Kind::Folder),
+            _ => false,
+        }
+    }
+
+    /// `Alt+Enter`: ファイルやフォルダーの行を, ターミナルでそのフォルダーに入って開く(Q6)
+    fn on_alt_enter(&mut self) {
+        if self.menu.is_some() {
+            return;
+        }
+        self.wait_pending();
+        let Some(row) = self.rows.get(self.sel).cloned() else { return };
+        let file_like = match &row.action {
+            Action::File { .. } | Action::Path(_) | Action::BoxUrl { local: Some(_), .. } => true,
+            Action::Item { source, index } => self.item(*source, *index).is_some_and(|it| matches!(it.kind, Kind::File | Kind::Folder)),
+            _ => false,
+        };
+        let Some(p) = self.row_path(&row).filter(|_| file_like) else { return };
+        let r = match actions::terminal(&self.config) {
+            Some(t) => actions::open_with(&t, &p, self.row_is_dir(&row), true),
+            None => Err("No terminal found. Install WezTerm or Windows Terminal, or add one in Settings > Apps".into()),
+        };
+        match r {
+            Ok(()) => self.finish(row.learn_key.clone()),
+            Err(e) => self.fail(e),
+        }
+    }
+
     fn on_enter(&mut self, ctrl: bool, shift: bool) {
         if let Some(m) = self.menu.take() {
             if let Some(mi) = m.items.get(m.sel).cloned() {
@@ -1221,11 +1261,21 @@ impl App {
                     items.push(mi("Open in browser", g::GLOBE, MenuAct::Open));
                     items.push(mi("Copy URL", g::COPY, MenuAct::CopyText(url.clone())));
                 }
-                items.push(mi("Open folder", g::FOLDER, MenuAct::Reveal));
+                let is_dir = self.row_is_dir(&row);
+                if is_dir {
+                    items.push(mi("Open in Explorer", g::FOLDER, MenuAct::Explorer));
+                }
+                // 入っているものだけ(Q5). ターミナルは`Alt+Enter`と同じ(Q6)
+                let term = actions::terminal(&self.config).map(|t| t.name);
+                for ow in actions::installed_open_with(&self.config) {
+                    let kind = hikidashi_core::openwith::ToolKind::of(&ow);
+                    let glyph = if kind == hikidashi_core::openwith::ToolKind::VsCode { g::CODE } else if kind.is_terminal() { g::COMMAND } else { g::OPEN };
+                    let label = if term.as_deref() == Some(ow.name.as_str()) { format!("Open in {}  (Alt+Enter)", ow.name) } else { format!("Open in {}", ow.name) };
+                    items.push(MenuItem { label, glyph, act: MenuAct::OpenWith(ow) });
+                }
+                items.push(mi(if is_dir { "Open parent folder" } else { "Open folder" }, g::FOLDER, MenuAct::Reveal));
                 items.push(mi("Copy path", g::COPY, MenuAct::CopyPath));
                 items.push(mi("Copy WSL path", g::COPY, MenuAct::CopyWslPath));
-                items.push(mi("Open in VS Code", g::CODE, MenuAct::VsCode));
-                items.push(mi("Open in WezTerm", g::COMMAND, MenuAct::WezTerm));
                 items.push(mi("Run as administrator", g::ADMIN, MenuAct::Admin));
             }
             Action::Item { source, index } => {
@@ -1318,12 +1368,12 @@ impl App {
                 Some(p) => actions::copy_text(hwnd, &pathlike::to_wsl(p).unwrap_or_else(|| p.clone())),
                 None => Ok(()),
             },
-            MenuAct::VsCode => match &path {
-                Some(p) => actions::open_in_vscode(p, &cfg),
+            MenuAct::Explorer => match &path {
+                Some(p) => actions::open_path(p, &cfg, Some(true)),
                 None => Ok(()),
             },
-            MenuAct::WezTerm => match &path {
-                Some(p) => actions::open_in_wezterm(p, &cfg),
+            MenuAct::OpenWith(ow) => match &path {
+                Some(p) => actions::open_with(ow, p, self.row_is_dir(row), false),
                 None => Ok(()),
             },
             MenuAct::Admin => match (&item, &path) {

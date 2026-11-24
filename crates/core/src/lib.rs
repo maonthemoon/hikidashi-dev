@@ -15,3 +15,4 @@ pub mod config;
 pub mod learn;
 pub mod router;
 pub mod hotkey;
+pub mod openwith;

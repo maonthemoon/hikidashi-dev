@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Hikidashi確認4</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;600;700&family=Noto+Serif+JP:wght@500;600;700&family=Noto+Sans+Mono:wght@400;700&display=swap">
+  <link rel="stylesheet" href="base.css">
+  <script src="theme.js"></script>
+  <style>
+    /* 上: 進め方と自宅/会社の切り替え → 区分ごとに「やること → 起きればOK」の行 → 下: 結果のコピー */
+    .read { max-width: var(--reading-max); }
+    .pcs { display: flex; flex-wrap: wrap; gap: var(--space-8); }
+    .pcbtn { font: inherit; font-size: var(--fs-body-sm); padding: 0.5em 1em; border-radius: var(--radius-pill); border: 1px solid var(--border); background: var(--surface); color: var(--text); cursor: pointer; }
+    .pcbtn[aria-pressed="true"] { background: var(--text); color: var(--bg); border-color: var(--text); }
+    .pcbtn:focus-visible, .res button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+    .progress { color: var(--text-secondary); font-size: var(--fs-body-sm); font-variant-numeric: tabular-nums; }
+    .area { margin-top: var(--section-sm); display: grid; gap: var(--space-12); }
+    .area h2 { margin: 0; }
+    .area > p { margin: 0; }
+    .items { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-12); }
+    .item { display: grid; gap: var(--space-8); padding: var(--space-16); border-radius: var(--radius-md); background: var(--surface); border: 1px solid var(--border-faint); min-width: 0; }
+    .item[data-r="ok"] { border-color: var(--success, var(--border)); }
+    .item[data-r="ng"] { border-color: var(--danger, var(--accent)); }
+    .item[hidden] { display: none; }
+    .item__head { display: flex; flex-wrap: wrap; gap: var(--space-8); align-items: baseline; }
+    .item__no { font-variant-numeric: tabular-nums; color: var(--text-tertiary); font-size: var(--fs-caption); min-width: 2.5em; }
+    .item__do { font-weight: 600; flex: 1 1 260px; min-width: 0; }
+    .item__ok { margin: 0; color: var(--text-secondary); font-size: var(--fs-body-sm); line-height: var(--lh-ui); }
+    .item__ok b { color: var(--text); font-weight: 600; }
+    .res { display: flex; flex-wrap: wrap; gap: var(--space-8); align-items: center; }
+    .res button { font: inherit; font-size: var(--fs-caption); padding: 0.35em 0.9em; border-radius: var(--radius-xs); border: 1px solid var(--border); background: var(--bg); color: var(--text); cursor: pointer; }
+    .res button[aria-pressed="true"][data-v="ok"] { background: var(--success-bg, var(--bg-muted)); border-color: var(--success, var(--text)); font-weight: 600; }
+    .res button[aria-pressed="true"][data-v="ng"] { background: var(--danger-bg, var(--bg-muted)); border-color: var(--danger, var(--accent)); font-weight: 600; }
+    .res button[aria-pressed="true"][data-v="skip"] { background: var(--bg-muted); font-weight: 600; }
+    .res input { flex: 1 1 200px; min-width: 0; font: inherit; font-size: var(--fs-body-sm); padding: 0.35em 0.6em; border: 1px solid var(--border); border-radius: var(--radius-xs); background: var(--bg); color: var(--text); }
+    .only { font-size: var(--fs-caption); }
+    .summary { margin-top: var(--section-sm); display: grid; gap: var(--space-16); padding: var(--space-24); border-radius: var(--radius-md); background: var(--bg-muted); }
+    .summary h2 { margin: 0; }
+    .summary pre { margin: 0; white-space: pre-wrap; max-height: 320px; overflow: auto; }
+    .row { display: flex; flex-wrap: wrap; gap: var(--space-12); align-items: center; }
+    .memo2 { font: inherit; font-size: var(--fs-body-sm); padding: 0.45em 0.7em; border: 1px solid var(--border); border-radius: var(--radius-xs); background: var(--bg); color: var(--text); width: 100%; box-sizing: border-box; }
+  </style>
+</head>
+<body>
+  <header class="site-header">
+    <div class="container site-header__inner">
+      <span class="brand">Hikidashi</span>
+      <nav class="site-nav"><button class="theme-toggle" type="button" data-theme-toggle aria-label="テーマを切り替える">☾</button></nav>
+    </div>
+  </header>
+
+  <main class="container" style="padding-block: var(--space-64) var(--space-96)">
+    <header class="stack read" style="--stack: var(--space-16)">
+      <p class="eyebrow">確認 · 2026年11月24日の夕方の版</p>
+      <h1>ChatGPTの送信と開き方の確認</h1>
+      <p class="lead">今回作った4つ(ChatGPTの自動のEnter, 「〜で開く」の一覧, フォルダーの<code>Enter</code>と<code>Alt+Enter</code>, WezTermがすぐ落ちる件)だけです. 上から順に試し, 書いてあるとおりならOK, 違えばNGを押して, 何が起きたかを一言メモに書いてください. 最後に「結果をコピー」の中身をチャットに貼ってください.</p>
+      <div class="card">
+        <p><strong>始める前に:</strong> トレイのアイコンを右クリック → <b>Quit</b>で古い方を止め, GitHubから新しい<code>bin/Hikidashi.exe</code>を落として起動します. NGのときは<code>%APPDATA%\Hikidashi\hikidashi.log</code>の最後の数行も送ってください.</p>
+      </div>
+      <div class="pcs" role="group" aria-label="どのPCで試すか">
+        <button class="pcbtn" type="button" data-pc="home" aria-pressed="true">自宅のPC</button>
+        <button class="pcbtn" type="button" data-pc="work" aria-pressed="false">会社PC</button>
+      </div>
+      <p class="progress" id="progress" aria-live="polite"></p>
+    </header>
+
+    <div id="areas"></div>
+
+    <section class="summary" aria-labelledby="hs">
+      <h2 id="hs">結果</h2>
+      <p class="read" style="margin:0">NGとメモだけをまとめています. コピーしてチャットに貼ってください.</p>
+      <pre id="out"></pre>
+      <div class="row"><button class="btn btn--accent" type="button" id="copy">結果をコピー</button><span id="copied" class="progress" aria-live="polite"></span></div>
+    </section>
+  </main>
+
+  <script>
+    (function () {
+      // [番号, やること, 起きればOK, 会社PCだけか]
+      var AREAS = [
+        ["ChatGPTに送る(Q4)", "<code>chatgpt.com/?q=</code>は入力欄に入るだけなので, 開いて3秒たったら, 前にある窓がChatGPTのときだけHikidashiが<code>Enter</code>を押します.", [
+          ["C1", "一致しない文(例: <code>how to rename a git branch</code>)を打って<code>Enter</code>. 何も触らずに待つ", "ChatGPTが開き, 3秒ほどで質問が送られて答えが出始める"],
+          ["C2", "一致がある語(例: <code>excel</code>)を打って<code>Shift+Enter</code>", "C1と同じく, 3秒ほどで送られる(<code>Shift</code>を離してから押される)"],
+          ["C3", "C1をもう一度. <code>Enter</code>のすぐあと(3秒以内)にメモ帳など別の窓をクリックして前に出す", "メモ帳に改行が入らない(ChatGPTの窓でないので押さない). ChatGPTは送られずに残る"],
+          ["C4", "設定画面の<b>Web</b>を見る", "<b>Press Enter in ChatGPT after</b>のチェックと, <b>3000</b> msの欄がある. 送るのが早すぎて空振りするなら, ここを5000などに上げる"]
+        ]],
+        ["フォルダーのEnterとAlt+Enter(Q6, B3)", "<code>Enter</code>はどのフォルダーもExplorer, <code>Alt+Enter</code>はターミナルでそのフォルダーに入ります. ターミナルはWezTerm, Windows Terminalの順で, 入っているものを使います.", [
+          ["T1", "WSLのフォルダー(例: <code>project</code>)を選んで<code>Enter</code>", "Explorerでそのフォルダーが開く(前はWezTermが開いてすぐ落ちた)", 1],
+          ["T2", "同じWSLのフォルダーで<code>Alt+Enter</code>", "WezTermが開いて落ちず, WSLのそのフォルダーにいる(<code>pwd</code>で確かめる)", 1],
+          ["T3", "WSLのファイル(例: <code>AGENTS.md</code>)で<code>Alt+Enter</code>", "WezTermで, そのファイルが入っているフォルダーにいる", 1],
+          ["T4", "Windowsのフォルダー(例: <code>Documents</code>)で<code>Alt+Enter</code>", "ターミナルがそのフォルダーで開く. WezTermもWindows Terminalもなければ, 下に<b>No terminal found…</b>と出る(それもOK)"]
+        ]],
+        ["「〜で開く」の一覧(Q5)", "<code>Tab</code>のメニューの「〜で開く」を, 設定の一覧から作るようにしました. 入っていないアプリは出ません.", [
+          ["O1", "ファイルを選んで<code>Tab</code>", "<b>Open in VS Code</b>, <b>Open in WezTerm</b>, <b>Open in Windows Terminal</b>のうち入っているものだけが出る. <code>Alt+Enter</code>で使うものには<b>(Alt+Enter)</b>が付く"],
+          ["O2", "フォルダーを選んで<code>Tab</code>", "一番上が<b>Open in Explorer</b>. <b>Open parent folder</b>もある"],
+          ["O3", "設定画面の<b>Apps</b>を見る", "<b>Open with</b>の表にVS Code, WezTerm, Windows Terminalの3行. 入っていないものは名前の後ろに<b>not installed</b>. 下に<b>Alt+Enter opens</b>の選びがある"],
+          ["O4", "<b>Open with</b>の<b>Add…</b>で, Nameに<code>Notepad</code>, App (.exe)に<code>C:\\Windows\\notepad.exe</code>, Passesに<code>{path}</code>を入れてOK → <b>Save</b>. .txtのファイルで<code>Tab</code>", "<b>Open in Notepad</b>が出て, 選ぶとメモ帳でそのファイルが開く. 試したら<b>Remove</b>で消してよい"],
+          ["O5", "WSLのファイルで<code>Tab</code> → <b>Open in VS Code</b>", "VS CodeがWSLにつないで(左下が<b>WSL: Ubuntu</b>など)そのファイルを開く", 1]
+        ]]
+      ];
+
+      var KEY = "hikidashi-check4-v1";
+      var state = { pc: "home", home: {}, work: {} };
+      try { var saved = JSON.parse(localStorage.getItem(KEY) || "null"); if (saved && saved.home) state = saved; } catch (e) {}
+      function save() { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {} }
+
+      var root = document.getElementById("areas");
+      var html = "";
+      AREAS.forEach(function (a, ai) {
+        html += '<section class="area" aria-labelledby="a' + ai + '"><h2 id="a' + ai + '">' + a[0] + "</h2>" + (a[1] ? "<p class=\"read\">" + a[1] + "</p>" : "") + '<ol class="items">';
+        a[2].forEach(function (it) {
+          html += '<li class="item" data-id="' + it[0] + '"' + (it[3] ? ' data-work="1"' : "") + '>' +
+            '<div class="item__head"><span class="item__no">' + it[0] + '</span><span class="item__do">' + it[1] + "</span>" + (it[3] ? '<span class="badge only">会社PCだけ</span>' : "") + "</div>" +
+            '<p class="item__ok">起きればOK: ' + it[2] + "</p>" +
+            '<div class="res"><button type="button" data-v="ok" aria-pressed="false">OK</button><button type="button" data-v="ng" aria-pressed="false">NG</button><button type="button" data-v="skip" aria-pressed="false">試せない</button>' +
+            '<input type="text" id="note-' + it[0] + '" placeholder="メモ(NGのときは何が起きたか)" aria-label="' + it[0] + 'のメモ"></div></li>';
+        });
+        html += "</ol></section>";
+      });
+      root.innerHTML = html;
+
+      function cur() { return state[state.pc]; }
+      function render() {
+        document.querySelectorAll(".pcbtn").forEach(function (b) { b.setAttribute("aria-pressed", String(b.dataset.pc === state.pc)); });
+        var total = 0, done = 0, ng = 0;
+        document.querySelectorAll(".item").forEach(function (li) {
+          var id = li.dataset.id, r = cur()[id] || {};
+          var hide = state.pc === "home" && li.dataset.work;
+          li.hidden = !!hide;
+          if (!hide) { total++; if (r.v) done++; if (r.v === "ng") ng++; }
+          li.dataset.r = r.v || "";
+          li.querySelectorAll(".res button").forEach(function (b) { b.setAttribute("aria-pressed", String(b.dataset.v === r.v)); });
+          var inp = li.querySelector("input");
+          if (document.activeElement !== inp) inp.value = r.note || "";
+        });
+        document.getElementById("progress").textContent = (state.pc === "home" ? "自宅のPC" : "会社PC") + ": " + done + " / " + total + "件 試した(NG " + ng + "件)";
+        document.getElementById("out").textContent = summary();
+        document.getElementById("copied").textContent = "";
+      }
+      function summary() {
+        var lines = [];
+        ["home", "work"].forEach(function (pc) {
+          var res = state[pc], ids = Object.keys(res).filter(function (k) { return res[k].v || res[k].note; });
+          if (!ids.length) return;
+          var ok = ids.filter(function (k) { return res[k].v === "ok"; }).length;
+          lines.push("【" + (pc === "home" ? "自宅のPC" : "会社PC") + "】OK " + ok + "件");
+          ids.forEach(function (k) {
+            var r = res[k];
+            if (r.v === "ok" && !r.note) return;
+            var mark = r.v === "ng" ? "NG" : r.v === "skip" ? "試せない" : r.v === "ok" ? "OK" : "メモ";
+            lines.push(k + " " + mark + (r.note ? ": " + r.note : ""));
+          });
+        });
+        return lines.join("\n");
+      }
+      document.addEventListener("click", function (e) {
+        var pcb = e.target.closest(".pcbtn");
+        if (pcb) { state.pc = pcb.dataset.pc; save(); render(); return; }
+        var b = e.target.closest(".res button");
+        if (b) {
+          var id = b.closest(".item").dataset.id, r = cur()[id] || (cur()[id] = {});
+          r.v = r.v === b.dataset.v ? "" : b.dataset.v;
+          save(); render();
+        }
+      });
+      document.addEventListener("input", function (e) {
+        if (!e.target.matches(".res input")) return;
+        var id = e.target.closest(".item").dataset.id, r = cur()[id] || (cur()[id] = {});
+        r.note = e.target.value;
+        save();
+        document.getElementById("out").textContent = summary();
+      });
+      document.getElementById("copy").addEventListener("click", function () {
+        var t = summary(), msg = document.getElementById("copied");
+        function fallback() {
+          var rg = document.createRange(); rg.selectNodeContents(document.getElementById("out"));
+          var sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(rg);
+          msg.textContent = "選択しました. コピーしてください";
+        }
+        try { navigator.clipboard.writeText(t).then(function () { msg.textContent = "コピーしました"; }, fallback); } catch (err) { fallback(); }
+      });
+      render();
+    })();
+  </script>
+</body>
+</html>

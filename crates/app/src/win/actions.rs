@@ -3,8 +3,8 @@
 use super::storage::{env, expand};
 use super::util::{wide, WStr};
 use hikidashi_core::builtin::SysAction;
-use hikidashi_core::config::Config;
-use hikidashi_core::pathlike;
+use hikidashi_core::config::{Config, OpenWith};
+use hikidashi_core::openwith::{self, Target, ToolKind};
 use hikidashi_core::router::url_encode;
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
@@ -17,8 +17,11 @@ use windows::Win32::System::Power::SetSuspendState;
 use windows::Win32::System::Shutdown::LockWorkStation;
 use windows::Win32::System::Threading::{OpenProcess, TerminateProcess, PROCESS_TERMINATE};
 use windows::Win32::UI::Shell::{SHEmptyRecycleBinW, ShellExecuteW, SHERB_NOCONFIRMATION, SHERB_NOSOUND};
+use windows::Win32::UI::Input::KeyboardAndMouse::{
+    GetAsyncKeyState, SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYBD_EVENT_FLAGS, KEYEVENTF_KEYUP, VK_CONTROL, VK_MENU, VK_RETURN, VK_SHIFT,
+};
 use windows::Win32::UI::WindowsAndMessaging::{
-    IsIconic, PostMessageW, SetForegroundWindow, ShowWindow, SW_HIDE, SW_RESTORE, SW_SHOWNORMAL, WM_CLOSE,
+    GetForegroundWindow, GetWindowTextW, IsIconic, PostMessageW, SetForegroundWindow, ShowWindow, SW_HIDE, SW_RESTORE, SW_SHOWNORMAL, WM_CLOSE,
 };
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
@@ -52,13 +55,8 @@ pub fn open_path(path: &str, cfg: &Config, is_dir: Option<bool>) -> Result<(), S
     if !is_wsl_path(path) {
         return shell("open", path, "", "", false);
     }
-    let dir = is_dir.unwrap_or_else(|| Path::new(path).is_dir());
-    if dir {
-        // WSLのフォルダーはWezTermでそこにcdして開く(D4)
-        if open_wsl_dir_in_wezterm(path, cfg).is_ok() {
-            return Ok(());
-        }
-    }
+    // WSLのフォルダーもExplorerで開く. ターミナルで入るのはAlt+Enter(Q6)
+    let _ = (cfg, is_dir);
     open_wsl(path)
 }
 
@@ -259,7 +257,51 @@ pub fn ask_chatgpt(hwnd: HWND, q: &str, cfg: &Config) -> Result<(), String> {
         copy_text(hwnd, q)?;
         open_url(&cfg.chatgpt.home, cfg)
     } else {
-        open_url(&cfg.chatgpt.url.replace("{q}", &url_encode(q)), cfg)
+        open_url(&cfg.chatgpt.url.replace("{q}", &url_encode(q)), cfg)?;
+        if cfg.chatgpt.send_enter {
+            send_enter_to_chatgpt(cfg.chatgpt.send_delay_ms);
+        }
+        Ok(())
+    }
+}
+
+/// `?q=`で入力欄に入った質問を送る(Q4). 待ってから, 前の窓のタイトルにChatGPTが入っているときだけEnterを押す.
+/// ほかの窓にEnterが行かないよう, ChatGPTでなければ何もしない
+fn send_enter_to_chatgpt(delay_ms: u32) {
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(delay_ms as u64));
+        let mut last = String::new();
+        // ページが遅いときのため, あと10秒まで待つ
+        for _ in 0..40 {
+            let h = unsafe { GetForegroundWindow() };
+            last = window_text(h);
+            // Shift+Enterのあとなどで修飾キーが押されたままなら, 離すまで待つ(Shift+Enterは改行になる)
+            let held = [VK_SHIFT, VK_CONTROL, VK_MENU].iter().any(|k| unsafe { GetAsyncKeyState(k.0 as i32) } < 0);
+            if last.contains("ChatGPT") && !held {
+                press_enter();
+                super::storage::log("chatgpt: sent Enter");
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(250));
+        }
+        super::storage::log(&format!("chatgpt: Enter not sent (window in front: {last})"));
+    });
+}
+
+fn window_text(h: HWND) -> String {
+    let mut buf = [0u16; 512];
+    let n = unsafe { GetWindowTextW(h, &mut buf) }.max(0) as usize;
+    String::from_utf16_lossy(&buf[..n])
+}
+
+fn press_enter() {
+    let key = |up: bool| INPUT {
+        r#type: INPUT_KEYBOARD,
+        Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: VK_RETURN, wScan: 0, dwFlags: if up { KEYEVENTF_KEYUP } else { KEYBD_EVENT_FLAGS(0) }, time: 0, dwExtraInfo: 0 } },
+    };
+    let inputs = [key(false), key(true)];
+    unsafe {
+        SendInput(&inputs, std::mem::size_of::<INPUT>() as i32);
     }
 }
 
@@ -277,59 +319,60 @@ pub fn run_command(cmd: &str) -> Result<(), String> {
         .map_err(|e| format!("Could not run {cmd}: {e}"))
 }
 
-/// VS Codeの場所(なければ`code`コマンド)
-fn vscode(cfg: &Config) -> Option<PathBuf> {
-    if !cfg.tools.vscode.is_empty() {
-        return Some(PathBuf::from(expand(&cfg.tools.vscode)));
+/// 「〜で開く」のexe(Q5). `exe`が空なら名前から探す. 入っていなければNone(メニューに出さない)
+pub fn find_exe(ow: &OpenWith) -> Option<PathBuf> {
+    let exe = ow.exe.trim();
+    if !exe.is_empty() {
+        let p = PathBuf::from(expand(exe));
+        if p.is_absolute() || exe.contains('\\') {
+            return p.exists().then_some(p);
+        }
+        return on_path(exe);
     }
-    first_existing(&[
-        PathBuf::from(env("LOCALAPPDATA")).join(r"Programs\Microsoft VS Code\Code.exe"),
-        PathBuf::from(env("ProgramFiles")).join(r"Microsoft VS Code\Code.exe"),
-    ])
+    let local = PathBuf::from(env("LOCALAPPDATA"));
+    let pf = PathBuf::from(env("ProgramFiles"));
+    match ToolKind::of(ow) {
+        ToolKind::VsCode => first_existing(&[local.join(r"Programs\Microsoft VS Code\Code.exe"), pf.join(r"Microsoft VS Code\Code.exe")]),
+        ToolKind::WezTerm => first_existing(&[pf.join(r"WezTerm\wezterm-gui.exe"), local.join(r"Programs\WezTerm\wezterm-gui.exe")]),
+        // ストア版は`WindowsApps`の下に呼び出し用の`wt.exe`がある
+        ToolKind::WindowsTerminal => first_existing(&[local.join(r"Microsoft\WindowsApps\wt.exe")]).or_else(|| on_path("wt.exe")),
+        ToolKind::Other => None,
+    }
 }
 
-pub fn open_in_vscode(path: &str, cfg: &Config) -> Result<(), String> {
-    match vscode(cfg) {
-        Some(exe) => std::process::Command::new(exe).arg(path).spawn().map(|_| ()).map_err(|e| e.to_string()),
-        None => run_command(&format!("code \"{path}\"")),
-    }
+/// `PATH`のフォルダーからexeを探す
+fn on_path(name: &str) -> Option<PathBuf> {
+    let name = if name.to_ascii_lowercase().ends_with(".exe") { name.to_string() } else { format!("{name}.exe") };
+    std::env::split_paths(&std::env::var_os("PATH")?).map(|d| d.join(&name)).find(|p| p.exists())
 }
 
-fn wezterm(cfg: &Config) -> Option<PathBuf> {
-    if !cfg.tools.wezterm.is_empty() {
-        return Some(PathBuf::from(expand(&cfg.tools.wezterm)));
+/// 「〜で開く」で開く(Q5). `folder_only`ならファイルでもそのフォルダー(ターミナルで入るとき. Q6)
+pub fn open_with(ow: &OpenWith, path: &str, is_dir: bool, folder_only: bool) -> Result<(), String> {
+    let exe = find_exe(ow).ok_or_else(|| format!("{} was not found", ow.name))?;
+    let t = Target::new(path, is_dir);
+    let args = openwith::command_line(ow, &t, folder_only);
+    super::storage::log(&format!("open with {}: {} {}", ow.name, exe.display(), args));
+    let mut c = std::process::Command::new(&exe);
+    c.raw_arg(&args);
+    // VS Codeの`code.cmd`などは黒い窓を出さない
+    if exe.extension().is_some_and(|e| e.eq_ignore_ascii_case("cmd") || e.eq_ignore_ascii_case("bat")) {
+        c.creation_flags(CREATE_NO_WINDOW);
     }
-    first_existing(&[
-        PathBuf::from(env("ProgramFiles")).join(r"WezTerm\wezterm-gui.exe"),
-        PathBuf::from(env("LOCALAPPDATA")).join(r"Programs\WezTerm\wezterm-gui.exe"),
-    ])
+    // フォルダーで起こす(ターミナルの初めの場所. WSLのパスはWindowsの側では使えないので付けない)
+    if t.wsl.is_none() && Path::new(&t.dir).is_dir() {
+        c.current_dir(&t.dir);
+    }
+    c.spawn().map(|_| ()).map_err(|e| format!("Could not open {}: {e}", ow.name))
 }
 
-/// WezTermでフォルダーを開く(D7). ファイルならその親
-pub fn open_in_wezterm(path: &str, cfg: &Config) -> Result<(), String> {
-    let dir = if Path::new(path).is_dir() { path.to_string() } else { pathlike::split_name(path).1.to_string() };
-    if is_wsl_path(&dir) {
-        return open_wsl_dir_in_wezterm(&dir, cfg);
-    }
-    let exe = wezterm(cfg).ok_or("WezTerm was not found. Set [tools] wezterm in config.toml")?;
-    std::process::Command::new(exe).args(["start", "--cwd", &dir]).spawn().map(|_| ()).map_err(|e| e.to_string())
+/// 入っている「〜で開く」の一覧(メニューの順)
+pub fn installed_open_with(cfg: &Config) -> Vec<OpenWith> {
+    cfg.open_with.iter().filter(|o| find_exe(o).is_some()).cloned().collect()
 }
 
-/// `\\wsl.localhost\<distro>\home\me\x` を, WezTermでWSLに入ってそこにcdして開く(D4)
-fn open_wsl_dir_in_wezterm(unc: &str, cfg: &Config) -> Result<(), String> {
-    let exe = wezterm(cfg).ok_or("WezTerm was not found")?;
-    let rest = unc.split_once("\\\\").map(|x| x.1).unwrap_or(unc);
-    let mut parts = rest.split('\\');
-    let _host = parts.next();
-    let distro = parts.next().unwrap_or("").to_string();
-    let linux = pathlike::to_wsl(unc).unwrap_or_else(|| "~".into());
-    let mut c = std::process::Command::new(exe);
-    c.args(["start", "--", "wsl.exe"]);
-    if !distro.is_empty() {
-        c.args(["-d", &distro]);
-    }
-    c.args(["--cd", &linux]);
-    c.spawn().map(|_| ()).map_err(|e| e.to_string())
+/// `Alt+Enter`のターミナル(Q6)
+pub fn terminal(cfg: &Config) -> Option<OpenWith> {
+    openwith::terminal(cfg, |o| find_exe(o).is_some()).cloned()
 }
 
 /// 窓を前に出す(H4, C3)

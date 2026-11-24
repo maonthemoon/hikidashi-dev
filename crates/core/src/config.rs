@@ -21,6 +21,22 @@ pub struct Config {
     pub chatgpt: ChatGpt,
     pub google: Google,
     pub tools: Tools,
+    /// Tabのメニューの「〜で開く」(Q5). 入っているものだけ出す
+    pub open_with: Vec<OpenWith>,
+}
+
+/// 「〜で開く」の1つ(Q5)
+#[derive(Debug, Clone, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct OpenWith {
+    /// メニューに出す名前(`Open in <name>`)
+    pub name: String,
+    /// exeの場所. 空なら名前から探す(VS Code, WezTerm, Windows Terminal)
+    #[serde(default)]
+    pub exe: String,
+    /// 渡すもの. `{path}`はファイルかフォルダー, `{dir}`はフォルダー. 空ならアプリごとのいつもの渡し方
+    #[serde(default)]
+    pub args: String,
 }
 
 /// 種類を絞る接頭辞(B1, K3). 先頭にこの文字とスペースを打つ.
@@ -126,6 +142,10 @@ pub struct ChatGpt {
     pub mode: String,
     pub url: String,
     pub home: String,
+    /// `?q=`で開いたあと, 前の窓のタイトルにChatGPTが入っていればEnterを送る(Q4)
+    pub send_enter: bool,
+    /// Enterを送るまで待つ時間(ミリ秒. ページが読み込めたころ)
+    pub send_delay_ms: u32,
 }
 
 #[derive(Debug, Clone, Deserialize, PartialEq)]
@@ -137,10 +157,12 @@ pub struct Google {
 #[derive(Debug, Clone, Deserialize, PartialEq)]
 #[serde(default, deny_unknown_fields)]
 pub struct Tools {
-    /// VS Code(`code`コマンドかexeの場所). 空なら探す
+    /// 前の版のVS Codeの場所. 読んだら`[[open_with]]`に移す(書かない)
     pub vscode: String,
-    /// WezTerm(`wezterm-gui.exe`の場所). 空なら探す
+    /// 前の版のWezTermの場所. 読んだら`[[open_with]]`に移す(書かない)
     pub wezterm: String,
+    /// `Alt+Enter`で入るターミナル(`[[open_with]]`の名前. Q6). 空ならWezTerm, Windows Terminalの順で入っているもの
+    pub terminal: String,
 }
 
 impl Default for Config {
@@ -157,6 +179,7 @@ impl Default for Config {
             chatgpt: ChatGpt::default(),
             google: Google::default(),
             tools: Tools::default(),
+            open_with: crate::openwith::defaults(),
         }
     }
 }
@@ -227,7 +250,7 @@ impl Default for Chrome {
 
 impl Default for ChatGpt {
     fn default() -> Self {
-        ChatGpt { mode: "url".into(), url: "https://chatgpt.com/?q={q}".into(), home: "https://chatgpt.com/".into() }
+        ChatGpt { mode: "url".into(), url: "https://chatgpt.com/?q={q}".into(), home: "https://chatgpt.com/".into(), send_enter: true, send_delay_ms: 3000 }
     }
 }
 
@@ -239,7 +262,7 @@ impl Default for Google {
 
 impl Default for Tools {
     fn default() -> Self {
-        Tools { vscode: String::new(), wezterm: String::new() }
+        Tools { vscode: String::new(), wezterm: String::new(), terminal: String::new() }
     }
 }
 
@@ -263,6 +286,17 @@ impl Config {
 
     /// 前の版の`[chrome]`を`[browser]`に移す. 開くブラウザーは既定のブラウザーのまま(ユーザーの指示)
     fn migrate(&mut self) {
+        // 前の版の`[tools] vscode`, `wezterm`を「〜で開く」の一覧に移す
+        for (old, kind) in [(std::mem::take(&mut self.tools.vscode), crate::openwith::ToolKind::VsCode), (std::mem::take(&mut self.tools.wezterm), crate::openwith::ToolKind::WezTerm)] {
+            if old.trim().is_empty() {
+                continue;
+            }
+            match self.open_with.iter_mut().find(|o| crate::openwith::ToolKind::of(o) == kind) {
+                Some(o) if o.exe.is_empty() => o.exe = old,
+                Some(_) => {}
+                None => self.open_with.push(OpenWith { name: if kind == crate::openwith::ToolKind::VsCode { "VS Code" } else { "WezTerm" }.into(), exe: old, args: String::new() }),
+            }
+        }
         let Some(old) = self.chrome.take() else { return };
         let b = &mut self.browser;
         if b.chrome_exe.is_empty() {
@@ -340,6 +374,11 @@ pub fn to_toml(c: &Config) -> String {
     line("# Save this file and Hikidashi reloads it right away. Lines starting with # are comments.");
     line("# Saving from the Settings window rewrites this file, so your own comments are not kept.");
     line("");
+    if c.open_with.is_empty() {
+        // 一覧を全部消したとき(書かないと初めの一覧に戻るため)
+        line("open_with = []");
+        line("");
+    }
     line("# Prefixes to search only one kind. Type the letter and a space, e.g. \"f report\".");
     line("# Box is searched only with its prefix, e.g. \"bx report\" (it has too many files to mix in).");
     line("[prefix]");
@@ -431,14 +470,26 @@ pub fn to_toml(c: &Config) -> String {
     line(&format!("mode = {}", q(&c.chatgpt.mode)));
     line(&format!("url = {}", q(&c.chatgpt.url)));
     line(&format!("home = {}", q(&c.chatgpt.home)));
+    line("# With \"url\", press Enter in ChatGPT after it opens (only when the window in front is ChatGPT).");
+    line(&format!("send_enter = {}", c.chatgpt.send_enter));
+    line(&format!("send_delay_ms = {}", c.chatgpt.send_delay_ms));
     line("");
     line("[google]");
     line(&format!("url = {}", q(&c.google.url)));
     line("");
     line("[tools]");
-    line("# Leave empty to find them automatically.");
-    line(&format!("vscode = {}", q(&c.tools.vscode)));
-    line(&format!("wezterm = {}", q(&c.tools.wezterm)));
+    line("# Terminal for Alt+Enter: a name from [[open_with]]. Leave empty to use WezTerm, then Windows Terminal.");
+    line(&format!("terminal = {}", q(&c.tools.terminal)));
+    line("");
+    line("# \"Open in ...\" in the Tab menu. Only apps that are installed are shown.");
+    line("# exe: leave empty to find VS Code, WezTerm or Windows Terminal automatically.");
+    line("# args: {path} is the file or folder, {dir} is the folder. Leave empty for the usual way.");
+    for ow in &c.open_with {
+        line("[[open_with]]");
+        line(&format!("name = {}", q(&ow.name)));
+        line(&format!("exe = {}", q(&ow.exe)));
+        line(&format!("args = {}", q(&ow.args)));
+    }
     o
 }
 
@@ -493,6 +544,21 @@ impl Config {
         if self.chatgpt.mode != "url" && self.chatgpt.mode != "clipboard" {
             return Err("ChatGPT mode must be url or clipboard.".into());
         }
+        if !(500..=30000).contains(&self.chatgpt.send_delay_ms) {
+            return Err("Wait before Enter must be between 500 and 30000 ms.".into());
+        }
+        for (i, o) in self.open_with.iter().enumerate() {
+            if o.name.trim().is_empty() {
+                return Err("Each \"Open with\" app needs a name.".into());
+            }
+            if self.open_with[..i].iter().any(|p| p.name.eq_ignore_ascii_case(&o.name)) {
+                return Err(format!("\"Open with\" app \"{}\" is listed twice.", o.name));
+            }
+        }
+        let term = self.tools.terminal.trim();
+        if !term.is_empty() && !self.open_with.iter().any(|o| o.name.eq_ignore_ascii_case(term)) {
+            return Err(format!("Terminal \"{term}\" is not in the \"Open with\" list."));
+        }
         Ok(())
     }
 }
@@ -530,6 +596,33 @@ mod tests {
         let text = to_toml(&c);
         assert_eq!(Config::parse(&text).unwrap(), c, "{text}");
         assert!(text.contains(r"roots = ['%USERPROFILE%', 'D:\work']"), "{text}");
+    }
+
+    #[test]
+    fn open_with_round_trips() {
+        let mut c = Config::default();
+        c.open_with.push(OpenWith { name: "nvim".into(), exe: r"C:\WezTerm\wezterm-gui.exe".into(), args: "start -- nvim {path}".into() });
+        c.tools.terminal = "Windows Terminal".into();
+        c.chatgpt.send_enter = false;
+        c.chatgpt.send_delay_ms = 5000;
+        assert_eq!(Config::parse(&to_toml(&c)).unwrap(), c);
+        // 全部消したときは空のまま(初めの一覧に戻らない)
+        c.open_with.clear();
+        c.tools.terminal.clear();
+        assert_eq!(Config::parse(&to_toml(&c)).unwrap().open_with, vec![]);
+        assert!(c.validate().is_ok());
+        c.tools.terminal = "nope".into();
+        assert!(c.validate().is_err());
+    }
+
+    #[test]
+    fn old_tools_move_to_open_with() {
+        let c = Config::parse("[tools]\nvscode = 'D:\\Code\\Code.exe'\nwezterm = 'D:\\wez\\wezterm-gui.exe'\n").unwrap();
+        assert_eq!(c.tools.vscode, "");
+        assert_eq!(c.open_with[0].exe, r"D:\Code\Code.exe");
+        assert_eq!(c.open_with[1].exe, r"D:\wez\wezterm-gui.exe");
+        assert_eq!(c.open_with.len(), 3);
+        assert_eq!(Config::parse(&to_toml(&c)).unwrap(), c);
     }
 
     #[test]

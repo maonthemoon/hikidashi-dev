@@ -82,8 +82,11 @@
 - `Tab`: `Open new window`(起動中でも新しく起動), `Run as administrator`, `Open file location`, `Copy path`.
 
 ### 6.2 ファイルとフォルダー(D1〜D8)
-- `Enter`: 既定のアプリで開く. フォルダーはExplorer. WSLのフォルダーはWezTermでそこに入る(D4).
-- `Tab`: `Open folder`(Explorerでそのファイルを選んだ状態), `Copy path`(`C:\...`), `Copy WSL path`(`/mnt/c/...`), `Open in VS Code`, `Open in WezTerm`, `Run as administrator`(D7).
+- `Enter`: 既定のアプリで開く. フォルダーはExplorer. WSLのフォルダーもExplorer(Q6. 2026-11-24に「WezTermで入る」から変更).
+- `Alt+Enter`: ターミナルでそのフォルダーに入る. ファイルならそのフォルダー. WSLのパスならWSLの中のそのフォルダー. ターミナルは設定で選ぶ. 初めはWezTerm, Windows Terminalの順で入っているもの(Q6).
+- `Tab`: フォルダーなら`Open in Explorer`. 「〜で開く」の一覧のうち入っているもの(`Open in VS Code`, `Open in WezTerm`, `Open in Windows Terminal`など. `Alt+Enter`のターミナルには`(Alt+Enter)`を添える), `Open folder`(Explorerでそのファイルを選んだ状態. フォルダーなら`Open parent folder`), `Copy path`(`C:\...`), `Copy WSL path`(`/mnt/c/...`), `Run as administrator`(D7).
+- 「〜で開く」(Q5): 設定の`Apps`の`Open with`の表(名前, exe, 渡すもの). 初めはVS Code, WezTerm, Windows Terminalで, exeが空なら名前から探す. 入っていないものはメニューに出ない. 渡すものは`{path}`(ファイルかフォルダー)と`{dir}`(フォルダー). 空ならいつもの渡し方: VS Codeはパス(WSLのパスは`vscode-remote://wsl+<distro>/…`で開く), WezTermは`start --domain local --cwd <dir>`(WSLは`start --domain local -- wsl.exe -d <distro> --cd <dir>`), Windows Terminalは`-d <dir>`(WSLは`wsl.exe -d <distro> --cd <dir>`).
+- WezTermの`--domain local`: WezTermの設定で既定の起動先をWSLにしていると, `start -- wsl.exe`がWSLの中で動いてすぐ終わる(B3). Windowsの側から起こすために付ける.
 
 ### 6.3 パスの貼り付け(H1. 一番よく使う)
 - パスの形なら, 検索せずにその1行だけを出す. 見た目は普通のファイルと同じ(K9).
@@ -97,6 +100,7 @@
 ### 6.4 ChatGPT, Google, ブックマーク(E1〜E4, F1〜F4)
 - 一致が1つもなければ, 1行だけ出す(右端`ChatGPT`). `Enter`でChatGPTに送る(B5).
 - ChatGPTへの送り方: ブラウザーで`chatgpt.com/?q=<質問>`を開く. 設定で「質問をコピーしてChatGPTを開く」に変えられる(F2).
+- `?q=`は入力欄に入るだけで送られない(会社PCで確認). 開いて3秒たったら(設定で変えられる), 前にある窓のタイトルに`ChatGPT`が入っていて, Shift, Ctrl, Altが離れていればEnterを押す. 10秒待ってもChatGPTの窓でなければ押さない(ほかの窓にEnterが行かないように. Q4).
 - **ブラウザー(2026-11-24):** 初めはWindowsの既定のブラウザーで開く(既定がChromeかEdgeなら, そのexeを決めたプロフィールで起動する. ほかのブラウザーならURLを渡すだけ). 設定でChromeかEdgeに決めることもできる. 新しい窓で開くか, 新しいタブで開くかを選べる(初めは新しい窓). ChatGPT, Google, ブックマーク, URLのどれも同じ.
 - ブックマークは名前だけで探す(E2). ChromeとEdgeの両方の, 決めたプロフィールのブックマークを読む(ある方だけ). 2行目の頭に`Chrome ·`か`Edge ·`を出し, 開くときはそのブラウザーで開く. ファイルが変わっていたら, 窓を出すときに読み直す.
 
@@ -154,7 +158,7 @@
 
 | ファイル | 中身 | 書く人 |
 |---|---|---|
-| `config.toml` | 接頭辞, 別名, 自作コマンド, 足すアプリのフォルダー, 走査するフォルダー, 場所で除くフォルダー(`skip_dirs`), 名前で除くもの(`exclude`), Boxの場所(`box_dir`. 空なら自動)とBox Driveのデータ(`box_db`. 空なら自動)と作り直しの間隔, WSL, ブラウザー(既定かChromeかEdge, 窓かタブか, プロフィール. 前の版の`[chrome]`は読んで`[browser]`に移す), ChatGPTの送り方, VS CodeとWezTermの場所. 初めて起動したときにコメント付きのひな形を作る | 自分(トレイの`Settings`の設定画面. メモ帳でも直せる) |
+| `config.toml` | 接頭辞, 別名, 自作コマンド, 足すアプリのフォルダー, 走査するフォルダー, 場所で除くフォルダー(`skip_dirs`), 名前で除くもの(`exclude`), Boxの場所(`box_dir`. 空なら自動)とBox Driveのデータ(`box_db`. 空なら自動)と作り直しの間隔, WSL, ブラウザー(既定かChromeかEdge, 窓かタブか, プロフィール. 前の版の`[chrome]`は読んで`[browser]`に移す), ChatGPTの送り方と自動のEnter, 「〜で開く」の一覧(`[[open_with]]`)と`Alt+Enter`のターミナル(`[tools] terminal`. 前の版の`[tools] vscode`, `wezterm`は読んで一覧に移す). 初めて起動したときにコメント付きのひな形を作る | 自分(トレイの`Settings`の設定画面. メモ帳でも直せる) |
 | `state.txt` | ホットキー, 自動起動を聞いたか | Hikidashi |
 | `learn.tsv` | 学習(B4) | Hikidashi |
 | `history.txt` | 入力の履歴(J5) | Hikidashi |

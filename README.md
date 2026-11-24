@@ -48,6 +48,7 @@ Hikidashiは自分を`%LOCALAPPDATA%\Hikidashi\Hikidashi.exe`に写してから,
 | `Shift+Enter` | 一致があってもChatGPTに聞く |
 | `Ctrl+Enter` | Googleで検索する |
 | `Ctrl+Shift+Enter` | 管理者として実行する |
+| `Alt+Enter` | ターミナル(WezTermかWindows Terminal)で, そのフォルダーに入る |
 | `Tab` | 開き方を選ぶ(入っているフォルダーを開く, パスをコピー, VS Codeで開くなど) |
 | `↑` `↓` | 行を選ぶ. 入力欄が空のときの`↑`は, 前に打った文字を呼び出す |
 | ホイール, `PageUp` `PageDown` | 9行目からの結果を見る(窓は8行のままスクロールする) |
@@ -97,7 +98,7 @@ Hikidashiは自分を`%LOCALAPPDATA%\Hikidashi\Hikidashi.exe`に写してから,
 ## 動作環境
 
 - Windows 10, Windows 11(管理者権限は不要. Windows 10は自宅のPCで確認)
-- 追加で入れるものはありません. ChromeかEdge, VS Code, WezTerm, WSLは, あれば使います. ページは既定のブラウザーで開きます.
+- 追加で入れるものはありません. ChromeかEdge, VS Code, WezTerm, Windows Terminal, WSLは, あれば使います. ページは既定のブラウザーで開きます.
 
 ## 開発者向け
 
