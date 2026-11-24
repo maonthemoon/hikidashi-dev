@@ -515,7 +515,9 @@ pub fn completion(input: &str, row: &Row, is_dir: bool) -> Option<String> {
         return Some(format!("{}\\", row.name));
     }
     let Some(Pasted::WinPath(raw)) = pathlike::detect(input) else { return None };
-    if !matches!(row.action, Action::Path(_)) {
+    let Action::Path(p) = &row.action else { return None };
+    // `\`で終わる行は打ったフォルダーそのもの(1行目). 足す名前はない(続けて→を押すと名前が重なっていた. 確認8のP5)
+    if p.ends_with('\\') {
         return None;
     }
     let i = raw.rfind('\\')?;
@@ -746,6 +748,12 @@ mod tests {
         assert_eq!(rows[1].positions, vec![3, 4, 5, 6]);
         assert_eq!(completion(r"%APPDATA%\hiki", &rows[0], true).as_deref(), Some(r"%APPDATA%\Hikidashi\"));
         assert_eq!(completion(r"%APPDATA%\hiki", &rows[1], false).as_deref(), Some(r"%APPDATA%\my-hikidashi.txt"));
+        // 補完したあと(1行目はそのフォルダー自身)に→を続けて押しても, 名前は重ならない
+        let (_, rows) = run(&w, r"%APPDATA%\Hikidashi\");
+        assert_eq!(completion(r"%APPDATA%\Hikidashi\", &rows[0], true), None);
+        // \なしでフォルダー名まで打ったときは\を足す
+        let (_, rows) = run(&w, r"%APPDATA%\Hikidashi");
+        assert_eq!(completion(r"%APPDATA%\Hikidashi", &rows[0], true).as_deref(), Some(r"%APPDATA%\Hikidashi\"));
     }
 
     #[test]

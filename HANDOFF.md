@@ -24,8 +24,8 @@
 
 ## 今の状態と次にやること(2026-11-24夜)
 - **確認は会社PCだけ**(自宅のPCは対象外. ユーザーの指示). 会社PCでは`git pull`して`bin\Hikidashi.exe`をもう一度起動すれば更新される. 確認のページにPCの切り替えは付けない. 試す文はコピーボタンで渡す(メモリ`check-page-steps`).
-- **待っているもの**: (1) 確認8 https://claude.ai/artifact/35oRpoRVmUFH7szoDWm9af (元`docs/check8-src/index.html`. K23: Enterのキーの割り当て E1〜E7, `%APPDATA%`とパスの補完 P1〜P6, ブックマークを両方のブラウザーで出す件とfavicon B1, B2)の「結果をコピー」. (2) 最初の確認(J9) https://claude.ai/artifact/SJnVAT4q5KRQydtNPUhN2A をそのとき試したブラウザーで開いて「結果をコピー」(どの項目が未確認かを出すため).
-- **済んだもの**: 長い質問(K22)は確認が全部通った. Box(K18, K20), ChatGPTの自動のEnter, 「〜で開く」, WezTermの件も通っている.
+- **待っているもの**: (1) P5の再確認: `%APPDATA%\hiki`を貼り, `→`を何回か押しても`%APPDATA%\Hikidashi\`のまま(`Hikidashi`が重ならない). 2026-11-24に直してpush済み. (2) 最初の確認(J9) https://claude.ai/artifact/SJnVAT4q5KRQydtNPUhN2A をそのとき試したブラウザーで開いて「結果をコピー」(どの項目が未確認かを出すため).
+- **済んだもの**: 確認8(K23. Enterのキー, パスの補完, ブックマークとfavicon)は15件OK. 長い質問(K22)は確認が全部通った. Box(K18, K20), ChatGPTの自動のEnter, 「〜で開く」, WezTermの件も通っている.
 - **今は不要と言われたもの**: 書く窓の整え直しの速さ(50字で50〜60ms. 遅さは感じないとのこと). バッククォートを打たずにコードを書く工夫(「何もしない」).
 - **返事待ちの提案**: 新しいファイルを一覧に足すのを差分にする件(`docs/handoff/確認の記録.md`の経過の7.).
 
