@@ -120,16 +120,14 @@ const PAIRS: &[(&str, &str)] = &[
     ("folders and files with this name, wherever they are", "どこにあっても, この名前のフォルダーとファイルを外します"),
     ("Restore defaults", "初めの一覧に戻す"),
     // Box・WSL
-    ("Box is read again from the data of Box Drive (sync.db) whenever it changes. Leave both empty to find them automatically.", "BoxはBox Driveのデータ(sync.db)が変わるたびに読み直します. 両方とも空なら自動で探します."),
-    ("Box folder", "Boxのフォルダー"),
-    ("Box Drive data", "Box Driveのデータ"),
+    ("Box is found automatically from Box Drive and read again whenever it changes. Type \"bx \" and a name to search it.", "BoxはBox Driveから自動で見つけ, 変わるたびに読み直します. bxと空白のあとに名前を打つと探します."),
+    ("folders and files with this name in WSL, wherever they are", "WSLの中のどこにあっても, この名前のフォルダーとファイルを外します"),
+    ("Add", "追加"),
     ("Browse…", "参照…"),
     ("Search the home folder in WSL", "WSLのホームフォルダーを探す"),
     ("Type the WSL prefix and a space (\"w report\"). The list is read then, and again if it is older than 5 minutes.", "WSLの接頭辞と空白を打つと探します(例: w report). 一覧はそのときに読み, 前に読んでから5分たっていれば読み直します."),
     ("Distro", "ディストリ"),
     ("empty: the default distro", "空なら既定のディストリ"),
-    ("Skip names", "外す名前"),
-    ("Separate names with spaces.", "名前は空白で区切ります."),
     // アプリ
     ("More folders with apps", "アプリを足すフォルダー"),
     (".exe files here are listed as apps", "ここにある.exeをアプリとして出します"),
@@ -207,8 +205,6 @@ const PAIRS: &[(&str, &str)] = &[
     ("Choose a folder to search", "探すフォルダーを選ぶ"),
     ("Choose a folder to skip", "外すフォルダーを選ぶ"),
     ("Choose a folder with apps", "アプリのあるフォルダーを選ぶ"),
-    ("Choose your Box folder", "Boxのフォルダーを選ぶ"),
-    ("Choose sync.db of Box Drive", "Box Driveのsync.dbを選ぶ"),
     ("Choose chrome.exe", "chrome.exeを選ぶ"),
     // 知らせ
     ("Type a name without spaces.", "空白のない名前を打ってください."),

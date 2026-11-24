@@ -193,7 +193,8 @@
 - トレイの`Settings`で開く. 左に区分(`General`, `Search`, `Box and WSL`, `Apps`, `Tab menu`, `Web`, `Aliases`, `Commands`), 右に中身, 下に`Open config file`, `Cancel`, `Save`(Q1).
 - 言語(K24): `General`の`Language / 言語`で`Same as Windows / Windowsに合わせる`(初め), `日本語`, `English`を選ぶ. 設定画面の文字, 知らせ, トレイのメニューが変わる(保存して次に開いたときから). ランチャーの画面は英語のまま.
 - `Tab menu`(K24): 行が項目, 列がアプリ・ファイル・フォルダーのチェック. 種類に合わない所は「—」.
-- 全部の設定を画面で変えられる. 別名と自作コマンドは表で, `Add…`, `Edit…`, `Remove`(Q2). 画面に出さないのは`[browser]`の`chrome_user_data`と`edge_exe`, ChatGPTの`home`だけ(ファイルで直す).
+- 全部の設定を画面で変えられる. 別名と自作コマンドは表で, `Add…`, `Edit…`, `Remove`(Q2). 画面に出さないのは`[browser]`の`chrome_user_data`と`edge_exe`, ChatGPTの`home`, Boxの`box_dir`と`box_db`(K26. いつも自動で見つかるので入力欄をなくした)だけ(ファイルで直す).
+- `Box and WSL`(K26): Boxは説明だけ. WSLは, 探すか, ディストリ, 外す名前. 外す名前は`Search`の外す名前と同じ形(一覧, 名前の入力欄と`Add`, `Remove`, `Restore defaults`).
 - `Web`: ブラウザー(`Default browser of Windows`, `Chrome`, `Edge`), 開き方(`New window`, `New tab`), ChromeとEdgeのプロフィール(`Local State`から名前付きで並べる), chrome.exeの場所, ChatGPTの送り方とURL, GoogleのURL.
 - 入力欄に`settings`か`hikidashi`と打つと`Hikidashi settings`の行が出て, 開くと設定画面が出る(G1).
 - `General`: ホットキー(`Change…`でいまと同じ登録の流れ. ここだけSaveを待たずにすぐ変わる), Windowsと一緒に起動, 接頭辞.

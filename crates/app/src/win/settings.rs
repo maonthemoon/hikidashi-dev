@@ -9,7 +9,7 @@ use super::theme::*;
 use super::util::{from_wide, hiword, loword, rgb, wide, WStr};
 use super::{actions, paint};
 use hikidashi_core::builtin;
-use hikidashi_core::config::{self, parse_enter_key, Command, Config, Files, OpenWith, ENTER_KEY_CHOICES};
+use hikidashi_core::config::{self, parse_enter_key, Command, Config, Files, OpenWith, Wsl, ENTER_KEY_CHOICES};
 use hikidashi_core::pathlike;
 use std::cell::RefCell;
 use std::sync::OnceLock;
@@ -63,13 +63,14 @@ const ID_NAME_EDIT: i32 = 221;
 const ID_NAME_ADD: i32 = 222;
 const ID_NAME_DEL: i32 = 223;
 const ID_NAME_RESET: i32 = 224;
-const ID_BOX: i32 = 300;
-const ID_BOX_BROWSE: i32 = 301;
-const ID_BOX_DB: i32 = 303;
-const ID_BOX_DB_BROWSE: i32 = 304;
 const ID_WSL_ON: i32 = 310;
 const ID_WSL_DISTRO: i32 = 311;
-const ID_WSL_EXCLUDE: i32 = 312;
+// WSLの外す名前(K26. 検索の外す名前と同じ形)
+const ID_WSL_NAMES: i32 = 313;
+const ID_WSL_NAME_EDIT: i32 = 314;
+const ID_WSL_NAME_ADD: i32 = 315;
+const ID_WSL_NAME_DEL: i32 = 316;
+const ID_WSL_NAME_RESET: i32 = 317;
 const ID_APPDIRS: i32 = 400;
 const ID_APPDIRS_ADD: i32 = 401;
 const ID_APPDIRS_DEL: i32 = 402;
@@ -411,17 +412,12 @@ fn tint_of(h: HWND) -> u32 {
 }
 
 /// フォルダーやexeを選ぶ(Windowsの「フォルダーの選択」). 選ばなければNone
-fn pick(owner: HWND, folder: bool, title: &str, db: bool) -> Option<String> {
+fn pick(owner: HWND, folder: bool, title: &str) -> Option<String> {
     unsafe {
         let dlg: IFileOpenDialog = CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER).ok()?;
         let mut opts = dlg.GetOptions().ok()? | FOS_FORCEFILESYSTEM;
         if folder {
             opts |= FOS_PICKFOLDERS;
-        } else if db {
-            // Box Driveのデータ(sync.db. K18)
-            let name = WStr::new(&tr("Box Drive data"));
-            let spec = [COMDLG_FILTERSPEC { pszName: name.pcwstr(), pszSpec: w!("*.db") }];
-            let _ = dlg.SetFileTypes(&spec);
         } else {
             let name = WStr::new(&tr("Programs"));
             let spec = [COMDLG_FILTERSPEC { pszName: name.pcwstr(), pszSpec: w!("*.exe") }];
@@ -915,22 +911,22 @@ fn build(hwnd: HWND, hinst: windows::Win32::Foundation::HINSTANCE, a: OpenArgs, 
     // Box and WSL
     {
         let mut rows = vec![row(vec![it(m.head("Box and WSL"), W::Fill, 30)])];
-        rows.push(row(vec![it(m.hint("Box is read again from the data of Box Drive (sync.db) whenever it changes. Leave both empty to find them automatically."), W::Fill, 40)]));
-        rows.push(row(vec![
-            it(m.label("Box folder"), W::Px(L), 26),
-            it(m.edit(ID_BOX, &c.files.box_dir, false), W::Fill, 26),
-            it(m.button(ID_BOX_BROWSE, "Browse…"), W::Px(96), 28),
-        ]));
-        rows.push(row(vec![
-            it(m.label("Box Drive data"), W::Px(L), 26),
-            it(m.edit(ID_BOX_DB, &c.files.box_db, false), W::Fill, 26),
-            it(m.button(ID_BOX_DB_BROWSE, "Browse…"), W::Px(96), 28),
-        ]));
-        rows.push(row_gap(14, vec![it(m.check(ID_WSL_ON, "Search the home folder in WSL", c.wsl.enabled), W::Fill, 26)]));
+        // Boxの場所は自動で決める(K26. 入力欄はなくした. 変えるときは設定ファイルの`box_dir`, `box_db`)
+        rows.push(row(vec![it(m.sub("Box"), W::Fill, 22)]));
+        rows.push(row(vec![it(m.hint("Box is found automatically from Box Drive and read again whenever it changes. Type \"bx \" and a name to search it."), W::Fill, 40)]));
+        rows.push(row_gap(10, vec![it(m.sub("WSL"), W::Fill, 22)]));
+        rows.push(row(vec![it(m.check(ID_WSL_ON, "Search the home folder in WSL", c.wsl.enabled), W::Fill, 26)]));
         rows.push(row(vec![gap(24), it(m.hint("Type the WSL prefix and a space (\"w report\"). The list is read then, and again if it is older than 5 minutes."), W::Fill, 40)]));
         rows.push(row(vec![it(m.label("Distro"), W::Px(L), 26), it(m.edit(ID_WSL_DISTRO, &c.wsl.distro, false), W::Px(200), 26), it(m.hint("empty: the default distro"), W::Fill, 20)]));
-        rows.push(row(vec![it(m.label("Skip names"), W::Px(L), 26), it(m.edit(ID_WSL_EXCLUDE, &c.wsl.exclude.join(" "), false), W::Fill, 26)]));
-        rows.push(row(vec![gap(L), it(m.hint("Separate names with spaces."), W::Fill, 20)]));
+        rows.push(row_gap(10, vec![it(m.sub("Skip these names"), W::Px(170), 22), it(m.hint("folders and files with this name in WSL, wherever they are"), W::Fill, 20)]));
+        rows.push(row(vec![it(m.list(ID_WSL_NAMES, &c.wsl.exclude), W::Fill, 88)]));
+        rows.push(row(vec![
+            it(m.edit(ID_WSL_NAME_EDIT, "", false), W::Px(170), 26),
+            it(m.button(ID_WSL_NAME_ADD, "Add"), W::Px(80), 28),
+            it(m.button(ID_WSL_NAME_DEL, "Remove"), W::Px(96), 28),
+            gap(0),
+            it(m.button(ID_WSL_NAME_RESET, "Restore defaults"), W::Px(150), 28),
+        ]));
         sections.push(rows);
     }
     // Apps
@@ -1192,11 +1188,8 @@ impl Settings {
         c.keys.write = key(2);
         c.keys.admin = key(3);
         c.keys.terminal = key(4);
-        c.files.box_dir = t(ID_BOX);
-        c.files.box_db = t(ID_BOX_DB);
         c.wsl.enabled = checked(item(h, ID_WSL_ON));
         c.wsl.distro = t(ID_WSL_DISTRO);
-        c.wsl.exclude = t(ID_WSL_EXCLUDE).split_whitespace().map(str::to_string).collect();
         let ti = unsafe { SendMessageW(item(h, ID_TERMINAL), CB_GETCURSEL, None, None).0 };
         c.tools.terminal = if ti >= 1 { c.open_with.get(ti as usize - 1).map(|o| o.name.clone()).unwrap_or_default() } else { String::new() };
         c.chatgpt.send_enter = checked(item(h, ID_GPT_SEND));
@@ -1249,6 +1242,7 @@ impl Settings {
             ID_ROOTS => Some(&mut self.work.files.roots),
             ID_SKIP => Some(&mut self.work.files.skip_dirs),
             ID_NAMES => Some(&mut self.work.files.exclude),
+            ID_WSL_NAMES => Some(&mut self.work.wsl.exclude),
             ID_APPDIRS => Some(&mut self.work.apps.extra_dirs),
             _ => None,
         }
@@ -1295,18 +1289,17 @@ impl Settings {
             ID_ROOTS_ADD => self.list_add(ID_ROOTS, p),
             ID_SKIP_ADD => self.list_add(ID_SKIP, p),
             ID_APPDIRS_ADD => self.list_add(ID_APPDIRS, p),
-            ID_BOX_BROWSE => set_text(item(self.hwnd, ID_BOX), &p),
-            ID_BOX_DB_BROWSE => set_text(item(self.hwnd, ID_BOX_DB), &p),
             ID_CHROME_BROWSE => set_text(item(self.hwnd, ID_CHROME), &p),
             _ => {}
         }
     }
 
-    fn add_name(&mut self) {
-        let e = item(self.hwnd, ID_NAME_EDIT);
+    /// 名前の入力欄(`edit`)の名前を一覧(`list`)に足す. 空白で区切れば一度に何個でも
+    fn add_name(&mut self, edit: i32, list: i32) {
+        let e = item(self.hwnd, edit);
         let t = text(e);
         for name in t.split_whitespace() {
-            self.list_add(ID_NAMES, name.to_string());
+            self.list_add(list, name.to_string());
         }
         set_text(e, "");
         unsafe {
@@ -1479,9 +1472,11 @@ impl Settings {
             ID_SAVE => {
                 // Enterで押されたとき. 名前の入力欄なら足すだけ, 表なら直す
                 let f = unsafe { GetFocus() };
-                if f == item(self.hwnd, ID_NAME_EDIT) {
-                    self.add_name();
-                    return vec![];
+                for (edit, list) in [(ID_NAME_EDIT, ID_NAMES), (ID_WSL_NAME_EDIT, ID_WSL_NAMES)] {
+                    if f == item(self.hwnd, edit) {
+                        self.add_name(edit, list);
+                        return vec![];
+                    }
                 }
                 for t in [ID_ALIASES, ID_CMDS, ID_OPENWITH] {
                     if f == item(self.hwnd, t) {
@@ -1496,8 +1491,6 @@ impl Settings {
             ID_ROOTS_ADD => vec![Task::Pick { id, folder: true, title: "Choose a folder to search" }],
             ID_SKIP_ADD => vec![Task::Pick { id, folder: true, title: "Choose a folder to skip" }],
             ID_APPDIRS_ADD => vec![Task::Pick { id, folder: true, title: "Choose a folder with apps" }],
-            ID_BOX_BROWSE => vec![Task::Pick { id, folder: true, title: "Choose your Box folder" }],
-            ID_BOX_DB_BROWSE => vec![Task::Pick { id, folder: false, title: "Choose sync.db of Box Drive" }],
             ID_CHROME_BROWSE => vec![Task::Pick { id, folder: false, title: "Choose chrome.exe" }],
             ID_ROOTS_DEL => {
                 self.list_remove(ID_ROOTS);
@@ -1512,7 +1505,20 @@ impl Settings {
                 vec![]
             }
             ID_NAME_ADD => {
-                self.add_name();
+                self.add_name(ID_NAME_EDIT, ID_NAMES);
+                vec![]
+            }
+            ID_WSL_NAME_ADD => {
+                self.add_name(ID_WSL_NAME_EDIT, ID_WSL_NAMES);
+                vec![]
+            }
+            ID_WSL_NAME_DEL => {
+                self.list_remove(ID_WSL_NAMES);
+                vec![]
+            }
+            ID_WSL_NAME_RESET => {
+                self.work.wsl.exclude = Wsl::default().exclude;
+                fill_list(item(self.hwnd, ID_WSL_NAMES), &self.work.wsl.exclude);
                 vec![]
             }
             ID_NAME_DEL => {
@@ -1559,7 +1565,7 @@ fn run_tasks(tasks: Vec<Task>) {
                 }
             }
             Task::Pick { id, folder, title } => {
-                if let Some(p) = pick(hwnd, folder, title, id == ID_BOX_DB_BROWSE) {
+                if let Some(p) = pick(hwnd, folder, title) {
                     with_settings(|s| s.picked(id, p));
                 }
             }
