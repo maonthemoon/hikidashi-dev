@@ -113,18 +113,94 @@
     .compose__body .mark { color: var(--win-text3); }
     .compose__status { height: var(--win-status-h); display: flex; align-items: center; justify-content: space-between; padding-inline: var(--win-pad-x); background: var(--win-subtle); font-size: var(--win-sub-fs); color: var(--win-text3); }
 
-    /* 開いた先(ブラウザーやアプリの窓. 架空) */
-    .opened {
-      position: absolute; z-index: 1; left: 50%; top: var(--space-48); width: min(560px, calc(100% - 2 * var(--space-16))); height: 300px;
-      transform: translateX(-50%); background: var(--surface); color: var(--text); border: 1px solid var(--border-faint); border-radius: var(--radius-md);
-      box-shadow: var(--shadow-pop); padding: var(--space-12) var(--space-16); display: grid; align-content: start; gap: var(--space-16);
-      transition: opacity 160ms var(--ease);
+    /* 開いた先(アプリやブラウザーの窓. 架空). Windows 11の窓の形に寄せる */
+    :root {
+      --app-bg: #ffffff; --app-chrome: #f3f3f3; --app-chrome2: #ebebeb; --app-canvas: #e9e9e9; --app-paper: #ffffff;
+      --app-text: #1f1f1f; --app-text2: #424242; --app-text3: #6b6b6b; --app-line: #e0e0e0; --app-bubble: #f2f2f2; --app-code: #f6f6f6;
+      --app-word: #185abd; --app-ppt: #c43e1c;
     }
-    .opened[hidden] { display: grid !important; opacity: 0; }
-    .opened__bar { display: flex; align-items: center; gap: var(--space-8); font-size: var(--fs-caption); color: var(--text-tertiary); background: var(--bg-subtle); border-radius: var(--radius-pill); padding: var(--space-4) var(--space-12); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .opened__bubble { justify-self: end; max-width: 80%; background: var(--bg-subtle); border-radius: var(--radius-md); padding: var(--space-8) var(--space-16); font-size: var(--fs-caption); }
-    .opened__line { height: 8px; border-radius: var(--radius-pill); background: var(--bg-muted); }
-    .opened__code { font-family: var(--font-mono); font-size: var(--fs-caption); background: var(--bg-subtle); border-radius: var(--radius-xs); padding: var(--space-8) var(--space-12); }
+    @media (prefers-color-scheme: dark) {
+      :root:not([data-theme="light"]) {
+        --app-bg: #202020; --app-chrome: #2b2b2b; --app-chrome2: #323232; --app-canvas: #1b1b1b; --app-paper: #2a2a2a;
+        --app-text: #f0f0f0; --app-text2: #d0d0d0; --app-text3: #a0a0a0; --app-line: #3a3a3a; --app-bubble: #333333; --app-code: #2e2e2e;
+        --app-word: #4a8ae8; --app-ppt: #e8693f;
+      }
+    }
+    :root[data-theme="dark"] {
+      --app-bg: #202020; --app-chrome: #2b2b2b; --app-chrome2: #323232; --app-canvas: #1b1b1b; --app-paper: #2a2a2a;
+      --app-text: #f0f0f0; --app-text2: #d0d0d0; --app-text3: #a0a0a0; --app-line: #3a3a3a; --app-bubble: #333333; --app-code: #2e2e2e;
+      --app-word: #4a8ae8; --app-ppt: #e8693f;
+    }
+    .opened {
+      position: absolute; z-index: 1; left: 50%; top: var(--space-24); width: min(720px, calc(100% - 2 * var(--space-16))); height: calc(var(--desk-h) - 76px);
+      transform: translateX(-50%); background: var(--app-bg); color: var(--app-text); border: 1px solid var(--app-line); border-radius: 8px;
+      box-shadow: var(--shadow-pop); overflow: hidden; display: flex; flex-direction: column; font-family: var(--font-sans); letter-spacing: 0;
+      transition: opacity 180ms var(--ease), transform 220ms var(--ease);
+    }
+    .opened[hidden] { display: flex !important; opacity: 0; transform: translateX(-50%) scale(0.96); pointer-events: none; }
+    @media (prefers-reduced-motion: reduce) { .opened, .opened[hidden] { transition: none; transform: translateX(-50%); } }
+    /* 窓の枠 */
+    .ap-title { flex: none; height: 30px; display: flex; align-items: center; gap: 8px; padding-left: 10px; background: var(--app-chrome); font-size: 12px; color: var(--app-text2); white-space: nowrap; }
+    .ap-title__name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+    .ap-title__ctl { display: flex; height: 100%; }
+    .ap-title__ctl span { width: 40px; display: grid; place-items: center; font-size: 12px; color: var(--app-text2); }
+    .ap-tile { width: 16px; height: 16px; border-radius: 3px; display: grid; place-items: center; color: #fff; font-size: 10px; font-weight: 700; flex: none; }
+    /* Officeのリボン */
+    .ap-tabs { flex: none; display: flex; gap: 16px; padding: 4px 12px 0; background: var(--app-chrome); font-size: 12px; color: var(--app-text2); white-space: nowrap; overflow: hidden; }
+    .ap-tabs span { padding-bottom: 5px; }
+    .ap-tabs .is-cur { color: var(--app-text); font-weight: 600; border-bottom: 2px solid var(--ap-color); }
+    .ap-tabs .is-file { color: var(--ap-color); }
+    .ap-ribbon { flex: none; height: 34px; display: flex; align-items: center; gap: 6px; padding: 0 12px; background: var(--app-chrome); border-bottom: 1px solid var(--app-line); overflow: hidden; }
+    .ap-ribbon i { display: block; width: 18px; height: 18px; border-radius: 3px; background: var(--app-chrome2); flex: none; }
+    .ap-ribbon i.w { width: 70px; height: 20px; border: 1px solid var(--app-line); background: var(--app-bg); }
+    .ap-ribbon b { width: 1px; height: 20px; background: var(--app-line); margin: 0 4px; flex: none; }
+    /* Wordの紙 */
+    .ap-canvas { flex: 1; min-height: 0; background: var(--app-canvas); padding: 14px 0 0; display: flex; justify-content: center; overflow: hidden; }
+    .ap-paper { width: min(440px, 86%); background: var(--app-paper); box-shadow: 0 1px 3px rgba(0,0,0,.18); padding: 26px 36px; font-size: 11px; line-height: 1.75; color: var(--app-text); }
+    .opened h4 { font-family: var(--font-sans); }
+    .ap-paper h4 { margin: 0 0 8px; font-size: 16px; font-weight: 700; text-align: center; letter-spacing: 0.05em; }
+    .ap-paper p { margin: 0; }
+    .ap-paper .r { text-align: right; color: var(--app-text2); }
+    .ap-paper .h { font-weight: 700; margin-top: 6px; }
+    .ap-status { flex: none; height: 22px; display: flex; align-items: center; justify-content: space-between; padding: 0 12px; background: var(--ap-color); color: #fff; font-size: 11px; }
+    /* PowerPointの最初の画面 */
+    .ap-start { flex: 1; min-height: 0; display: flex; }
+    .ap-nav { width: 92px; flex: none; background: var(--ap-color); color: #fff; padding: 14px 0; display: grid; align-content: start; gap: 2px; font-size: 12px; }
+    .ap-nav span { padding: 6px 14px; }
+    .ap-nav .is-cur { background: rgba(0,0,0,.18); }
+    .ap-main { flex: 1; min-width: 0; padding: 16px 20px; display: grid; align-content: start; gap: 10px; overflow: hidden; }
+    .ap-main h4 { margin: 0; font-size: 17px; font-weight: 600; }
+    .ap-cap { font-size: 12px; color: var(--app-text2); }
+    .ap-thumbs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+    .ap-thumb { display: grid; gap: 4px; font-size: 11px; color: var(--app-text2); min-width: 0; }
+    .ap-thumb div { aspect-ratio: 16 / 9; border: 1px solid var(--app-line); border-radius: 3px; background: var(--app-paper); display: grid; place-items: center; font-size: 10px; color: var(--app-text3); overflow: hidden; }
+    .ap-thumb span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .ap-list { display: grid; font-size: 12px; }
+    .ap-list div { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; gap: 8px; align-items: center; padding: 5px 0; border-bottom: 1px solid var(--app-line); }
+    .ap-list span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .ap-list small { color: var(--app-text3); font-size: 11px; }
+    /* ブラウザー */
+    .ap-btabs { flex: none; height: 34px; display: flex; align-items: end; gap: 4px; padding: 0 8px; background: var(--app-chrome2); font-size: 12px; }
+    .ap-btab { height: 28px; display: flex; align-items: center; gap: 8px; padding: 0 12px; background: var(--app-bg); border-radius: 8px 8px 0 0; color: var(--app-text); white-space: nowrap; max-width: 200px; overflow: hidden; }
+    .ap-btab i { width: 12px; height: 12px; border-radius: 50%; background: var(--app-text); flex: none; }
+    .ap-bplus { height: 28px; display: grid; place-items: center; width: 24px; color: var(--app-text3); }
+    .ap-addr { flex: none; height: 36px; display: flex; align-items: center; gap: 10px; padding: 0 10px; background: var(--app-bg); border-bottom: 1px solid var(--app-line); font-size: 12px; color: var(--app-text3); }
+    .ap-addr__box { flex: 1; min-width: 0; height: 26px; display: flex; align-items: center; gap: 6px; padding: 0 12px; border-radius: 13px; background: var(--app-chrome); color: var(--app-text2); white-space: nowrap; overflow: hidden; }
+    .ap-addr__box b { font-weight: 400; color: var(--app-text); }
+    .ap-chat { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 16px 0 10px; overflow: hidden; }
+    .ap-chat__flow { flex: 1; min-height: 0; width: min(520px, 90%); margin: 0 auto; display: grid; align-content: start; gap: 12px; font-size: 13px; line-height: 1.6; overflow: hidden; }
+    .ap-user { justify-self: end; max-width: 78%; background: var(--app-bubble); border-radius: 16px; padding: 8px 14px; }
+    .ap-user .h { font-weight: 700; font-size: 14px; }
+    .ap-user ul { margin: 2px 0 0; padding-left: 1.2em; }
+    .ap-bot p { margin: 0 0 6px; }
+    .ap-bot pre { margin: 0 0 6px; background: var(--app-code); border-radius: 8px; padding: 8px 12px; font-family: var(--font-mono); font-size: 12px; white-space: pre-wrap; }
+    .ap-bot code { font-family: var(--font-mono); font-size: 12px; background: var(--app-code); border-radius: 4px; padding: 0 4px; }
+    .ap-dots { display: flex; gap: 4px; padding: 4px 0; }
+    .ap-dots i { width: 8px; height: 8px; border-radius: 50%; background: var(--app-text3); animation: ap-dot 1s infinite ease-in-out; }
+    .ap-dots i:nth-child(2) { animation-delay: .15s; } .ap-dots i:nth-child(3) { animation-delay: .3s; }
+    @keyframes ap-dot { 0%, 80%, 100% { opacity: .25; } 40% { opacity: 1; } }
+    @media (prefers-reduced-motion: reduce) { .ap-dots i { animation: none; opacity: .6; } }
+    .ap-ask { flex: none; width: min(520px, 90%); margin: 8px auto 0; height: 38px; border: 1px solid var(--app-line); border-radius: 19px; display: flex; align-items: center; padding: 0 16px; font-size: 13px; color: var(--app-text3); }
 
     /* 押したキー */
     .keycap {
@@ -317,27 +393,27 @@
       {
         tab: "アプリ",
         caption: "<strong>飛び飛びの文字で探す.</strong> <code>pwpt</code>でPowerPoint. 前に開いたものは上に出ます.",
-        steps: [{ type: "pwpt", rows: (q) => APPS.filter((r) => q.length >= 2 || r.tag === "app").map((r) => ({ ...r, bold: fuzzy(q, r.name) })).filter((r) => r.bold) }, { key: "Enter" }, { open: { bar: "PowerPoint", lines: 3 } }],
+        steps: [{ type: "pwpt", rows: (q) => APPS.filter((r) => q.length >= 2 || r.tag === "app").map((r) => ({ ...r, bold: fuzzy(q, r.name) })).filter((r) => r.bold) }, { key: "Enter" }, { open: { kind: "ppt" } }],
       },
       {
         tab: "ローマ字で日本語",
         caption: "<strong>日本語入力を切り替えずに, 日本語の名前を探す.</strong> <code>kaigi</code>で「会議」. 打ちかけの<code>kai</code>から, 会, 開なども広げて探します.",
-        steps: [{ type: "kaigi", rows: (q) => (q.length < 3 ? [] : q === "kai" ? kai : kaigi) }, { key: "Enter" }, { open: { bar: "定例会議_議事録.docx", lines: 5 } }],
+        steps: [{ type: "kaigi", rows: (q) => (q.length < 3 ? [] : q === "kai" ? kai : kaigi) }, { key: "Enter" }, { open: { kind: "word", file: "定例会議_議事録.docx", doc: "minutes" } }],
       },
       {
         tab: "パスを貼る",
         caption: "<strong>受け取ったパスを, 貼ってそのまま開く.</strong> 引用符付きでも, <code>/mnt/c/...</code>や<code>%APPDATA%\\...</code>の形でも開けます.",
-        steps: [{ key: "Ctrl+V" }, { paste: '"' + DOCS + '\\報告書.docx"', rows: [row("doc:sky", "報告書.docx", DOCS, "file")] }, { wait: 900 }, { key: "Enter" }, { open: { bar: "報告書.docx", lines: 5 } }],
+        steps: [{ key: "Ctrl+V" }, { paste: '"' + DOCS + '\\報告書.docx"', rows: [row("doc:sky", "報告書.docx", DOCS, "file")] }, { wait: 900 }, { key: "Enter" }, { open: { kind: "word", file: "報告書.docx", doc: "report" } }],
       },
       {
         tab: "ChatGPTに聞く",
         caption: "<strong>見つからなければ, そのままChatGPTへ.</strong> 一致がなければ, 打った文を送ります. Googleは<kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Enter</kbd>.",
-        steps: [{ type: "how to rename a git branch", fast: true, rows: (q) => (q.length < 3 ? [] : [chatRow(q)]) }, { key: "Enter" }, { open: { bar: "chatgpt.com", bubble: "how to rename a git branch", lines: 3, code: "git branch -m new-name" } }],
+        steps: [{ type: "how to rename a git branch", fast: true, rows: (q) => (q.length < 3 ? [] : [chatRow(q)]) }, { key: "Enter" }, { open: { kind: "chat", q: "how to rename a git branch" } }],
       },
       {
         tab: "長い質問",
         caption: "<strong>長い質問は, 整えて見ながら書く.</strong> <code>c </code>か<kbd>Shift</kbd>+<kbd>Enter</kbd>で書く窓. Markdownの印は, 書き終えた行から隠れて整います.",
-        steps: [{ type: "c", rows: () => [] }, { key: "Space" }, { compose: ["## LNAの選び方", "2.4GHz帯で使う**LNA**を探しています.", "- NFは1dB以下", "- 電源は`3.3V`"] }, { key: "Enter" }, { open: { bar: "chatgpt.com", bubble: "LNAの選び方 / 2.4GHz帯で使うLNAを…", lines: 4 } }],
+        steps: [{ type: "c", rows: () => [] }, { key: "Space" }, { compose: ["## LNAの選び方", "2.4GHz帯で使う**LNA**を探しています.", "- NFは1dB以下", "- 電源は`3.3V`"] }, { key: "Enter" }, { open: { kind: "chat", long: true } }],
       },
       {
         tab: "計算",
@@ -394,12 +470,56 @@
       win.hidden = false;
     }
 
+    // 開いた先の窓. 実際のアプリやブラウザーの形に寄せた架空の画面(ロゴは描かない)
+    const CTL = `<span class="ap-title__ctl"><span>&#x2500;</span><span>&#x25A2;</span><span>&#x2715;</span></span>`;
+    const titleBar = (tile, color, name) => `<div class="ap-title"><span class="ap-tile" style="background:${color}">${tile}</span><span class="ap-title__name">${esc(name)}</span>${CTL}</div>`;
+    const ribbon = (tabs) => `<div class="ap-tabs">${tabs.map((t, i) => `<span class="${i === 0 ? "is-file" : i === 1 ? "is-cur" : ""}">${t}</span>`).join("")}</div>` +
+      `<div class="ap-ribbon"><i></i><i></i><b></b><i class="w"></i><i class="w" style="width:34px"></i><b></b><i></i><i></i><i></i><i></i><b></b><i></i><i></i><i></i><b></b><i style="width:46px"></i><i style="width:46px"></i></div>`;
+    const DOCS_TEXT = {
+      minutes: `<h4>定例会議 議事録</h4><p class="r">2026年11月20日(金) 10:00〜11:00 · 会議室B</p>` +
+        `<p class="h">出席</p><p>開発チーム 5名</p>` +
+        `<p class="h">1. 先週の課題</p><p>試作基板の電源ノイズは, フィルターの定数を変えて対策済み. 再測定の結果は次回に報告する.</p>` +
+        `<p class="h">2. 日程</p><p>評価用の試作は12月第2週に届く予定. 受け入れの確認は届いた週のうちに行う.</p>` +
+        `<p class="h">3. 次回</p><p>11月27日(金) 10:00〜</p>`,
+      report: `<h4>報告書</h4><p class="r">2026年11月18日</p>` +
+        `<p class="h">件名</p><p>試作基板の評価結果について</p>` +
+        `<p class="h">1. 目的</p><p>試作した基板について, 電源の安定性と通信の品質を確かめる.</p>` +
+        `<p class="h">2. 結果</p><p>電源の変動は規定の範囲に収まった. 通信のエラーは, 1万回の送受信で0回だった.</p>` +
+        `<p class="h">3. 今後</p><p>温度を変えた評価を12月に行う.</p>`,
+    };
+    const OFFICE_TABS = { word: ["ファイル", "ホーム", "挿入", "描画", "デザイン", "レイアウト", "参考資料", "差し込み文書", "校閲", "表示"] };
+
+    function openedHtml(o) {
+      if (o.kind === "word") {
+        return `<div style="display:contents;--ap-color:var(--app-word)">` + titleBar("W", "var(--app-word)", o.file + " - Word") + ribbon(OFFICE_TABS.word) +
+          `<div class="ap-canvas"><div class="ap-paper">${DOCS_TEXT[o.doc]}</div></div>` +
+          `<div class="ap-status"><span>1/1 ページ  ·  日本語</span><span>100%</span></div></div>`;
+      }
+      if (o.kind === "ppt") {
+        const thumbs = [["新しいプレゼンテーション", ""], ["ツアーを開始", "ツアー"], ["シンプル", "タイトル"], ["ビジネス", "タイトル"]];
+        const recent = [["会議資料_11月.pptx", "ドキュメント » プロジェクトA", "昨日"], ["提案_PowerPoint用テンプレート.potx", "ドキュメント » テンプレート", "11月12日"], ["製品紹介_2026.pptx", "ドキュメント", "10月30日"]];
+        return `<div style="display:contents;--ap-color:var(--app-ppt)">` + titleBar("P", "var(--app-ppt)", "PowerPoint") +
+          `<div class="ap-start"><div class="ap-nav"><span class="is-cur">ホーム</span><span>新規</span><span>開く</span></div><div class="ap-main">` +
+          `<h4>こんにちは</h4><div class="ap-thumbs">${thumbs.map(([n, t]) => `<div class="ap-thumb"><div>${t}</div><span>${n}</span></div>`).join("")}</div>` +
+          `<div class="ap-cap">最近使ったアイテム</div><div class="ap-list">${recent.map(([n, p, d]) => `<div><span class="ap-tile" style="background:var(--app-ppt)">P</span><span>${esc(n)}<br><small>${esc(p)}</small></span><small>${d}</small></div>`).join("")}</div>` +
+          `</div></div></div>`;
+      }
+      // ChatGPT(ブラウザー)
+      // アドレス欄は, ブラウザーと同じく日本語や空白をそのまま見せる(長い質問も?q=で開く. K22)
+      const q = o.long ? "## LNAの選び方 2.4GHz帯で使う**LNA**を探しています. - NFは1dB以下 - 電源は`3.3V`" : o.q;
+      const url = "chatgpt.com/?q=" + q;
+      const user = o.long
+        ? `<div class="ap-user"><div class="h">LNAの選び方</div>2.4GHz帯で使う<strong>LNA</strong>を探しています.<ul><li>NFは1dB以下</li><li>電源は<code>3.3V</code></li></ul></div>`
+        : `<div class="ap-user">${esc(o.q)}</div>`;
+      const bot = o.long
+        ? `<div class="ap-bot"><p>2.4GHz帯で, NFが1dB以下, 3.3Vで動くLNAを選ぶときは, 次の3点を比べると絞りやすいです.</p><div class="ap-dots"><i></i><i></i><i></i></div></div>`
+        : `<div class="ap-bot"><p>To rename the branch you're on:</p><pre>git branch -m new-name</pre><p>To rename another branch, give both names: <code>git branch -m old new</code>.</p></div>`;
+      return `<div class="ap-btabs"><div class="ap-btab"><i></i>ChatGPT</div><div class="ap-bplus">+</div><span style="flex:1"></span>${CTL.replace("ap-title__ctl", "ap-title__ctl")}</div>` +
+        `<div class="ap-addr"><span>&#x2190;</span><span>&#x2192;</span><span>&#x21BB;</span><div class="ap-addr__box"><b>${esc(url.split("/?")[0])}</b>${esc("/?" + url.split("/?")[1])}</div></div>` +
+        `<div class="ap-chat"><div class="ap-chat__flow">${user}${bot}</div><div class="ap-ask">Ask anything</div></div>`;
+    }
     function showOpened(o) {
-      let html = `<div class="opened__bar">${esc(o.bar)}</div>`;
-      if (o.bubble) html += `<div class="opened__bubble">${esc(o.bubble)}</div>`;
-      for (let i = 0; i < o.lines; i++) html += `<div class="opened__line" style="width:${[86, 72, 80, 54, 66][i % 5]}%"></div>`;
-      if (o.code) html += `<div class="opened__code">${esc(o.code)}</div>`;
-      opened.innerHTML = html;
+      opened.innerHTML = openedHtml(o);
       opened.hidden = false;
     }
 
@@ -480,6 +600,7 @@
           if (st.key === "Enter") { win.hidden = true; }
           keycap.hidden = true;
         } else if (st.open) {
+          await wait(350, id);
           showOpened(st.open);
           await wait(2400, id);
         }
