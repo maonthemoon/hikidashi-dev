@@ -54,7 +54,7 @@
 
   <main class="container" style="padding-block: var(--space-64) var(--space-96)">
     <header class="stack read" style="--stack: var(--space-16)">
-      <p class="eyebrow">再確認 · 2026年11月24日の昼の版</p>
+      <p class="eyebrow">再確認 · 2026年11月24日の昼過ぎの版</p>
       <h1>Hikidashi再確認</h1>
       <p class="lead">前回の確認のあとに直したところと, 再確認待ちのところだけです. 上から順に試し, 書いてあるとおりならOK, 違えばNGを押して, 何が起きたかを一言メモに書いてください. 最後に「結果をコピー」の中身をチャットに貼ってください.</p>
       <div class="card">
@@ -98,10 +98,15 @@
         ["アプリ", "", [
           ["A3", "<code>wrd</code>, <code>word</code>と打つ", "Wordが出る. <code>winword</code>でも出ればなおよい(出なくても急がない)"]
         ]],
+        ["Boxは<code>bx </code>のときだけ探す(K20. 昼過ぎの版)", "Boxのヒットが多すぎるので, ブックマークの<code>b </code>と同じように, <code>bx </code>を打ったときだけBoxを探すようにしました.", [
+          ["X1", "Boxにしかないファイルの名前の一部を, そのまま打つ", "Boxのファイルは出ない(ユーザーフォルダーとWSLのファイル, アプリなどだけ). <code>f </code>を付けても出ない", 1],
+          ["X2", "<code>bx </code>(b, x, 空白)と打ってから, 同じ名前の一部を打つ", "入力欄の左に<b>box</b>の印が出て, Boxのファイルとフォルダーだけが出る. 1文字から探す. <code>Enter</code>でExcelなどで開く", 1],
+          ["X3", "<code>b </code>(ブックマーク)を打つ. 次に設定画面の<b>General</b>の<b>Prefixes</b>を見る", "<code>b </code>は今どおりブックマーク. 設定画面に<b>Box</b>の欄があり<code>bx</code>が入っている", 1]
+        ]],
         ["Box(Box Driveのデータから読む. K18)", "Boxはフォルダーを1つずつ見に行かず, Box Driveが手元に持つ<code>sync.db</code>から読むようにしました. 起動した直後は下に「Reading Box Drive…」が出ます.", [
           ["BX1", "起動して少し待ち, 下の「Reading Box Drive…」が消えるまでの時間を見る", "数秒〜数十秒で消える(前は何時間たっても終わらなかった). かかった時間をメモに書く", 1],
           ["BX2", "<code>:stats</code>と打つ", "<b>Box: 件数</b>の行が出る. 2行目に読んだ時間. 件数と時間をメモに書く(<b>Box: not read</b>ならNG)", 1],
-          ["BX3", "Boxの中にあるファイルの名前の一部を打つ(最近開いていないフォルダーの中のファイルも試す)", "Boxのファイルが出る. 2行目が<code>C:\\Users\\…\\Box\\…</code>. <code>Enter</code>でExcelなどで開く", 1],
+          ["BX3", "<code>bx </code>のあとに, Boxの中にあるファイルの名前の一部を打つ(最近開いていないフォルダーの中のファイルも試す)", "Boxのファイルが出る. 2行目が<code>C:\\Users\\…\\Box\\…</code>. <code>Enter</code>でExcelなどで開く", 1],
           ["BX4", "社内のツールで作ったBoxのリンク(<code>https://….box.com/file/数字</code>)を貼る", "1行目にファイル名, 2行目にBoxの中のフォルダー, 右端に<b>file</b>. <code>Enter</code>でExcelやPowerPointで開く(前回NGだったP5も, これで直っているはず)", 1],
           ["BX5", "右クリックで発行した共有リンク(<code>https://….box.com/s/…</code>)を貼る", "1行だけ出て, 2行目が<b>Open in browser</b>. <code>Enter</code>でブラウザーで開く(共有リンクは手元に引けない)", 1],
           ["BX6", "<code>%APPDATA%\\Hikidashi\\hikidashi.log</code>を開き, <code>box drive:</code>で始まる行を探す", "行をそのままメモに貼る(列の名前と件数が書いてある. 社内のフォルダー名が入っていれば伏せてよい)", 1]

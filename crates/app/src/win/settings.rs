@@ -48,7 +48,7 @@ const ID_SIDE: i32 = 20;
 const ID_HOTKEY: i32 = 100;
 const ID_HOTKEY_CHANGE: i32 = 101;
 const ID_AUTOSTART: i32 = 102;
-const ID_PFX: i32 = 110; // 110〜114
+const ID_PFX: i32 = 110; // 110〜115
 const ID_ROOTS: i32 = 200;
 const ID_ROOTS_ADD: i32 = 201;
 const ID_ROOTS_DEL: i32 = 202;
@@ -101,7 +101,7 @@ const E_ERROR: i32 = 14;
 const E_VALUE_LABEL: i32 = 15;
 
 const SECTIONS: [&str; 7] = ["General", "Search", "Box and WSL", "Apps", "Web", "Aliases", "Commands"];
-const PREFIX_LABELS: [&str; 5] = ["Apps", "Files", "Bookmarks", "Kill", "Windows"];
+const PREFIX_LABELS: [&str; 6] = ["Apps", "Files", "Bookmarks", "Kill", "Windows", "Box"];
 const BROWSERS: [(&str, &str); 3] = [("default", "Default browser of Windows"), ("chrome", "Chrome"), ("edge", "Edge")];
 const OPEN_IN: [(&str, &str); 2] = [("window", "New window"), ("tab", "New tab")];
 const GPT_MODES: [(&str, &str); 2] = [("url", "Open chatgpt.com/?q= and send the question"), ("clipboard", "Copy the question and open ChatGPT")];
@@ -812,7 +812,7 @@ fn build(hwnd: HWND, hinst: windows::Win32::Foundation::HINSTANCE, a: OpenArgs, 
         rows.push(row_gap(14, vec![it(m.sub("Prefixes"), W::Fill, 24)]));
         rows.push(row(vec![it(m.hint("Type a prefix and a space to search only one kind, for example \"f report\"."), W::Fill, 22)]));
         let p = &c.prefix;
-        let vals = [&p.app, &p.file, &p.bookmark, &p.kill, &p.window];
+        let vals = [&p.app, &p.file, &p.bookmark, &p.kill, &p.window, &p.boxdrive];
         let mut items = vec![];
         for (i, (label, v)) in PREFIX_LABELS.iter().zip(vals).enumerate() {
             if i == 3 {
@@ -1066,6 +1066,7 @@ impl Settings {
         c.prefix.bookmark = t(ID_PFX + 2);
         c.prefix.kill = t(ID_PFX + 3);
         c.prefix.window = t(ID_PFX + 4);
+        c.prefix.boxdrive = t(ID_PFX + 5);
         c.files.box_dir = t(ID_BOX);
         c.files.box_db = t(ID_BOX_DB);
         c.files.refresh_minutes = t(ID_REFRESH).parse().map_err(|_| "Refresh interval must be a number of minutes.".to_string())?;

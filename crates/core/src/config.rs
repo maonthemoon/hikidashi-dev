@@ -32,6 +32,9 @@ pub struct Prefix {
     pub bookmark: String,
     pub kill: String,
     pub window: String,
+    /// Boxだけを探す(K20). Boxは件数が多いので, ふだんの検索には混ぜない. `box`はRustの予約語なので名前を変える
+    #[serde(rename = "box")]
+    pub boxdrive: String,
 }
 
 #[derive(Debug, Clone, Deserialize, PartialEq)]
@@ -160,7 +163,7 @@ impl Default for Config {
 
 impl Default for Prefix {
     fn default() -> Self {
-        Prefix { app: "a".into(), file: "f".into(), bookmark: "b".into(), kill: "k".into(), window: "w".into() }
+        Prefix { app: "a".into(), file: "f".into(), bookmark: "b".into(), kill: "k".into(), window: "w".into(), boxdrive: "bx".into() }
     }
 }
 
@@ -282,6 +285,7 @@ impl Config {
             (self.prefix.bookmark.clone(), Mode::Bookmark),
             (self.prefix.kill.clone(), Mode::Kill),
             (self.prefix.window.clone(), Mode::Window),
+            (self.prefix.boxdrive.clone(), Mode::Box),
         ];
         v.retain(|(p, _)| !p.is_empty());
         v.sort_by_key(|(p, _)| std::cmp::Reverse(p.len()));
@@ -337,9 +341,10 @@ pub fn to_toml(c: &Config) -> String {
     line("# Saving from the Settings window rewrites this file, so your own comments are not kept.");
     line("");
     line("# Prefixes to search only one kind. Type the letter and a space, e.g. \"f report\".");
+    line("# Box is searched only with its prefix, e.g. \"bx report\" (it has too many files to mix in).");
     line("[prefix]");
     let p = &c.prefix;
-    for (k, v) in [("app", &p.app), ("file", &p.file), ("bookmark", &p.bookmark), ("kill", &p.kill), ("window", &p.window)] {
+    for (k, v) in [("app", &p.app), ("file", &p.file), ("bookmark", &p.bookmark), ("kill", &p.kill), ("window", &p.window), ("box", &p.boxdrive)] {
         line(&format!("{k} = {}", q(v)));
     }
     line("");
@@ -446,7 +451,7 @@ impl Config {
     /// 設定画面で保存する前の確かめ. 問題があれば画面に出す文(英語)
     pub fn validate(&self) -> Result<(), String> {
         let p = &self.prefix;
-        let prefixes = [("Apps", &p.app), ("Files", &p.file), ("Bookmarks", &p.bookmark), ("Kill", &p.kill), ("Windows", &p.window)];
+        let prefixes = [("Apps", &p.app), ("Files", &p.file), ("Bookmarks", &p.bookmark), ("Kill", &p.kill), ("Windows", &p.window), ("Box", &p.boxdrive)];
         for (i, (label, v)) in prefixes.iter().enumerate() {
             if has_space(v) {
                 return Err(format!("Prefix for {label} cannot contain spaces."));

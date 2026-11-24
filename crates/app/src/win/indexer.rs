@@ -83,6 +83,12 @@ impl Shared {
         self.tables.lock().unwrap().iter().flatten().cloned().collect()
     }
 
+    /// 検索に使う索引. `box_only`ならBoxだけ, そうでなければBox以外(K20)
+    pub fn snapshot_for(&self, box_only: bool) -> Vec<Arc<FileTable>> {
+        let t = self.tables.lock().unwrap();
+        t.iter().enumerate().filter(|(i, _)| (*i == SLOT_BOX) == box_only).filter_map(|(_, x)| x.clone()).collect()
+    }
+
     fn set_status(&self, slot: usize, s: String) {
         self.status.lock().unwrap()[slot] = s;
     }

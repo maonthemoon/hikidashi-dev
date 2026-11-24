@@ -212,7 +212,7 @@ git clone https://github.com/maonthemoon/hikidashi.git</code></pre>
         <p>窓の一番下には, 索引を作っている間の<code>Indexing your folder…</code>や, エラー(赤)が出ます.</p>
 
         <h2 id="prefix">種類を絞る</h2>
-        <p>先頭に1文字と空白を打つと, その種類だけを探します. 入力欄の左に<code>file</code>などの印が出ます.</p>
+        <p>先頭に1〜2文字と空白を打つと, その種類だけを探します. 入力欄の左に<code>file</code>などの印が出ます.</p>
         <div class="table-wrap">
           <table>
             <thead><tr><th>先頭</th><th>探すもの</th><th>例</th></tr></thead>
@@ -222,10 +222,11 @@ git clone https://github.com/maonthemoon/hikidashi.git</code></pre>
               <tr><td><code>b </code></td><td>ChromeとEdgeのブックマーク</td><td><code>b 勤怠</code></td></tr>
               <tr><td><code>k </code></td><td>終わらせるプロセス</td><td><code>k excel</code></td></tr>
               <tr><td><code>w </code></td><td>開いている窓</td><td><code>w 見積</code></td></tr>
+              <tr><td><code>bx </code></td><td>Boxのファイルとフォルダー(Boxはこのときだけ探す)</td><td><code>bx 見積</code></td></tr>
             </tbody>
           </table>
         </div>
-        <p>入力欄が空のときに<kbd>Backspace</kbd>を押すと, 印が消えて全部を探す状態に戻ります. 窓とプロセスは, 絞ったときだけ出ます. 文字は<a href="#settings">設定</a>の<code>General</code>で変えられます.</p>
+        <p>入力欄が空のときに<kbd>Backspace</kbd>を押すと, 印が消えて全部を探す状態に戻ります. 窓とプロセスとBoxは, 絞ったときだけ出ます. Boxはファイルが多く, ふだんの検索に混ぜると一覧が埋まるためです. 文字は<a href="#settings">設定</a>の<code>General</code>で変えられます.</p>
 
         <h2 id="keys">キー操作</h2>
         <div class="table-wrap">
@@ -428,7 +429,7 @@ run = 'code "C:\Users\me\project\work\dotfile"'</code></pre>
           <table>
             <thead><tr><th>項目</th><th>内容</th><th>初期値</th></tr></thead>
             <tbody>
-              <tr><td><code>[prefix]</code></td><td>種類を絞る文字(<code>app</code>, <code>file</code>, <code>bookmark</code>, <code>kill</code>, <code>window</code>)</td><td><code>a</code> <code>f</code> <code>b</code> <code>k</code> <code>w</code></td></tr>
+              <tr><td><code>[prefix]</code></td><td>種類を絞る文字(<code>app</code>, <code>file</code>, <code>bookmark</code>, <code>kill</code>, <code>window</code>, <code>box</code>)</td><td><code>a</code> <code>f</code> <code>b</code> <code>k</code> <code>w</code> <code>bx</code></td></tr>
               <tr><td><code>[alias]</code></td><td>アプリの別名(<code>ppt = "PowerPoint"</code>)</td><td>なし</td></tr>
               <tr><td><code>[[command]]</code></td><td>自作コマンド. <code>name</code>, <code>title</code>, <code>url</code>か<code>run</code></td><td>なし</td></tr>
               <tr><td><code>[apps] extra_dirs</code></td><td>中のexeをアプリとして出すフォルダー(持ち運び用のツールなど)</td><td><code>[]</code></td></tr>

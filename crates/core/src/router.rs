@@ -24,6 +24,8 @@ pub enum Mode {
     Bookmark,
     Kill,
     Window,
+    /// Boxのファイルとフォルダーだけ(K20). Boxはこのときだけ探す
+    Box,
 }
 
 impl Mode {
@@ -36,6 +38,7 @@ impl Mode {
             Mode::Bookmark => "bookmark",
             Mode::Kill => "kill",
             Mode::Window => "window",
+            Mode::Box => "box",
         }
     }
 }
@@ -445,7 +448,7 @@ pub fn build(input: &str, ctx: &Ctx, prep: &Prepared, file_hits: &[(usize, FileH
         Mode::Bookmark => &[Source::Bookmarks],
         Mode::Kill => &[Source::Processes],
         Mode::Window => &[Source::Windows],
-        Mode::File => &[],
+        Mode::File | Mode::Box => &[],
     };
     for &s in sources {
         let cat = ctx.sources.get(s);
@@ -453,7 +456,8 @@ pub fn build(input: &str, ctx: &Ctx, prep: &Prepared, file_hits: &[(usize, FileH
             rows.push(item_row(s, h.index, &cat.items[h.index], &h, ctx, text_trim));
         }
     }
-    if matches!(mode, Mode::All | Mode::File) {
+    // どの索引を渡すかは画面の側で選ぶ(Boxの索引は`Mode::Box`のときだけ. K20)
+    if matches!(mode, Mode::All | Mode::File | Mode::Box) {
         for (t, h) in file_hits {
             let Some(table) = ctx.tables.get(*t) else { continue };
             let path = table.path(h.id);
@@ -593,6 +597,10 @@ mod tests {
         assert_eq!(parse("fo", &p), (Mode::All, "fo"));
         assert_eq!(parse("f", &p), (Mode::All, "f"));
         assert_eq!(parse("f ", &p), (Mode::File, ""));
+        // Boxは`bx`. `b`(ブックマーク)とぶつからない(K20)
+        assert_eq!(parse("bx report", &p), (Mode::Box, "report"));
+        assert_eq!(parse("b report", &p), (Mode::Bookmark, "report"));
+        assert_eq!(parse("bxreport", &p), (Mode::All, "bxreport"));
         assert_eq!(parse("会議", &p), (Mode::All, "会議"));
         assert_eq!(parse("é x", &p), (Mode::All, "é x"));
     }
@@ -655,6 +663,12 @@ mod tests {
         assert!(rows.iter().all(|r| r.tag == "file" || r.tag == "folder"));
         let (_, rows) = run(&w, "b proj");
         assert_eq!(names(&rows), vec!["Project board"]);
+        // Boxのときはファイルとフォルダーだけ(渡された索引から). アプリやChatGPTの行は出さない(K20)
+        let (m, rows) = run(&w, "bx budget");
+        assert_eq!(m, Mode::Box);
+        assert_eq!(names(&rows), vec!["2024_budget.xlsx"]);
+        let (_, rows) = run(&w, "bx zzzz");
+        assert!(rows.is_empty());
     }
 
     #[test]

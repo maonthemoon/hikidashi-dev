@@ -211,6 +211,7 @@ impl App {
             Mode::Bookmark => &p.bookmark,
             Mode::Kill => &p.kill,
             Mode::Window => &p.window,
+            Mode::Box => &p.boxdrive,
             Mode::All => "",
         }
     }
@@ -302,11 +303,12 @@ impl App {
         let qlen = text.trim().chars().count();
         let want_files = match self.mode {
             Mode::All => qlen >= 2 && pathlike::detect(&input).is_none(),
-            Mode::File => qlen >= 1,
+            Mode::File | Mode::Box => qlen >= 1,
             _ => false,
         };
         if want_files {
-            let tables = self.shared.snapshot();
+            // Boxは件数が多いので, `bx `のときだけ探す. ほかのときはBoxを外す(K20)
+            let tables = self.shared.snapshot_for(self.mode == Mode::Box);
             if !tables.is_empty() {
                 self.searcher.submit(Job { gen: self.gen, text: text.trim().to_string(), dirs_only: false, tables });
                 self.pending = Some((self.gen, quick));
