@@ -24,7 +24,7 @@
 
 ## 今の状態と次にやること(2026-11-24夜の終わり)
 - **次は私用PCで試す段階**(ユーザーの指示: 会社PCでのデバッグはいったん終わり). 私用PC(自宅のPC)にはgitがないので, GitHubのページから`bin/Hikidashi.exe`を落として起動する(プロパティで「許可する」). 動いているものは起動し直せば置き換わる. 確認のページにPCの切り替えは付けない. 試す文はコピーボタンで渡す(メモリ`check-page-steps`). 私用PCにはBoxやWSLがない見込みなので, そこは試せなくてよい.
-- **次のセッションでやること**: Windowsで未確認のK26〜K30をまとめた確認のページ(確認10. 元`docs/check10-src/index.html`)を作る. 中身: K26 設定のBox・WSLのページ(外す名前が検索と同じ一覧の形, Boxの入力欄がない), K27 ChatGPTのEnterの押し直し(`c `や`Ctrl+Enter`で止まらずに送られる. ログに`sent Enter again twice`), K28 設定画面は保存しても閉じず下の帯に「保存しました」, K29 固まらないこと(アイコンは裏で読み, 初めは文字のアイコン. ログに`ui: no response`が出ないか), K30 アプリの一覧(スタートアップ, 説明書, Webリンク, インストーラーが出ない. デスクトップのexeのショートカットが`app`で出て, ファイルの行と重ならない. ログの`apps list:`).
+- **確認10(K26〜K30)を出した**: https://claude.ai/artifact/JzPDBVNA6mX8LRjpdEP83d (元`docs/check10-src/index.html`). 私用PCで試してもらい, 「結果をコピー」の中身を待つ. 始める前に古い`hikidashi.log`を消してもらい, 最後にログの`sent Enter again`, `no response`, `apps list:`を見てもらう形.
 - **配る準備(K31)**: wakudoriと同じ形に整理する方針と順番を決めた(`docs/04_配る準備.md`の4章). 確認10が通ってから, 辞書を取ってくる形, exeの中のパスの除去, ライセンス表記を作る. 分割(今のリポジトリを`hikidashi-dev`に改名, 公開用は新しい履歴), Actions, README, 公開は一気に行う. wakudoriもexeを`bin\Wakudori.exe`に移した(wakudoriのG7. 公開側のcommitはpush待ち).
 - **待っているもの**: 最初の確認(J9) https://claude.ai/artifact/SJnVAT4q5KRQydtNPUhN2A をそのとき試したブラウザーで開いて「結果をコピー」(どの項目が未確認かを出すため).
 - **済んだもの**: 確認8(K23)は15件OK. 確認9(K24: `c `ですぐ書く窓とChatGPTの帯, `w `をWSLに, 窓の検索の削除, 設定とトレイの日本語, 種類ごとのTabのメニュー. P5の再確認)は16件OK. 長い質問(K22), Box(K18, K20), 「〜で開く」, WezTermの件も通っている. 固まる件(K29)は会社PCのログでショートカットのアイコンを読む間(0.6〜2秒)と分かり直した.
