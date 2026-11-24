@@ -29,6 +29,7 @@
 - **会社PCでやること(ユーザーに伝えた)**: 今のcloneで`git remote set-url origin https://github.com/maonthemoon/hikidashi-dev.git`→`git pull`. 以後も`bin\Hikidashi.exe`で確かめる.
 - **紹介はdupinと同じ形にした(K38)**: GitHub Pagesのトップに動くデモのページ(元`dev/docs/site-src/index.html`, `./tools/build-manual.sh`で作る), マニュアルは`docs/manual.html`. READMEは静止画とリンク. ユーザーに見てもらっている(Pagesは公開してから有効にする).
 - **ダークモードを作った(K39)**: ランチャーの窓と書く窓だけ. 初めは自動(Windowsのアプリのモード). Windowsでは未確認.
+- **次は確認11(会社PC)**: 指示は`dev/docs/handoff/確認11の指示.md`(項目, 準備のコマンド, 作り方, 結果が来たら). ユーザーは別のセッションで作らせる予定.
 - **次は7.(公開. ユーザーの了承を得てから)**: 公開用のリポジトリで会社の情報がないかを最後に確かめ, 公開にし, GitHub Pagesでマニュアル(`docs/index.html`)を出し, `v0.1.0`のタグでリリース. その前に会社PCでK35を確かめるかはユーザーに聞く.
 - **配る準備(K31)**: wakudoriと同じ形に整理する(`dev/docs/04_配る準備.md`の4章). 1.〜3.は済み. wakudoriもexeを`bin\Wakudori.exe`に移した(wakudoriのG7. 公開側のcommitはpush待ち. pushしたら, wakudoriを使っているPCでは「終了」→`git pull`→`bin\Wakudori.exe`を一度起動).
 - **済んだもの**: 確認8(K23)は15件OK. 確認9(K24: `c `ですぐ書く窓とChatGPTの帯, `w `をWSLに, 窓の検索の削除, 設定とトレイの日本語, 種類ごとのTabのメニュー. P5の再確認)は16件OK. 長い質問(K22), Box(K18, K20), 「〜で開く」, WezTermの件も通っている. 固まる件(K29)は会社PCのログでショートカットのアイコンを読む間(0.6〜2秒)と分かり直した.
