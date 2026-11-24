@@ -72,6 +72,33 @@ def draw(size: int, variant: str) -> Image.Image:
         w = max(6 * k, SS * 2.0)
         d.line([cx + r * 0.72, cy + r * 0.72, 48 * k, 48 * k], fill=FG, width=round(w))
         d.ellipse([48 * k - w / 2, 48 * k - w / 2, 48 * k + w / 2, 48 * k + w / 2], fill=FG)
+    elif variant == "M":
+        # 大きい虫眼鏡: 四角いっぱいの輪と太い柄. 16pxでも形が分かるように(K19)
+        small = size <= 24
+        ring = max(5 * k, SS * (1.6 if small else 1.0))
+        w = max(9 * k, SS * 2.6)
+        cx, cy, r = 27 * k, 27 * k, 15 * k
+        d.ellipse([cx - r, cy - r, cx + r, cy + r], outline=FG, width=round(ring))
+        x1, y1 = cx + r * 0.62, cy + r * 0.62
+        d.line([x1, y1, 50 * k, 50 * k], fill=FG, width=round(w))
+        d.ellipse([50 * k - w / 2, 50 * k - w / 2, 50 * k + w / 2, 50 * k + w / 2], fill=FG)
+    elif variant == "A2":
+        # 太い入力欄: Aの形のまま, 縦に大きくして線を太くする(K19)
+        if size <= 24:
+            # 小さいときは枠を四角いっぱいにし, 虫眼鏡は輪と短い柄だけ, 文字の線は太く
+            line = round(SS * 1.5)
+            d.rounded_rectangle([4 * k, 13 * k, 60 * k, 51 * k], radius=19 * k, outline=FG, width=line)
+            cx, cy, r = 21 * k, 30 * k, 7 * k
+            d.ellipse([cx - r, cy - r, cx + r, cy + r], outline=FG, width=line)
+            stroke(d, [(cx + r * 0.7, cy + r * 0.7), (cx + r * 1.35, cy + r * 1.35)], line)
+            pill(d, 36 * k, 32 * k - SS, 52 * k, 32 * k + SS, FG)
+        else:
+            line = round(5 * k)
+            d.rounded_rectangle([7 * k, 15 * k, 57 * k, 49 * k], radius=17 * k, outline=FG, width=line)
+            cx, cy, r = 22 * k, 30 * k, 7 * k
+            d.ellipse([cx - r, cy - r, cx + r, cy + r], outline=FG, width=line)
+            stroke(d, [(cx + r * 0.7, cy + r * 0.7), (cx + r * 1.5, cy + r * 1.5)], line)
+            pill(d, 35 * k, 32 * k - 3.5 * k, 49 * k, 32 * k + 3.5 * k, FG)
     elif variant == "C":
         # 小さなランチャーの窓: 上に入力欄(細い枠), 下に結果の行. 選んだ行だけ太い
         d.rounded_rectangle([12 * k, 12 * k, 52 * k, 26 * k], radius=3 * k, outline=FG, width=line)
@@ -88,7 +115,7 @@ def main() -> None:
     if len(sys.argv) >= 3 and sys.argv[1] == "--preview":
         out = Path(sys.argv[2])
         out.mkdir(parents=True, exist_ok=True)
-        for v in "ABCD":
+        for v in ["A", "A2", "M", "B", "C", "D"]:
             for s in (256, 48, 32, 24, 16):
                 draw(s, v).save(out / f"{v}_{s}.png")
         print(out)
