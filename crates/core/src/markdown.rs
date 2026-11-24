@@ -1,6 +1,7 @@
 //! 長い質問を書く窓(K22)のMarkdown. 行ごとに, 整えて見せる範囲(見出し, 太字など)と記号の範囲を返す.
 //! 位置はUTF-16の単位で, 文の頭からの位置(RichEditの文字位置と同じ). 改行は`\r`か`\n`の1文字とする.
 //! 画面(RichEdit)は, カーソルのない行の記号を隠すか薄くし, 範囲に合わせて字を変える.
+//! 箇条書き・引用・チェックボックスの印(`marker`, `check`)は, カーソルが印の中になければ, 行にカーソルがあっても絵(•, 縦線, □)にする(Obsidianと同じ).
 
 /// 行の種類
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -35,6 +36,8 @@ pub enum Inline {
     Link,
     /// `https://…`
     Url,
+    /// `==文字==`(蛍光ペン)
+    Highlight,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -53,7 +56,13 @@ pub struct Line {
     pub block: Block,
     /// 箇条書きの深さ(頭の空白2つで1段. タブは1段)
     pub level: usize,
-    /// 記号の範囲(カーソルのない行では隠すか薄くする)
+    /// 頭の空白の終わり(箇条書きと引用のとき. 空白は字下げにして見せる)
+    pub lead: usize,
+    /// 箇条書き・引用の印(`- `, `1. `, `> `. チェックボックスは`- `だけ)
+    pub marker: Option<(usize, usize)>,
+    /// チェックボックスの`[ ]`(3文字)
+    pub check: Option<(usize, usize)>,
+    /// 見出しと行の中の記号の範囲(カーソルのない行では隠すか薄くする)
     pub marks: Vec<(usize, usize)>,
     /// 飾りの範囲(記号を含まない)
     pub spans: Vec<Span>,
@@ -62,6 +71,15 @@ pub struct Line {
 impl Line {
     pub fn end(&self) -> usize {
         self.start + self.len
+    }
+
+    /// 印(頭の空白から, チェックボックスなら`[ ] `まで)の終わり. 印がなければ行の頭
+    pub fn marker_end(&self) -> usize {
+        match (self.check, self.marker) {
+            (Some((_, e)), _) => (e + 1).min(self.end()),
+            (None, Some((_, e))) => e,
+            _ => self.start,
+        }
     }
 }
 
@@ -121,7 +139,7 @@ fn list_marker(t: &str) -> Option<(usize, Block)> {
 
 fn parse_line(raw: &str, start: usize, in_code: &mut bool) -> Line {
     let len = u16len(raw);
-    let mut line = Line { start, len, block: Block::Plain, level: 0, marks: vec![], spans: vec![] };
+    let mut line = Line { start, len, block: Block::Plain, level: 0, lead: start, marker: None, check: None, marks: vec![], spans: vec![] };
     let trimmed = raw.trim_start_matches([' ', '\t']);
     if trimmed.starts_with("```") || trimmed.starts_with("~~~") {
         *in_code = !*in_code;
@@ -148,20 +166,18 @@ fn parse_line(raw: &str, start: usize, in_code: &mut bool) -> Line {
     } else if let Some((m, block)) = list_marker(trimmed) {
         line.block = block;
         line.level = level;
-        match block {
-            // 番号は見せたまま, 頭の空白だけ字下げにする
-            Block::Ordered => {
-                if lead > 0 {
-                    line.marks.push((start, start + lead));
-                }
-            }
-            _ => line.marks.push((start, start + lead + m)),
-        }
+        line.lead = start + lead;
+        line.marker = Some((start + lead, start + lead + m));
         content = lead_bytes + m;
+        if let Block::Task(_) = block {
+            line.check = Some((start + lead + m, start + lead + m + 3));
+            content += 4;
+        }
     } else if let Some(rest) = trimmed.strip_prefix('>') {
         line.block = Block::Quote;
         let m = if rest.starts_with(' ') { 2 } else { 1 };
-        line.marks.push((start, start + lead + m));
+        line.lead = start + lead;
+        line.marker = Some((start + lead, start + lead + m));
         content = lead_bytes + m;
     }
     let base = start + u16len(&raw[..content]);
@@ -282,7 +298,7 @@ fn walk(chars: &[char], at: &[usize], from: usize, to: usize, marks: &mut Vec<(u
             continue;
         }
         // 太字, 取り消し線
-        if let Some((pat, style)) = [("**", Inline::Bold), ("__", Inline::Bold), ("~~", Inline::Strike)].into_iter().find(|(p, _)| starts(chars, i, p)) {
+        if let Some((pat, style)) = [("**", Inline::Bold), ("__", Inline::Bold), ("~~", Inline::Strike), ("==", Inline::Highlight)].into_iter().find(|(p, _)| starts(chars, i, p)) {
             let under = pat == "__";
             let close = if under && word(i.checked_sub(1).and_then(|k| chars.get(k))) { None } else { find_close(chars, i + 2, to, pat) };
             if let Some(j) = close.filter(|j| !(under && word(chars.get(j + 2)))) {
@@ -436,17 +452,24 @@ mod tests {
         let src = "- 項目\n  - 下の項目\n1. 番号\n- [ ] やる\n- [x] 済み\n> 引用\n---";
         let ls = parse(src);
         assert_eq!(ls[0].block, Block::Bullet);
-        assert_eq!(texts(src, &ls[0].marks), vec!["- "]);
+        assert_eq!(texts(src, &[ls[0].marker.unwrap()]), vec!["- "]);
+        assert!(ls[0].marks.is_empty());
         assert_eq!((ls[1].block, ls[1].level), (Block::Bullet, 1));
-        assert_eq!(texts(src, &ls[1].marks), vec!["  - "]);
+        assert_eq!(texts(src, &[(ls[1].start, ls[1].lead), ls[1].marker.unwrap()]), vec!["  ", "- "]);
         assert_eq!(ls[2].block, Block::Ordered);
-        assert!(ls[2].marks.is_empty());
+        assert_eq!(texts(src, &[ls[2].marker.unwrap()]), vec!["1. "]);
         assert_eq!(ls[3].block, Block::Task(false));
-        assert_eq!(texts(src, &ls[3].marks), vec!["- "]);
+        assert_eq!(texts(src, &[ls[3].marker.unwrap(), ls[3].check.unwrap()]), vec!["- ", "[ ]"]);
+        assert_eq!(texts(src, &[(ls[3].start, ls[3].marker_end())]), vec!["- [ ] "]);
         assert_eq!(ls[4].block, Block::Task(true));
         assert_eq!(ls[5].block, Block::Quote);
-        assert_eq!(texts(src, &ls[5].marks), vec!["> "]);
+        assert_eq!(texts(src, &[ls[5].marker.unwrap()]), vec!["> "]);
         assert_eq!(ls[6].block, Block::Rule);
+        // `- `だけ打った行もすぐ箇条書き
+        assert_eq!(parse("- ")[0].block, Block::Bullet);
+        assert_eq!(parse("- ")[0].marker_end(), 2);
+        let h = "==大事==";
+        assert_eq!(span_texts(h, &parse(h)[0]), vec![("大事".into(), Inline::Highlight)]);
     }
 
     #[test]

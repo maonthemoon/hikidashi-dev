@@ -18,7 +18,7 @@ use windows::Win32::System::Shutdown::LockWorkStation;
 use windows::Win32::System::Threading::{OpenProcess, TerminateProcess, PROCESS_TERMINATE};
 use windows::Win32::UI::Shell::{SHEmptyRecycleBinW, ShellExecuteW, SHERB_NOCONFIRMATION, SHERB_NOSOUND};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    GetAsyncKeyState, SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYBD_EVENT_FLAGS, KEYEVENTF_KEYUP, VIRTUAL_KEY, VK_CONTROL, VK_MENU, VK_RETURN, VK_SHIFT, VK_V,
+    GetAsyncKeyState, SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYBD_EVENT_FLAGS, KEYEVENTF_KEYUP, VIRTUAL_KEY, VK_CONTROL, VK_MENU, VK_A, VK_RETURN, VK_SHIFT, VK_V,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     GetForegroundWindow, GetWindowTextW, IsIconic, PostMessageW, SetForegroundWindow, ShowWindow, SW_HIDE, SW_RESTORE, SW_SHOWNORMAL, WM_CLOSE,
@@ -299,16 +299,34 @@ pub struct ClipRestore {
     pub prev: String,
 }
 
-/// 長い質問(K22)を送る. URLに入りきらないので, クリップボードに入れてChatGPTを開き, 窓を確かめてから貼り付けてEnterを押す(Q4のA).
-/// `mode = "clipboard"`ならコピーして開くだけ. `send_enter = false`なら貼り付けで止める
+/// `?q=`に入れる長さの上限(URLを符号にした長さ). 長すぎるURLはサーバーに断られることがあるので, これを超えたら貼り付ける
+const URL_Q_MAX: usize = 12000;
+
+/// 長い質問(K22)を送る(Q4のA). `mode = "clipboard"`ならコピーして開くだけ. `send_enter = false`ならEnterを押さない.
+/// - URLに入る長さなら, 1行の質問と同じく`?q=`で開き, ChatGPTの窓を確かめてEnterを押す(改行は`%0A`).
+/// - 入らなければ, 頭の部分を`?q=`で開いて入力欄にカーソルを置かせ, 全体をクリップボードから貼り替えて(Ctrl+A, Ctrl+V)Enterを押す.
+///   `?q=`なしで開くと入力欄にカーソルがなく, 貼り付けが空振りした(2026-11-24の会社PCでの確認).
 pub fn ask_chatgpt_long(hwnd: HWND, text: &str, cfg: &Config) -> Result<(), String> {
-    let prev = clipboard_text(hwnd);
-    copy_text(hwnd, text)?;
-    open_url(&cfg.chatgpt.home, cfg)?;
+    let text = text.replace("\r\n", "\n").replace('\r', "\n");
     if cfg.chatgpt.mode == "clipboard" {
+        copy_text(hwnd, &text.replace('\n', "\r\n"))?;
+        return open_url(&cfg.chatgpt.home, cfg);
+    }
+    let enc = url_encode(&text);
+    if enc.len() <= URL_Q_MAX {
+        open_url(&cfg.chatgpt.url.replace("{q}", &enc), cfg)?;
+        super::storage::log(&format!("chatgpt: long question by URL ({} chars)", text.chars().count()));
+        if cfg.chatgpt.send_enter {
+            send_enter_to_chatgpt(cfg.chatgpt.send_delay_ms);
+        }
         return Ok(());
     }
-    let (h, delay, enter, ours) = (hwnd.0 as isize, cfg.chatgpt.send_delay_ms, cfg.chatgpt.send_enter, text.to_string());
+    let prev = clipboard_text(hwnd);
+    let ours = text.replace('\n', "\r\n");
+    copy_text(hwnd, &ours)?;
+    let head: String = text.chars().take(300).collect();
+    open_url(&cfg.chatgpt.url.replace("{q}", &url_encode(&head)), cfg)?;
+    let (h, delay, enter) = (hwnd.0 as isize, cfg.chatgpt.send_delay_ms, cfg.chatgpt.send_enter);
     std::thread::spawn(move || {
         std::thread::sleep(std::time::Duration::from_millis(delay as u64));
         let mut last = String::new();
@@ -316,9 +334,12 @@ pub fn ask_chatgpt_long(hwnd: HWND, text: &str, cfg: &Config) -> Result<(), Stri
             last = window_text(unsafe { GetForegroundWindow() });
             let held = [VK_SHIFT, VK_CONTROL, VK_MENU].iter().any(|k| unsafe { GetAsyncKeyState(k.0 as i32) } < 0);
             if last.contains("ChatGPT") && !held {
+                // 入力欄の頭の部分を, 全体に貼り替える
+                press(&[VK_CONTROL, VK_A]);
+                std::thread::sleep(std::time::Duration::from_millis(150));
                 press(&[VK_CONTROL, VK_V]);
                 super::storage::log(&format!("chatgpt: pasted a long question ({} chars)", ours.chars().count()));
-                std::thread::sleep(std::time::Duration::from_millis(600));
+                std::thread::sleep(std::time::Duration::from_millis(800));
                 if enter {
                     press_enter();
                     super::storage::log("chatgpt: sent Enter");
@@ -328,9 +349,8 @@ pub fn ask_chatgpt_long(hwnd: HWND, text: &str, cfg: &Config) -> Result<(), Stri
                 if let Some(prev) = prev {
                     let b = Box::new(ClipRestore { ours, prev });
                     unsafe {
-                        if PostMessageW(Some(HWND(h as *mut _)), WM_APP_CLIP_RESTORE, WPARAM(0), LPARAM(Box::into_raw(b) as isize)).is_err() {
-                            // 届かなければ捨てる(戻さない)
-                        }
+                        // 届かなければ捨てる(戻さない)
+                        let _ = PostMessageW(Some(HWND(h as *mut _)), WM_APP_CLIP_RESTORE, WPARAM(0), LPARAM(Box::into_raw(b) as isize));
                     }
                 }
                 return;

@@ -1290,6 +1290,7 @@ impl App {
         let Some(c) = &mut self.compose else { return };
         let cur = c.text();
         let r = if older { self.browse.older(&self.drafts.sent, &cur) } else { self.browse.newer(&self.drafts.sent) };
+        storage::log(&format!("compose: Ctrl+{} ({} sent kept, found: {})", if older { "Up" } else { "Down" }, self.drafts.sent.len(), r.is_some()));
         let Some(t) = r else { return };
         c.set_text(&t);
         let n = compose::normalize(&t).encode_utf16().count();
@@ -2184,6 +2185,12 @@ extern "system" fn compose_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LP
 
 fn compose_proc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM, _id: usize, _data: usize) -> LRESULT {
     match msg {
+        // RichEditが描いたあとに, 箇条書きの「•」などを上から描く
+        WM_PAINT => {
+            let r = unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) };
+            compose::paint_decos(hwnd);
+            return r;
+        }
         WM_KEYDOWN | WM_SYSKEYDOWN => {
             EAT_CHAR.set(false);
             if let Some(true) = with_app(|app| app.compose_key(wparam.0 as u16, msg == WM_SYSKEYDOWN)) {
