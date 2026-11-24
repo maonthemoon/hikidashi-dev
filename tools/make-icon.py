@@ -2,7 +2,7 @@
 # requires-python = ">=3.9"
 # dependencies = ["pillow"]
 # ///
-"""Hikidashiのアイコン(assets/hikidashi.ico)を作る. wakudoriと同じ描き方(クレイ色の角丸の四角に, アイボリーの細い線と太いつまみ).
+"""Hikidashiのアイコン(assets/hikidashi.ico)を作る. wakudoriと同じ描き方で, 色はwakudoriの反対(アイボリーの角丸の四角に, クレイ色の線). 並べたときに見分けるため(K19).
 座標は64×64の格子で決め, 大きさごとに8倍で描いてから縮める.
 
 使い方:
@@ -16,6 +16,9 @@ from PIL import Image, ImageDraw
 
 CLAY = (0xD9, 0x77, 0x57, 255)
 IVORY = (0xFA, 0xF9, 0xF5, 255)
+# 地と線の色. wakudori(クレイの地にアイボリーの線)と見分けるため反対にした(K19)
+BG = IVORY
+FG = CLAY
 SIZES = [16, 20, 24, 32, 40, 48, 64, 128, 256]
 SS = 8
 CHOSEN = "A"
@@ -31,9 +34,9 @@ def pill(d, x1, y1, x2, y2, fill):
 
 def stroke(d, pts, w):
     """角と両端の丸い線"""
-    d.line(pts, fill=IVORY, width=round(w), joint="curve")
+    d.line(pts, fill=FG, width=round(w), joint="curve")
     for x, y in (pts[0], pts[-1]):
-        d.ellipse([x - w / 2, y - w / 2, x + w / 2, y + w / 2], fill=IVORY)
+        d.ellipse([x - w / 2, y - w / 2, x + w / 2, y + w / 2], fill=FG)
 
 
 def draw(size: int, variant: str) -> Image.Image:
@@ -41,7 +44,7 @@ def draw(size: int, variant: str) -> Image.Image:
     k = n / 64.0
     img = Image.new("RGBA", (n, n), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
-    d.rounded_rectangle([2 * k, 2 * k, 62 * k, 62 * k], radius=14 * k, fill=CLAY)
+    d.rounded_rectangle([2 * k, 2 * k, 62 * k, 62 * k], radius=14 * k, fill=BG)
     line = round(max(3 * k, SS * 1.0))
     knob = max(6 * k, SS * 2.0)
     if variant == "A":
@@ -50,33 +53,33 @@ def draw(size: int, variant: str) -> Image.Image:
         if small:
             # 小さいときは虫眼鏡を大きくし, 線を太くしてつぶれないようにする
             line = round(max(4 * k, SS * 1.5))
-            d.rounded_rectangle([6 * k, 18 * k, 58 * k, 46 * k], radius=14 * k, outline=IVORY, width=line)
+            d.rounded_rectangle([6 * k, 18 * k, 58 * k, 46 * k], radius=14 * k, outline=FG, width=line)
             cx, cy, r = 21 * k, 30.5 * k, 6 * k
-            d.ellipse([cx - r, cy - r, cx + r, cy + r], outline=IVORY, width=line)
+            d.ellipse([cx - r, cy - r, cx + r, cy + r], outline=FG, width=line)
             stroke(d, [(cx + r * 0.7, cy + r * 0.7), (cx + r * 1.45, cy + r * 1.45)], line)
-            pill(d, 34 * k, 32 * k - line / 2, 49 * k, 32 * k + line / 2, IVORY)
+            pill(d, 34 * k, 32 * k - line / 2, 49 * k, 32 * k + line / 2, FG)
         else:
-            d.rounded_rectangle([8 * k, 21 * k, 56 * k, 43 * k], radius=11 * k, outline=IVORY, width=line)
+            d.rounded_rectangle([8 * k, 21 * k, 56 * k, 43 * k], radius=11 * k, outline=FG, width=line)
             cx, cy, r = 19 * k, 30.5 * k, 4 * k
-            d.ellipse([cx - r, cy - r, cx + r, cy + r], outline=IVORY, width=line)
+            d.ellipse([cx - r, cy - r, cx + r, cy + r], outline=FG, width=line)
             stroke(d, [(cx + r * 0.75, cy + r * 0.75), (cx + r * 1.6, cy + r * 1.6)], line)
-            pill(d, 31 * k, 32 * k - line / 2, 47 * k, 32 * k + line / 2, IVORY)
+            pill(d, 31 * k, 32 * k - line / 2, 47 * k, 32 * k + line / 2, FG)
     elif variant == "B":
         # 虫眼鏡: 細い輪と, 太い柄(wakudoriの細い枠と太いつまみと同じ組み合わせ)
         cx, cy, r = 28 * k, 28 * k, 13 * k
-        d.ellipse([cx - r, cy - r, cx + r, cy + r], outline=IVORY, width=line)
+        d.ellipse([cx - r, cy - r, cx + r, cy + r], outline=FG, width=line)
         w = max(6 * k, SS * 2.0)
-        d.line([cx + r * 0.72, cy + r * 0.72, 48 * k, 48 * k], fill=IVORY, width=round(w))
-        d.ellipse([48 * k - w / 2, 48 * k - w / 2, 48 * k + w / 2, 48 * k + w / 2], fill=IVORY)
+        d.line([cx + r * 0.72, cy + r * 0.72, 48 * k, 48 * k], fill=FG, width=round(w))
+        d.ellipse([48 * k - w / 2, 48 * k - w / 2, 48 * k + w / 2, 48 * k + w / 2], fill=FG)
     elif variant == "C":
         # 小さなランチャーの窓: 上に入力欄(細い枠), 下に結果の行. 選んだ行だけ太い
-        d.rounded_rectangle([12 * k, 12 * k, 52 * k, 26 * k], radius=3 * k, outline=IVORY, width=line)
-        pill(d, 12 * k, 36 * k - knob / 2, 52 * k, 36 * k + knob / 2, IVORY)
-        pill(d, 12 * k, 47 * k - line / 2, 40 * k, 47 * k + line / 2, IVORY)
+        d.rounded_rectangle([12 * k, 12 * k, 52 * k, 26 * k], radius=3 * k, outline=FG, width=line)
+        pill(d, 12 * k, 36 * k - knob / 2, 52 * k, 36 * k + knob / 2, FG)
+        pill(d, 12 * k, 47 * k - line / 2, 40 * k, 47 * k + line / 2, FG)
     elif variant == "D":
         # 打つと出る: 細い「›」と, 太いカーソル
         stroke(d, [(19 * k, 21 * k), (30 * k, 32 * k), (19 * k, 43 * k)], line)
-        pill(d, 34 * k, 43 * k - knob / 2, 47 * k, 43 * k + knob / 2, IVORY)
+        pill(d, 34 * k, 43 * k - knob / 2, 47 * k, 43 * k + knob / 2, FG)
     return img.resize((size, size), Image.LANCZOS)
 
 
