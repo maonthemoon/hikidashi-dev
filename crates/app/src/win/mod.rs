@@ -1177,6 +1177,11 @@ impl App {
                 self.compose_history(v == VK_UP.0);
                 true
             }
+            // 空なら↑だけでも前に送った文を呼び出す(検索の入力欄のJ5と同じ)
+            v if v == VK_UP.0 && !shift && empty => {
+                self.compose_history(true);
+                true
+            }
             v if v == VK_TAB.0 && !ctrl => self.compose_indent(shift),
             // 空でBackspaceなら検索に戻る
             v if v == VK_BACK.0 && !ctrl && empty => {

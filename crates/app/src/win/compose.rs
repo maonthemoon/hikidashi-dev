@@ -615,7 +615,8 @@ pub fn paint_decos(hwnd: HWND) {
                             continue;
                         }
                         let size = s(BODY_PX as f32 * 0.8).min((x1 - x0).max(s(10.0)));
-                        let (l, t) = ((x0 + x1 - size) / 2, y + (h - size) / 2);
+                        // 左端を, 引用の縦線や「•」の行の頭にそろえる
+                        let (l, t) = (x0 + s(1.0), y + (h - size) / 2);
                         let rr = s(3.0);
                         let (fillc, edge) = if done { (ACCENT, ACCENT) } else { (BG, TEXT_TERTIARY) };
                         let br = CreateSolidBrush(rgb(fillc));
