@@ -76,8 +76,8 @@ pub enum Action {
     File { table: usize, id: u32 },
     /// 貼り付けたパス(環境変数は展開済み)
     Path(String),
-    /// BoxのWebのURL
-    BoxUrl { url: String, id: String, folder: bool },
+    /// BoxのWebのURL. `local`はBox Driveの手元のパス(`sync.db`で引けたとき. K18)
+    BoxUrl { url: String, id: String, folder: bool, local: Option<String> },
     /// 計算の結果をコピー
     Copy(String),
     ChatGpt(String),
@@ -134,6 +134,10 @@ pub trait Env {
     fn path_kind(&self, path: &str) -> PathKind;
     /// WSLのパスをWindowsから開ける形にする. WSLが使えなければNone
     fn wsl_unc(&self, path: &str) -> Option<String>;
+    /// BoxのIDの, Box Driveの手元のパスとフォルダーか(K18). 引けなければNone
+    fn box_path(&self, _box_id: &str) -> Option<(String, bool)> {
+        None
+    }
 }
 
 /// 検索に使う一覧
@@ -267,16 +271,33 @@ fn path_row(p: Pasted, ctx: &Ctx) -> Row {
             icon: Icon::Web,
             score: 0,
         },
-        Pasted::BoxUrl { url, id, folder } => Row {
-            name: format!("Box {} {}", if folder { "folder" } else { "file" }, id),
-            sub: url.clone(),
-            tag: if folder { "folder" } else { "file" },
-            positions: vec![],
-            action: Action::BoxUrl { url, id, folder },
-            learn_key: None,
-            warn: false,
-            icon: Icon::Kind(if folder { Kind::Folder } else { Kind::File }),
-            score: 0,
+        Pasted::BoxUrl { url, id, folder } => match ctx.env.box_path(&id) {
+            // Box Driveの手元のファイルに引けたら, 普通のファイルと同じ見た目にする(Enterで既定のアプリ)
+            Some((local, is_dir)) => {
+                let (name, parent) = pathlike::split_name(&local);
+                Row {
+                    name: if name.is_empty() { local.clone() } else { name.to_string() },
+                    sub: parent.to_string(),
+                    tag: if is_dir { "folder" } else { "file" },
+                    positions: vec![],
+                    action: Action::BoxUrl { url, id, folder: is_dir, local: Some(local.clone()) },
+                    learn_key: None,
+                    warn: false,
+                    icon: if is_dir { Icon::Kind(Kind::Folder) } else { Icon::Path(local) },
+                    score: 0,
+                }
+            }
+            None => Row {
+                name: format!("Box {} {}", if folder { "folder" } else { "file" }, id),
+                sub: "Not found in Box Drive · Open in browser".into(),
+                tag: "url",
+                positions: vec![],
+                action: Action::BoxUrl { url, id, folder, local: None },
+                learn_key: None,
+                warn: false,
+                icon: Icon::Web,
+                score: 0,
+            },
         },
     }
 }
@@ -496,6 +517,9 @@ mod tests {
         fn wsl_unc(&self, p: &str) -> Option<String> {
             Some(pathlike::wsl_to_unc(p, "Ubuntu", Some("/home/me")))
         }
+        fn box_path(&self, id: &str) -> Option<(String, bool)> {
+            (id == "123").then(|| (r"C:\Users\me\Box\Team\plan.xlsx".to_string(), false))
+        }
     }
 
     struct World {
@@ -588,6 +612,16 @@ mod tests {
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].action, Action::OpenUrl("https://example.box.com/s/abc".into()));
         assert_eq!(rows[0].sub, "Open in browser");
+        // BoxのURLは, Box Driveの手元のパスに引けたらファイルの行(K18)
+        let (_, rows) = run(&w, "https://example.ent.box.com/file/123");
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].name, "plan.xlsx");
+        assert_eq!(rows[0].sub, r"C:\Users\me\Box\Team");
+        assert_eq!(rows[0].tag, "file");
+        assert!(matches!(&rows[0].action, Action::BoxUrl { local: Some(p), .. } if p.ends_with("plan.xlsx")));
+        let (_, rows) = run(&w, "https://example.ent.box.com/file/999");
+        assert_eq!(rows[0].tag, "url");
+        assert!(matches!(&rows[0].action, Action::BoxUrl { local: None, .. }));
         let (_, rows) = run(&w, "~/project");
         assert_eq!(rows[0].action, Action::Path(r"\\wsl.localhost\Ubuntu\home\me\project".into()));
     }

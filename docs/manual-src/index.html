@@ -284,7 +284,8 @@ git clone https://github.com/maonthemoon/hikidashi.git</code></pre>
           <li>前後の空白, 引用符(<code>"</code> <code>'</code> <code>「」</code>など), <code>&lt;&gt;</code>, 末尾の句読点は取ってから読みます. 複数行を貼ったときは1行目を使います.</li>
           <li>ないパスは2行目に<code>Not found</code>と出ます. 共有フォルダーとWSLのパスは, 届かないと待たされるので, あるかどうかを確かめずに出します.</li>
           <li>WSLのフォルダーを開くと, WezTermでそのフォルダーに入ります.</li>
-          <li>BoxのWebのURL(<code>https://app.box.com/file/...</code>)は, 今はブラウザーでそのURLを開きます. 手元のファイルとして開く機能は作っている途中です.</li>
+          <li>BoxのWebのURL(<code>https://….box.com/file/...</code>. 社内のツールで作ったリンクもこの形)を貼ると, Box Driveの手元のファイルに引いて, ファイルの行を出します. <kbd>Enter</kbd>でExcelやPowerPointなど, いつものアプリで開きます. Box Driveにないときは, 2行目が<code>Not found in Box Drive · Open in browser</code>になり, ブラウザーで開きます.</li>
+          <li>Boxの共有リンク(<code>https://….box.com/s/...</code>)は, どのファイルか手元では分からないので, ブラウザーで開きます.</li>
           <li>そのほかの<code>https://</code>で始まるURL(Boxの共有リンクなど)を貼ると, 2行目が<code>Open in browser</code>の1行だけが出ます. <kbd>Enter</kbd>でブラウザーで開きます.</li>
         </ul>
 
@@ -407,7 +408,7 @@ run = 'code "C:\Users\me\project\work\dotfile"'</code></pre>
             <tbody>
               <tr><td><code>General</code></td><td>ホットキー(<code>Change…</code>), Windowsと一緒に起動するか, 種類を絞る文字(接頭辞)</td></tr>
               <tr><td><code>Search</code></td><td>探すフォルダー, 外すフォルダー(中も全部外れる), 外す名前(<code>node_modules</code>など. どこにあっても外れる). フォルダーは<code>Add…</code>で選ぶ. 外す名前は<code>Restore defaults</code>で初めの一覧に戻る</td></tr>
-              <tr><td><code>Box and WSL</code></td><td>Boxのフォルダー, BoxとWSLを作り直す間隔, WSLのホームを探すか, ディストリビューション, WSLで外す名前</td></tr>
+              <tr><td><code>Box and WSL</code></td><td>Boxのフォルダーと, Box Driveのデータ(<code>sync.db</code>)の場所(どちらも空なら自動), Boxを確かめる間隔とWSLを作り直す間隔, WSLのホームを探すか, ディストリビューション, WSLで外す名前</td></tr>
               <tr><td><code>Apps</code></td><td>中のexeをアプリとして出すフォルダー, VS CodeとWezTermの場所</td></tr>
               <tr><td><code>Web</code></td><td>開くブラウザー(既定のブラウザー, Chrome, Edge), 新しい窓か新しいタブか, ChromeとEdgeのプロフィール, chrome.exeの場所, ChatGPTへの送り方, ChatGPTとGoogleのURL</td></tr>
               <tr><td><code>Aliases</code></td><td>アプリの別名(<code>ppt</code>でPowerPointなど). <code>Add…</code>, <code>Edit…</code>(行のダブルクリックでも), <code>Remove</code></td></tr>
@@ -433,8 +434,9 @@ run = 'code "C:\Users\me\project\work\dotfile"'</code></pre>
               <tr><td><code>[apps] extra_dirs</code></td><td>中のexeをアプリとして出すフォルダー(持ち運び用のツールなど)</td><td><code>[]</code></td></tr>
               <tr><td><code>[files] roots</code></td><td>索引を作るフォルダー</td><td><code>['%USERPROFILE%']</code></td></tr>
               <tr><td><code>[files] skip_dirs</code></td><td>索引に入れないフォルダー(場所で指定. 中も全部入れない)</td><td><code>[]</code></td></tr>
-              <tr><td><code>[files] box_dir</code></td><td>Boxのフォルダー. 使わないなら空にする</td><td><code>'%USERPROFILE%\Box'</code></td></tr>
-              <tr><td><code>[files] refresh_minutes</code></td><td>BoxとWSLの索引を作り直す間隔(分)</td><td><code>30</code></td></tr>
+              <tr><td><code>[files] box_dir</code></td><td>Boxのフォルダー. 空ならBox Driveのデータから自動で決める</td><td><code>''</code></td></tr>
+              <tr><td><code>[files] box_db</code></td><td>Box Driveのデータ(<code>sync.db</code>)の場所. 空なら<code>%LOCALAPPDATA%\Box\Box\data</code>の下を探す</td><td><code>''</code></td></tr>
+              <tr><td><code>[files] refresh_minutes</code></td><td>Box Driveのデータを読み直す間隔の上限とWSLの索引を作り直す間隔(分)</td><td><code>30</code></td></tr>
               <tr><td><code>[files] exclude</code></td><td>索引に入れない名前(どこにあっても). 書くと初期値の一覧と置き換わる</td><td><code>AppData</code>, <code>node_modules</code>, <code>.git</code>など</td></tr>
               <tr><td><code>[wsl] enabled</code>, <code>distro</code></td><td>WSLのホームを索引に入れるか, どのディストリビューションか(空なら既定)</td><td><code>true</code>, <code>""</code></td></tr>
               <tr><td><code>[browser] browser</code>, <code>open_in</code></td><td>開くブラウザー(<code>"default"</code>, <code>"chrome"</code>, <code>"edge"</code>)と, 新しい窓(<code>"window"</code>)か新しいタブ(<code>"tab"</code>)か</td><td><code>"default"</code>, <code>"window"</code></td></tr>
@@ -458,7 +460,7 @@ run = 'code "C:\Users\me\project\work\dotfile"'</code></pre>
             <thead><tr><th>対象</th><th>作り直すとき</th></tr></thead>
             <tbody>
               <tr><td>ユーザーフォルダー(<code>%USERPROFILE%</code>)</td><td>変更を見張り, 変わってから0.5秒たったら作り直す(ファイルが多いと, 作り直しの間を空ける)</td></tr>
-              <tr><td>Box(<code>%USERPROFILE%\Box</code>)</td><td>30分ごと</td></tr>
+              <tr><td>Box(Box Driveの手元のデータ<code>sync.db</code>から読む. フォルダーは見に行かない)</td><td>Box Driveのデータが変わったとき(最短5分おき). 起動した直後は下に<code>Reading Box Drive…</code></td></tr>
               <tr><td>WSLのホーム</td><td>30分ごと</td></tr>
               <tr><td>アプリ(スタートメニュー, ストアアプリ)</td><td>スタートメニューが変わったとき</td></tr>
             </tbody>

@@ -247,6 +247,12 @@ mod tests {
             Some(Pasted::BoxUrl { url: "https://app.box.com/file/123456?s=abc".into(), folder: false, id: "123456".into() })
         );
         assert!(matches!(detect("https://acme.app.box.com/folder/789"), Some(Pasted::BoxUrl { folder: true, .. })));
+        // 会社のサブドメイン(`<会社>.ent.box.com`)の形も見分ける. 共有リンクはただのURL
+        assert_eq!(
+            detect("https://example.ent.box.com/file/2001234567890"),
+            Some(Pasted::BoxUrl { url: "https://example.ent.box.com/file/2001234567890".into(), folder: false, id: "2001234567890".into() })
+        );
+        assert!(matches!(detect("https://example.ent.box.com/s/abc123"), Some(Pasted::Url(_))));
     }
 
     #[test]

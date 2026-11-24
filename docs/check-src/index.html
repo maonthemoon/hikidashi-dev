@@ -186,11 +186,11 @@
           ["R2", "速く打ってみる", "打つたびに一覧がもたつかずに変わる"]
         ]],
         ["会社PCだけ", "Box, WSL, PowerToysは会社PCで試します.", [
-          ["B1", "Boxの中のファイルの名前を打つ", "Boxのファイルが出る(起動直後は「Indexing Box…」が消えるまで待つ. D2)", true],
+          ["B1", "Boxの中のファイルの名前を打つ", "Boxのファイルが出る. 起動直後は下に「Reading Box Drive…」が出て, 数秒〜数十秒で消える(11/24に, Box Driveの<code>sync.db</code>から読むようにした. K18)", true],
           ["B2", "WSLのホームにあるファイルの名前を打つ", "<code>\\\\wsl.localhost\\…</code>のファイルが出る. <code>Enter</code>で開ける(D4. 11/24に, <code>error 5</code>のときは別の開き方を試すようにした)", true],
           ["B7", "電卓(<code>calc</code>)など, ストアのアプリを<code>Enter</code>で開く", "アプリが開く(11/24に直した. 会社PCで<code>error 31</code>が出ていた)", true],
           ["B3", "WSLのフォルダーを選んで<code>Enter</code>", "WezTermが開き, WSLのそのフォルダーにいる(D4)", true],
-          ["B4", "BoxのWebのURL(<code>https://app.box.com/file/…</code>)を貼る", "1行出て, <code>Enter</code>でブラウザーでそのURLが開く(手元のファイルを開くのはPoCの結果のあと)", true],
+          ["B4", "社内のツールで作ったBoxのリンク(<code>https://….box.com/file/…</code>)を貼る", "1行目にファイル名, 2行目にBoxの中のフォルダーが出る. <code>Enter</code>でExcelやPowerPointで開く(K18). 共有リンク(<code>/s/…</code>)はブラウザーで開く", true],
           ["B5", "PowerToysのランチャーを止めて, <code>Alt+Space</code>を登録し直す(トレイの<b>Change hotkey…</b>)", "<b>Hotkey set: Alt+Space</b>になる(A1)", true],
           ["B6", "会社PCで<code>git clone</code>や<code>git pull</code>ができたか", "トークンでcloneできる(I3)", true]
         ]]

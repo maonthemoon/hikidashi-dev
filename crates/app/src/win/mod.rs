@@ -165,6 +165,8 @@ fn with_app<R>(f: impl FnOnce(&mut App) -> R) -> Option<R> {
 
 struct WinEnv<'a> {
     distro: &'a str,
+    /// BoxのIDから手元のパスを引く表(K18)
+    box_lookup: Option<Arc<indexer::BoxLookup>>,
     /// WSLのホーム(`/home/me`). `~/`を展開する
     home: Option<String>,
 }
@@ -184,6 +186,9 @@ impl Env for WinEnv<'_> {
             Ok(_) => PathKind::File,
             Err(_) => PathKind::Missing,
         }
+    }
+    fn box_path(&self, box_id: &str) -> Option<(String, bool)> {
+        self.box_lookup.as_ref()?.path_of(box_id)
     }
     fn wsl_unc(&self, p: &str) -> Option<String> {
         if self.distro.is_empty() {
@@ -248,7 +253,8 @@ impl App {
     fn build_rows(&self, input: &str, hits: &[(usize, hikidashi_core::files::FileHit)], tables: &[Arc<FileTable>]) -> (Mode, Vec<Row>) {
         let distro = self.wsl_distro();
         let home = self.wsl_root().and_then(|r| pathlike::to_wsl(&r));
-        let env = WinEnv { distro: &distro, home };
+        let box_lookup = self.shared.box_lookup.lock().unwrap().clone();
+        let env = WinEnv { distro: &distro, home, box_lookup };
         let refs: Vec<&FileTable> = tables.iter().map(|t| t.as_ref()).collect();
         let ctx = Ctx {
             config: &self.config,
@@ -576,6 +582,13 @@ impl App {
             (format!("Last file search: {:.1} ms", self.stats.last_search_ms), "Target: 30 ms".to_string()),
             (format!("Last show: {:.1} ms", self.stats.last_show_ms), "Target: 50 ms".to_string()),
             (format!("Apps: {}  Bookmarks: {}", self.apps.len(), self.bookmarks.len()), format!("Dictionary: {}", self.dict.get().map(|d| d.len()).unwrap_or(0))),
+            match self.shared.box_lookup.lock().unwrap().as_ref() {
+                Some(b) => (
+                    format!("Box: {}", group(b.table.len().saturating_sub(1))),
+                    format!("Read from Box Drive in {:.1} s · {} IDs", b.took.as_secs_f64(), group(b.ids.len())),
+                ),
+                None => ("Box: not read".to_string(), "Box Drive data (sync.db) was not found or could not be read. See hikidashi.log".to_string()),
+            },
         ];
         let all: Vec<String> = lines.iter().map(|(a, b)| format!("{a} ({b})")).collect();
         let all = all.join("\n");
@@ -1022,6 +1035,7 @@ impl App {
         match &row.action {
             Action::File { table, id } => self.tables.get(*table).map(|t| t.path(*id)),
             Action::Path(p) => Some(p.clone()),
+            Action::BoxUrl { local: Some(p), .. } => Some(p.clone()),
             Action::Item { source, index } => {
                 let it = self.item(*source, *index)?;
                 match it.kind {
@@ -1156,7 +1170,14 @@ impl App {
                     actions::open_path(&p, &cfg, is_dir)
                 }
             }
-            // BoxのURLのIDから手元のパスを引く方法はPoC待ち(H1). いまはURLを開く
+            // BoxのURL: Box Driveの手元のファイルに引けたら既定のアプリ(Excelなど)で開く(K18). 引けなければブラウザー
+            Action::BoxUrl { local: Some(p), folder, .. } => {
+                if admin {
+                    actions::run_as_admin(p, "")
+                } else {
+                    actions::open_path(p, &cfg, Some(*folder))
+                }
+            }
             Action::BoxUrl { url, .. } => actions::open_url(url, &cfg),
             Action::Copy(s) => actions::copy_text(hwnd, s),
             Action::ChatGpt(q) => actions::ask_chatgpt(hwnd, q, &cfg),
@@ -1193,7 +1214,11 @@ impl App {
         let mut items = Vec::new();
         let path = self.row_path(&row);
         match &row.action {
-            Action::File { .. } | Action::Path(_) => {
+            Action::File { .. } | Action::Path(_) | Action::BoxUrl { local: Some(_), .. } => {
+                if let Action::BoxUrl { url, .. } = &row.action {
+                    items.push(mi("Open in browser", g::GLOBE, MenuAct::Open));
+                    items.push(mi("Copy URL", g::COPY, MenuAct::CopyText(url.clone())));
+                }
                 items.push(mi("Open folder", g::FOLDER, MenuAct::Reveal));
                 items.push(mi("Copy path", g::COPY, MenuAct::CopyPath));
                 items.push(mi("Copy WSL path", g::COPY, MenuAct::CopyWslPath));

@@ -58,7 +58,7 @@
 
   <main class="container" style="padding-block: var(--space-64) var(--space-96)">
     <header class="stack read" style="--stack: var(--space-16)">
-      <p class="eyebrow">追加の確認 · 2026年11月24日の版</p>
+      <p class="eyebrow">追加の確認 · 2026年11月24日の版(Boxは夜の版)</p>
       <h1>Hikidashi追加の確認</h1>
       <p class="lead">会社PCでの確認のあとに直したところと, 足したところだけです. 上から順に試し, 書いてあるとおりならOK, 違えばNGを押して, 何が起きたかを一言メモに書いてください. 最後に1つだけ決めてほしいこと(Q6)があります. 「結果をコピー」の中身を次のセッションで貼ってください.</p>
       <div class="card">
@@ -120,6 +120,14 @@
           ["P5", "Boxの共有リンク(<code>https://….box.com/s/…</code>)など, <code>https://</code>で始まるURLを貼る", "1行だけ出て, 2行目が<b>Open in browser</b>, 右端が<b>url</b>. <code>Enter</code>でブラウザーで開く(B4)"],
           ["C2", "<code>lock</code>を打つ(<code>Enter</code>は押さなくてよい)", "<code>lock</code>という名前のファイルが多くても, 1行目が<b>Lock</b>(右端<b>system</b>)"],
           ["C4", "<code>settings</code>を打って<code>Enter</code>", "1行目が<b>Hikidashi settings</b>で, Hikidashiの設定画面が開く(G1)"]
+        ]],
+        ["Box(Box Driveのデータから読む. K18)", "11/24の夜の版から, Boxはフォルダーを1つずつ見に行かず, Box Driveが手元に持つ<code>sync.db</code>から読みます. 起動した直後は下に「Reading Box Drive…」が出ます.", [
+          ["BX1", "起動して少し待ち, 下の「Reading Box Drive…」が消えるまでの時間を見る", "数秒〜数十秒で消える(前は何時間たっても終わらなかった). かかった時間をメモに書く"],
+          ["BX2", "<code>:stats</code>と打つ", "<b>Box: 件数</b>の行が出る. 2行目に読んだ時間. 件数と時間をメモに書く(<b>Box: not read</b>ならNG)"],
+          ["BX3", "Boxの中にあるファイルの名前の一部を打つ(最近開いていないフォルダーの中のファイルも試す)", "Boxのファイルが出る. 2行目が<code>C:\\Users\\…\\Box\\…</code>. <code>Enter</code>でExcelなどで開く. 最近開いていないフォルダーのファイルが出なければ, メモに書く"],
+          ["BX4", "社内のツールで作ったBoxのリンク(<code>https://….box.com/file/数字</code>)を貼る", "1行目にファイル名, 2行目にBoxの中のフォルダー, 右端に<b>file</b>. <code>Enter</code>でExcelやPowerPointで開く. <code>Tab</code>のメニューに<b>Open in browser</b>もある"],
+          ["BX5", "右クリックで発行した共有リンク(<code>https://….box.com/s/…</code>)を貼る", "1行だけ出て, 2行目が<b>Open in browser</b>. <code>Enter</code>でブラウザーで開く(共有リンクは手元に引けない)"],
+          ["BX6", "<code>%APPDATA%\\Hikidashi\\hikidashi.log</code>を開き, <code>box drive:</code>で始まる行を探す", "行をそのままメモに貼る(列の名前と件数が書いてある. 社内のフォルダー名が入っていれば伏せてよい)"]
         ]],
         ["会社PCで開けなかったもの", "", [
           ["B7", "<code>calc</code>と打って<code>Enter</code>(電卓などストアのアプリ)", "電卓が開く(前は<code>error 31</code>で開かなかった)"],

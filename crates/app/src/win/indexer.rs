@@ -1,17 +1,19 @@
-//! 裏で索引を作る: ユーザーフォルダー(変更を監視してすぐ反映), Box(定期更新), WSL(定期更新)(D1〜D6),
+//! 裏で索引を作る: ユーザーフォルダー(変更を監視してすぐ反映), Box(Box Driveの`sync.db`から. K18), WSL(定期更新)(D1〜D6),
 //! アプリの一覧(スタートメニューの変更で作り直す. J1), 設定ファイルの変更の監視(K4).
 //! できたら窓にメッセージを送る. 窓の側は`Shared`から最新のものを取る.
 
 use super::apps;
 use super::storage::{self, expand};
 use hikidashi_core::catalog::Item;
+use hikidashi_core::boxdrive;
 use hikidashi_core::config::Config;
 use hikidashi_core::files::{scan_into, table_from_wsl_list, Excludes, FileTable};
 use std::os::windows::process::CommandExt;
-use std::path::PathBuf;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 use windows::core::PCWSTR;
 use windows::Win32::Foundation::{CloseHandle, HANDLE, HWND, LPARAM, WAIT_OBJECT_0, WPARAM};
 use windows::Win32::Storage::FileSystem::{
@@ -41,6 +43,25 @@ pub struct Shared {
     pub user_scans: AtomicU64,
     pub config: Mutex<Config>,
     pub quit: AtomicBool,
+    /// BoxのIDから手元のパスを引く表(K18). Boxの一覧と同じものを指す
+    pub box_lookup: Mutex<Option<Arc<BoxLookup>>>,
+}
+
+/// BoxのID → Boxの一覧の番号(K18). URLを貼ったときに手元のファイルを開くのに使う
+pub struct BoxLookup {
+    pub table: Arc<FileTable>,
+    pub ids: HashMap<u64, u32>,
+    /// 読むのにかかった時間(写すのも含む)
+    pub took: Duration,
+}
+
+impl BoxLookup {
+    /// BoxのIDの手元のパスと, フォルダーか
+    pub fn path_of(&self, box_id: &str) -> Option<(String, bool)> {
+        let id: u64 = box_id.trim().parse().ok()?;
+        let n = *self.ids.get(&id)?;
+        Some((self.table.path(n), self.table.is_dir(n)))
+    }
 }
 
 impl Shared {
@@ -53,6 +74,7 @@ impl Shared {
             user_scans: AtomicU64::new(0),
             config: Mutex::new(config),
             quit: AtomicBool::new(false),
+            box_lookup: Mutex::new(None),
         })
     }
 
@@ -79,12 +101,66 @@ fn post(h: Hwnd, msg: u32) {
     }
 }
 
-fn box_dir(cfg: &Config) -> Option<PathBuf> {
-    if cfg.files.box_dir.trim().is_empty() {
+/// Box Driveのデータのフォルダー(`sync.db`と`sync_root_folder.txt`がある)
+fn box_data_dir() -> PathBuf {
+    PathBuf::from(storage::env("LOCALAPPDATA")).join(r"Box\Box\data")
+}
+
+/// そのフォルダーの下を浅く(深さ`depth`まで)探す. 名前は大文字小文字を区別しない
+fn find_shallow(dir: &Path, name: &str, depth: usize) -> Option<PathBuf> {
+    let direct = dir.join(name);
+    if direct.is_file() {
+        return Some(direct);
+    }
+    if depth == 0 {
         return None;
     }
-    let p = PathBuf::from(expand(&cfg.files.box_dir));
-    p.is_dir().then_some(p)
+    let rd = std::fs::read_dir(dir).ok()?;
+    let mut subdirs = Vec::new();
+    for e in rd.flatten() {
+        let Ok(ft) = e.file_type() else { continue };
+        if ft.is_file() && e.file_name().to_string_lossy().eq_ignore_ascii_case(name) {
+            return Some(e.path());
+        }
+        if ft.is_dir() {
+            subdirs.push(e.path());
+        }
+    }
+    subdirs.into_iter().find_map(|d| find_shallow(&d, name, depth - 1))
+}
+
+/// Box Driveの`sync.db`の場所(K18). 設定の`box_db`か, `%LOCALAPPDATA%\Box\Box\data`の下
+pub fn box_db_path(cfg: &Config) -> Option<PathBuf> {
+    if !cfg.files.box_db.trim().is_empty() {
+        let p = PathBuf::from(expand(cfg.files.box_db.trim()));
+        return p.is_file().then_some(p);
+    }
+    find_shallow(&box_data_dir(), "sync.db", 2)
+}
+
+/// `sync_root_folder.txt`に書かれたBox Driveの根. UTF-16で書かれていても読む
+fn sync_root_from_data() -> Option<PathBuf> {
+    let f = find_shallow(&box_data_dir(), "sync_root_folder.txt", 2)?;
+    let bytes = std::fs::read(f).ok()?;
+    let text = if bytes.len() >= 2 && bytes[0] == 0xFF && bytes[1] == 0xFE {
+        let u: Vec<u16> = bytes[2..].chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+        String::from_utf16_lossy(&u)
+    } else {
+        String::from_utf8_lossy(&bytes).into_owned()
+    };
+    let line = text.trim_start_matches('\u{feff}').lines().map(|l| l.trim().trim_matches('"')).find(|l| !l.is_empty())?.to_string();
+    Some(PathBuf::from(expand(&line)))
+}
+
+/// Boxのフォルダー(手元の根). 設定の`box_dir`, なければ`sync_root_folder.txt`, なければ`%USERPROFILE%\Box`
+pub fn box_dir(cfg: &Config) -> Option<PathBuf> {
+    if !cfg.files.box_dir.trim().is_empty() {
+        let p = PathBuf::from(expand(cfg.files.box_dir.trim()));
+        return p.is_dir().then_some(p);
+    }
+    sync_root_from_data()
+        .filter(|p| p.is_dir())
+        .or_else(|| Some(PathBuf::from(storage::env("USERPROFILE")).join("Box")).filter(|p| p.is_dir()))
 }
 
 /// 場所で除くフォルダー(K16)
@@ -347,29 +423,121 @@ fn user_loop(shared: Arc<Shared>, hwnd: Hwnd) {
     }
 }
 
-/// Box: 定期更新(D6). Box Driveのフォルダーは変更の監視が効くかわからないので, 間隔と手動で作り直す
+/// `sync.db`と`-wal`の更新日時(変わったときだけ読み直す)
+fn box_db_stamp(db: &Path) -> (Option<SystemTime>, Option<SystemTime>) {
+    let m = |p: &Path| std::fs::metadata(p).and_then(|m| m.modified()).ok();
+    (m(db), m(&PathBuf::from(format!("{}-wal", db.display()))))
+}
+
+/// `sync.db`を一時フォルダーに写して読み, Boxの一覧を作る(K18). Box Driveの動きは邪魔しない
+fn read_box(cfg: &Config, db: &Path) -> Result<(boxdrive::BoxIndex, PathBuf), String> {
+    let root = box_dir(cfg).ok_or("Box folder not found (set Box folder in Settings)")?;
+    let tmp = std::env::temp_dir().join("Hikidashi").join("box");
+    std::fs::create_dir_all(&tmp).map_err(|e| format!("temp: {e}"))?;
+    let copy = tmp.join("sync.db");
+    let wal_src = PathBuf::from(format!("{}-wal", db.display()));
+    let wal_dst = tmp.join("sync.db-wal");
+    let _ = std::fs::remove_file(tmp.join("sync.db-shm"));
+    let _ = std::fs::remove_file(&wal_dst);
+    std::fs::copy(db, &copy).map_err(|e| format!("copy sync.db: {e}"))?;
+    // 書きかけの部分(-wal)も写す. 写したものなので書き込みで開き, SQLiteに取り込ませる
+    if wal_src.is_file() {
+        let _ = std::fs::copy(&wal_src, &wal_dst);
+    }
+    let conn = rusqlite_open(&copy)?;
+    let ex = Excludes::new(&cfg.files.exclude);
+    let idx = boxdrive::read_index(&conn, &root.to_string_lossy(), &ex, &skip_dirs(cfg))?;
+    drop(conn);
+    let _ = std::fs::remove_file(&copy);
+    let _ = std::fs::remove_file(&wal_dst);
+    let _ = std::fs::remove_file(tmp.join("sync.db-shm"));
+    Ok((idx, root))
+}
+
+fn rusqlite_open(p: &Path) -> Result<hikidashi_core::boxdrive::Connection, String> {
+    hikidashi_core::boxdrive::Connection::open(p).map_err(|e| format!("open sync.db: {e}"))
+}
+
+/// Box: Box Driveの`sync.db`から一覧を作る(K18). フォルダーを巡回すると数時間かかるので巡回はしない.
+/// 1分ごとに`sync.db`の更新日時を見て, 変わっていれば読み直す. 読み直しは前回から`refresh_minutes`(最大5分)空ける
 fn box_loop(shared: Arc<Shared>, hwnd: Hwnd) {
     let mut last_rebuild = shared.rebuild.load(Ordering::Relaxed);
+    let mut last_stamp: Option<(PathBuf, (Option<SystemTime>, Option<SystemTime>))> = None;
+    let mut last_read: Option<Instant> = None;
+    let mut last_error = String::new();
+    let mut forced = true;
     loop {
         let cfg = shared.config.lock().unwrap().clone();
-        if let Some(dir) = box_dir(&cfg) {
-            let t0 = Instant::now();
-            shared.set_status(SLOT_BOX, "Indexing Box…".into());
-            post(hwnd, WM_APP_INDEX);
-            let mut t = FileTable::new('\\');
-            let ex = Excludes::new(&cfg.files.exclude);
-            let never = AtomicBool::new(false);
-            scan_into(&mut t, &dir, &ex, &skip_dirs(&cfg), &never);
-            t.shrink();
-            storage::log(&format!("box index: {} entries, {:?}", t.len(), t0.elapsed()));
-            shared.tables.lock().unwrap()[SLOT_BOX] = Some(Arc::new(t));
-        } else {
-            shared.tables.lock().unwrap()[SLOT_BOX] = None;
+        let gap = Duration::from_secs(cfg.files.refresh_minutes.clamp(1, 5) as u64 * 60);
+        match box_db_path(&cfg) {
+            None => {
+                if shared.tables.lock().unwrap()[SLOT_BOX].is_some() || last_error != "no sync.db" {
+                    storage::log("box drive: sync.db not found (Box is not searched)");
+                }
+                last_error = "no sync.db".into();
+                shared.tables.lock().unwrap()[SLOT_BOX] = None;
+                *shared.box_lookup.lock().unwrap() = None;
+                last_stamp = None;
+                post(hwnd, WM_APP_INDEX);
+            }
+            Some(db) => {
+                let stamp = (db.clone(), box_db_stamp(&db));
+                let changed = last_stamp.as_ref() != Some(&stamp);
+                let due = last_read.is_none_or(|t| t.elapsed() >= gap);
+                if forced || (changed && due) {
+                    let t0 = Instant::now();
+                    shared.set_status(SLOT_BOX, "Reading Box Drive…".into());
+                    post(hwnd, WM_APP_INDEX);
+                    match read_box(&cfg, &db) {
+                        Ok((idx, root)) => {
+                            let st = &idx.stats;
+                            storage::log(&format!(
+                                "box drive: {} items, {:?}; rows {} deleted {} skipped {} orphans {}; parent -> {}; root {}; {}",
+                                st.placed,
+                                t0.elapsed(),
+                                st.rows,
+                                st.deleted,
+                                st.skipped,
+                                st.orphans,
+                                st.parent_refers,
+                                root.display(),
+                                idx.columns.describe()
+                            ));
+                            let table = Arc::new(idx.table);
+                            *shared.box_lookup.lock().unwrap() = Some(Arc::new(BoxLookup { table: table.clone(), ids: idx.ids, took: t0.elapsed() }));
+                            shared.tables.lock().unwrap()[SLOT_BOX] = Some(table);
+                            last_error.clear();
+                        }
+                        Err(e) => {
+                            if e != last_error {
+                                storage::log(&format!("box drive: could not read {}: {e}", db.display()));
+                            }
+                            last_error = e;
+                            shared.tables.lock().unwrap()[SLOT_BOX] = None;
+                            *shared.box_lookup.lock().unwrap() = None;
+                        }
+                    }
+                    last_stamp = Some(stamp);
+                    last_read = Some(Instant::now());
+                    shared.set_status(SLOT_BOX, String::new());
+                    post(hwnd, WM_APP_INDEX);
+                }
+            }
         }
-        shared.set_status(SLOT_BOX, String::new());
-        post(hwnd, WM_APP_INDEX);
-        if !sleep_until_rebuild(&shared, &mut last_rebuild, cfg.files.refresh_minutes) {
-            return;
+        // 1分待つ. 手動の作り直し(トレイの`Rebuild index`や設定の保存)なら, すぐ読み直す
+        forced = false;
+        let until = Instant::now() + Duration::from_secs(60);
+        while Instant::now() < until {
+            if shared.quit.load(Ordering::Relaxed) {
+                return;
+            }
+            let r = shared.rebuild.load(Ordering::Relaxed);
+            if r != last_rebuild {
+                last_rebuild = r;
+                forced = true;
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(500));
         }
     }
 }

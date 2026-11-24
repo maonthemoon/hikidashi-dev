@@ -63,6 +63,8 @@ const ID_NAME_RESET: i32 = 224;
 const ID_BOX: i32 = 300;
 const ID_BOX_BROWSE: i32 = 301;
 const ID_REFRESH: i32 = 302;
+const ID_BOX_DB: i32 = 303;
+const ID_BOX_DB_BROWSE: i32 = 304;
 const ID_WSL_ON: i32 = 310;
 const ID_WSL_DISTRO: i32 = 311;
 const ID_WSL_EXCLUDE: i32 = 312;
@@ -386,12 +388,16 @@ fn tint_of(h: HWND) -> u32 {
 }
 
 /// フォルダーやexeを選ぶ(Windowsの「フォルダーの選択」). 選ばなければNone
-fn pick(owner: HWND, folder: bool, title: &str) -> Option<String> {
+fn pick(owner: HWND, folder: bool, title: &str, db: bool) -> Option<String> {
     unsafe {
         let dlg: IFileOpenDialog = CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER).ok()?;
         let mut opts = dlg.GetOptions().ok()? | FOS_FORCEFILESYSTEM;
         if folder {
             opts |= FOS_PICKFOLDERS;
+        } else if db {
+            // Box Driveのデータ(sync.db. K18)
+            let spec = [COMDLG_FILTERSPEC { pszName: w!("Box Drive data"), pszSpec: w!("*.db") }];
+            let _ = dlg.SetFileTypes(&spec);
         } else {
             let spec = [COMDLG_FILTERSPEC { pszName: w!("Programs"), pszSpec: w!("*.exe") }];
             let _ = dlg.SetFileTypes(&spec);
@@ -842,10 +848,19 @@ fn build(hwnd: HWND, hinst: windows::Win32::Foundation::HINSTANCE, a: OpenArgs, 
     // Box and WSL
     {
         let mut rows = vec![row(vec![it(m.head("Box and WSL"), W::Fill, 30)])];
-        rows.push(row(vec![it(m.sub("Box folder"), W::Px(170), 22), it(m.hint("leave empty if you do not use Box"), W::Fill, 20)]));
-        rows.push(row(vec![it(m.edit(ID_BOX, &c.files.box_dir, false), W::Fill, 26), it(m.button(ID_BOX_BROWSE, "Browse…"), W::Px(96), 28)]));
+        rows.push(row(vec![it(m.hint("Box is read from the data of Box Drive (sync.db), so it is ready in seconds. Leave both empty to find them automatically."), W::Fill, 40)]));
         rows.push(row(vec![
-            it(m.label("Refresh Box and WSL every"), W::Px(200), 26),
+            it(m.label("Box folder"), W::Px(L), 26),
+            it(m.edit(ID_BOX, &c.files.box_dir, false), W::Fill, 26),
+            it(m.button(ID_BOX_BROWSE, "Browse…"), W::Px(96), 28),
+        ]));
+        rows.push(row(vec![
+            it(m.label("Box Drive data"), W::Px(L), 26),
+            it(m.edit(ID_BOX_DB, &c.files.box_db, false), W::Fill, 26),
+            it(m.button(ID_BOX_DB_BROWSE, "Browse…"), W::Px(96), 28),
+        ]));
+        rows.push(row(vec![
+            it(m.label("Check Box and rescan WSL every"), W::Px(230), 26),
             it(m.edit(ID_REFRESH, &c.files.refresh_minutes.to_string(), true), W::Px(56), 26),
             it(m.label("minutes"), W::Px(80), 26),
         ]));
@@ -1052,6 +1067,7 @@ impl Settings {
         c.prefix.kill = t(ID_PFX + 3);
         c.prefix.window = t(ID_PFX + 4);
         c.files.box_dir = t(ID_BOX);
+        c.files.box_db = t(ID_BOX_DB);
         c.files.refresh_minutes = t(ID_REFRESH).parse().map_err(|_| "Refresh interval must be a number of minutes.".to_string())?;
         c.wsl.enabled = checked(item(h, ID_WSL_ON));
         c.wsl.distro = t(ID_WSL_DISTRO);
@@ -1152,6 +1168,7 @@ impl Settings {
             ID_SKIP_ADD => self.list_add(ID_SKIP, p),
             ID_APPDIRS_ADD => self.list_add(ID_APPDIRS, p),
             ID_BOX_BROWSE => set_text(item(self.hwnd, ID_BOX), &p),
+            ID_BOX_DB_BROWSE => set_text(item(self.hwnd, ID_BOX_DB), &p),
             ID_VSCODE_BROWSE => set_text(item(self.hwnd, ID_VSCODE), &p),
             ID_WEZ_BROWSE => set_text(item(self.hwnd, ID_WEZ), &p),
             ID_CHROME_BROWSE => set_text(item(self.hwnd, ID_CHROME), &p),
@@ -1292,6 +1309,7 @@ impl Settings {
             ID_SKIP_ADD => vec![Task::Pick { id, folder: true, title: "Choose a folder to skip" }],
             ID_APPDIRS_ADD => vec![Task::Pick { id, folder: true, title: "Choose a folder with apps" }],
             ID_BOX_BROWSE => vec![Task::Pick { id, folder: true, title: "Choose your Box folder" }],
+            ID_BOX_DB_BROWSE => vec![Task::Pick { id, folder: false, title: "Choose sync.db of Box Drive" }],
             ID_VSCODE_BROWSE => vec![Task::Pick { id, folder: false, title: "Choose Code.exe" }],
             ID_WEZ_BROWSE => vec![Task::Pick { id, folder: false, title: "Choose wezterm-gui.exe" }],
             ID_CHROME_BROWSE => vec![Task::Pick { id, folder: false, title: "Choose chrome.exe" }],
@@ -1349,7 +1367,7 @@ fn run_tasks(tasks: Vec<Task>) {
                 }
             }
             Task::Pick { id, folder, title } => {
-                if let Some(p) = pick(hwnd, folder, title) {
+                if let Some(p) = pick(hwnd, folder, title, id == ID_BOX_DB_BROWSE) {
                     with_settings(|s| s.picked(id, p));
                 }
             }

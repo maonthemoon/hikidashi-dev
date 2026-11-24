@@ -8,6 +8,7 @@ pub mod migemo;
 pub mod romaji;
 pub mod catalog;
 pub mod files;
+pub mod boxdrive;
 pub mod search;
 pub mod builtin;
 pub mod config;

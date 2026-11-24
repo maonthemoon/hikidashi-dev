@@ -90,7 +90,8 @@
 - 読める形: `C:\...`, `C:/...`, `\\server\share\...`, `%USERPROFILE%\...`, `file:///C:/...`, `/mnt/c/...`, WSLのパス(`/home/...`, `~/...`).
 - 前後の空白, 引用符(`"` `'` `「」`など), `<>`, 末尾の句読点は取る. 複数行なら1行目.
 - ないパスは2行目に`Not found`. `Enter`でエラーを出す. 共有フォルダーとWSLのパスは, 届かないと待たされるので確かめに行かない.
-- BoxのWebのURL(`https://app.box.com/file/<ID>`): 今はブラウザーでURLを開く. 手元のファイルとして開くのはPoCの結果のあと(10章).
+- BoxのWebのURL(`https://<会社>.ent.box.com/file/<ID>`, `/folder/<ID>`. 社内のツールで作るリンクもこの形): Box Driveの`sync.db`でIDから手元のパスを引き, 引けたら普通のファイルの行(1行目にファイル名, 2行目にフォルダー)にする. `Enter`で既定のアプリ(Excel, PowerPointなど)で開く. Tabのメニューはファイルと同じものに`Open in browser`, `Copy URL`を足す. 引けなければ2行目`Not found in Box Drive · Open in browser`で, `Enter`でブラウザー(K18).
+- Boxの共有リンク(`https://<会社>.box.com/s/<文字列>`)は, 文字列からIDが分からないので手元には引けない. ブラウザーで開く(K18).
 - そのほかの`http://`, `https://`で始まる1行(空白なし. Boxの共有リンク`https://<会社>.box.com/s/…`など)も, 1行だけ出し(2行目`Open in browser`), `Enter`でブラウザーで開く(B4).
 
 ### 6.4 ChatGPT, Google, ブックマーク(E1〜E4, F1〜F4)
@@ -139,7 +140,7 @@
 | 対象 | 作り方 | 作り直し |
 |---|---|---|
 | ユーザーフォルダー(`%USERPROFILE%`) | 全体を走査. `AppData`, `node_modules`, `.git`など(名前)と, 場所で除いたフォルダー, Boxは除く. シンボリックリンクとジャンクションはたどらない | 変更を監視. 除いた場所以外が変わり, 0.5秒止まったら作り直す. 作り直しの間隔は前回かかった時間の3倍(1〜60秒). 数千件ならほぼすぐ出る |
-| Box(`%USERPROFILE%\Box`) | 全体を走査 | 30分ごと(設定で変えられる)と手動 |
+| Box(根は`sync_root_folder.txt`か`%USERPROFILE%\Box`. 設定で上書き) | 走査しない. Box Driveの`sync.db`(`%LOCALAPPDATA%\Box\Box\data`の下)を一時フォルダーに写して`box_item`表を読む(列は実行時に選び, ログに書く). 名前と場所で除くものはユーザーフォルダーと同じ. 読めなければBoxは探さない(走査には戻らない) | 1分ごとに`sync.db`の更新日時を見て, 変わっていれば読み直す(前回から`refresh_minutes`か5分の短い方を空ける). 手動の作り直しと設定の保存ですぐ読み直す(K18) |
 | WSLのホーム | WSLの中で`find`して一覧をもらう. `node_modules`などは除く | 30分ごとと手動 |
 | アプリ | スタートメニューなど. `.lnk`の読み取りは更新日時で覚えておく | スタートメニューの変更を監視(300msまとめる) |
 
@@ -153,7 +154,7 @@
 
 | ファイル | 中身 | 書く人 |
 |---|---|---|
-| `config.toml` | 接頭辞, 別名, 自作コマンド, 足すアプリのフォルダー, 走査するフォルダー, 場所で除くフォルダー(`skip_dirs`), 名前で除くもの(`exclude`), Boxの場所と作り直しの間隔, WSL, ブラウザー(既定かChromeかEdge, 窓かタブか, プロフィール. 前の版の`[chrome]`は読んで`[browser]`に移す), ChatGPTの送り方, VS CodeとWezTermの場所. 初めて起動したときにコメント付きのひな形を作る | 自分(トレイの`Settings`の設定画面. メモ帳でも直せる) |
+| `config.toml` | 接頭辞, 別名, 自作コマンド, 足すアプリのフォルダー, 走査するフォルダー, 場所で除くフォルダー(`skip_dirs`), 名前で除くもの(`exclude`), Boxの場所(`box_dir`. 空なら自動)とBox Driveのデータ(`box_db`. 空なら自動)と作り直しの間隔, WSL, ブラウザー(既定かChromeかEdge, 窓かタブか, プロフィール. 前の版の`[chrome]`は読んで`[browser]`に移す), ChatGPTの送り方, VS CodeとWezTermの場所. 初めて起動したときにコメント付きのひな形を作る | 自分(トレイの`Settings`の設定画面. メモ帳でも直せる) |
 | `state.txt` | ホットキー, 自動起動を聞いたか | Hikidashi |
 | `learn.tsv` | 学習(B4) | Hikidashi |
 | `history.txt` | 入力の履歴(J5) | Hikidashi |
@@ -186,8 +187,7 @@
 
 ## 10. 決まっていないこと, PoC待ち
 
-- Boxを全部走査してよいか(時間, Box Driveがクラウドに問い合わせて遅くならないか), Boxの変更を監視できるか(D2, D6).
-- BoxのWebのURLのIDから, 手元のパスを引けるか(H1).
+- `sync.db`の`box_item`表の列名と, 親がどの列を指すか(K18. 実行時に選んでログに書くので, 会社PCのログで確かめる). Box Driveがまだ開いていないフォルダーの中身が`sync.db`に入っているか.
 - `chatgpt.com/?q=`が会社のアカウントで自動送信されるか(F2).
 - 性能目標が守れるか(I6. `:stats`で測る).
 - 会社PCで, トークンでcloneできるか(I3), `%LOCALAPPDATA%`からexeを動かせるか.

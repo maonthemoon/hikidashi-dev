@@ -66,9 +66,12 @@ pub struct Files {
     pub exclude: Vec<String>,
     /// 除くフォルダー(場所で指定. K16). `%USERPROFILE%\Documents\old`など
     pub skip_dirs: Vec<String>,
-    /// Boxのフォルダー(D2). 空なら使わない. ユーザーフォルダーの走査からは外し, 定期更新にする
+    /// Boxのフォルダー(D2). 空ならBox Driveのデータ(`sync_root_folder.txt`)から自動で決める(K18).
+    /// ユーザーフォルダーの走査からは外し, 中身は`sync.db`から読む
     pub box_dir: String,
-    /// BoxとWSLを作り直す間隔(分. D6)
+    /// Box Driveのデータ(`sync.db`)の場所(K18). 空なら`%LOCALAPPDATA%\Box\Box\data`の下を探す
+    pub box_db: String,
+    /// Box Driveのデータを確かめる間隔とWSLを作り直す間隔(分. D6)
     pub refresh_minutes: u32,
 }
 
@@ -179,7 +182,8 @@ impl Default for Files {
             .map(|s| s.to_string())
             .collect(),
             skip_dirs: vec![],
-            box_dir: "%USERPROFILE%\\Box".into(),
+            box_dir: String::new(),
+            box_db: String::new(),
             refresh_minutes: 30,
         }
     }
@@ -389,8 +393,12 @@ pub fn to_toml(c: &Config) -> String {
     line(&format!("skip_dirs = {}", list(&c.files.skip_dirs)));
     line("# Names to skip (folders and files), wherever they are.");
     line(&format!("exclude = {}", list(&c.files.exclude)));
-    line("# Box is scanned separately every refresh_minutes. Leave empty if you do not use Box.");
+    line("# Box is read from the data of Box Drive (sync.db), not by scanning the folder.");
+    line("# box_dir: the Box folder. Leave empty to find it automatically.");
     line(&format!("box_dir = {}", q(&c.files.box_dir)));
+    line("# box_db: sync.db of Box Drive. Leave empty to find it automatically.");
+    line(&format!("box_db = {}", q(&c.files.box_db)));
+    line("# How often (minutes) to check Box Drive and to rescan WSL.");
     line(&format!("refresh_minutes = {}", c.files.refresh_minutes));
     line("");
     line("[wsl]");
@@ -507,6 +515,8 @@ mod tests {
         c.files.roots.push(r"D:\work".into());
         c.files.skip_dirs.push(r"%USERPROFILE%\Documents\old".into());
         c.files.exclude = vec!["it's".into()];
+        c.files.box_dir = r"D:\Box".into();
+        c.files.box_db = r"%LOCALAPPDATA%\Box\Box\data\sync.db".into();
         c.wsl.enabled = false;
         c.chatgpt.mode = "clipboard".into();
         c.browser.browser = "edge".into();
