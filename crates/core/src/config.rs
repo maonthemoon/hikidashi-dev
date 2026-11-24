@@ -380,8 +380,9 @@ impl Default for Files {
         Files {
             roots: vec!["%USERPROFILE%".into()],
             exclude: [
+                // `target`, `obj`は入れない(自分で作った同じ名前のフォルダーまで外れるため. K32)
                 "AppData", "node_modules", ".git", ".svn", ".hg", "__pycache__", ".venv", "venv", ".cache", ".npm", ".cargo", ".rustup",
-                "target", "$RECYCLE.BIN", "System Volume Information", "NTUSER.DAT", "ntuser.dat.LOG1", "ntuser.dat.LOG2", ".vs", "obj",
+                "$RECYCLE.BIN", "System Volume Information", "NTUSER.DAT", "ntuser.dat.LOG1", "ntuser.dat.LOG2", ".vs",
             ]
             .iter()
             .map(|s| s.to_string())
@@ -399,7 +400,7 @@ impl Default for Wsl {
         Wsl {
             enabled: true,
             distro: String::new(),
-            exclude: ["node_modules", ".git", ".cache", ".npm", ".cargo", ".rustup", "target", "__pycache__", ".venv", "venv", ".local"]
+            exclude: ["node_modules", ".git", ".cache", ".npm", ".cargo", ".rustup", "__pycache__", ".venv", "venv", ".local"]
                 .iter()
                 .map(|s| s.to_string())
                 .collect(),
@@ -796,6 +797,10 @@ mod tests {
         assert_eq!(c, Config::default());
         assert_eq!(c.prefix.file, "f");
         assert!(c.files.exclude.contains(&"AppData".to_string()));
+        // 普通の言葉の名前は初期値に入れない(K32)
+        for w in ["target", "obj"] {
+            assert!(!c.files.exclude.iter().chain(&c.wsl.exclude).any(|n| n == w));
+        }
     }
 
     #[test]
