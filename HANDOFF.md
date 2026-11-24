@@ -163,6 +163,15 @@
 
 ## 5. 次にやること
 
+### 次のセッションの始め方(2026-11-24夜. これが最新)
+- まずここだけ読めば始められる. 下の「次」の0.の並びは古い順の記録で, 済んだものも含む.
+- **確認は会社PCだけ**(自宅のPCは対象外. ユーザーの指示). 会社PCでは`git pull`して`bin\Hikidashi.exe`をもう一度起動すれば更新される. 確認のページにPCの切り替えは付けない. 試す文はコピーボタンで渡す(メモリ`check-page-steps`).
+- **待っているもの**: (1) 確認8 https://claude.ai/artifact/35oRpoRVmUFH7szoDWm9af (元`docs/check8-src/index.html`. K23: Enterのキーの割り当て E1〜E7, `%APPDATA%`とパスの補完 P1〜P6, ブックマークを両方のブラウザーで出す件とfavicon B1, B2)の「結果をコピー」. (2) 最初の確認(J9) https://claude.ai/artifact/SJnVAT4q5KRQydtNPUhN2A をそのとき試したブラウザーで開いて「結果をコピー」(どの項目が未確認かを出すため).
+- **済んだもの**: 長い質問(K22)は確認が全部通った. Box(K18, K20), ChatGPTの自動のEnter, 「〜で開く」, WezTermの件も通っている.
+- **今は不要と言われたもの**: 書く窓の整え直しの速さ(50字で50〜60ms. 遅さは感じないとのこと). バッククォートを打たずにコードを書く工夫(「何もしない」).
+- **返事待ちの提案**: 新しいファイルを一覧に足すのを差分にする件(下の7.).
+- 確認のページを出し直すとき: 元`docs/checkN-src/index.html`を`~/.claude/skills/anthropic-html/scripts/build_html.py`で1ファイルにし, CSSのコメントの他社名を消して(`tools/build-manual.sh`と同じ処理), 同じファイルを`Artifact`で出す(新しいセッションでは先に`read`が要る). exeは`./tools/build-exe.sh`(テスト, マニュアル, ビルド)で作ってcommit, pushする(K10).
+
 ### いまの状態(2026-11-23)
 - 完成形まで一通り作った(ユーザーの依頼: 出先で確認できないので, 思う完成形まで作り, 確認はまとめて行う). Windowsでは一度も動かしていない.
 - 構成: `crates/core`(Windowsに依存しない. 検索, あいまい一致, Migemo, パスの見分け, 計算, 学習, 履歴, 設定, 一覧の組み立て. `cargo test`で57件), `crates/app`(Win32の画面. GDIで描く). `tools/build-exe.sh`でテストとビルドをして`bin/Hikidashi.exe`を置く(K10).
@@ -221,8 +230,8 @@
 0. **N12bの写真とログ(2026-11-24夜)**: 長い文(1,701字)は`pasted a long question`の方で送られ, ChatGPTには「頭の300字の前半 + 全体 + 頭の300字の後半」が送られていた(重なり). `Ctrl+A`で全部が選ばれず, 頭の途中に貼られたと見た → `?q=.`(1文字)で開き, `Ctrl+End`→`Backspace`→`Ctrl+V`→Enterに変えた(失敗しても`.`が残るだけ). Windowsで未確認. ログには`compose: restyle took 50〜61 ms`(40〜70字)も出ていた(整えが少し重い. 長い文で遅くないかはV19で見る).
 0. **再確認(2026-11-24夜, 会社PC)**: N15 OK(↑とCtrl+↑で順にさかのぼれる), N12b OK(1,500字以上が重ならずに1回で送られる). 長い質問(K22)の確認はこれで全部通った. 残り: A3(自宅のPCで`wrd`), 最初の確認(J9)で未確認のまま残っている項目(記録なし), 整え直しが50字で50〜60msかかる件(困ると言われたら軽くする).
 0. **2026-11-24夜の終わり(ユーザーの指示)**: 自宅のPCは確認の対象から外す(A3はやめた. 確認のページはPCの切り替えをなくし会社PCだけ). 遅さは今は感じない(整え直しはそのまま). K23を作ってpushした. 確認のページ https://claude.ai/artifact/35oRpoRVmUFH7szoDWm9af (元`docs/check8-src/index.html`. E1〜E7, P1〜P6, B1, B2)の結果を待つ. 最初の確認(J9)で未確認のまま残っているものは, J9のページを試したブラウザーで開いて「結果をコピー」を貼ってもらえば分かる(結果はそのブラウザーに残っている)と伝えた.
-0. **新しいセッションの最初に**: このHANDOFFの5章(この節と「自宅のPCでの確認の結果」)を読む. 自宅のPCにはgitがないので, ユーザーはGitHubのページから`bin/Hikidashi.exe`を落として起動する(プロパティで「許可する」にチェック). 直したらpushして, 落とし直してもらう. 携帯から見るページ: マニュアル https://claude.ai/artifact/EABQUDc1J51YsstoXJE2u7 (元`docs/manual-src/index.html`), 確認 https://claude.ai/artifact/SJnVAT4q5KRQydtNPUhN2A (元`docs/check-src/index.html`). どちらも`./tools/build-manual.sh`で作り, `url`を渡して出し直す.
-1. 自宅のPCでの再確認待ち: A3(ユーザーは`winword`ではなく`word`や`wrd`で探すと言った. `wrd`で出ればよい. `winword`はストア版Officeへの対応を入れたが, 出なくても急がない. 原因を追うときはログの`apps list:`の`Word`の行), 計算(K15. 確認のページのM1, M2, M4, M5). 会社PCでの確認はまだ(確認事項のページ: J9). 結果と`hikidashi.log`をもらって直す.
+0. **(古い. 自宅のPCは対象外になった)新しいセッションの最初に**: このHANDOFFの5章(この節と「自宅のPCでの確認の結果」)を読む. 自宅のPCにはgitがないので, ユーザーはGitHubのページから`bin/Hikidashi.exe`を落として起動する(プロパティで「許可する」にチェック). 直したらpushして, 落とし直してもらう. 携帯から見るページ: マニュアル https://claude.ai/artifact/EABQUDc1J51YsstoXJE2u7 (元`docs/manual-src/index.html`), 確認 https://claude.ai/artifact/SJnVAT4q5KRQydtNPUhN2A (元`docs/check-src/index.html`). どちらも`./tools/build-manual.sh`で作り, `url`を渡して出し直す.
+1. (自宅のPCは対象外になったのでやめた)自宅のPCでの再確認待ち: A3(ユーザーは`winword`ではなく`word`や`wrd`で探すと言った. `wrd`で出ればよい. `winword`はストア版Officeへの対応を入れたが, 出なくても急がない. 原因を追うときはログの`apps list:`の`Word`の行), 計算(K15. 確認のページのM1, M2, M4, M5). 会社PCでの確認はまだ(確認事項のページ: J9). 結果と`hikidashi.log`をもらって直す.
 2. PoCのレポート(`docs/02_PoCの手順.md`)を見て, Boxの扱いとBoxのURL(H1)を決める. 会社PCでのトークンでのclone(I3)も.
 3. 要件定義書(`SPEC.md`)は2026-11-23に作った. 決定や仕様が変わったら, README(`README.md`)とマニュアル(`docs/manual-src/index.html`)も一緒に直す(K13).
 4. 確認のあとに, マニュアルとREADMEの画像を入れ, 下書きの注意書きを消す(`docs/03_READMEとマニュアルの構成.md`の4, 5章). 画像(GIFなど)は仕様が固まってから(ユーザー: 「色々決まってからでいい」). Piでスクリプトで描く「イメージ」(wakudoriと同じ)か, Windowsで撮るかはそのときに決める.
