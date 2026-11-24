@@ -293,7 +293,7 @@ git clone https://github.com/maonthemoon/hikidashi.git</code></pre>
 
         <h2 id="web">ChatGPT, Google, ブックマーク</h2>
         <ul>
-          <li><strong>ChatGPT</strong>: 一致が1つもないときは, 右端が<code>ChatGPT</code>の1行だけが出ます. <kbd>Enter</kbd>でブラウザーに<code>chatgpt.com</code>を開き, 打った文字を入力欄に入れます. 3秒たってChatGPTの窓が前にあれば, Hikidashiが<kbd>Enter</kbd>を押して送ります(ほかの窓が前にあるときは押しません). 一致があっても<kbd>Shift</kbd>+<kbd>Enter</kbd>で送れます.</li>
+          <li><strong>ChatGPT</strong>: 一致が1つもないときは, 右端が<code>ChatGPT</code>の1行だけが出ます. <kbd>Enter</kbd>でブラウザーに<code>chatgpt.com</code>を開き, 打った文字を入力欄に入れます. 5秒たってChatGPTの窓が前にあれば, Hikidashiが<kbd>Enter</kbd>を押して送ります(ほかの窓が前にあるときは押しません). 一致があっても<kbd>Shift</kbd>+<kbd>Enter</kbd>で送れます.</li>
           <li><strong>Google</strong>: <kbd>Ctrl</kbd>+<kbd>Enter</kbd>で, 打った文字をGoogleで検索します.</li>
           <li><strong>ブックマーク</strong>: ChromeとEdgeのブックマークを名前で探します(ある方だけ). 2行目の頭に<code>Chrome ·</code>か<code>Edge ·</code>が出て, 開くとそのブラウザーで開きます. ブックマークを足したら, 次に窓を出したときに読み直します.</li>
         </ul>
@@ -444,7 +444,7 @@ run = 'code "C:\Users\me\project\work\dotfile"'</code></pre>
               <tr><td><code>[browser] browser</code>, <code>open_in</code></td><td>開くブラウザー(<code>"default"</code>, <code>"chrome"</code>, <code>"edge"</code>)と, 新しい窓(<code>"window"</code>)か新しいタブ(<code>"tab"</code>)か</td><td><code>"default"</code>, <code>"window"</code></td></tr>
               <tr><td><code>[browser] chrome_profile</code>, <code>edge_profile</code>, <code>chrome_exe</code>, <code>edge_exe</code></td><td>ChromeとEdgeのプロフィールと場所(場所は空なら自動で探す). 前の版の<code>[chrome]</code>は読んでここに移す</td><td><code>"Default"</code>, <code>""</code></td></tr>
               <tr><td><code>[chatgpt] mode</code></td><td><code>"url"</code>は自動で送る. <code>"clipboard"</code>はコピーして開く</td><td><code>"url"</code></td></tr>
-              <tr><td><code>[chatgpt] send_enter</code>, <code>send_delay_ms</code></td><td>開いたあとChatGPTの窓が前にあれば<kbd>Enter</kbd>を押すか, 押すまで待つ時間(ミリ秒)</td><td><code>true</code>, <code>3000</code></td></tr>
+              <tr><td><code>[chatgpt] send_enter</code>, <code>send_delay_ms</code></td><td>開いたあとChatGPTの窓が前にあれば<kbd>Enter</kbd>を押すか, 押すまで待つ時間(ミリ秒)</td><td><code>true</code>, <code>5000</code></td></tr>
               <tr><td><code>[tools] terminal</code></td><td><kbd>Alt</kbd>+<kbd>Enter</kbd>で使うターミナル(<code>[[open_with]]</code>の名前). 空ならWezTerm, Windows Terminalの順で入っているもの</td><td><code>""</code></td></tr>
               <tr><td><code>[[open_with]]</code></td><td><kbd>Tab</kbd>の「〜で開く」. <code>name</code>, <code>exe</code>(空なら名前から探す), <code>args</code>(<code>{path}</code>はファイルかフォルダー, <code>{dir}</code>はフォルダー. 空ならいつもの渡し方)</td><td>VS Code, WezTerm, Windows Terminal</td></tr>
             </tbody>

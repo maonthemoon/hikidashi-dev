@@ -250,7 +250,7 @@ impl Default for Chrome {
 
 impl Default for ChatGpt {
     fn default() -> Self {
-        ChatGpt { mode: "url".into(), url: "https://chatgpt.com/?q={q}".into(), home: "https://chatgpt.com/".into(), send_enter: true, send_delay_ms: 3000 }
+        ChatGpt { mode: "url".into(), url: "https://chatgpt.com/?q={q}".into(), home: "https://chatgpt.com/".into(), send_enter: true, send_delay_ms: 5000 }
     }
 }
 
