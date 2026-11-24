@@ -169,7 +169,12 @@ pub fn pick_font(names: &[&str]) -> String {
 
 pub fn message_box_yes_no(hwnd: HWND, text: &str, title: &str) -> bool {
     use windows::Win32::UI::WindowsAndMessaging::{MessageBoxW, IDYES, MB_ICONQUESTION, MB_YESNO};
-    let t = WStr::new(text);
-    let c = WStr::new(title);
+    let t = WStr::new(&super::i18n::tr(text));
+    let c = WStr::new(&super::i18n::tr(title));
     unsafe { MessageBoxW(Some(hwnd), t.pcwstr(), c.pcwstr(), MB_YESNO | MB_ICONQUESTION) == IDYES }
+}
+
+/// WSLが入っているか(`System32\wsl.exe`がある. K24: Copy WSL pathとWSLの一覧に使う)
+pub fn wsl_installed() -> bool {
+    std::path::PathBuf::from(super::storage::env("SystemRoot")).join(r"System32\wsl.exe").is_file()
 }

@@ -4,6 +4,7 @@ mod actions;
 mod apps;
 mod compose;
 mod icons;
+mod i18n;
 mod indexer;
 mod paint;
 mod searcher;
@@ -18,7 +19,7 @@ use hikidashi_core::builtin::{self, SysAction};
 use hikidashi_core::catalog::{Catalog, Item, Kind};
 use hikidashi_core::compose::{Browse, Drafts};
 use hikidashi_core::markdown::{self, NewLine};
-use hikidashi_core::config::{Config, KeyAction, KEY_ALT, KEY_CTRL, KEY_SHIFT};
+use hikidashi_core::config::{self, Config, KeyAction, KEY_ALT, KEY_CTRL, KEY_SHIFT};
 use hikidashi_core::files::FileTable;
 use hikidashi_core::hotkey::{Hotkey, State, MOD_ALT, MOD_CONTROL, MOD_SHIFT, MOD_WIN};
 use hikidashi_core::learn::{History, Learn};
@@ -87,8 +88,6 @@ pub enum MenuAct {
     Admin,
     NewInstance,
     CopyText(String),
-    Switch,
-    CloseWindow,
     Kill,
     ChatGpt,
     Google,
@@ -251,9 +250,10 @@ impl App {
             Mode::File => &p.file,
             Mode::Bookmark => &p.bookmark,
             Mode::Kill => &p.kill,
-            Mode::Window => &p.window,
+            Mode::Wsl => &p.wsl,
             Mode::Box => &p.boxdrive,
             Mode::Google => &p.google,
+            Mode::ChatGpt => &p.chatgpt,
             Mode::All => "",
         }
     }
@@ -304,7 +304,6 @@ impl App {
             sources: Sources {
                 apps: &self.apps,
                 bookmarks: &self.bookmarks,
-                windows: &self.windows,
                 processes: &self.processes,
                 settings: &self.settings,
                 system: &self.system,
@@ -346,12 +345,21 @@ impl App {
         let qlen = text.trim().chars().count();
         let want_files = match self.mode {
             Mode::All => qlen >= 2 && pathlike::detect(&input).is_none(),
-            Mode::File | Mode::Box => qlen >= 1,
+            Mode::File | Mode::Box | Mode::Wsl => qlen >= 1,
             _ => false,
         };
+        // WSLは`w `のときと, WSLのパスを貼ったのにWSLのホームがまだ分からないときに読んでもらう(K24)
+        if self.mode == Mode::Wsl || (matches!(pathlike::detect(&input), Some(pathlike::Pasted::WslPath(_))) && self.wsl_root().is_none()) {
+            self.shared.request_wsl();
+        }
         if want_files {
-            // Boxは件数が多いので, `bx `のときだけ探す. ほかのときはBoxを外す(K20)
-            let tables = self.shared.snapshot_for(self.mode == Mode::Box);
+            // Boxは`bx `, WSLは`w `のときだけ探す(K20, K24)
+            let slot = match self.mode {
+                Mode::Box => indexer::SLOT_BOX,
+                Mode::Wsl => indexer::SLOT_WSL,
+                _ => indexer::SLOT_USER,
+            };
+            let tables = self.shared.snapshot_slot(slot);
             if !tables.is_empty() {
                 self.searcher.submit(Job { gen: self.gen, text: text.trim().to_string(), dirs_only: false, tables });
                 self.pending = Some((self.gen, quick));
@@ -440,6 +448,9 @@ impl App {
         }
         if self.composing() {
             return None;
+        }
+        if self.mode == Mode::Wsl && !self.config.wsl.enabled {
+            return Some(("WSL search is off. Turn it on in Settings > Box and WSL".into(), false));
         }
         let st = self.shared.status.lock().unwrap();
         let parts: Vec<&str> = st.iter().filter(|s| !s.is_empty()).map(String::as_str).collect();
@@ -755,6 +766,12 @@ impl App {
         // 先頭に接頭辞とスペースを打ったら, 入力欄の左の印にする(K3)
         if self.mode == Mode::All {
             let (mode, rest) = router::parse(&text, &self.config.prefixes());
+            if mode == Mode::ChatGpt && self.compose.is_some() {
+                // `c `はすぐ長い質問の窓にする(K24のQ1)
+                let rest = rest.to_string();
+                self.start_chatgpt(&rest);
+                return;
+            }
             if mode != Mode::All {
                 self.mode = mode;
                 let rest = rest.to_string();
@@ -783,6 +800,11 @@ impl App {
 
     fn set_input(&mut self, input: &str) {
         let (mode, rest) = router::parse(input, &self.config.prefixes());
+        if mode == Mode::ChatGpt && self.compose.is_some() {
+            let rest = rest.to_string();
+            self.start_chatgpt(&rest);
+            return;
+        }
         self.mode = mode;
         let rest = rest.to_string();
         self.set_edit_text(&rest);
@@ -1092,6 +1114,17 @@ impl App {
         self.compose_sync();
     }
 
+    /// `c `(K24): 書く窓にする. 続きの文字がなければ書きかけを開き, あれば前の書きかけを履歴に移してその文字から書く
+    fn start_chatgpt(&mut self, rest: &str) {
+        if rest.trim().is_empty() {
+            let d = self.drafts.draft.clone();
+            self.enter_compose(d, None);
+        } else {
+            self.keep_old_draft();
+            self.enter_compose(rest.trim_end().to_string(), None);
+        }
+    }
+
     /// 書く窓から検索に戻る(Esc). 書きかけは残す
     fn leave_compose(&mut self) {
         self.save_draft();
@@ -1219,7 +1252,8 @@ impl App {
             let _ = GetMonitorInfoW(mon, &mut mi);
             mi.rcWork.bottom - mi.rcWork.top
         };
-        let (top, bottom, foot) = (scale(theme::COMPOSE_TOP, d), scale(theme::COMPOSE_BOTTOM, d), scale(theme::STATUS_H, d));
+        let band = scale(theme::COMPOSE_BAND, d);
+        let (top, bottom, foot) = (band + scale(theme::COMPOSE_TOP, d), scale(theme::COMPOSE_BOTTOM, d), scale(theme::STATUS_H, d));
         let fixed = top + bottom + foot;
         let max_body = (work_h * 60 / 100 - fixed).max(scale(80, d));
         let body = self.compose_h.max(scale(theme::COMPOSE_MIN_BODY, d)).min(max_body);
@@ -1556,7 +1590,6 @@ impl App {
         let c = match src {
             Source::Apps => &self.apps,
             Source::Bookmarks => &self.bookmarks,
-            Source::Windows => &self.windows,
             Source::Processes => &self.processes,
             Source::Settings => &self.settings,
             Source::System => &self.system,
@@ -1721,10 +1754,6 @@ impl App {
                         }
                     }
                     Kind::Bookmark => actions::open_url_with(&it.target, &cfg, actions::Browser::from_key(&it.args)),
-                    Kind::Window => {
-                        actions::switch_to(it.data as isize);
-                        Ok(())
-                    }
                     Kind::Process => {
                         let pids: Vec<u32> = it.target.split(',').filter_map(|p| p.parse().ok()).collect();
                         let r = actions::kill(&pids);
@@ -1769,6 +1798,8 @@ impl App {
                         }
                     }
                     Kind::File | Kind::Folder => actions::open_path(&it.target, &cfg, Some(it.kind == Kind::Folder)),
+                    // 窓の一覧は起動中のアプリを前に出すのにだけ使う(K24. 窓の行は出さない)
+                    Kind::Window => Ok(()),
                 }
             }
             Action::File { .. } | Action::Path(_) => {
@@ -1837,41 +1868,56 @@ impl App {
                     items.push(mi("Copy URL", g::COPY, MenuAct::CopyText(url.clone())));
                 }
                 let is_dir = self.row_is_dir(&row);
-                if is_dir {
+                // 出すものは設定の`[menu]`で種類ごとに選ぶ(K24). Copy WSL pathはWSLが入っているときだけ
+                let kind = if is_dir { "folder" } else { "file" };
+                let on = |item: &str| self.config.menu.has(kind, item) && config::menu_item_fits(kind, item);
+                if on("explorer") {
                     items.push(mi("Open in Explorer", g::FOLDER, MenuAct::Explorer));
                 }
                 // 入っているものだけ(Q5). ターミナルは`Alt+Enter`と同じ(Q6)
                 let term = actions::terminal(&self.config).map(|t| t.name);
-                for ow in actions::installed_open_with(&self.config) {
+                let open_with = if on("open_with") { actions::installed_open_with(&self.config) } else { vec![] };
+                for ow in open_with {
                     let kind = hikidashi_core::openwith::ToolKind::of(&ow);
                     let glyph = if kind == hikidashi_core::openwith::ToolKind::VsCode { g::CODE } else if kind.is_terminal() { g::COMMAND } else { g::OPEN };
                     let key = self.config.keys.label(KeyAction::Terminal);
                     let label = if term.as_deref() == Some(ow.name.as_str()) && !key.is_empty() { format!("Open in {}  ({key})", ow.name) } else { format!("Open in {}", ow.name) };
                     items.push(MenuItem { label, glyph, act: MenuAct::OpenWith(ow) });
                 }
-                items.push(mi(if is_dir { "Open parent folder" } else { "Open folder" }, g::FOLDER, MenuAct::Reveal));
-                items.push(mi("Copy path", g::COPY, MenuAct::CopyPath));
-                items.push(mi("Copy WSL path", g::COPY, MenuAct::CopyWslPath));
-                items.push(mi("Run as administrator", g::ADMIN, MenuAct::Admin));
+                if on("reveal") {
+                    items.push(mi(if is_dir { "Open parent folder" } else { "Open folder" }, g::FOLDER, MenuAct::Reveal));
+                }
+                if on("copy_path") {
+                    items.push(mi("Copy path", g::COPY, MenuAct::CopyPath));
+                }
+                if on("copy_wsl_path") && system::wsl_installed() {
+                    items.push(mi("Copy WSL path", g::COPY, MenuAct::CopyWslPath));
+                }
+                if on("admin") {
+                    items.push(mi("Run as administrator", g::ADMIN, MenuAct::Admin));
+                }
             }
             Action::Item { source, index } => {
                 let Some(it) = self.item(*source, *index) else { return };
                 match it.kind {
                     Kind::App => {
-                        items.push(mi("Open new window", g::OPEN, MenuAct::NewInstance));
-                        items.push(mi("Run as administrator", g::ADMIN, MenuAct::Admin));
-                        if path.is_some() {
+                        let on = |item: &str| self.config.menu.has("app", item);
+                        if on("new_window") {
+                            items.push(mi("Open new window", g::OPEN, MenuAct::NewInstance));
+                        }
+                        if path.is_some() && on("reveal") {
                             items.push(mi("Open file location", g::FOLDER, MenuAct::Reveal));
+                        }
+                        if path.is_some() && on("copy_path") {
                             items.push(mi("Copy path", g::COPY, MenuAct::CopyPath));
+                        }
+                        if on("admin") {
+                            items.push(mi("Run as administrator", g::ADMIN, MenuAct::Admin));
                         }
                     }
                     Kind::Bookmark => {
                         items.push(mi("Open", g::GLOBE, MenuAct::Open));
                         items.push(mi("Copy URL", g::COPY, MenuAct::CopyText(it.target.clone())));
-                    }
-                    Kind::Window => {
-                        items.push(mi("Switch to window", g::SWITCH, MenuAct::Switch));
-                        items.push(mi("Close window", g::CLOSE, MenuAct::CloseWindow));
                     }
                     Kind::Process => {
                         items.push(mi("Kill", g::KILL, MenuAct::Kill));
@@ -1959,18 +2005,6 @@ impl App {
                 _ => Ok(()),
             },
             MenuAct::CopyText(s) => actions::copy_text(hwnd, s),
-            MenuAct::Switch => {
-                if let Some(it) = &item {
-                    actions::switch_to(it.data as isize);
-                }
-                Ok(())
-            }
-            MenuAct::CloseWindow => {
-                if let Some(it) = &item {
-                    actions::close_window(it.data as isize);
-                }
-                Ok(())
-            }
             MenuAct::Kill => {
                 let r = match &item {
                     Some(it) => actions::kill(&it.target.split(',').filter_map(|p| p.parse().ok()).collect::<Vec<u32>>()),
@@ -2022,17 +2056,19 @@ impl App {
     fn tray_menu(&mut self) {
         unsafe {
             let Ok(m) = CreatePopupMenu() else { return };
-            let add = |id: usize, text: PCWSTR, flags: MENU_ITEM_FLAGS| {
-                let _ = AppendMenuW(m, flags, id, text);
+            // 文字は設定の言語に合わせる(K24)
+            let add = |id: usize, text: &str, flags: MENU_ITEM_FLAGS| {
+                let t = WStr::new(&i18n::tr(text));
+                let _ = AppendMenuW(m, flags, id, if text.is_empty() { PCWSTR::null() } else { t.pcwstr() });
             };
-            add(1, w!("Show Hikidashi"), MF_STRING);
-            add(2, w!("Change hotkey…"), MF_STRING);
-            add(3, w!("Start with Windows"), MF_STRING | if system::autostart_enabled() { MF_CHECKED } else { MF_UNCHECKED });
-            add(4, w!("Rebuild index"), MF_STRING);
-            add(5, w!("Settings"), MF_STRING);
-            add(7, w!("Manual"), MF_STRING);
-            add(0, PCWSTR::null(), MF_SEPARATOR);
-            add(6, w!("Quit"), MF_STRING);
+            add(1, "Show Hikidashi", MF_STRING);
+            add(2, "Change hotkey…", MF_STRING);
+            add(3, "Start with Windows", MF_STRING | if system::autostart_enabled() { MF_CHECKED } else { MF_UNCHECKED });
+            add(4, "Rebuild index", MF_STRING);
+            add(5, "Settings", MF_STRING);
+            add(7, "Manual", MF_STRING);
+            add(0, "", MF_SEPARATOR);
+            add(6, "Quit", MF_STRING);
             let mut pt = POINT::default();
             let _ = GetCursorPos(&mut pt);
             let _ = SetForegroundWindow(self.hwnd);

@@ -29,5 +29,7 @@ pub const STATUS_H: i32 = 30;
 pub const MENU_TITLE_H: i32 = 28;
 /// 長い質問を書く窓(K22)の上と下の余白, 中身の最小の高さ
 pub const COMPOSE_TOP: i32 = 14;
+/// 書く窓の上の帯(K24のQ2): 左に`ChatGPT`の印, 右にキーの案内
+pub const COMPOSE_BAND: i32 = 38;
 pub const COMPOSE_BOTTOM: i32 = 12;
 pub const COMPOSE_MIN_BODY: i32 = 96;

@@ -25,6 +25,69 @@ pub struct Config {
     pub tools: Tools,
     /// Tabのメニューの「〜で開く」(Q5). 入っているものだけ出す
     pub open_with: Vec<OpenWith>,
+    /// Tabのメニューに出すもの(種類ごと. K24)
+    pub menu: Menu,
+    /// 設定画面とトレイの言語(K24)
+    pub ui: Ui,
+}
+
+/// Tabのメニューの項目の名前(K24). 並び順はこの順
+pub const MENU_ITEMS: [&str; 7] = ["new_window", "open_with", "reveal", "copy_path", "copy_wsl_path", "admin", "explorer"];
+
+/// Tabのメニューに出すもの(K24). 種類ごとに`MENU_ITEMS`の名前を並べる. 種類に合わないものは出さない
+#[derive(Debug, Clone, Deserialize, PartialEq)]
+#[serde(default, deny_unknown_fields)]
+pub struct Menu {
+    pub app: Vec<String>,
+    pub file: Vec<String>,
+    pub folder: Vec<String>,
+}
+
+impl Default for Menu {
+    fn default() -> Self {
+        let v = |a: &[&str]| a.iter().map(|s| s.to_string()).collect();
+        Menu {
+            app: v(&["new_window", "reveal", "copy_path", "admin"]),
+            file: v(&["reveal", "copy_path", "copy_wsl_path"]),
+            folder: v(&["copy_path", "copy_wsl_path"]),
+        }
+    }
+}
+
+impl Menu {
+    /// その種類(`app`, `file`, `folder`)で項目を出すか
+    pub fn has(&self, kind: &str, item: &str) -> bool {
+        let list = match kind {
+            "app" => &self.app,
+            "file" => &self.file,
+            _ => &self.folder,
+        };
+        list.iter().any(|s| s == item)
+    }
+}
+
+/// 種類ごとに意味のある項目(K24). 設定画面の表の「—」はここにないもの
+pub fn menu_item_fits(kind: &str, item: &str) -> bool {
+    match item {
+        "new_window" => kind == "app",
+        "open_with" | "copy_wsl_path" => kind != "app",
+        "admin" => kind != "folder",
+        "explorer" => kind == "folder",
+        _ => true,
+    }
+}
+
+#[derive(Debug, Clone, Deserialize, PartialEq)]
+#[serde(default, deny_unknown_fields)]
+pub struct Ui {
+    /// `auto`(Windowsの言語), `ja`, `en`
+    pub language: String,
+}
+
+impl Default for Ui {
+    fn default() -> Self {
+        Ui { language: "auto".into() }
+    }
 }
 
 /// 「〜で開く」の1つ(Q5)
@@ -49,12 +112,16 @@ pub struct Prefix {
     pub file: String,
     pub bookmark: String,
     pub kill: String,
-    pub window: String,
+    /// WSLのホームだけを探す(K24. 前の版の窓の切り替え`window`は読んでこれに移す)
+    #[serde(alias = "window")]
+    pub wsl: String,
     /// Boxだけを探す(K20). Boxは件数が多いので, ふだんの検索には混ぜない. `box`はRustの予約語なので名前を変える
     #[serde(rename = "box")]
     pub boxdrive: String,
     /// Google検索(2026-11-24. `g 天気`でEnter)
     pub google: String,
+    /// すぐ長い質問の窓にする(K24)
+    pub chatgpt: String,
 }
 
 /// Enterに修飾キーを足したときにすること. 値は`Ctrl+Enter`のような形. 空ならその操作はキーでは行わない.
@@ -197,7 +264,7 @@ pub struct Files {
     pub box_dir: String,
     /// Box Driveのデータ(`sync.db`)の場所(K18). 空なら`%LOCALAPPDATA%\Box\Box\data`の下を探す
     pub box_db: String,
-    /// Box Driveのデータを確かめる間隔とWSLを作り直す間隔(分. D6)
+    /// 前の版の間隔(分). 読むだけで使わない(K24. Boxは`sync.db`の日時を見て, WSLは`w `のときに読み直す)
     pub refresh_minutes: u32,
 }
 
@@ -290,13 +357,15 @@ impl Default for Config {
             keys: Keys::default(),
             tools: Tools::default(),
             open_with: crate::openwith::defaults(),
+            menu: Menu::default(),
+            ui: Ui::default(),
         }
     }
 }
 
 impl Default for Prefix {
     fn default() -> Self {
-        Prefix { app: "a".into(), file: "f".into(), bookmark: "b".into(), kill: "k".into(), window: "w".into(), boxdrive: "bx".into(), google: "g".into() }
+        Prefix { app: "a".into(), file: "f".into(), bookmark: "b".into(), kill: "k".into(), wsl: "w".into(), boxdrive: "bx".into(), google: "g".into(), chatgpt: "c".into() }
     }
 }
 
@@ -428,9 +497,10 @@ impl Config {
             (self.prefix.file.clone(), Mode::File),
             (self.prefix.bookmark.clone(), Mode::Bookmark),
             (self.prefix.kill.clone(), Mode::Kill),
-            (self.prefix.window.clone(), Mode::Window),
+            (self.prefix.wsl.clone(), Mode::Wsl),
             (self.prefix.boxdrive.clone(), Mode::Box),
             (self.prefix.google.clone(), Mode::Google),
+            (self.prefix.chatgpt.clone(), Mode::ChatGpt),
         ];
         v.retain(|(p, _)| !p.is_empty());
         v.sort_by_key(|(p, _)| std::cmp::Reverse(p.len()));
@@ -492,9 +562,10 @@ pub fn to_toml(c: &Config) -> String {
     }
     line("# Prefixes to search only one kind. Type the letter and a space, e.g. \"f report\".");
     line("# Box is searched only with its prefix, e.g. \"bx report\" (it has too many files to mix in).");
+    line("# wsl searches the home folder in WSL. chatgpt opens the window for a long question right away.");
     line("[prefix]");
     let p = &c.prefix;
-    for (k, v) in [("app", &p.app), ("file", &p.file), ("bookmark", &p.bookmark), ("kill", &p.kill), ("window", &p.window), ("box", &p.boxdrive), ("google", &p.google)] {
+    for (k, v) in [("app", &p.app), ("file", &p.file), ("bookmark", &p.bookmark), ("kill", &p.kill), ("wsl", &p.wsl), ("box", &p.boxdrive), ("google", &p.google), ("chatgpt", &p.chatgpt)] {
         line(&format!("{k} = {}", q(v)));
     }
     line("");
@@ -553,9 +624,8 @@ pub fn to_toml(c: &Config) -> String {
     line(&format!("box_dir = {}", q(&c.files.box_dir)));
     line("# box_db: sync.db of Box Drive. Leave empty to find it automatically.");
     line(&format!("box_db = {}", q(&c.files.box_db)));
-    line("# How often (minutes) to check Box Drive and to rescan WSL.");
-    line(&format!("refresh_minutes = {}", c.files.refresh_minutes));
     line("");
+    line("# WSL is read when you type its prefix (\"w \"), and again if the list is older than 5 minutes.");
     line("[wsl]");
     line(&format!("enabled = {}", c.wsl.enabled));
     line("# Leave empty for the default distro.");
@@ -612,6 +682,17 @@ pub fn to_toml(c: &Config) -> String {
         line(&format!("exe = {}", q(&ow.exe)));
         line(&format!("args = {}", q(&ow.args)));
     }
+    line("");
+    line("# What the Tab menu shows for apps, files and folders. Items: new_window (apps), open_with (\"Open in ...\"),");
+    line("# reveal (open the folder it is in), copy_path, copy_wsl_path (only when WSL is installed), admin, explorer (folders).");
+    line("[menu]");
+    line(&format!("app = {}", list(&c.menu.app)));
+    line(&format!("file = {}", list(&c.menu.file)));
+    line(&format!("folder = {}", list(&c.menu.folder)));
+    line("");
+    line("# Language of the Settings window and the tray menu: \"auto\" (the language of Windows), \"ja\" or \"en\".");
+    line("[ui]");
+    line(&format!("language = {}", q(&c.ui.language)));
     o
 }
 
@@ -624,7 +705,7 @@ impl Config {
     /// 設定画面で保存する前の確かめ. 問題があれば画面に出す文(英語)
     pub fn validate(&self) -> Result<(), String> {
         let p = &self.prefix;
-        let prefixes = [("Apps", &p.app), ("Files", &p.file), ("Bookmarks", &p.bookmark), ("Kill", &p.kill), ("Windows", &p.window), ("Box", &p.boxdrive), ("Google", &p.google)];
+        let prefixes = [("Apps", &p.app), ("Files", &p.file), ("Bookmarks", &p.bookmark), ("Kill", &p.kill), ("WSL", &p.wsl), ("Box", &p.boxdrive), ("Google", &p.google), ("ChatGPT", &p.chatgpt)];
         for (i, (label, v)) in prefixes.iter().enumerate() {
             if has_space(v) {
                 return Err(format!("Prefix for {label} cannot contain spaces."));
@@ -654,8 +735,13 @@ impl Config {
                 return Err(format!("Command \"{}\" needs either a URL or a command to run.", c.name));
             }
         }
-        if !(1..=1440).contains(&self.files.refresh_minutes) {
-            return Err("Refresh interval must be between 1 and 1440 minutes.".into());
+        for (kind, list) in [("app", &self.menu.app), ("file", &self.menu.file), ("folder", &self.menu.folder)] {
+            if let Some(bad) = list.iter().find(|i| !MENU_ITEMS.contains(&i.as_str())) {
+                return Err(format!("Unknown Tab menu item \"{bad}\" for {kind}."));
+            }
+        }
+        if !["auto", "ja", "en"].contains(&self.ui.language.as_str()) {
+            return Err("Language must be auto, ja or en.".into());
         }
         if !["default", "chrome", "edge"].contains(&self.browser.browser.as_str()) {
             return Err("Browser must be default, chrome or edge.".into());
@@ -709,7 +795,6 @@ mod tests {
         let c = Config::parse(&template()).unwrap();
         assert_eq!(c, Config::default());
         assert_eq!(c.prefix.file, "f");
-        assert_eq!(c.files.refresh_minutes, 30);
         assert!(c.files.exclude.contains(&"AppData".to_string()));
     }
 
@@ -814,11 +899,33 @@ mod tests {
         c.alias.insert("a b".into(), "X".into());
         assert!(c.validate().is_err());
         let mut c = Config::default();
-        c.files.refresh_minutes = 0;
+        c.menu.file.push("open_in_notepad".into());
+        assert!(c.validate().is_err());
+        let mut c = Config::default();
+        c.ui.language = "fr".into();
         assert!(c.validate().is_err());
         let mut c = Config::default();
         c.browser.open_in = "popup".into();
         assert!(c.validate().is_err());
+    }
+
+    #[test]
+    fn old_window_prefix_and_refresh_are_read() {
+        // 前の版の`[prefix] window`は`wsl`に, `refresh_minutes`は読むだけ(K24)
+        let c = Config::parse("[prefix]\nwindow = \"x\"\n[files]\nrefresh_minutes = 10\n").unwrap();
+        assert_eq!(c.prefix.wsl, "x");
+        assert!(!to_toml(&c).contains("refresh_minutes"));
+        assert_eq!(Config::parse(&to_toml(&c)).unwrap().prefix.wsl, "x");
+    }
+
+    #[test]
+    fn menu_items() {
+        let m = Menu::default();
+        assert!(m.has("app", "admin"));
+        assert!(!m.has("folder", "reveal"));
+        assert!(menu_item_fits("folder", "explorer"));
+        assert!(!menu_item_fits("folder", "admin"));
+        assert!(!menu_item_fits("app", "copy_wsl_path"));
     }
 
     #[test]

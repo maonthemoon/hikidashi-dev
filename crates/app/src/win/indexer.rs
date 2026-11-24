@@ -45,6 +45,8 @@ pub struct Shared {
     pub quit: AtomicBool,
     /// BoxのIDから手元のパスを引く表(K18). Boxの一覧と同じものを指す
     pub box_lookup: Mutex<Option<Arc<BoxLookup>>>,
+    /// WSLの一覧を読んでほしいとき(`w `を打った, WSLのパスを貼った)に増やす(K24)
+    pub wsl_request: AtomicU64,
 }
 
 /// BoxのID → Boxの一覧の番号(K18). URLを貼ったときに手元のファイルを開くのに使う
@@ -76,17 +78,22 @@ impl Shared {
             config: Mutex::new(config),
             quit: AtomicBool::new(false),
             box_lookup: Mutex::new(None),
+            wsl_request: AtomicU64::new(0),
         })
+    }
+
+    /// WSLの一覧を読んでもらう. 読んでから5分たっていなければ何もしない(K24)
+    pub fn request_wsl(&self) {
+        self.wsl_request.fetch_add(1, Ordering::Relaxed);
     }
 
     pub fn snapshot(&self) -> Vec<Arc<FileTable>> {
         self.tables.lock().unwrap().iter().flatten().cloned().collect()
     }
 
-    /// 検索に使う索引. `box_only`ならBoxだけ, そうでなければBox以外(K20)
-    pub fn snapshot_for(&self, box_only: bool) -> Vec<Arc<FileTable>> {
-        let t = self.tables.lock().unwrap();
-        t.iter().enumerate().filter(|(i, _)| (*i == SLOT_BOX) == box_only).filter_map(|(_, x)| x.clone()).collect()
+    /// 検索に使う索引(1つ). Boxは`bx `, WSLは`w `のときだけ(K20, K24). ふだんはユーザーフォルダー
+    pub fn snapshot_slot(&self, slot: usize) -> Vec<Arc<FileTable>> {
+        self.tables.lock().unwrap()[slot].iter().cloned().collect()
     }
 
     fn set_status(&self, slot: usize, s: String) {
@@ -466,7 +473,7 @@ fn rusqlite_open(p: &Path) -> Result<hikidashi_core::boxdrive::Connection, Strin
 }
 
 /// Box: Box Driveの`sync.db`から一覧を作る(K18). フォルダーを巡回すると数時間かかるので巡回はしない.
-/// 1分ごとに`sync.db`の更新日時を見て, 変わっていれば読み直す. 読み直しは前回から`refresh_minutes`(最大5分)空ける
+/// 1分ごとに`sync.db`の更新日時を見て, 変わっていれば読み直す. 読み直しは前回から5分空ける(K24で間隔の設定はなくした)
 fn box_loop(shared: Arc<Shared>, hwnd: Hwnd) {
     let mut last_rebuild = shared.rebuild.load(Ordering::Relaxed);
     let mut last_stamp: Option<(PathBuf, (Option<SystemTime>, Option<SystemTime>))> = None;
@@ -475,7 +482,7 @@ fn box_loop(shared: Arc<Shared>, hwnd: Hwnd) {
     let mut forced = true;
     loop {
         let cfg = shared.config.lock().unwrap().clone();
-        let gap = Duration::from_secs(cfg.files.refresh_minutes.clamp(1, 5) as u64 * 60);
+        let gap = Duration::from_secs(5 * 60);
         match box_db_path(&cfg) {
             None => {
                 if shared.tables.lock().unwrap()[SLOT_BOX].is_some() || last_error != "no sync.db" {
@@ -549,23 +556,6 @@ fn box_loop(shared: Arc<Shared>, hwnd: Hwnd) {
     }
 }
 
-/// 間隔が過ぎるか手動の作り直しまで待つ. 終了ならfalse
-fn sleep_until_rebuild(shared: &Shared, last: &mut u64, minutes: u32) -> bool {
-    let until = Instant::now() + Duration::from_secs(minutes.max(1) as u64 * 60);
-    while Instant::now() < until {
-        if shared.quit.load(Ordering::Relaxed) {
-            return false;
-        }
-        let r = shared.rebuild.load(Ordering::Relaxed);
-        if r != *last {
-            *last = r;
-            return true;
-        }
-        std::thread::sleep(Duration::from_millis(500));
-    }
-    true
-}
-
 /// WSL: WSLの中で`find`して一覧をもらう(D4). `\\wsl.localhost`を走査するより速い
 fn wsl_scan(cfg: &Config) -> Option<FileTable> {
     let mut prune = String::new();
@@ -602,28 +592,47 @@ fn wsl_scan(cfg: &Config) -> Option<FileTable> {
     Some(table_from_wsl_list(&root, rest))
 }
 
+/// WSLの一覧(K24): 頼まれたとき(`w `を打った, WSLのパスを貼った)だけ読む. 前に読んでから5分たっていなければ読まない.
+/// WSLを使わない日はWSLを起こさない. 手動の作り直しでは, 一度読んだことがあるときだけ読み直す
 fn wsl_loop(shared: Arc<Shared>, hwnd: Hwnd) {
+    const FRESH: Duration = Duration::from_secs(5 * 60);
     let mut last_rebuild = shared.rebuild.load(Ordering::Relaxed);
-    // 起動直後はほかの索引を先に作る
-    std::thread::sleep(Duration::from_secs(3));
+    let mut last_request = 0u64;
+    let mut loaded: Option<Instant> = None;
     loop {
+        if shared.quit.load(Ordering::Relaxed) {
+            return;
+        }
+        let req = shared.wsl_request.load(Ordering::Relaxed);
+        let reb = shared.rebuild.load(Ordering::Relaxed);
+        let asked = req != last_request;
+        let rebuilt = reb != last_rebuild && loaded.is_some();
+        last_request = req;
+        last_rebuild = reb;
+        let stale = loaded.is_none_or(|t| t.elapsed() >= FRESH);
+        if !((asked && stale) || rebuilt) {
+            std::thread::sleep(Duration::from_millis(200));
+            continue;
+        }
         let cfg = shared.config.lock().unwrap().clone();
-        let has_wsl = PathBuf::from(storage::env("SystemRoot")).join(r"System32\wsl.exe").is_file();
+        let has_wsl = super::system::wsl_installed();
         if cfg.wsl.enabled && has_wsl {
             let t0 = Instant::now();
-            shared.set_status(SLOT_WSL, "Indexing WSL…".into());
+            let had = shared.tables.lock().unwrap()[SLOT_WSL].is_some();
+            shared.set_status(SLOT_WSL, if had { "Updating the WSL list…".into() } else { "Reading WSL…".into() });
             post(hwnd, WM_APP_INDEX);
             let t = wsl_scan(&cfg);
             storage::log(&format!("wsl index: {:?} entries, {:?}", t.as_ref().map(|t| t.len()), t0.elapsed()));
-            shared.tables.lock().unwrap()[SLOT_WSL] = t.map(Arc::new);
+            if let Some(t) = t {
+                shared.tables.lock().unwrap()[SLOT_WSL] = Some(Arc::new(t));
+            }
+            loaded = Some(Instant::now());
         } else {
             shared.tables.lock().unwrap()[SLOT_WSL] = None;
+            loaded = None;
         }
         shared.set_status(SLOT_WSL, String::new());
         post(hwnd, WM_APP_INDEX);
-        if !sleep_until_rebuild(&shared, &mut last_rebuild, cfg.files.refresh_minutes) {
-            return;
-        }
     }
 }
 

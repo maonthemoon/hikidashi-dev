@@ -2,6 +2,7 @@
 //! 部品はWindows標準(入力欄, リスト, 表, チェックボックス)で, 色だけランチャーに合わせる(Q6).
 //! Saveで`config.toml`を書き直す(Q7. 手で書いた`#`の行は残らない). 書いたファイルは監視が読み直す.
 
+use super::i18n::tr;
 use super::storage;
 use super::system;
 use super::theme::*;
@@ -31,7 +32,7 @@ const EDITOR_CLASS: PCWSTR = w!("HikidashiSettingsItem");
 
 // 大きさ(96dpiのとき)
 const CLIENT_W: i32 = 780;
-const CLIENT_H: i32 = 580;
+const CLIENT_H: i32 = 620;
 const SIDE_W: i32 = 168;
 const PAD: i32 = 24;
 const FOOT_H: i32 = 60;
@@ -48,7 +49,8 @@ const ID_SIDE: i32 = 20;
 const ID_HOTKEY: i32 = 100;
 const ID_HOTKEY_CHANGE: i32 = 101;
 const ID_AUTOSTART: i32 = 102;
-const ID_PFX: i32 = 110; // 110〜116
+const ID_LANG: i32 = 103;
+const ID_PFX: i32 = 110; // 110〜117
 const ID_KEYS: i32 = 120; // 120〜124
 const ID_ROOTS: i32 = 200;
 const ID_ROOTS_ADD: i32 = 201;
@@ -63,7 +65,6 @@ const ID_NAME_DEL: i32 = 223;
 const ID_NAME_RESET: i32 = 224;
 const ID_BOX: i32 = 300;
 const ID_BOX_BROWSE: i32 = 301;
-const ID_REFRESH: i32 = 302;
 const ID_BOX_DB: i32 = 303;
 const ID_BOX_DB_BROWSE: i32 = 304;
 const ID_WSL_ON: i32 = 310;
@@ -77,6 +78,8 @@ const ID_OW_ADD: i32 = 411;
 const ID_OW_EDIT: i32 = 412;
 const ID_OW_DEL: i32 = 413;
 const ID_TERMINAL: i32 = 414;
+/// Tabのメニューのチェック(K24). 420 + 項目の番号×3 + 種類(アプリ, ファイル, フォルダー)
+const ID_MENU: i32 = 420;
 const ID_CHROME: i32 = 500;
 const ID_CHROME_BROWSE: i32 = 501;
 const ID_PROFILE: i32 = 502;
@@ -105,8 +108,13 @@ const E_VALUE: i32 = 13;
 const E_ERROR: i32 = 14;
 const E_VALUE_LABEL: i32 = 15;
 
-const SECTIONS: [&str; 7] = ["General", "Search", "Box and WSL", "Apps", "Web", "Aliases", "Commands"];
-const PREFIX_LABELS: [&str; 7] = ["Apps", "Files", "Bookmarks", "Kill", "Windows", "Box", "Google"];
+const SECTIONS: [&str; 8] = ["General", "Search", "Box and WSL", "Apps", "Tab menu", "Web", "Aliases", "Commands"];
+const PREFIX_LABELS: [&str; 8] = ["Apps", "Files", "Bookmarks", "Kill", "WSL", "Box", "Google", "ChatGPT"];
+/// 言語(K24). どちらの言語でも同じ文字で出す
+const LANGS: [(&str, &str); 3] = [("auto", "Same as Windows / Windowsに合わせる"), ("ja", "日本語"), ("en", "English")];
+/// Tabのメニューの項目(`config::MENU_ITEMS`の順)と種類
+const MENU_LABELS: [&str; 7] = ["Open new window", "Open in … (Open with)", "Open the folder it is in", "Copy path", "Copy WSL path (only with WSL)", "Run as administrator", "Open in Explorer"];
+const MENU_KINDS: [&str; 3] = ["app", "file", "folder"];
 /// Enterに修飾キーを足したときの操作(2026-11-24. 設定の`[keys]`の順)
 const KEY_LABELS: [&str; 5] = ["Ask ChatGPT", "Search Google", "Long question", "Run as admin", "Open in terminal"];
 const BROWSERS: [(&str, &str); 3] = [("default", "Default browser of Windows"), ("chrome", "Chrome"), ("edge", "Edge")];
@@ -213,17 +221,21 @@ impl Maker {
         h
     }
     fn label(&mut self, text: &str) -> HWND {
+        let text = &tr(text);
         self.raw(w!("STATIC"), text, (SS_LEFT.0 | SS_CENTERIMAGE.0 | SS_NOPREFIX.0) as u32, WINDOW_EX_STYLE(0), -1, F_BODY)
     }
     fn hint(&mut self, text: &str) -> HWND {
+        let text = &tr(text);
         let h = self.raw(w!("STATIC"), text, (SS_LEFT.0 | SS_NOPREFIX.0) as u32, WINDOW_EX_STYLE(0), -1, F_BODY);
         tint(h, TEXT_TERTIARY);
         h
     }
     fn head(&mut self, text: &str) -> HWND {
+        let text = &tr(text);
         self.raw(w!("STATIC"), text, (SS_LEFT.0 | SS_CENTERIMAGE.0 | SS_NOPREFIX.0) as u32, WINDOW_EX_STYLE(0), -1, F_HEAD)
     }
     fn sub(&mut self, text: &str) -> HWND {
+        let text = &tr(text);
         self.raw(w!("STATIC"), text, (SS_LEFT.0 | SS_CENTERIMAGE.0 | SS_NOPREFIX.0) as u32, WINDOW_EX_STYLE(0), -1, F_BOLD)
     }
     fn edit(&mut self, id: i32, text: &str, number: bool) -> HWND {
@@ -234,9 +246,11 @@ impl Maker {
         self.raw(w!("EDIT"), text, st, WS_EX_CLIENTEDGE, id, F_BODY)
     }
     fn button(&mut self, id: i32, text: &str) -> HWND {
+        let text = &tr(text);
         self.raw(w!("BUTTON"), text, WS_TABSTOP.0 | BS_OWNERDRAW as u32, WINDOW_EX_STYLE(0), id, F_BODY)
     }
     fn check(&mut self, id: i32, text: &str, on: bool) -> HWND {
+        let text = &tr(text);
         let h = self.raw(w!("BUTTON"), text, WS_TABSTOP.0 | BS_AUTOCHECKBOX as u32, WINDOW_EX_STYLE(0), id, F_BODY);
         set_check(h, on);
         h
@@ -250,7 +264,8 @@ impl Maker {
         let st = WS_TABSTOP.0 | WS_VSCROLL.0 | if editable { CBS_DROPDOWN | CBS_AUTOHSCROLL } else { CBS_DROPDOWNLIST } as u32;
         let h = self.raw(w!("COMBOBOX"), "", st, WINDOW_EX_STYLE(0), id, F_BODY);
         for it in items {
-            let t = WStr::new(it);
+            // 選ぶだけの一覧は日本語にする. 打てる一覧(アプリの名前など)は中身なのでそのまま
+            let t = WStr::new(&if editable { it.clone() } else { tr(it) });
             unsafe { SendMessageW(h, CB_ADDSTRING, None, Some(LPARAM(t.pcwstr().0 as isize))) };
         }
         h
@@ -267,7 +282,7 @@ impl Maker {
         unsafe {
             SendMessageW(h, LVM_SETEXTENDEDLISTVIEWSTYLE, Some(WPARAM(LVS_EX_FULLROWSELECT as usize)), Some(LPARAM(LVS_EX_FULLROWSELECT as isize)));
             for (i, (name, cx)) in cols.iter().enumerate() {
-                let mut t = wide(name);
+                let mut t = wide(&tr(name));
                 let col = LVCOLUMNW { mask: LVCF_TEXT | LVCF_WIDTH, cx: *cx, pszText: PWSTR(t.as_mut_ptr()), ..Default::default() };
                 SendMessageW(h, LVM_INSERTCOLUMNW, Some(WPARAM(i)), Some(LPARAM(&col as *const _ as isize)));
             }
@@ -303,8 +318,9 @@ pub fn text(h: HWND) -> String {
     }
 }
 
+/// 文字を出す. 知らせや案内は日本語にする(パスなどの中身は表にないのでそのまま)
 fn set_text(h: HWND, t: &str) {
-    let w = WStr::new(t);
+    let w = WStr::new(&tr(t));
     unsafe {
         let _ = SetWindowTextW(h, w.pcwstr());
     }
@@ -403,14 +419,16 @@ fn pick(owner: HWND, folder: bool, title: &str, db: bool) -> Option<String> {
             opts |= FOS_PICKFOLDERS;
         } else if db {
             // Box Driveのデータ(sync.db. K18)
-            let spec = [COMDLG_FILTERSPEC { pszName: w!("Box Drive data"), pszSpec: w!("*.db") }];
+            let name = WStr::new(&tr("Box Drive data"));
+            let spec = [COMDLG_FILTERSPEC { pszName: name.pcwstr(), pszSpec: w!("*.db") }];
             let _ = dlg.SetFileTypes(&spec);
         } else {
-            let spec = [COMDLG_FILTERSPEC { pszName: w!("Programs"), pszSpec: w!("*.exe") }];
+            let name = WStr::new(&tr("Programs"));
+            let spec = [COMDLG_FILTERSPEC { pszName: name.pcwstr(), pszSpec: w!("*.exe") }];
             let _ = dlg.SetFileTypes(&spec);
         }
         let _ = dlg.SetOptions(opts);
-        let t = WStr::new(title);
+        let t = WStr::new(&tr(title));
         let _ = dlg.SetTitle(t.pcwstr());
         dlg.Show(Some(owner)).ok()?;
         let item = dlg.GetResult().ok()?;
@@ -622,7 +640,7 @@ unsafe fn draw_side_item(d: &DRAWITEMSTRUCT) {
     let old_font = SelectObject(hdc, font.into());
     SetBkMode(hdc, TRANSPARENT);
     SetTextColor(hdc, rgb(if sel { TEXT } else { TEXT_SECONDARY }));
-    let name = SECTIONS.get(d.itemID as usize).copied().unwrap_or("");
+    let name = tr(SECTIONS.get(d.itemID as usize).copied().unwrap_or(""));
     let mut t: Vec<u16> = name.encode_utf16().collect();
     let mut tr = RECT { left: r.left + s(16, dpi), ..r };
     DrawTextW(hdc, &mut t, &mut tr, DT_SINGLELINE | DT_VCENTER | DT_LEFT);
@@ -696,8 +714,9 @@ pub fn open(a: OpenArgs) {
     let style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_CLIPCHILDREN;
     let r = centered(dpi, CLIENT_W, CLIENT_H, style);
     let hinst = unsafe { GetModuleHandleW(None).unwrap_or_default() };
+    let title = WStr::new(&tr("Hikidashi Settings"));
     let Ok(hwnd) = (unsafe {
-        CreateWindowExW(WS_EX_CONTROLPARENT, CLASS, w!("Hikidashi Settings"), style, r.left, r.top, r.right - r.left, r.bottom - r.top, None, None, Some(hinst.into()), None)
+        CreateWindowExW(WS_EX_CONTROLPARENT, CLASS, title.pcwstr(), style, r.left, r.top, r.right - r.left, r.bottom - r.top, None, None, Some(hinst.into()), None)
     }) else {
         return;
     };
@@ -788,9 +807,9 @@ fn open_with_rows(c: &Config) -> Vec<Vec<String>> {
     c.open_with
         .iter()
         .map(|o| {
-            let exe = if o.exe.is_empty() { "(find automatically)".to_string() } else { o.exe.clone() };
-            let args = if o.args.is_empty() { "(usual way)".to_string() } else { o.args.clone() };
-            let found = if actions::find_exe(o).is_some() { "" } else { "  · not installed" };
+            let exe = if o.exe.is_empty() { tr("(find automatically)") } else { o.exe.clone() };
+            let args = if o.args.is_empty() { tr("(usual way)") } else { o.args.clone() };
+            let found = if actions::find_exe(o).is_some() { String::new() } else { tr("  · not installed") };
             vec![format!("{}{found}", o.name), exe, args]
         })
         .collect()
@@ -801,7 +820,7 @@ const TERMINAL_AUTO: &str = "Automatic (WezTerm, then Windows Terminal)";
 /// `Alt+Enter`のターミナルの選び(初めは自動, あとは「〜で開く」の名前)
 fn fill_terminals(h: HWND, c: &Config) {
     unsafe { SendMessageW(h, CB_RESETCONTENT, None, None) };
-    let mut names = vec![TERMINAL_AUTO.to_string()];
+    let mut names = vec![tr(TERMINAL_AUTO)];
     names.extend(c.open_with.iter().map(|o| o.name.clone()));
     for n in &names {
         let t = WStr::new(n);
@@ -843,16 +862,20 @@ fn build(hwnd: HWND, hinst: windows::Win32::Foundation::HINSTANCE, a: OpenArgs, 
             }
         }
         rows.push(row(vec![it(m.check(ID_AUTOSTART, "Start Hikidashi when Windows starts", system::autostart_enabled()), W::Fill, 26)]));
+        let lang_labels: Vec<String> = LANGS.iter().map(|(_, l)| l.to_string()).collect();
+        let lc = m.combo(ID_LANG, &lang_labels, false);
+        select_key(lc, &LANGS, &c.ui.language);
+        rows.push(row(vec![it(m.label("Language / 言語"), W::Px(L), 26), combo_it(lc, W::Px(300))]));
         rows.push(row_gap(14, vec![it(m.sub("Prefixes"), W::Fill, 24)]));
         rows.push(row(vec![it(m.hint("Type a prefix and a space to search only one kind, for example \"f report\"."), W::Fill, 22)]));
         let p = &c.prefix;
-        let vals = [&p.app, &p.file, &p.bookmark, &p.kill, &p.window, &p.boxdrive, &p.google];
+        let vals = [&p.app, &p.file, &p.bookmark, &p.kill, &p.wsl, &p.boxdrive, &p.google, &p.chatgpt];
         let mut items = vec![];
         for (i, (label, v)) in PREFIX_LABELS.iter().zip(vals).enumerate() {
             if i > 0 && i % 3 == 0 {
                 rows.push(row(std::mem::take(&mut items)));
             }
-            items.push(it(m.label(label), W::Px(84), 26));
+            items.push(it(m.label(label), W::Px(100), 26));
             items.push(it(m.edit(ID_PFX + i as i32, v, false), W::Px(56), 26));
             items.push(gap(12));
         }
@@ -892,7 +915,7 @@ fn build(hwnd: HWND, hinst: windows::Win32::Foundation::HINSTANCE, a: OpenArgs, 
     // Box and WSL
     {
         let mut rows = vec![row(vec![it(m.head("Box and WSL"), W::Fill, 30)])];
-        rows.push(row(vec![it(m.hint("Box is read from the data of Box Drive (sync.db), so it is ready in seconds. Leave both empty to find them automatically."), W::Fill, 40)]));
+        rows.push(row(vec![it(m.hint("Box is read again from the data of Box Drive (sync.db) whenever it changes. Leave both empty to find them automatically."), W::Fill, 40)]));
         rows.push(row(vec![
             it(m.label("Box folder"), W::Px(L), 26),
             it(m.edit(ID_BOX, &c.files.box_dir, false), W::Fill, 26),
@@ -903,12 +926,8 @@ fn build(hwnd: HWND, hinst: windows::Win32::Foundation::HINSTANCE, a: OpenArgs, 
             it(m.edit(ID_BOX_DB, &c.files.box_db, false), W::Fill, 26),
             it(m.button(ID_BOX_DB_BROWSE, "Browse…"), W::Px(96), 28),
         ]));
-        rows.push(row(vec![
-            it(m.label("Check Box and rescan WSL every"), W::Px(230), 26),
-            it(m.edit(ID_REFRESH, &c.files.refresh_minutes.to_string(), true), W::Px(56), 26),
-            it(m.label("minutes"), W::Px(80), 26),
-        ]));
         rows.push(row_gap(14, vec![it(m.check(ID_WSL_ON, "Search the home folder in WSL", c.wsl.enabled), W::Fill, 26)]));
+        rows.push(row(vec![gap(24), it(m.hint("Type the WSL prefix and a space (\"w report\"). The list is read then, and again if it is older than 5 minutes."), W::Fill, 40)]));
         rows.push(row(vec![it(m.label("Distro"), W::Px(L), 26), it(m.edit(ID_WSL_DISTRO, &c.wsl.distro, false), W::Px(200), 26), it(m.hint("empty: the default distro"), W::Fill, 20)]));
         rows.push(row(vec![it(m.label("Skip names"), W::Px(L), 26), it(m.edit(ID_WSL_EXCLUDE, &c.wsl.exclude.join(" "), false), W::Fill, 26)]));
         rows.push(row(vec![gap(L), it(m.hint("Separate names with spaces."), W::Fill, 20)]));
@@ -933,6 +952,26 @@ fn build(hwnd: HWND, hinst: windows::Win32::Foundation::HINSTANCE, a: OpenArgs, 
         fill_terminals(tc, c);
         rows.push(row_gap(10, vec![it(m.label("Terminal"), W::Px(L), 26), combo_it(tc, W::Fill)]));
         rows.push(row(vec![gap(L), it(m.hint("\"Open in terminal\" (General, Alt+Enter at first) goes into the folder of the selected file or folder in this terminal."), W::Fill, 20)]));
+        sections.push(rows);
+    }
+    // Tab menu(K24): 項目×種類のチェック. 種類に合わないところは空ける
+    {
+        let mut rows = vec![row(vec![it(m.head("Tab menu"), W::Fill, 30)])];
+        rows.push(row(vec![it(m.hint("Choose what the Tab menu shows for apps, files and folders. Things you can do with a key (Enter, Alt+Enter, Ctrl+Shift+Enter) can be left out."), W::Fill, 40)]));
+        const LW: i32 = 290;
+        const CW: i32 = 80;
+        rows.push(row_gap(6, vec![gap(LW), it(m.sub("Apps"), W::Px(CW), 22), it(m.sub("Files"), W::Px(CW), 22), it(m.sub("Folders"), W::Px(CW), 22)]));
+        for (i, (name, label)) in config::MENU_ITEMS.iter().zip(MENU_LABELS).enumerate() {
+            let mut items = vec![it(m.label(label), W::Px(LW), 26)];
+            for (k, kind) in MENU_KINDS.iter().enumerate() {
+                if config::menu_item_fits(kind, name) {
+                    items.push(it(m.check(ID_MENU + (i * 3 + k) as i32, "", c.menu.has(kind, name)), W::Px(CW), 26));
+                } else {
+                    items.push(it(m.label("—"), W::Px(CW), 26));
+                }
+            }
+            rows.push(row(items));
+        }
         sections.push(rows);
     }
     // Web
@@ -1126,9 +1165,24 @@ impl Settings {
         c.prefix.file = t(ID_PFX + 1);
         c.prefix.bookmark = t(ID_PFX + 2);
         c.prefix.kill = t(ID_PFX + 3);
-        c.prefix.window = t(ID_PFX + 4);
+        c.prefix.wsl = t(ID_PFX + 4);
         c.prefix.boxdrive = t(ID_PFX + 5);
         c.prefix.google = t(ID_PFX + 6);
+        c.prefix.chatgpt = t(ID_PFX + 7);
+        c.ui.language = selected_key(item(h, ID_LANG), &LANGS);
+        for (k, kind) in MENU_KINDS.iter().enumerate() {
+            let list: Vec<String> = config::MENU_ITEMS
+                .iter()
+                .enumerate()
+                .filter(|(i, name)| config::menu_item_fits(kind, name) && checked(item(h, ID_MENU + (i * 3 + k) as i32)))
+                .map(|(_, name)| name.to_string())
+                .collect();
+            match k {
+                0 => c.menu.app = list,
+                1 => c.menu.file = list,
+                _ => c.menu.folder = list,
+            }
+        }
         let key = |i: i32| {
             let n = unsafe { SendMessageW(item(h, ID_KEYS + i), CB_GETCURSEL, None, None).0 };
             ENTER_KEY_CHOICES.get(n.max(0) as usize).copied().unwrap_or("").to_string()
@@ -1140,7 +1194,6 @@ impl Settings {
         c.keys.terminal = key(4);
         c.files.box_dir = t(ID_BOX);
         c.files.box_db = t(ID_BOX_DB);
-        c.files.refresh_minutes = t(ID_REFRESH).parse().map_err(|_| "Refresh interval must be a number of minutes.".to_string())?;
         c.wsl.enabled = checked(item(h, ID_WSL_ON));
         c.wsl.distro = t(ID_WSL_DISTRO);
         c.wsl.exclude = t(ID_WSL_EXCLUDE).split_whitespace().map(str::to_string).collect();
@@ -1645,7 +1698,7 @@ fn open_editor(owner: HWND, kind: EditKind) {
     let x = or.left + ((or.right - or.left) - w) / 2;
     let y = or.top + ((or.bottom - or.top) - h) / 2;
     let hinst = unsafe { GetModuleHandleW(None).unwrap_or_default() };
-    let t = WStr::new(title);
+    let t = WStr::new(&tr(title));
     let Ok(hwnd) = (unsafe { CreateWindowExW(WS_EX_CONTROLPARENT | WS_EX_DLGMODALFRAME, EDITOR_CLASS, t.pcwstr(), style, x, y, w, h, Some(owner), None, Some(hinst.into()), None) })
     else {
         return;

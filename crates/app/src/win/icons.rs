@@ -32,8 +32,6 @@ pub mod glyph {
     pub const OPEN: char = '\u{E8DA}';
     pub const CODE: char = '\u{E943}';
     pub const ADMIN: char = '\u{E7EF}';
-    pub const CLOSE: char = '\u{E8BB}';
-    pub const SWITCH: char = '\u{E8AB}';
     pub const LINK: char = '\u{E71B}';
 }
 

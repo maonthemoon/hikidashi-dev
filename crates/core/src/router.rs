@@ -23,11 +23,14 @@ pub enum Mode {
     File,
     Bookmark,
     Kill,
-    Window,
+    /// WSLのホームのファイルとフォルダーだけ(K24. 前の版の窓の切り替えをやめた)
+    Wsl,
     /// Boxのファイルとフォルダーだけ(K20). Boxはこのときだけ探す
     Box,
     /// Google検索(`g 天気`でEnter. 2026-11-24)
     Google,
+    /// ChatGPT(K24). 画面はすぐ長い質問の窓にする. 窓を作れないときだけ, この1行を出す
+    ChatGpt,
 }
 
 impl Mode {
@@ -39,9 +42,10 @@ impl Mode {
             Mode::File => "file",
             Mode::Bookmark => "bookmark",
             Mode::Kill => "kill",
-            Mode::Window => "window",
+            Mode::Wsl => "wsl",
             Mode::Box => "box",
             Mode::Google => "google",
+            Mode::ChatGpt => "ChatGPT",
         }
     }
 }
@@ -66,7 +70,6 @@ pub fn parse<'a>(input: &'a str, prefixes: &[(String, Mode)]) -> (Mode, &'a str)
 pub enum Source {
     Apps,
     Bookmarks,
-    Windows,
     Processes,
     Settings,
     System,
@@ -158,7 +161,6 @@ pub trait Env {
 pub struct Sources<'a> {
     pub apps: &'a Catalog,
     pub bookmarks: &'a Catalog,
-    pub windows: &'a Catalog,
     pub processes: &'a Catalog,
     pub settings: &'a Catalog,
     pub system: &'a Catalog,
@@ -171,7 +173,6 @@ impl<'a> Sources<'a> {
         match s {
             Source::Apps => self.apps,
             Source::Bookmarks => self.bookmarks,
-            Source::Windows => self.windows,
             Source::Processes => self.processes,
             Source::Settings => self.settings,
             Source::System => self.system,
@@ -536,6 +537,11 @@ pub fn build(input: &str, ctx: &Ctx, prep: &Prepared, file_hits: &[(usize, FileH
     if mode == Mode::Google {
         return (mode, vec![google_row(text_trim)]);
     }
+    if mode == Mode::ChatGpt {
+        let mut r = chatgpt_row(text_trim, ctx.config);
+        r.sub = "Ask ChatGPT".into();
+        return (mode, vec![r]);
+    }
     if mode == Mode::All {
         if let Some(p) = pathlike::detect(input) {
             let mut out = vec![path_row(p.clone(), ctx)];
@@ -564,9 +570,8 @@ pub fn build(input: &str, ctx: &Ctx, prep: &Prepared, file_hits: &[(usize, FileH
         Mode::App => &[Source::Apps],
         Mode::Bookmark => &[Source::Bookmarks],
         Mode::Kill => &[Source::Processes],
-        Mode::Window => &[Source::Windows],
         Mode::File => &[Source::Folders],
-        Mode::Box | Mode::Google => &[],
+        Mode::Wsl | Mode::Box | Mode::Google | Mode::ChatGpt => &[],
     };
     for &s in sources {
         let cat = ctx.sources.get(s);
@@ -575,7 +580,7 @@ pub fn build(input: &str, ctx: &Ctx, prep: &Prepared, file_hits: &[(usize, FileH
         }
     }
     // どの索引を渡すかは画面の側で選ぶ(Boxの索引は`Mode::Box`のときだけ. K20)
-    if matches!(mode, Mode::All | Mode::File | Mode::Box) {
+    if matches!(mode, Mode::All | Mode::File | Mode::Box | Mode::Wsl) {
         for (t, h) in file_hits {
             let Some(table) = ctx.tables.get(*t) else { continue };
             let path = table.path(h.id);
@@ -655,7 +660,6 @@ mod tests {
         cfg: Config,
         apps: Catalog,
         bms: Catalog,
-        wins: Catalog,
         procs: Catalog,
         sets: Catalog,
         sys: Catalog,
@@ -683,7 +687,6 @@ mod tests {
         World {
             apps: Catalog::new(apps),
             bms: Catalog::new(vec![Item::new(Kind::Bookmark, "Project board", "Bookmarks bar", "https://example.com/board")]),
-            wins: Catalog::new(vec![Item::new(Kind::Window, "proposal.docx - Word", "WINWORD.EXE", "")]),
             procs: Catalog::new(vec![kill]),
             sets: Catalog::new(builtin::settings_items()),
             sys: Catalog::new(builtin::system_items()),
@@ -699,7 +702,7 @@ mod tests {
         let tables = [&w.table];
         let ctx = Ctx {
             config: &w.cfg,
-            sources: Sources { apps: &w.apps, bookmarks: &w.bms, windows: &w.wins, processes: &w.procs, settings: &w.sets, system: &w.sys, commands: &w.cmds, folders: &w.folders },
+            sources: Sources { apps: &w.apps, bookmarks: &w.bms, processes: &w.procs, settings: &w.sets, system: &w.sys, commands: &w.cmds, folders: &w.folders },
             tables: &tables,
             learn: &w.learn,
             now: 0,
@@ -824,8 +827,15 @@ mod tests {
         assert_eq!(m, Mode::Kill);
         assert_eq!(rows[0].tag, "kill");
         assert!(rows[0].warn);
-        let (_, rows) = run(&w, "w prop");
-        assert_eq!(rows[0].tag, "window");
+        // `w `はWSLのファイルだけ(K24. どの索引を渡すかは画面の側). 窓の切り替えはもうない
+        let (m, rows) = run(&w, "w prop");
+        assert_eq!(m, Mode::Wsl);
+        assert!(rows.iter().all(|r| r.tag == "file" || r.tag == "folder"), "{:?}", names(&rows));
+        // `c `はChatGPT(画面ではすぐ書く窓になる. 窓がないときの1行)
+        let (m, rows) = run(&w, "c rebaseとmergeの違い");
+        assert_eq!(m, Mode::ChatGpt);
+        assert_eq!(rows[0].action, Action::ChatGpt("rebaseとmergeの違い".into()));
+        assert_eq!(rows[0].sub, "Ask ChatGPT");
         let (_, rows) = run(&w, "f doc");
         assert!(rows.iter().all(|r| r.tag == "file" || r.tag == "folder"));
         let (_, rows) = run(&w, "b proj");

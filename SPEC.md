@@ -31,8 +31,8 @@
 - **一覧:** 窓に見えるのは8行(A4). 50行まで持ち, 9行目からはスクロールで見る(右端に細い印. C2. 2026-11-24). 1行目に名前, 2行目に小さくパスなど. 左にアイコン, 右端に種類(A4, K2, K9).
 - **名前:** 動詞(`Open:`など)を付けない. 一致した文字を太字にする(J7, K9).
 - **アイコン:** アプリはそのアプリのアイコン, ファイルとフォルダーはExplorerと同じ種類のアイコン, ほかはWindowsのアイコン用の文字(K2).
-- **右端の種類:** `app`, `file`, `folder`, `bookmark`, `window`, `setting`, `system`. 開く以外のことが起きる行は動作の名前: `kill`, `copy`, `ChatGPT`, `run`, `url`. `kill`だけクレイ色(K9).
-- **画面の文字:** 全部英語. ファイル名などの中身はそのまま(K1).
+- **右端の種類:** `app`, `file`, `folder`, `bookmark`, `setting`, `system`. 開く以外のことが起きる行は動作の名前: `kill`, `copy`, `ChatGPT`, `run`, `url`. `kill`だけクレイ色(K9).
+- **画面の文字:** ランチャーの画面は全部英語. ファイル名などの中身はそのまま(K1). 設定画面, その知らせ, トレイのメニューは日本語と英語を切り替えられる(初めはWindowsの言語. K24).
 - **一番下の行:** 索引を作っている間(`Indexing your folder…`など), 設定ファイルの書き間違い(赤), エラー(赤)を出す.
 - **アプリのアイコン:** クレイ色の角丸の四角に, 検索の入力欄と虫眼鏡(K11).
 
@@ -42,7 +42,8 @@
 |---|---|---|
 | ホットキー | 窓を出す. 出ていれば隠す. 出したら日本語入力をオフにする | A1, J4 |
 | 文字を打つ | 全種類をまとめて探す(窓とプロセスは除く) | B1 |
-| `a ` `f ` `b ` `k ` `w ` `bx ` `g ` | 先頭に打つと, アプリ, ファイルとフォルダー, ブックマーク, kill, 窓, Boxだけを探す. `g `はGoogle検索の1行だけを出し, `Enter`で検索する(2026-11-24). 入力欄の左の印になる. Boxは`bx `のときだけ探す(件数が多く, ふだんの一覧が埋まるため. `f `にも入れない) | B1, K3, K20 |
+| `a ` `f ` `b ` `k ` `w ` `bx ` `g ` | 先頭に打つと, アプリ, ファイルとフォルダー, ブックマーク, kill, WSLのホーム, Boxだけを探す. `g `はGoogle検索の1行だけを出し, `Enter`で検索する(2026-11-24). 入力欄の左の印になる. Boxは`bx `, WSLは`w `のときだけ探す(ふだんの一覧が埋まるため. `f `にも入れない) | B1, K3, K20, K24 |
+| `c ` | すぐ長い質問を書く窓(6.4)にする. `c `のあとに文字があれば, そこから書き始める(前の書きかけは`Ctrl+↑`の履歴に移す). 文字がなければ書きかけを開く | K24 |
 | 入力欄が空で`Backspace` | 左の印を消す | K3 |
 | `Enter` | 選んだ行を開く. 行がなければ何もしない | |
 | `Shift+Enter` | 改行して, 長い質問を書く窓にする(6.4の「長い質問」). 続けて`Enter`でChatGPTに送る. 前の版の「一致があってもすぐChatGPTに送る」は`Shift+Enter`→`Enter`になった. 入力欄が空なら書きかけを開く | K22(F4を変更) |
@@ -83,12 +84,13 @@
 - 対象: スタートメニューのショートカット(自分用と全員用), ストアアプリ, 設定ファイルで足したフォルダーのexe. アンインストーラーなどは除く.
 - MSIで入れたOfficeなどのショートカット(リンク先が`C:\Windows\Installer\…`)は, MSIに本当のexeを聞いて, exeの名前(`winword`)でも探せるようにする. ストアで入れたアプリ(ストア版のOfficeなど)は, パッケージのマニフェスト(`AppxManifest.xml`)からexeの名前を取る.
 - `Enter`: 起動中なら, その窓を前に出す. なければ起動する(C3).
-- `Tab`: `Open new window`(起動中でも新しく起動), `Run as administrator`, `Open file location`, `Copy path`.
+- `Tab`: `Open new window`(起動中でも新しく起動), `Open file location`, `Copy path`, `Run as administrator`. 出すものは設定で選ぶ(6.11).
 
 ### 6.2 ファイルとフォルダー(D1〜D8)
 - `Enter`: 既定のアプリで開く. フォルダーはExplorer. WSLのフォルダーもExplorer(Q6. 2026-11-24に「WezTermで入る」から変更).
 - `Alt+Enter`: ターミナルでそのフォルダーに入る. ファイルならそのフォルダー. WSLのパスならWSLの中のそのフォルダー. ターミナルは設定で選ぶ. 初めはWezTerm, Windows Terminalの順で入っているもの(Q6).
-- `Tab`: フォルダーなら`Open in Explorer`. 「〜で開く」の一覧のうち入っているもの(`Open in VS Code`, `Open in WezTerm`, `Open in Windows Terminal`など. `Alt+Enter`のターミナルには`(Alt+Enter)`を添える), `Open folder`(Explorerでそのファイルを選んだ状態. フォルダーなら`Open parent folder`), `Copy path`(`C:\...`), `Copy WSL path`(`/mnt/c/...`), `Run as administrator`(D7).
+- `Tab`: 出せるものは, `Open in Explorer`(フォルダー), 「〜で開く」の一覧のうち入っているもの(`Open in VS Code`, `Open in WezTerm`, `Open in Windows Terminal`など. `Alt+Enter`のターミナルには`(Alt+Enter)`を添える), `Open folder`(Explorerでそのファイルを選んだ状態. フォルダーなら`Open parent folder`), `Copy path`(`C:\...`), `Copy WSL path`(`/mnt/c/...`. WSLが入っているときだけ), `Run as administrator`(ファイル)(D7). どれを出すかは設定で種類ごとに選ぶ(6.11). 初めはファイルが`Open folder`, `Copy path`, `Copy WSL path`, フォルダーが`Copy path`, `Copy WSL path`.
+- ファイルを「〜で開く」は使わず, 拡張子ごとの既定のアプリ(`Enter`)に任せる. フォルダーを「〜で開く」は, そのフォルダーに`cd`した状態で開く(VS Codeはそのフォルダーを開き, ターミナルはそのフォルダーから始まる. `Alt+Enter`と同じ).
 - 「〜で開く」(Q5): 設定の`Apps`の`Open with`の表(名前, exe, 渡すもの). 初めはVS Code, WezTerm, Windows Terminalで, exeが空なら名前から探す. 入っていないものはメニューに出ない. 渡すものは`{path}`(ファイルかフォルダー)と`{dir}`(フォルダー). 空ならいつもの渡し方: VS Codeはパス(WSLのパスは`vscode-remote://wsl+<distro>/…`で開く), WezTermは`start --domain local --cwd <dir>`(WSLは`start --domain local -- wsl.exe -d <distro> --cd <dir>`), Windows Terminalは`-d <dir>`(WSLは`wsl.exe -d <distro> --cd <dir>`).
 - WezTermの`--domain local`: WezTermの設定で既定の起動先をWSLにしていると, `start -- wsl.exe`がWSLの中で動いてすぐ終わる(B3). Windowsの側から起こすために付ける.
 
@@ -108,7 +110,7 @@
 - ChatGPTへの送り方: ブラウザーで`chatgpt.com/?q=<質問>`を開く. 設定で「質問をコピーしてChatGPTを開く」に変えられる(F2).
 - `?q=`は入力欄に入るだけで送られない(会社PCで確認). 開いて5秒たったら(設定で変えられる. 3秒では会社PCで送るのが早すぎた), 前にある窓のタイトルに`ChatGPT`が入っていて, Shift, Ctrl, Altが離れていればEnterを押す. 10秒待ってもChatGPTの窓でなければ押さない(ほかの窓にEnterが行かないように. Q4).
 - **ブラウザー(2026-11-24):** 初めはWindowsの既定のブラウザーで開く(既定がChromeかEdgeなら, そのexeを決めたプロフィールで起動する. ほかのブラウザーならURLを渡すだけ). 設定でChromeかEdgeに決めることもできる. 新しい窓で開くか, 新しいタブで開くかを選べる(初めは新しい窓). ChatGPT, Google, ブックマーク, URLのどれも同じ.
-- **長い質問(K22. 2026-11-24):** 検索の入力欄で`Shift+Enter`を押すか2行以上の文を貼ると, 同じ窓が書く窓に変わる. 幅はランチャーと同じ680pxで, 行が増えると下に伸び, 画面の高さの6割で止まる(その先はスクロール. Q6). 中はWindows標準のRichEditで, 日本語入力はそのまま使える.
+- **長い質問(K22. 2026-11-24):** 検索の入力欄で`Shift+Enter`を押すか, 2行以上の文を貼るか, `c `を打つと(K24), 同じ窓が書く窓に変わる. 窓の上に帯があり, 左に`ChatGPT`の印(接頭辞の印と同じ形), 右に`Enter  Send     Shift+Enter  New line     Esc  Back`を出す(K24のQ2). 下の帯は文字数と知らせ(ふだんは`Ctrl+↑  Earlier questions`). 幅はランチャーと同じ680pxで, 行が増えると下に伸び, 画面の高さの6割で止まる(その先はスクロール. Q6). 中はWindows標準のRichEditで, 日本語入力はそのまま使える.
   - キー: `Enter`(と`Ctrl+Enter`)でChatGPTに送る, `Shift+Enter`で改行(Q2のB), `Esc`で検索に戻る(書きかけは残る), 空で`Backspace`も検索に戻る, `Ctrl+↑`/`Ctrl+↓`で前に送った文を呼び出す(新しい順. 最大20件. 空のときは`↑`だけでもよく, 呼び出した文に手を加えていない間は`↑`でさらに前, `↓`で戻る), `Tab`/`Shift+Tab`で箇条書きの行を字下げ, `Ctrl+B`/`Ctrl+I`で選んだ文字を`**`/`*`で囲む. 貼り付けは字だけ(書式や画像は入らない). RichEditの飾りのキー(`Ctrl+U`, `Ctrl+E`など)は使わない.
   - 箇条書きの続き: `- `, `* `, `1. `, `- [ ] `, `> `の行で`Shift+Enter`を押すと次の行に同じ印(番号は1つ増やす, チェックは空)を付ける. 印だけの行で押すと印を消して箇条書きを終える.
   - 見せ方(Q3のA. 2026-11-24夜にObsidianに寄せ直した): 字の大きさは検索の入力欄と同じ20px, 行の高さは字の1.5倍ほど. 見出しは本文の1.802, 1.602, 1.424, 1.266, 1.125, 1倍の太字(Obsidianと同じ倍率). 見出しと行の中の記号(`#`, `**`, `*`, `~~`, `==`, `` ` ``, リンクの`[`と`](URL)`)は, カーソルのある行だけ薄く見せ, ほかの行は隠す. 箇条書き・引用・チェックボックスの印は, カーソルが印の中になければ, 行にカーソルがあっても絵にする(`- `を打った時点で「•」になる). 印の字は消さずに地の色にし, RichEditが描いたあとに上から「•」(本文の0.3倍ほどの丸), 引用の縦線(クレイ色, 3px), チェックボックス(左端は引用の縦線にそろえる. 済みはクレイ色に白いチェック. 済みの行は取り消し線で薄く), 区切り線(横いっぱいの線)を描く. 印のうしろの字の位置は打ったときと同じ(「•」から字までは`- `の幅, 番号から字までは空白1つ). 頭の空白は字下げにし, 下の段の印は上の段の字の頭にそろえる. 折り返した2行目は字の頭にそろえる. `コード`は等幅の0.875倍に薄い背景, コードのかたまりは右端まで背景を付け, カーソルがかたまりの外なら```の行を空けて見せる. 取り消し線は字の色のまま, `==文字==`は黄色の蛍光ペン, リンクとURLはクレイ色に下線. 設定`[chatgpt] hide_marks = false`(設定画面の`Web`)で, 記号を隠さず薄く見せ, 絵も描かない形に変えられる. 表は記号のまま, 画像・数式・Mermaidは出さない. ChatGPTには書いた文字(記号つき)をそのまま送る.
@@ -117,9 +119,11 @@
   - RichEditを作れなかったときは, `Shift+Enter`は前の版と同じく打った文字をすぐChatGPTに送る(`hikidashi.log`に`compose:`の行).
 - ブックマークは名前だけで探す(E2). ChromeとEdgeの両方の, 決めたプロフィールのブックマークを読む(ある方だけ). 2行目の頭に`Chrome ·`か`Edge ·`を出し, 開くときはそのブラウザーで開く. ファイルが変わっていたら, 窓を出すときに読み直す. 同じURLがChromeとEdgeの両方にあれば, 両方を別の行に出す(K23. 前は1つにまとめていた). 左のアイコンはサイトのアイコン(favicon): ChromeとEdgeのプロフィールの`Favicons`(SQLite)を一時フォルダーに写して別のスレッドで読み, ページのURL(末尾の`/`のあるなしも見る)で引く. 大きさは描く大きさ以上で一番小さいもの. ブラウザーで一度も開いていないページはブックマークの印のまま. ブックマークを読み直したときと, 30分ごとに読み直す(`hikidashi.log`に`favicons: N of M bookmarks`).
 
-### 6.5 窓の切り替え(H4, K8)
-- `w `で開いている窓をタイトルで探す. 窓の一覧は窓を出すたびに取り直す.
-- `Enter`: その窓を前に出す. `Tab`: `Switch to window`, `Close window`(右上の×と同じ. 保存の確認はそのアプリが出す).
+### 6.5 WSLのホーム(K24. 前の版の窓の切り替えH4, K8はやめた)
+- `w `でWSLのホームのファイルとフォルダーを探す. ふだんの検索には混ぜない. 開き方はファイルとフォルダーと同じ(6.2).
+- 一覧は, 初めて`w `を打ったときと, 前に読んでから5分たっていたときに裏で読み直す(その間は前の一覧で探せる. 一番下に`Reading WSL…`か`Updating the WSL list…`). WSLのパス(`~/...`など)を貼ったのにWSLのホームがまだ分からないときも読む. WSLを使わない日はWSLを起こさない.
+- 設定でWSLを切っているときは, 一番下に`WSL search is off. Turn it on in Settings > Box and WSL`.
+- 窓の一覧は, アプリの`Enter`で起動中の窓を前に出す(C3)のと, `k `の窓のタイトルにだけ使う.
 
 ### 6.6 kill(G1〜G3)
 - `k `で探す. 窓のあるプロセスは窓のタイトルで1行ずつ(同じプロセスのほかの窓も閉じるときは2行目に`Also closes its other windows`). 窓のないものは名前でまとめる(`chrome.exe ×20`).
@@ -152,13 +156,18 @@
 ### 6.10 計測
 - 入力欄に`:stats`: ファイルの件数, 索引とプロセスのメモリ, 最後のファイル検索の時間, 最後の表示の時間, アプリとブックマークの数. `Enter`で全部コピー.
 
+### 6.11 Tabのメニュー(K24)
+- 設定の`[menu]`(設定画面の`Tab menu`)で, アプリ, ファイル, フォルダーごとに出すものを選ぶ. 項目は`new_window`(アプリ), `open_with`(「〜で開く」), `reveal`(場所を開く), `copy_path`, `copy_wsl_path`(ファイル, フォルダー. WSLが入っているときだけ出る), `admin`(アプリ, ファイル), `explorer`(フォルダー). 並び順は決まっている.
+- 初め: アプリ`Open new window`, `Open file location`, `Copy path`, `Run as administrator`. ファイル`Open folder`, `Copy path`, `Copy WSL path`. フォルダー`Copy path`, `Copy WSL path`.
+- 1つもなければ, その種類では`Tab`を押しても何も起きない. Boxのリンク, ブックマーク, kill, 設定のページなどのメニューは変わらない.
+
 ## 7. 索引(D1〜D6, D8)
 
 | 対象 | 作り方 | 作り直し |
 |---|---|---|
 | ユーザーフォルダー(`%USERPROFILE%`) | 全体を走査. `AppData`, `node_modules`, `.git`など(名前)と, 場所で除いたフォルダー, Boxは除く. シンボリックリンクとジャンクションはたどらない | 変更を監視. 除いた場所以外が変わり, 0.5秒止まったら作り直す. 作り直しの間隔は前回かかった時間の3倍(1〜60秒). 数千件ならほぼすぐ出る |
-| Box(根は`sync_root_folder.txt`か`%USERPROFILE%\Box`. 設定で上書き) | 走査しない. Box Driveの`sync.db`(`%LOCALAPPDATA%\Box\Box\data`の下)を一時フォルダーに写して`box_item`表を読む(列は実行時に選び, ログに書く). 名前と場所で除くものはユーザーフォルダーと同じ. 読めなければBoxは探さない(走査には戻らない) | 1分ごとに`sync.db`の更新日時を見て, 変わっていれば読み直す(前回から`refresh_minutes`か5分の短い方を空ける). 手動の作り直しと設定の保存ですぐ読み直す(K18) |
-| WSLのホーム | WSLの中で`find`して一覧をもらう. `node_modules`などは除く | 30分ごとと手動 |
+| Box(根は`sync_root_folder.txt`か`%USERPROFILE%\Box`. 設定で上書き) | 走査しない. Box Driveの`sync.db`(`%LOCALAPPDATA%\Box\Box\data`の下)を一時フォルダーに写して`box_item`表を読む(列は実行時に選び, ログに書く). 名前と場所で除くものはユーザーフォルダーと同じ. 読めなければBoxは探さない(走査には戻らない) | 1分ごとに`sync.db`の更新日時を見て, 変わっていれば読み直す(前回から5分空ける. 間隔の設定はK24でなくした). 手動の作り直しと設定の保存ですぐ読み直す(K18) |
+| WSLのホーム | WSLの中で`find`して一覧をもらう. `node_modules`などは除く | `w `を打ったとき(前に読んでから5分たっていれば). 手動の作り直しは, 一度読んだあとだけ(K24) |
 | アプリ | スタートメニューなど. `.lnk`の読み取りは更新日時で覚えておく | スタートメニューの変更を監視(300msまとめる) |
 
 - 索引はメモリに置く. 名前と親の番号だけを持ち, パスは組み立てる. 50万件で約30MB.
@@ -171,7 +180,7 @@
 
 | ファイル | 中身 | 書く人 |
 |---|---|---|
-| `config.toml` | 接頭辞, 別名, 自作コマンド, 足すアプリのフォルダー, 走査するフォルダー, 場所で除くフォルダー(`skip_dirs`), 名前で除くもの(`exclude`), Boxの場所(`box_dir`. 空なら自動)とBox Driveのデータ(`box_db`. 空なら自動)と作り直しの間隔, WSL, ブラウザー(既定かChromeかEdge, 窓かタブか, プロフィール. 前の版の`[chrome]`は読んで`[browser]`に移す), ChatGPTの送り方と自動のEnter, 長い質問の記号を隠すか(`hide_marks`), 「〜で開く」の一覧(`[[open_with]]`)と`Alt+Enter`のターミナル(`[tools] terminal`. 前の版の`[tools] vscode`, `wezterm`は読んで一覧に移す). 初めて起動したときにコメント付きのひな形を作る | 自分(トレイの`Settings`の設定画面. メモ帳でも直せる) |
+| `config.toml` | 接頭辞, 別名, 自作コマンド, 足すアプリのフォルダー, 走査するフォルダー, 場所で除くフォルダー(`skip_dirs`), 名前で除くもの(`exclude`), Boxの場所(`box_dir`. 空なら自動)とBox Driveのデータ(`box_db`. 空なら自動. 前の版の`refresh_minutes`は読むだけ), WSL, ブラウザー(既定かChromeかEdge, 窓かタブか, プロフィール. 前の版の`[chrome]`は読んで`[browser]`に移す), ChatGPTの送り方と自動のEnter, 長い質問の記号を隠すか(`hide_marks`), 「〜で開く」の一覧(`[[open_with]]`)と`Alt+Enter`のターミナル(`[tools] terminal`. 次の`[menu]`と`[ui]`もK24で足した: Tabのメニューに出すもの, 設定画面とトレイの言語. 前の版の`[tools] vscode`, `wezterm`は読んで一覧に移す). 初めて起動したときにコメント付きのひな形を作る | 自分(トレイの`Settings`の設定画面. メモ帳でも直せる) |
 | `state.txt` | ホットキー, 自動起動を聞いたか | Hikidashi |
 | `learn.tsv` | 学習(B4) | Hikidashi |
 | `history.txt` | 入力の履歴(J5) | Hikidashi |
@@ -181,7 +190,9 @@
 - `config.toml`は保存するとすぐ反映する. 書き間違いは`config.toml line 3: …`のように一番下の行に赤く出し, その間は初期値で動く(K4).
 
 ### 設定画面(K16. 2026-11-24)
-- トレイの`Settings`で開く. 左に区分(`General`, `Search`, `Box and WSL`, `Apps`, `Web`, `Aliases`, `Commands`), 右に中身, 下に`Open config file`, `Cancel`, `Save`(Q1).
+- トレイの`Settings`で開く. 左に区分(`General`, `Search`, `Box and WSL`, `Apps`, `Tab menu`, `Web`, `Aliases`, `Commands`), 右に中身, 下に`Open config file`, `Cancel`, `Save`(Q1).
+- 言語(K24): `General`の`Language / 言語`で`Same as Windows / Windowsに合わせる`(初め), `日本語`, `English`を選ぶ. 設定画面の文字, 知らせ, トレイのメニューが変わる(保存して次に開いたときから). ランチャーの画面は英語のまま.
+- `Tab menu`(K24): 行が項目, 列がアプリ・ファイル・フォルダーのチェック. 種類に合わない所は「—」.
 - 全部の設定を画面で変えられる. 別名と自作コマンドは表で, `Add…`, `Edit…`, `Remove`(Q2). 画面に出さないのは`[browser]`の`chrome_user_data`と`edge_exe`, ChatGPTの`home`だけ(ファイルで直す).
 - `Web`: ブラウザー(`Default browser of Windows`, `Chrome`, `Edge`), 開き方(`New window`, `New tab`), ChromeとEdgeのプロフィール(`Local State`から名前付きで並べる), chrome.exeの場所, ChatGPTの送り方とURL, GoogleのURL.
 - 入力欄に`settings`か`hikidashi`と打つと`Hikidashi settings`の行が出て, 開くと設定画面が出る(G1).

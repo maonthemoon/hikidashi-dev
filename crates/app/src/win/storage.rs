@@ -65,6 +65,13 @@ pub fn write_config(text: &str) -> Result<(), String> {
 
 /// 設定を読む. なければひな形を書く. 書き間違いがあれば初期値とエラーの文を返す.
 pub fn load_config() -> (Config, Option<ConfigError>) {
+    let r = load_config_inner();
+    // 設定画面とトレイの言語(K24)
+    super::i18n::set_language(&r.0.ui.language);
+    r
+}
+
+fn load_config_inner() -> (Config, Option<ConfigError>) {
     let path = config_path();
     let text = match std::fs::read_to_string(&path) {
         Ok(t) => t,

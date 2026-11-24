@@ -74,7 +74,7 @@
           <li><a href="#tab">開き方を選ぶ</a></li>
           <li><a href="#paste">パスを貼って開く</a></li>
           <li><a href="#web">ChatGPT, Google, ブックマーク</a></li>
-          <li><a href="#window">窓を切り替える</a></li>
+          <li><a href="#window">WSLのファイルを探す</a></li>
           <li><a href="#kill">プロセスを終わらせる</a></li>
           <li><a href="#system">Windowsの設定と操作</a></li>
           <li><a href="#calc">計算</a></li>
@@ -221,13 +221,14 @@ git clone https://github.com/maonthemoon/hikidashi.git</code></pre>
               <tr><td><code>f </code></td><td>ファイルとフォルダー</td><td><code>f 議事録</code></td></tr>
               <tr><td><code>b </code></td><td>ChromeとEdgeのブックマーク</td><td><code>b 勤怠</code></td></tr>
               <tr><td><code>k </code></td><td>終わらせるプロセス</td><td><code>k excel</code></td></tr>
-              <tr><td><code>w </code></td><td>開いている窓</td><td><code>w 見積</code></td></tr>
+              <tr><td><code>w </code></td><td>WSLのホームのファイルとフォルダー(WSLはこのときだけ読む)</td><td><code>w README</code></td></tr>
               <tr><td><code>bx </code></td><td>Boxのファイルとフォルダー(Boxはこのときだけ探す)</td><td><code>bx 見積</code></td></tr>
               <tr><td><code>g </code></td><td>Googleで検索する(<kbd>Enter</kbd>で検索)</td><td><code>g 明日の天気</code></td></tr>
+              <tr><td><code>c </code></td><td>ChatGPTに聞く長い質問の窓をすぐ開く(<a href="#longq">長い質問</a>)</td><td><code>c </code></td></tr>
             </tbody>
           </table>
         </div>
-        <p>入力欄が空のときに<kbd>Backspace</kbd>を押すと, 印が消えて全部を探す状態に戻ります. 窓とプロセスとBoxは, 絞ったときだけ出ます. Boxはファイルが多く, ふだんの検索に混ぜると一覧が埋まるためです. 文字は<a href="#settings">設定</a>の<code>General</code>で変えられます.</p>
+        <p>入力欄が空のときに<kbd>Backspace</kbd>を押すと, 印が消えて全部を探す状態に戻ります. プロセス, WSL, Boxは, 絞ったときだけ出ます. BoxとWSLはファイルが多く, ふだんの検索に混ぜると一覧が埋まるためです. 文字は<a href="#settings">設定</a>の<code>General</code>で変えられます.</p>
 
         <h2 id="keys">キー操作</h2>
         <div class="table-wrap">
@@ -260,10 +261,10 @@ git clone https://github.com/maonthemoon/hikidashi.git</code></pre>
           <table>
             <thead><tr><th>行の種類</th><th>開き方</th></tr></thead>
             <tbody>
-              <tr><td>ファイル, フォルダー</td><td>フォルダーなら<code>Open in Explorer</code>, 入っているアプリで開く(<code>Open in VS Code</code>, <code>Open in WezTerm</code>, <code>Open in Windows Terminal</code>など. 入っていないものは出ない), <code>Open folder</code>(入っているフォルダーをExplorerで開き, そのファイルを選ぶ), <code>Copy path</code>, <code>Copy WSL path</code>(<code>/mnt/c/...</code>の形), <code>Run as administrator</code></td></tr>
-              <tr><td>アプリ</td><td><code>Open new window</code>(起動中でも新しく起動), <code>Run as administrator</code>, <code>Open file location</code>, <code>Copy path</code></td></tr>
+              <tr><td>ファイル</td><td>初めは<code>Open folder</code>(入っているフォルダーをExplorerで開き, そのファイルを選ぶ), <code>Copy path</code>, <code>Copy WSL path</code>(<code>/mnt/c/...</code>の形. WSLが入っているときだけ)</td></tr>
+              <tr><td>フォルダー</td><td>初めは<code>Copy path</code>, <code>Copy WSL path</code></td></tr>
+              <tr><td>アプリ</td><td>初めは<code>Open new window</code>(起動中でも新しく起動), <code>Open file location</code>, <code>Copy path</code>, <code>Run as administrator</code></td></tr>
               <tr><td>ブックマーク</td><td><code>Open</code>, <code>Copy URL</code></td></tr>
-              <tr><td>窓</td><td><code>Switch to window</code>, <code>Close window</code></td></tr>
               <tr><td>プロセス</td><td><code>Kill</code>, <code>Open file location</code>, <code>Copy path</code></td></tr>
               <tr><td>設定</td><td><code>Open</code>, <code>Run as administrator</code>(コントロールパネルの項目だけ)</td></tr>
               <tr><td>ChatGPT</td><td><code>Ask ChatGPT</code>, <code>Search Google</code>, <code>Copy text</code></td></tr>
@@ -304,7 +305,7 @@ git clone https://github.com/maonthemoon/hikidashi.git</code></pre>
         <p>ChatGPTに自動で送られないときは, <a href="#settings">設定</a>の<code>Web</code>で, ChatGPTを<code>Copy the question and open ChatGPT</code>にします. 打った文字をコピーしてChatGPTを開くので, 貼り付けて送ります.</p>
 
         <h3 id="longq">長い質問</h3>
-        <p>入力欄で<kbd>Shift</kbd>+<kbd>Enter</kbd>を押すと改行され, 窓が下に伸びて何行も書けるようになります. 2行以上の文を貼ったときも同じです. 見出しや太字などのMarkdownは, Obsidianのように整えて見せます. カーソルのある行だけ<code>**</code>や<code>#</code>などの記号が見え, ほかの行では隠れます. 箇条書きは<code>- </code>を打った時点で「•」になり, 引用には縦線, チェックボックスには□が出ます.</p>
+        <p>入力欄で<kbd>Shift</kbd>+<kbd>Enter</kbd>を押すと改行され, 窓が下に伸びて何行も書けるようになります. 2行以上の文を貼ったときと, <code>c </code>を打ったときも同じです. 窓の上の帯に<code>ChatGPT</code>の印が出るので, ChatGPTに送る窓だと分かります. 見出しや太字などのMarkdownは, Obsidianのように整えて見せます. カーソルのある行だけ<code>**</code>や<code>#</code>などの記号が見え, ほかの行では隠れます. 箇条書きは<code>- </code>を打った時点で「•」になり, 引用には縦線, チェックボックスには□が出ます.</p>
         <div class="table-wrap">
           <table>
             <thead><tr><th>キー</th><th>起きること</th></tr></thead>
@@ -320,8 +321,8 @@ git clone https://github.com/maonthemoon/hikidashi.git</code></pre>
         </div>
         <p>ほかの窓をクリックして閉じたときは, 次に窓を出すと書きかけのまま開きます. 表は記号のまま並び, 画像, 数式, 図は出ません. ChatGPTには書いた文字(記号つき)をそのまま送ります. 貼り付けで入れたときは, 送ったあとクリップボードを元の中身に戻します. 記号を隠さず薄く見せたいときは, <a href="#settings">設定</a>の<code>Web</code>で<code>hide Markdown marks</code>のチェックを外します.</p>
 
-        <h2 id="window">窓を切り替える</h2>
-        <p><code>w </code>に続けて窓のタイトルの一部を打つと, 開いている窓が出ます. <kbd>Enter</kbd>でその窓を前に出します. <kbd>Tab</kbd>の<code>Close window</code>は, 右上の×を押したのと同じです(保存の確認はそのアプリが出します).</p>
+        <h2 id="window">WSLのファイルを探す</h2>
+        <p><code>w </code>に続けて名前の一部を打つと, WSLのホームのファイルとフォルダーが出ます. 開き方はふだんのファイルと同じです. WSLの一覧は, 初めて<code>w </code>を打ったときと, 前に読んでから5分たっていたときに読み直します. 読んでいる間は一番下に<code>Reading WSL…</code>と出て, 前の一覧で探せます. WSLを使わない日はWSLを起こしません.</p>
 
         <h2 id="kill">プロセスを終わらせる</h2>
         <p><code>k </code>に続けて名前を打つと, 終わらせるプロセスが出ます. <kbd>Enter</kbd>を押すと, <strong>確認なしにすぐ終わらせます</strong>. 右端の<code>kill</code>がクレイ色なのは, この違いを示すためです.</p>
@@ -428,10 +429,11 @@ run = 'code "C:\Users\me\project\work\dotfile"'</code></pre>
           <table>
             <thead><tr><th>区分</th><th>変えられること</th></tr></thead>
             <tbody>
-              <tr><td><code>General</code></td><td>ホットキー(<code>Change…</code>), Windowsと一緒に起動するか, 種類を絞る文字(接頭辞)</td></tr>
+              <tr><td><code>General</code></td><td>ホットキー(<code>Change…</code>), Windowsと一緒に起動するか, 設定画面とトレイのメニューの言語(<code>Language / 言語</code>. 日本語, English, Windowsに合わせる), 種類を絞る文字(接頭辞)</td></tr>
               <tr><td><code>Search</code></td><td>探すフォルダー, 外すフォルダー(中も全部外れる), 外す名前(<code>node_modules</code>など. どこにあっても外れる). フォルダーは<code>Add…</code>で選ぶ. 外す名前は<code>Restore defaults</code>で初めの一覧に戻る</td></tr>
-              <tr><td><code>Box and WSL</code></td><td>Boxのフォルダーと, Box Driveのデータ(<code>sync.db</code>)の場所(どちらも空なら自動), Boxを確かめる間隔とWSLを作り直す間隔, WSLのホームを探すか, ディストリビューション, WSLで外す名前</td></tr>
+              <tr><td><code>Box and WSL</code></td><td>Boxのフォルダーと, Box Driveのデータ(<code>sync.db</code>)の場所(どちらも空なら自動), WSLのホームを探すか, ディストリビューション, WSLで外す名前</td></tr>
               <tr><td><code>Apps</code></td><td>中のexeをアプリとして出すフォルダー, <kbd>Tab</kbd>の「〜で開く」の一覧(<code>Open with</code>. 名前, exe, 渡すもの. exeが空ならVS Code, WezTerm, Windows Terminalを名前から探す), <kbd>Alt</kbd>+<kbd>Enter</kbd>で使うターミナル</td></tr>
+              <tr><td><code>Tab menu</code></td><td><kbd>Tab</kbd>のメニューに出すもの. 行が項目, 列がアプリ・ファイル・フォルダーのチェック</td></tr>
               <tr><td><code>Web</code></td><td>開くブラウザー(既定のブラウザー, Chrome, Edge), 新しい窓か新しいタブか, ChromeとEdgeのプロフィール, chrome.exeの場所, ChatGPTへの送り方, ChatGPTとGoogleのURL</td></tr>
               <tr><td><code>Aliases</code></td><td>アプリの別名(<code>ppt</code>でPowerPointなど). <code>Add…</code>, <code>Edit…</code>(行のダブルクリックでも), <code>Remove</code></td></tr>
               <tr><td><code>Commands</code></td><td>自作コマンド(<code>jira ABC-123</code>でページを開くなど). 足し方は別名と同じ</td></tr>
@@ -450,7 +452,7 @@ run = 'code "C:\Users\me\project\work\dotfile"'</code></pre>
           <table>
             <thead><tr><th>項目</th><th>内容</th><th>初期値</th></tr></thead>
             <tbody>
-              <tr><td><code>[prefix]</code></td><td>種類を絞る文字(<code>app</code>, <code>file</code>, <code>bookmark</code>, <code>kill</code>, <code>window</code>, <code>box</code>)</td><td><code>a</code> <code>f</code> <code>b</code> <code>k</code> <code>w</code> <code>bx</code></td></tr>
+              <tr><td><code>[prefix]</code></td><td>種類を絞る文字(<code>app</code>, <code>file</code>, <code>bookmark</code>, <code>kill</code>, <code>wsl</code>, <code>box</code>, <code>google</code>, <code>chatgpt</code>. 前の版の<code>window</code>は<code>wsl</code>として読む)</td><td><code>a</code> <code>f</code> <code>b</code> <code>k</code> <code>w</code> <code>bx</code> <code>g</code> <code>c</code></td></tr>
               <tr><td><code>[alias]</code></td><td>アプリの別名(<code>ppt = "PowerPoint"</code>)</td><td>なし</td></tr>
               <tr><td><code>[[command]]</code></td><td>自作コマンド. <code>name</code>, <code>title</code>, <code>url</code>か<code>run</code></td><td>なし</td></tr>
               <tr><td><code>[apps] extra_dirs</code></td><td>中のexeをアプリとして出すフォルダー(持ち運び用のツールなど)</td><td><code>[]</code></td></tr>
@@ -458,7 +460,6 @@ run = 'code "C:\Users\me\project\work\dotfile"'</code></pre>
               <tr><td><code>[files] skip_dirs</code></td><td>索引に入れないフォルダー(場所で指定. 中も全部入れない)</td><td><code>[]</code></td></tr>
               <tr><td><code>[files] box_dir</code></td><td>Boxのフォルダー. 空ならBox Driveのデータから自動で決める</td><td><code>''</code></td></tr>
               <tr><td><code>[files] box_db</code></td><td>Box Driveのデータ(<code>sync.db</code>)の場所. 空なら<code>%LOCALAPPDATA%\Box\Box\data</code>の下を探す</td><td><code>''</code></td></tr>
-              <tr><td><code>[files] refresh_minutes</code></td><td>Box Driveのデータを読み直す間隔の上限とWSLの索引を作り直す間隔(分)</td><td><code>30</code></td></tr>
               <tr><td><code>[files] exclude</code></td><td>索引に入れない名前(どこにあっても). 書くと初期値の一覧と置き換わる</td><td><code>AppData</code>, <code>node_modules</code>, <code>.git</code>など</td></tr>
               <tr><td><code>[wsl] enabled</code>, <code>distro</code></td><td>WSLのホームを索引に入れるか, どのディストリビューションか(空なら既定)</td><td><code>true</code>, <code>""</code></td></tr>
               <tr><td><code>[browser] browser</code>, <code>open_in</code></td><td>開くブラウザー(<code>"default"</code>, <code>"chrome"</code>, <code>"edge"</code>)と, 新しい窓(<code>"window"</code>)か新しいタブ(<code>"tab"</code>)か</td><td><code>"default"</code>, <code>"window"</code></td></tr>
@@ -468,6 +469,8 @@ run = 'code "C:\Users\me\project\work\dotfile"'</code></pre>
               <tr><td><code>[chatgpt] hide_marks</code></td><td>長い質問で, カーソルのない行のMarkdownの記号を隠す. <code>false</code>なら薄く見せる</td><td><code>true</code></td></tr>
               <tr><td><code>[tools] terminal</code></td><td><kbd>Alt</kbd>+<kbd>Enter</kbd>で使うターミナル(<code>[[open_with]]</code>の名前). 空ならWezTerm, Windows Terminalの順で入っているもの</td><td><code>""</code></td></tr>
               <tr><td><code>[[open_with]]</code></td><td><kbd>Tab</kbd>の「〜で開く」. <code>name</code>, <code>exe</code>(空なら名前から探す), <code>args</code>(<code>{path}</code>はファイルかフォルダー, <code>{dir}</code>はフォルダー. 空ならいつもの渡し方)</td><td>VS Code, WezTerm, Windows Terminal</td></tr>
+              <tr><td><code>[menu] app</code>, <code>file</code>, <code>folder</code></td><td><kbd>Tab</kbd>のメニューに出すもの. <code>new_window</code>, <code>open_with</code>, <code>reveal</code>, <code>copy_path</code>, <code>copy_wsl_path</code>, <code>admin</code>, <code>explorer</code>から選ぶ</td><td>アプリ4つ, ファイル3つ, フォルダー2つ</td></tr>
+              <tr><td><code>[ui] language</code></td><td>設定画面とトレイのメニューの言語(<code>"auto"</code>, <code>"ja"</code>, <code>"en"</code>)</td><td><code>"auto"</code></td></tr>
             </tbody>
           </table>
         </div>
@@ -486,7 +489,7 @@ run = 'code "C:\Users\me\project\work\dotfile"'</code></pre>
             <tbody>
               <tr><td>ユーザーフォルダー(<code>%USERPROFILE%</code>)</td><td>変更を見張り, 変わってから0.5秒たったら作り直す(ファイルが多いと, 作り直しの間を空ける)</td></tr>
               <tr><td>Box(Box Driveの手元のデータ<code>sync.db</code>から読む. フォルダーは見に行かない)</td><td>Box Driveのデータが変わったとき(最短5分おき). 起動した直後は下に<code>Reading Box Drive…</code></td></tr>
-              <tr><td>WSLのホーム</td><td>30分ごと</td></tr>
+              <tr><td>WSLのホーム</td><td><code>w </code>を打ったとき(前に読んでから5分たっていれば)</td></tr>
               <tr><td>アプリ(スタートメニュー, ストアアプリ)</td><td>スタートメニューが変わったとき</td></tr>
             </tbody>
           </table>
@@ -564,7 +567,7 @@ run = 'code "C:\Users\me\project\work\dotfile"'</code></pre>
           <li><a href="#tab">開き方を選ぶ</a></li>
           <li><a href="#paste">パスを貼って開く</a></li>
           <li><a href="#web">ChatGPT, Google, ブックマーク</a></li>
-          <li><a href="#window">窓を切り替える</a></li>
+          <li><a href="#window">WSLのファイルを探す</a></li>
           <li><a href="#kill">プロセスを終わらせる</a></li>
           <li><a href="#system">Windowsの設定と操作</a></li>
           <li><a href="#calc">計算</a></li>

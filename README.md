@@ -14,7 +14,7 @@
 - **まとめて探す**: アプリ, ユーザーフォルダーとWSLのファイル, ChromeとEdgeのブックマーク, Windowsの設定を1つの一覧に出します. Boxは`bx `のときだけ探します. Box Driveの手元のデータから読むので, 件数が多くてもすぐ探せます.
 - **パスを貼って開く**: `C:\...`, `\\server\...`, `/mnt/c/...`, 引用符の付いたパスもそのまま読めます. `https://`のURLを貼ればブラウザーで開きます.
 - **見つからなければChatGPT**: 一致がなければ, 打った文字をChatGPTに送ります. 一致があっても`Ctrl+Enter`でChatGPT. Google検索は`g `のあとに打つか`Ctrl+Alt+Enter`.
-- **窓の切り替えとkill**: `w `で開いている窓に切り替え, `k `でプロセスをすぐ終わらせます.
+- **WSLとkill**: `w `でWSLのホームのファイルを探し, `k `でプロセスをすぐ終わらせます.
 - **計算**: 16進数と2進数, dBmとW, VSWR, リアクタンスなどを打つだけで出します.
 - **軽い**: exe 1つで動き, 管理者権限もインストールも要りません.
 
@@ -66,9 +66,10 @@ Hikidashiは自分を`%LOCALAPPDATA%\Hikidashi\Hikidashi.exe`に写してから,
 | `f ` | ファイルとフォルダー |
 | `b ` | ChromeとEdgeのブックマーク |
 | `k ` | 終わらせるプロセス(`Enter`で確認なしに終わらせる) |
-| `w ` | 開いている窓 |
+| `w ` | WSLのホームのファイルとフォルダー(WSLはこのときだけ読む) |
 | `bx ` | Boxのファイルとフォルダー(Boxはこのときだけ探す) |
 | `g ` | Googleで検索する(`Enter`で検索) |
+| `c ` | ChatGPTに聞く長い質問の窓をすぐ開く |
 
 ### 計算
 
@@ -76,7 +77,7 @@ Hikidashiは自分を`%LOCALAPPDATA%\Hikidashi\Hikidashi.exe`に写してから,
 
 ### タスクトレイ
 
-アイコンのクリックで窓を出します. 右クリックのメニューには, `Show Hikidashi`, `Change hotkey…`, `Start with Windows`, `Rebuild index`, `Settings`, `Manual`, `Quit`があります.
+アイコンのクリックで窓を出します. 右クリックのメニューには, `Show Hikidashi`, `Change hotkey…`, `Start with Windows`, `Rebuild index`, `Settings`, `Manual`, `Quit`があります. 設定画面とこのメニューは, 設定の`Language / 言語`で日本語にできます(初めはWindowsの言語).
 
 ## 設定と保存されるもの
 

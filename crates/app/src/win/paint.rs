@@ -393,9 +393,24 @@ fn paint_compose(hdc: HDC, app: &App, w: i32, h: i32) {
     let cw = text_width(hdc, app.fonts.sub, &count);
     let mut crc = RECT { left: w - s(PAD_X, d) - cw, top, right: w - s(PAD_X, d), bottom: h };
     draw_text(hdc, app.fonts.sub, &count, TEXT_TERTIARY, &mut crc, DT_VCENTER | DT_RIGHT);
-    let (t, err) = app.status_text().unwrap_or_else(|| ("Enter  Send to ChatGPT     Shift+Enter  New line     Esc  Back to search".into(), false));
+    let (t, err) = app.status_text().unwrap_or_else(|| ("Ctrl+↑  Earlier questions".into(), false));
     let mut src = RECT { left: s(PAD_X, d), top, right: crc.left - s(12, d), bottom: h };
     draw_text(hdc, app.fonts.sub, &t, if err { DANGER } else { TEXT_TERTIARY }, &mut src, DT_VCENTER | DT_END_ELLIPSIS);
+    // 上の帯(K24のQ2): ChatGPTに送る窓だと分かるよう, 左に印(接頭辞の印と同じ形), 右にキーの案内
+    let bh = s(COMPOSE_BAND, d);
+    fill(hdc, &RECT { left: 0, top: 0, right: w, bottom: bh }, BG_SUBTLE);
+    fill(hdc, &RECT { left: 0, top: bh - s(1, d).max(1), right: w, bottom: bh }, BORDER_FAINT);
+    let label = "ChatGPT";
+    let cw = text_width(hdc, app.fonts.tag, label) + s(16, d);
+    let ch = s(24, d);
+    let ct = (bh - ch) / 2;
+    let crc = RECT { left: s(PAD_X, d), top: ct, right: s(PAD_X, d) + cw, bottom: ct + ch };
+    round_fill(hdc, &crc, s(6, d), BG_MUTED);
+    let mut trc = crc;
+    draw_text(hdc, app.fonts.tag, label, TEXT, &mut trc, DT_CENTER | DT_VCENTER);
+    let keys = "Enter  Send     Shift+Enter  New line     Esc  Back";
+    let mut krc = RECT { left: crc.right + s(12, d), top: 0, right: w - s(PAD_X, d), bottom: bh };
+    draw_text(hdc, app.fonts.sub, keys, TEXT_TERTIARY, &mut krc, DT_VCENTER | DT_RIGHT | DT_END_ELLIPSIS);
 }
 
 fn draw_row(hdc: HDC, app: &mut App, row: &Row, selected: bool, pad: i32, y: i32, w: i32) {
