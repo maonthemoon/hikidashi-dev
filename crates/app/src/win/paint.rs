@@ -254,6 +254,7 @@ fn icon_of(row: &Row) -> (Option<String>, char) {
 }
 
 pub fn paint(app: &mut App) {
+    let _d = super::diag::doing("paint");
     unsafe {
         let mut ps = PAINTSTRUCT::default();
         let hdc = BeginPaint(app.hwnd, &mut ps);

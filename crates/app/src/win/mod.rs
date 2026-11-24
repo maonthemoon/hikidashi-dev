@@ -3,6 +3,7 @@
 mod actions;
 mod apps;
 mod compose;
+mod diag;
 mod icons;
 mod i18n;
 mod indexer;
@@ -206,6 +207,7 @@ impl Env for WinEnv<'_> {
         storage::expand(p)
     }
     fn path_kind(&self, p: &str) -> PathKind {
+        let _d = diag::doing(format!("check path {p}"));
         // 共有フォルダーやWSLのパスは, 届かないと長く待たされるので見に行かず, 拡張子で決める
         if p.starts_with("\\\\") {
             let (name, _) = pathlike::split_name(p);
@@ -227,6 +229,7 @@ impl Env for WinEnv<'_> {
         Some(pathlike::wsl_to_unc(p, self.distro, self.home.as_deref()))
     }
     fn list_dir(&self, dir: &str) -> Vec<(String, bool)> {
+        let _d = diag::doing(format!("list folder {dir}"));
         let Ok(rd) = std::fs::read_dir(dir) else { return vec![] };
         rd.take(5000)
             .filter_map(|e| e.ok())
@@ -322,6 +325,7 @@ impl App {
 
     /// 入力が変わったら一覧を作り直す. ファイルの検索は別スレッドに頼み, 速いものを先に出す(J1)
     fn refresh(&mut self) {
+        let _d = diag::doing(format!("search ({:?}, {} chars)", self.mode, self.edit_text().chars().count()));
         self.gen += 1;
         self.user_moved = false;
         self.menu = None;
@@ -535,6 +539,7 @@ impl App {
 
     /// 窓を出す(A2: マウスカーソルがあるモニターの中央やや上)
     fn show(&mut self) {
+        let _d = diag::doing("show the window");
         let t0 = self.stats.hotkey_at.take().unwrap_or_else(Instant::now);
         unsafe {
             let mut pt = POINT::default();
@@ -619,6 +624,7 @@ impl App {
 
     /// ChromeとEdgeのブックマークを読む(E1). ある方だけ. 2行目の頭にどちらのものかを出す
     fn reload_bookmarks(&mut self) {
+        let _d = diag::doing("read bookmarks");
         let browsers = [actions::Browser::Chrome, actions::Browser::Edge];
         let paths: Vec<PathBuf> = browsers.iter().map(|b| b.user_data(&self.config).join(b.profile(&self.config)).join("Bookmarks")).collect();
         let mtimes: Vec<Option<SystemTime>> = paths.iter().map(|p| std::fs::metadata(p).and_then(|m| m.modified()).ok()).collect();
@@ -1230,6 +1236,7 @@ impl App {
 
     /// 書く窓の文字が変わった(自分で打った. Hikidashiが入れたときも呼ぶ)
     fn compose_changed(&mut self) {
+        let _d = diag::doing("long question: restyle");
         // 呼び出した文を入れたときの通知は, RichEditから遅れて届くことがある. 中身が呼び出した文のままなら続ける
         if !self.recalled_unchanged() {
             self.browse.reset();
@@ -1675,6 +1682,7 @@ impl App {
 
     /// Enter(修飾キーなし)と, 修飾キーを足したEnter. 修飾キーで何をするかは設定の`[keys]`で決める(2026-11-24)
     fn on_enter(&mut self, mods: u8) {
+        let _d = diag::doing("Enter (open)");
         if let Some(m) = self.menu.take() {
             if let Some(mi) = m.items.get(m.sel).cloned() {
                 self.run_menu(&m.row, &mi.act);
@@ -1959,6 +1967,7 @@ impl App {
     }
 
     fn run_menu(&mut self, row: &Row, act: &MenuAct) {
+        let _d = diag::doing("Tab menu: run");
         let cfg = self.config.clone();
         let hwnd = self.hwnd;
         let path = self.row_path(row);
@@ -2119,6 +2128,11 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM)
 }
 
 fn wndproc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+    // 止まっていないかの合図(K29). Appを借りていても返事する
+    if msg == diag::WM_APP_PING {
+        diag::pong(wparam.0 as u64);
+        return LRESULT(0);
+    }
     // 書く窓の中身の高さ. 整えている途中(Appを借りている間)にも届くので, 先にここで受け取る
     let mut notify_code = 0u32;
     if msg == WM_NOTIFY && lparam.0 != 0 {
@@ -2648,6 +2662,7 @@ pub fn run() {
         app.set_dpi(96);
         system::tray_add(hwnd);
         indexer::start(&app.shared, hwnd);
+        diag::start(hwnd);
         app.reload_bookmarks();
         match app.hotkey {
             Some(h) if system::register_hotkey(hwnd, h) => {

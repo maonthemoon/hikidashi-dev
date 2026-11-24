@@ -92,6 +92,7 @@ impl Icons {
 
     /// 拡張子(またはフォルダー)のアイコンをシステムのイメージリストから引く
     fn load_by_type(&self, key: &str) -> Option<Img> {
+        let _d = super::diag::doing(format!("icon {key}"));
         unsafe {
             let (name, attr) = if key == FOLDER_KEY { ("folder".to_string(), FILE_ATTRIBUTE_DIRECTORY) } else { (format!("x{}", &key[1..]), FILE_ATTRIBUTE_NORMAL) };
             let w = WStr::new(&name);
@@ -108,6 +109,7 @@ impl Icons {
 
     /// アプリなどのアイコン(パスのものを読む)
     fn load_by_path(&self, path: &str) -> Option<Img> {
+        let _d = super::diag::doing(format!("icon {path}"));
         unsafe {
             let p = WStr::new(path);
             let f: IShellItemImageFactory = SHCreateItemFromParsingName(p.pcwstr(), None).ok()?;
