@@ -108,7 +108,8 @@ pub struct App {
     pub config_error: Option<String>,
     apps: Catalog,
     bookmarks: Catalog,
-    bookmarks_mtime: Option<SystemTime>,
+    /// ChromeとEdgeのBookmarksの更新日時(変わったときだけ読み直す)
+    bookmarks_mtime: Vec<Option<SystemTime>>,
     windows: Catalog,
     processes: Catalog,
     processes_fresh: bool,
@@ -121,6 +122,12 @@ pub struct App {
     pub mode: Mode,
     pub rows: Vec<Row>,
     pub sel: usize,
+    /// 見えている最初の行(9行目からのスクロール. C2)
+    pub top: usize,
+    /// マウスの最後の位置(画面の座標). 動いたときだけ選びを動かす
+    last_mouse: (i32, i32),
+    /// 左ボタンを押した行(離したときに同じ行なら開く)
+    press_row: Option<usize>,
     tables: Vec<Arc<FileTable>>,
     gen: u64,
     pending: Option<(u64, Vec<Row>)>,
@@ -275,6 +282,7 @@ impl App {
         if text.trim() == ":stats" {
             self.rows = self.stats_rows();
             self.sel = 0;
+            self.top = 0;
             self.pending = None;
             self.layout();
             return;
@@ -314,6 +322,8 @@ impl App {
         self.rows = rows;
         self.tables = tables;
         self.sel = keep.and_then(|k| self.rows.iter().position(|r| r.learn_key.as_deref() == Some(&k))).unwrap_or(0);
+        self.top = 0;
+        self.ensure_visible();
         self.layout();
     }
 
@@ -391,7 +401,7 @@ impl App {
     /// 窓の高さと入力欄の位置を決めて描き直す
     pub fn layout(&mut self) {
         let d = self.dpi;
-        let n = if let Some(m) = &self.menu { m.items.len() } else { self.rows.len() };
+        let n = if let Some(m) = &self.menu { m.items.len() } else { self.visible_rows() };
         let mut h = theme::INPUT_H;
         if n > 0 || self.menu.is_some() {
             h += theme::LIST_PAD * 2 + n as i32 * theme::ROW_H;
@@ -451,6 +461,8 @@ impl App {
         unsafe {
             let mut pt = POINT::default();
             let _ = GetCursorPos(&mut pt);
+            // 窓が出たときにマウスの下の行が選ばれないよう, いまの位置を覚える
+            self.last_mouse = (pt.x, pt.y);
             let mon = MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST);
             let mut mi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
             let _ = GetMonitorInfoW(mon, &mut mi);
@@ -507,19 +519,24 @@ impl App {
         }
     }
 
+    /// ChromeとEdgeのブックマークを読む(E1). ある方だけ. 2行目の頭にどちらのものかを出す
     fn reload_bookmarks(&mut self) {
-        let base = if self.config.chrome.user_data.is_empty() {
-            PathBuf::from(storage::env("LOCALAPPDATA")).join(r"Google\Chrome\User Data")
-        } else {
-            PathBuf::from(storage::expand(&self.config.chrome.user_data))
-        };
-        let path = base.join(&self.config.chrome.profile).join("Bookmarks");
-        let mtime = std::fs::metadata(&path).and_then(|m| m.modified()).ok();
-        if mtime.is_some() && mtime == self.bookmarks_mtime {
+        let browsers = [actions::Browser::Chrome, actions::Browser::Edge];
+        let paths: Vec<PathBuf> = browsers.iter().map(|b| b.user_data(&self.config).join(b.profile(&self.config)).join("Bookmarks")).collect();
+        let mtimes: Vec<Option<SystemTime>> = paths.iter().map(|p| std::fs::metadata(p).and_then(|m| m.modified()).ok()).collect();
+        if mtimes.iter().any(Option::is_some) && mtimes == self.bookmarks_mtime {
             return;
         }
-        self.bookmarks_mtime = mtime;
-        let items = std::fs::read_to_string(&path).map(|s| builtin::parse_bookmarks(&s)).unwrap_or_default();
+        self.bookmarks_mtime = mtimes;
+        let mut items = Vec::new();
+        for (b, path) in browsers.iter().zip(&paths) {
+            let Ok(text) = std::fs::read_to_string(path) else { continue };
+            for mut it in builtin::parse_bookmarks(&text) {
+                it.sub = format!("{} · {}", b.label(), it.sub);
+                it.args = b.key().to_string();
+                items.push(it);
+            }
+        }
         self.bookmarks = Catalog::new(items);
     }
 
@@ -531,7 +548,7 @@ impl App {
         *self.shared.config.lock().unwrap() = cfg;
         self.commands = Catalog::new(router::command_items(&self.config));
         self.apply_apps();
-        self.bookmarks_mtime = None;
+        self.bookmarks_mtime.clear();
         self.reload_bookmarks();
         if files_changed {
             self.shared.rebuild.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -622,6 +639,125 @@ impl App {
         self.refresh();
     }
 
+    /// 窓に見えている行の数(最大8行. C2)
+    pub fn visible_rows(&self) -> usize {
+        self.rows.len().min(router::VISIBLE_ROWS)
+    }
+
+    /// 選んでいる行が見えるようにスクロールする
+    fn ensure_visible(&mut self) {
+        let vis = router::VISIBLE_ROWS;
+        if self.sel < self.top {
+            self.top = self.sel;
+        } else if self.sel >= self.top + vis {
+            self.top = self.sel + 1 - vis;
+        }
+        self.top = self.top.min(self.rows.len().saturating_sub(vis));
+    }
+
+    /// 選びをその行に移す(PageUp/PageDown, マウス)
+    fn select(&mut self, i: usize) {
+        if let Some(m) = &mut self.menu {
+            if i < m.items.len() && m.sel != i {
+                m.sel = i;
+                unsafe {
+                    let _ = InvalidateRect(Some(self.hwnd), None, false);
+                }
+            }
+            return;
+        }
+        if i >= self.rows.len() || i == self.sel {
+            return;
+        }
+        self.sel = i;
+        self.user_moved = true;
+        self.confirm = None;
+        self.ensure_visible();
+        unsafe {
+            let _ = InvalidateRect(Some(self.hwnd), None, false);
+        }
+    }
+
+    /// ホイールで見える範囲を動かす. 選びは見えている行の中に収める(C2)
+    fn scroll(&mut self, lines: i32) {
+        if self.menu.is_some() || self.rows.len() <= router::VISIBLE_ROWS {
+            return;
+        }
+        let max_top = (self.rows.len() - router::VISIBLE_ROWS) as i32;
+        let top = (self.top as i32 + lines).clamp(0, max_top) as usize;
+        if top == self.top {
+            return;
+        }
+        self.top = top;
+        let last = top + router::VISIBLE_ROWS - 1;
+        if self.sel < top || self.sel > last {
+            self.sel = self.sel.clamp(top, last);
+            self.user_moved = true;
+            self.confirm = None;
+        }
+        unsafe {
+            let _ = InvalidateRect(Some(self.hwnd), None, false);
+        }
+    }
+
+    /// クライアントの座標にある行(一覧かTabのメニュー)
+    fn row_at(&self, x: i32, y: i32) -> Option<usize> {
+        let d = self.dpi;
+        let mut rc = RECT::default();
+        unsafe {
+            let _ = GetClientRect(self.hwnd, &mut rc);
+        }
+        let pad = scale(theme::LIST_PAD, d);
+        if x < pad || x >= rc.right - pad {
+            return None;
+        }
+        let rh = scale(theme::ROW_H, d);
+        let (y0, n, off) = if let Some(m) = &self.menu {
+            (scale(theme::INPUT_H, d) + scale(theme::MENU_TITLE_H, d) + pad, m.items.len(), 0)
+        } else {
+            (scale(theme::INPUT_H, d) + pad, self.visible_rows(), self.top)
+        };
+        if y < y0 {
+            return None;
+        }
+        let i = ((y - y0) / rh) as usize;
+        (i < n).then_some(i + off)
+    }
+
+    fn on_mouse_move(&mut self, x: i32, y: i32) {
+        let mut pt = POINT { x, y };
+        unsafe {
+            let _ = windows::Win32::Graphics::Gdi::ClientToScreen(self.hwnd, &mut pt);
+        }
+        // 窓が出たり大きさが変わったりしたときにも届くので, マウスが本当に動いたときだけ
+        if (pt.x, pt.y) == self.last_mouse {
+            return;
+        }
+        self.last_mouse = (pt.x, pt.y);
+        if let Some(i) = self.row_at(x, y) {
+            self.select(i);
+        }
+    }
+
+    /// 1回のクリックで開く(押した行と離した行が同じとき)
+    fn on_click(&mut self, x: i32, y: i32, down: bool) {
+        let hit = self.row_at(x, y);
+        if down {
+            self.press_row = hit;
+            if let Some(i) = hit {
+                self.select(i);
+            }
+            return;
+        }
+        let pressed = self.press_row.take();
+        if hit.is_some() && hit == pressed {
+            if let Some(i) = hit {
+                self.select(i);
+            }
+            self.on_enter(false, false);
+        }
+    }
+
     fn move_sel(&mut self, delta: i32) {
         if let Some(m) = &mut self.menu {
             let n = m.items.len() as i32;
@@ -633,6 +769,7 @@ impl App {
             if n > 0 {
                 self.sel = ((self.sel as i32 + delta).rem_euclid(n)) as usize;
                 self.user_moved = true;
+                self.ensure_visible();
             }
             self.confirm = None;
         }
@@ -697,11 +834,15 @@ impl App {
                 true
             }
             v if v == VK_PRIOR.0 => {
-                self.move_sel(-(self.rows.len() as i32).max(1) + 1);
+                if self.menu.is_none() {
+                    self.select(self.sel.saturating_sub(router::VISIBLE_ROWS));
+                }
                 true
             }
             v if v == VK_NEXT.0 => {
-                self.move_sel((self.rows.len() as i32 - 1).max(1));
+                if self.menu.is_none() && !self.rows.is_empty() {
+                    self.select((self.sel + router::VISIBLE_ROWS).min(self.rows.len() - 1));
+                }
                 true
             }
             v if v == VK_BACK.0 => {
@@ -758,6 +899,7 @@ impl App {
         self.mode = Mode::All;
         self.set_edit_text("");
         self.rows.clear();
+        self.top = 0;
         self.message = Some(("Press the hotkey you want to use, for example Alt+Space".into(), false));
         if !self.visible() {
             self.show();
@@ -944,10 +1086,10 @@ impl App {
                             actions::switch_to(h);
                             Ok(())
                         } else {
-                            actions::shell("open", &it.target, "", "", false)
+                            actions::launch_app(&it.target)
                         }
                     }
-                    Kind::Bookmark => actions::open_url(&it.target, &cfg),
+                    Kind::Bookmark => actions::open_url_with(&it.target, &cfg, actions::Browser::from_key(&it.args)),
                     Kind::Window => {
                         actions::switch_to(it.data as isize);
                         Ok(())
@@ -979,6 +1121,10 @@ impl App {
                         // 先に窓を隠してから(ロックやスリープの前に)
                         let key = row.learn_key.clone();
                         self.finish(key);
+                        if a == SysAction::HikidashiSettings {
+                            self.open_settings();
+                            return;
+                        }
                         if let Err(e) = actions::system(a, hwnd) {
                             storage::log(&e);
                         }
@@ -991,7 +1137,7 @@ impl App {
                             actions::run_command(&it.target.replace("{q}", ""))
                         }
                     }
-                    Kind::File | Kind::Folder => actions::open_path(&it.target, &cfg),
+                    Kind::File | Kind::Folder => actions::open_path(&it.target, &cfg, Some(it.kind == Kind::Folder)),
                 }
             }
             Action::File { .. } | Action::Path(_) => {
@@ -1000,10 +1146,14 @@ impl App {
                     self.fail(format!("Not found: {p}"));
                     return;
                 }
+                let is_dir = match &row.action {
+                    Action::File { table, id } => self.tables.get(*table).map(|t| t.is_dir(*id)),
+                    _ => None,
+                };
                 if admin {
                     actions::run_as_admin(&p, "")
                 } else {
-                    actions::open_path(&p, &cfg)
+                    actions::open_path(&p, &cfg, is_dir)
                 }
             }
             // BoxのURLのIDから手元のパスを引く方法はPoC待ち(H1). いまはURLを開く
@@ -1093,10 +1243,13 @@ impl App {
             }
             Action::Copy(s) => items.push(mi("Copy", g::COPY, MenuAct::CopyText(s.clone()))),
             Action::BoxUrl { url, .. } => {
-                items.push(mi("Open in Chrome", g::GLOBE, MenuAct::Open));
+                items.push(mi("Open in browser", g::GLOBE, MenuAct::Open));
                 items.push(mi("Copy URL", g::COPY, MenuAct::CopyText(url.clone())));
             }
-            Action::OpenUrl(u) => items.push(mi("Copy URL", g::COPY, MenuAct::CopyText(u.clone()))),
+            Action::OpenUrl(u) => {
+                items.push(mi("Open in browser", g::GLOBE, MenuAct::Open));
+                items.push(mi("Copy URL", g::COPY, MenuAct::CopyText(u.clone())));
+            }
             Action::Run(_) => {}
         }
         if items.is_empty() {
@@ -1116,13 +1269,13 @@ impl App {
         };
         let r: Result<(), String> = match act {
             MenuAct::Open => match (&row.action, &item) {
-                (Action::BoxUrl { url, .. }, _) => actions::open_url(url, &cfg),
-                (_, Some(it)) if it.kind == Kind::Bookmark => actions::open_url(&it.target, &cfg),
+                (Action::BoxUrl { url, .. }, _) | (Action::OpenUrl(url), _) => actions::open_url(url, &cfg),
+                (_, Some(it)) if it.kind == Kind::Bookmark => actions::open_url_with(&it.target, &cfg, actions::Browser::from_key(&it.args)),
                 (_, Some(it)) if it.kind == Kind::Setting => actions::open_setting(&it.target, &it.args),
                 _ => Ok(()),
             },
             MenuAct::NewInstance => match &item {
-                Some(it) => actions::shell("open", &it.target, "", "", false),
+                Some(it) => actions::launch_app(&it.target),
                 None => Ok(()),
             },
             MenuAct::Reveal => match (&item, &path) {
@@ -1285,6 +1438,7 @@ fn wndproc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESUL
             }
             WM_ERASEBKGND => Some(LRESULT(1)),
             WM_HOTKEY => {
+                storage::log(&format!("hotkey pressed (visible: {})", app.visible()));
                 if wparam.0 as i32 == system::HOTKEY_ID {
                     app.stats.hotkey_at = Some(Instant::now());
                     app.toggle();
@@ -1306,6 +1460,20 @@ fn wndproc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESUL
                     return Some(LRESULT(0));
                 }
                 None
+            }
+            WM_MOUSEMOVE => {
+                app.on_mouse_move(loword(lparam.0 as usize) as i16 as i32, hiword(lparam.0 as usize) as i16 as i32);
+                Some(LRESULT(0))
+            }
+            WM_LBUTTONDOWN | WM_LBUTTONUP => {
+                app.on_click(loword(lparam.0 as usize) as i16 as i32, hiword(lparam.0 as usize) as i16 as i32, msg == WM_LBUTTONDOWN);
+                Some(LRESULT(0))
+            }
+            WM_MOUSEWHEEL => {
+                let delta = hiword(wparam.0) as i16 as i32;
+                let lines = if delta > 0 { -3 } else if delta < 0 { 3 } else { 0 };
+                app.scroll(lines * (delta.abs() / 120).max(1));
+                Some(LRESULT(0))
             }
             WM_CTLCOLOREDIT => {
                 let hdc = windows::Win32::Graphics::Gdi::HDC(wparam.0 as *mut _);
@@ -1397,6 +1565,10 @@ fn wndproc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESUL
             _ => None,
         }
     });
+    if msg == WM_HOTKEY && handled.is_none() {
+        // 画面の処理の途中(Appを借りている間)にホットキーが来た
+        storage::log("hotkey pressed while busy");
+    }
     match handled {
         Some(Some(r)) => r,
         _ => unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) },
@@ -1416,6 +1588,13 @@ fn edit_proc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM, _id: us
         WM_KEYDOWN | WM_SYSKEYDOWN => {
             let sys = msg == WM_SYSKEYDOWN;
             if let Some(true) = with_app(|app| app.on_key(wparam.0 as u16, sys)) {
+                return LRESULT(0);
+            }
+        }
+        WM_MOUSEWHEEL => {
+            // 入力欄にフォーカスがあってもホイールで一覧を動かす(C2)
+            if let Ok(parent) = unsafe { GetParent(hwnd) } {
+                unsafe { SendMessageW(parent, msg, Some(wparam), Some(lparam)) };
                 return LRESULT(0);
             }
         }
@@ -1606,7 +1785,7 @@ pub fn run() {
         config_error: err.map(|e| e.0),
         apps: Catalog::new(vec![]),
         bookmarks: Catalog::new(vec![]),
-        bookmarks_mtime: None,
+        bookmarks_mtime: vec![],
         windows: Catalog::new(vec![]),
         processes: Catalog::new(vec![]),
         processes_fresh: false,
@@ -1618,6 +1797,9 @@ pub fn run() {
         mode: Mode::All,
         rows: vec![],
         sel: 0,
+        top: 0,
+        last_mouse: (i32::MIN, i32::MIN),
+        press_row: None,
         tables: vec![],
         gen: 0,
         pending: None,

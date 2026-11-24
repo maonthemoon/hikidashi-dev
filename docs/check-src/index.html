@@ -110,14 +110,25 @@
           ["P1", "<code>\"C:\\Windows\\notepad.exe\"</code>を引用符ごと貼る", "1行だけ出る. 名前は<b>notepad.exe</b>, 2行目に<code>C:\\Windows</code>, 右端に<b>file</b>. <code>Enter</code>でメモ帳が開く"],
           ["P2", "フォルダーのパス(例: <code>C:\\Users</code>)を貼る", "右端が<b>folder</b>. <code>Enter</code>でExplorerが開く"],
           ["P3", "ないパス(例: <code>C:\\nothing\\x.txt</code>)を貼る", "2行目に<b>Not found</b>と出る. <code>Enter</code>で下の行に赤く「Not found: …」"],
-          ["P4", "パスを貼って<code>Tab</code>", "ファイルと同じ開き方のメニューが出る"]
+          ["P4", "パスを貼って<code>Tab</code>", "ファイルと同じ開き方のメニューが出る"],
+          ["P5", "<code>https://</code>で始まるURL(Boxの共有リンク<code>https://….box.com/s/…</code>など)を貼る", "1行だけ出て, 2行目が<b>Open in browser</b>, 右端が<b>url</b>. <code>Enter</code>でブラウザーで開く(B4. 11/24に追加)"]
+        ]],
+        ["マウスとスクロール", "11/24に追加. 結果が9件以上出る文字(例: <code>doc</code>)で試してください.", [
+          ["X1", "結果が多い文字を打ち, <code>↓</code>を押し続ける", "8行目を過ぎると一覧がスクロールして, 選んでいる行がいつも見えている. 右端に細い印が出る. 窓の高さは8行のまま"],
+          ["X2", "マウスのホイールを回す. <code>PageDown</code>, <code>PageUp</code>も押す", "ホイールで一覧が3行ずつ動く. <code>PageDown</code> <code>PageUp</code>で8行ずつ選びが動く"],
+          ["X3", "窓を出したまま, マウスを結果の行の上で動かす", "マウスの下の行が選ばれる(色が変わる). マウスを動かさずに打っているときは, 選びは1行目のまま"],
+          ["X4", "結果の行を1回クリック", "その行が開く(<code>Enter</code>と同じ). 入力欄の文字は消えない"],
+          ["X5", "<code>Tab</code>でメニューを出し, メニューの行を1回クリック", "その開き方で開く"]
         ]],
         ["ChatGPT, Google, ブックマーク", "", [
           ["W1", "<code>how to rename a git branch</code>のように, 何も一致しない文を打つ", "1行だけ出て, 右端が<b>ChatGPT</b>, 2行目が「No results · Ctrl+Enter for Google」"],
-          ["W2", "そのまま<code>Enter</code>", "Chromeの新しい窓でChatGPTが開き, 質問が<b>自動で送られる</b>(F2). 会社PCでは会社のアカウントで送られるか"],
+          ["W2", "そのまま<code>Enter</code>", "既定のブラウザー(設定で選んだブラウザー)でChatGPTが開き, 質問が<b>自動で送られる</b>(F2). 会社PCでは会社のアカウントで送られるか"],
           ["W3", "<code>pwpt</code>のまま<code>Shift+Enter</code>", "一致があってもChatGPTに送られる(F4)"],
-          ["W4", "何か打って<code>Ctrl+Enter</code>", "Chromeの新しい窓でGoogle検索が開く"],
-          ["W5", "<code>b </code>のあとにブックマークの名前の一部", "ブックマークだけが出る. 右端に<b>bookmark</b>. <code>Enter</code>でChromeの新しい窓で開く(E1, E4)"]
+          ["W4", "何か打って<code>Ctrl+Enter</code>", "既定のブラウザーの新しい窓でGoogle検索が開く(11/24にChrome固定をやめた)"],
+          ["W5", "<code>b </code>のあとにブックマークの名前の一部", "ブックマークだけが出る. 右端に<b>bookmark</b>, 2行目の頭に<b>Chrome ·</b>か<b>Edge ·</b>. <code>Enter</code>でそのブラウザーの新しい窓で開く(E1, E4)"],
+          ["W6", "EdgeにだけあるブックマークをEdgeで足してから, <code>b </code>のあとにその名前", "2行目が<b>Edge ·</b>の行が出る. <code>Enter</code>でEdgeで開く(11/24に追加)"],
+          ["W7", "設定画面の<b>Web</b>で<b>Open pages in</b>を<b>New tab</b>にして<b>Save</b>. <code>Ctrl+Enter</code>でGoogle検索", "新しい窓ではなく, 今のブラウザーの窓に新しいタブで開く"],
+          ["W8", "設定画面の<b>Web</b>で<b>Browser</b>を<b>Edge</b>(または<b>Chrome</b>)にして<b>Save</b>. <code>Ctrl+Enter</code>", "既定のブラウザーに関係なく, 選んだブラウザーで開く. 試したら<b>Default browser of Windows</b>と<b>New window</b>に戻す"]
         ]],
         ["窓の切り替えとkill", "メモ帳を2つ開いてから試してください.", [
           ["K1", "<code>w </code>のあとに窓のタイトルの一部(例: <code>w メモ</code>)", "開いている窓が出る. 右端に<b>window</b>. <code>Enter</code>でその窓が前に出る(H4)"],
@@ -128,7 +139,8 @@
         ]],
         ["設定のページと電源", "", [
           ["C1", "<code>display</code>, <code>bluetooth</code>, <code>環境変数</code>", "Windowsの設定の項目が出る. 右端に<b>setting</b>. <code>Enter</code>でそのページが開く"],
-          ["C2", "<code>lock</code>を打って<code>Enter</code>", "画面がロックされる"],
+          ["C2", "<code>lock</code>を打って<code>Enter</code>", "<code>lock</code>という名前のファイルが多くても, 1行目が<b>Lock</b>(右端<b>system</b>). <code>Enter</code>で画面がロックされる(11/24に, 名前がぴったりのコマンドを上に出すようにした)"],
+          ["C4", "<code>settings</code>(または<code>hikidashi</code>)を打って<code>Enter</code>", "1行目が<b>Hikidashi settings</b>で, Hikidashiの設定画面が開く(11/24に追加)"],
           ["C3", "<code>shut</code>を打って<code>Enter</code>を<b>1回だけ</b>", "行がクレイ色の<b>Press Enter again to shut down</b>に変わる. <b>2回目は押さず</b>, <code>Esc</code>で隠す(K7)"]
         ]],
         ["計算", "", [
@@ -151,11 +163,11 @@
           ["G6", "<b>Search</b> → <b>Skip these names</b>で<code>AppData</code>を選んで<b>Remove</b>, 続けて<b>Restore defaults</b>", "<code>AppData</code>が消え, Restore defaultsで初めの一覧に戻る"],
           ["G7", "<b>Aliases</b> → <b>Add…</b>. Typeに<code>ppt</code>, Appの一覧からPowerPointを選んで<b>OK</b>, <b>Save</b>. ランチャーで<code>ppt</code>", "PowerPointが出る. 2行目に何で一致したかが出る"],
           ["G8", "<b>Commands</b> → <b>Add…</b>. Nameに<code>g</code>, Doesは<b>Open a web page</b>, Web addressに<code>https://www.google.com/search?q={q}</code>, <b>OK</b>, <b>Save</b>. ランチャーで<code>g hikidashi</code>と打って<code>Enter</code>", "ChromeでGoogle検索が開く(H2)"],
-          ["G9", "表の行をダブルクリック", "直す小さな窓が開き, 今の値が入っている. 開いている間は後ろの窓を触れない"],
+          ["G9", "<b>Aliases</b>か<b>Commands</b>の表で, 行をダブルクリック", "その行を直す小さな窓が開き, 今の値(例: Typeに<code>ppt</code>, AppにPowerPoint)が入っている. 開いている間は後ろの設定画面を触れない"],
           ["G10", "<b>General</b> → <b>Change…</b>で別のキーを押し, 設定画面に戻る", "ランチャーにホットキーを聞く画面が出る. 押すと, 設定画面の<b>Hotkey</b>の表示も変わる"],
           ["G11", "<b>General</b>の<b>Kill</b>の接頭辞を<code>f</code>にして<b>Save</b>", "閉じずに, 下に赤く<b>Prefix \"f\" is used twice.</b>と出る. <code>k</code>に戻す"],
           ["G12", "何か変えてから<b>Cancel</b>(<code>Esc</code>, ×でも). 次に何も変えずに<b>Cancel</b>", "変えたときは<b>Discard your changes?</b>と聞かれ, Noなら残る. 変えていなければすぐ閉じる"],
-          ["G13", "<b>Web</b> → <b>Profile</b>を開く", "Chromeのプロフィールが名前付きで並ぶ(例: <b>Person 1 (Default)</b>)"],
+          ["G13", "<b>Web</b> → <b>Chrome profile</b>(と<b>Edge profile</b>)の▼を押して一覧を開く", "そのブラウザーのプロフィールが, 名前付きで並ぶ(例: <b>Person 1 (Default)</b>, <b>仕事 (Profile 1)</b>)"],
           ["G14", "左下の<b>Open config file</b>", "設定画面が閉じ, メモ帳で<code>config.toml</code>が開く. G4〜G8の内容(<code>skip_dirs</code>, <code>ppt = 'PowerPoint'</code>など)が書かれている"],
           ["G15", "トレイの<b>Settings</b>を2回押す. 画面の拡大率が100%以外のモニターがあれば, そちらに窓を動かす", "窓は1つだけ. 拡大率が違っても文字と部品の大きさが揃っている"]
         ]],
@@ -175,9 +187,10 @@
         ]],
         ["会社PCだけ", "Box, WSL, PowerToysは会社PCで試します.", [
           ["B1", "Boxの中のファイルの名前を打つ", "Boxのファイルが出る(起動直後は「Indexing Box…」が消えるまで待つ. D2)", true],
-          ["B2", "WSLのホームにあるファイルの名前を打つ", "<code>\\\\wsl.localhost\\…</code>のファイルが出る(D4)", true],
+          ["B2", "WSLのホームにあるファイルの名前を打つ", "<code>\\\\wsl.localhost\\…</code>のファイルが出る. <code>Enter</code>で開ける(D4. 11/24に, <code>error 5</code>のときは別の開き方を試すようにした)", true],
+          ["B7", "電卓(<code>calc</code>)など, ストアのアプリを<code>Enter</code>で開く", "アプリが開く(11/24に直した. 会社PCで<code>error 31</code>が出ていた)", true],
           ["B3", "WSLのフォルダーを選んで<code>Enter</code>", "WezTermが開き, WSLのそのフォルダーにいる(D4)", true],
-          ["B4", "BoxのWebのURL(<code>https://app.box.com/file/…</code>)を貼る", "1行出て, <code>Enter</code>でChromeでそのURLが開く(手元のファイルを開くのはPoCの結果のあと)", true],
+          ["B4", "BoxのWebのURL(<code>https://app.box.com/file/…</code>)を貼る", "1行出て, <code>Enter</code>でブラウザーでそのURLが開く(手元のファイルを開くのはPoCの結果のあと)", true],
           ["B5", "PowerToysのランチャーを止めて, <code>Alt+Space</code>を登録し直す(トレイの<b>Change hotkey…</b>)", "<b>Hotkey set: Alt+Space</b>になる(A1)", true],
           ["B6", "会社PCで<code>git clone</code>や<code>git pull</code>ができたか", "トークンでcloneできる(I3)", true]
         ]]

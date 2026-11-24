@@ -171,6 +171,15 @@
 - T6 NG: 3,667件では作り直しが一瞬で終わり, `Indexing your folder…`が見えなかった(作り直し自体は動いている). 終わったら`Index rebuilt: N files`と出すようにした.
 - F7(VS Code, WezTerm)とU1(git)は自宅のPCに入っていないので試せない. 自宅のPCにはgitがないので, 更新はGitHubのページから`bin/Hikidashi.exe`を落として起動する.
 
+### 会社PCでの確認の結果(2026-11-24)
+- 61件OK. `:stats`: ファイル15,991件(ユーザーフォルダー約5,900+WSL約10,000. Boxは終わらず), 索引0.9MB, プロセス20.4MB, 検索0.7ms, 表示31.1ms, アプリ193, ブックマーク244.
+- ログで分かったこと: WSLのファイルを`ShellExecute`で開くと`error 5`(B2). ストアアプリ(電卓)の`shell:AppsFolder\…`が`error 31`. Boxの一覧は終わった記録なし(B1). 落ちた記録なし.
+- 決まったこと(ユーザー): C2 9件目からスクロール(窓は8行のまま)+名前がぴったりのコマンドを上に. マウスは1回のクリックで開く. ブラウザーは既定のブラウザー(Edgeも), 新しい窓か新しいタブかを設定で選ぶ, ブックマークはChromeとEdgeの両方. B4 `https://`を貼ったらブラウザーで開く. G1 `settings`で設定画面.
+- 聞いている(https://claude.ai/artifact/W5ByHbzRH43ghPCBsq1JvG): Q1 ホットキーが効かない件(G10で別のキーにしたままか), Q2 ChatGPTの入力欄に質問が入ったか, Q3 Box(おすすめ: 選んだフォルダーだけ+`bx 語`でBoxのWeb検索. Box APIは開発者アプリの登録と管理者の許可が要る), Q4 ChatGPTの送信(おすすめ: 窓を確かめてから自動でEnter), Q5 「〜で開く」を設定の一覧にし入っているものだけ出す, Q6 WSLのフォルダーは入っているターミナル→Explorer.
+- 回答(2026-11-24): Q1 A(Alt+Spaceのままなのに出ない=不具合), Q2 A(?q=で入力欄には入る), Q3 A(よく使うBoxのフォルダーだけ+`bx 語`), Q4 A, Q5 A, Q6 A. ただしQ6は「AIのためにターミナルで入る」と「pptxを開くためにフォルダーを開く」の両方があるので, `Enter`=Explorer, `Alt+Enter`=ターミナル, Tabにどちらも, を提案して返事待ち.
+- 決まっていた分(C2, マウス, ブラウザー, Edgeのブックマーク, URL, settings, error 5と31, ホットキーのログ)は作ってpush済み. 次はQ3〜Q6を作る. ホットキーの件はログ(`hotkey pressed`/`hotkey pressed while busy`/登録の失敗)で調べる.
+- 写真(会社の名前や人の名前が写っている)はリポジトリに入れない.
+
 ### 仮に決めて作ったところ(確認のときに見てもらう)
 - 窓の幅680px, 1行52px, 入力欄の文字20px. 色はwakudoriと同じ. Windows 11では角を丸くする.
 - アイコンの文字はSegoe Fluent Icons(なければSegoe MDL2 Assets).

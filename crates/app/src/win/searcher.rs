@@ -39,7 +39,7 @@ struct Hwnd(isize);
 unsafe impl Send for Hwnd {}
 
 /// 1つの索引から取る件数
-const PER_TABLE: usize = 40;
+const PER_TABLE: usize = hikidashi_core::router::MAX_ROWS;
 
 impl Searcher {
     pub fn new(hwnd: HWND, dict: Arc<OnceLock<Dict>>) -> Searcher {

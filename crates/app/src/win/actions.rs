@@ -46,15 +46,54 @@ pub fn shell(verb: &str, file: &str, params: &str, dir: &str, show_hidden: bool)
     }
 }
 
-/// 既定のアプリで開く(フォルダーはExplorer. D7)
-pub fn open_path(path: &str, cfg: &Config) -> Result<(), String> {
-    if is_wsl_path(path) && Path::new(path).is_dir() {
+/// 既定のアプリで開く(フォルダーはExplorer. D7). `is_dir`は一覧から分かっていれば渡す
+/// (WSLのパスは調べるとアクセスで失敗することがあるため. B2)
+pub fn open_path(path: &str, cfg: &Config, is_dir: Option<bool>) -> Result<(), String> {
+    if !is_wsl_path(path) {
+        return shell("open", path, "", "", false);
+    }
+    let dir = is_dir.unwrap_or_else(|| Path::new(path).is_dir());
+    if dir {
         // WSLのフォルダーはWezTermでそこにcdして開く(D4)
         if open_wsl_dir_in_wezterm(path, cfg).is_ok() {
             return Ok(());
         }
     }
-    shell("open", path, "", "", false)
+    open_wsl(path)
+}
+
+/// `\\wsl.localhost\…`を`\\wsl$\…`の形にする
+fn wsl_dollar(path: &str) -> String {
+    let l = path.to_ascii_lowercase();
+    if l.starts_with("\\\\wsl.localhost\\") {
+        format!("\\\\wsl$\\{}", &path["\\\\wsl.localhost\\".len()..])
+    } else {
+        path.to_string()
+    }
+}
+
+/// WSLのファイルを開く. 会社PCでShellExecuteが`error 5`(アクセス拒否)になったので,
+/// `\\wsl$\`の形でもう一度, それでもだめならExplorerに渡す(B2)
+fn open_wsl(path: &str) -> Result<(), String> {
+    let first = match shell("open", path, "", "", false) {
+        Ok(()) => return Ok(()),
+        Err(e) => e,
+    };
+    super::storage::log(&format!("open retry: {first}"));
+    let alt = wsl_dollar(path);
+    if alt != path && shell("open", &alt, "", "", false).is_ok() {
+        return Ok(());
+    }
+    std::process::Command::new("explorer.exe").arg(path).spawn().map(|_| ()).map_err(|e| format!("{first}; explorer: {e}"))
+}
+
+/// アプリを起動する. ストアのアプリ(`shell:AppsFolder\…`)はExplorerに渡す
+/// (会社PCでShellExecuteの`open`が`error 31`になったため)
+pub fn launch_app(target: &str) -> Result<(), String> {
+    if target.to_ascii_lowercase().starts_with("shell:") {
+        return std::process::Command::new("explorer.exe").arg(target).spawn().map(|_| ()).map_err(|e| format!("Could not open {target}: {e}"));
+    }
+    shell("open", target, "", "", false)
 }
 
 pub fn is_wsl_path(p: &str) -> bool {
@@ -102,31 +141,113 @@ fn first_existing(cands: &[PathBuf]) -> Option<PathBuf> {
     cands.iter().find(|p| p.is_file()).cloned()
 }
 
-/// chrome.exeの場所
-pub fn chrome_exe(cfg: &Config) -> Option<PathBuf> {
-    if !cfg.chrome.exe.is_empty() {
-        let p = PathBuf::from(expand(&cfg.chrome.exe));
-        return p.is_file().then_some(p);
-    }
-    let rel = r"Google\Chrome\Application\chrome.exe";
-    first_existing(&[
-        PathBuf::from(env("ProgramFiles")).join(rel),
-        PathBuf::from(env("ProgramFiles(x86)")).join(rel),
-        PathBuf::from(env("LOCALAPPDATA")).join(rel),
-    ])
+/// ページを開くブラウザー(ChromeとEdgeは窓かタブか, プロフィールを選べる)
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Browser {
+    Chrome,
+    Edge,
 }
 
-/// URLを新しいChromeの窓で開く(E1, E4). Chromeがなければ既定のブラウザー
+impl Browser {
+    /// ブックマークの`args`に入れる名前
+    pub fn key(self) -> &'static str {
+        match self {
+            Browser::Chrome => "chrome",
+            Browser::Edge => "edge",
+        }
+    }
+
+    pub fn from_key(k: &str) -> Option<Browser> {
+        match k {
+            "chrome" => Some(Browser::Chrome),
+            "edge" => Some(Browser::Edge),
+            _ => None,
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Browser::Chrome => "Chrome",
+            Browser::Edge => "Edge",
+        }
+    }
+
+    /// User Dataのフォルダー(ブックマークとプロフィールの一覧がある)
+    pub fn user_data(self, cfg: &Config) -> PathBuf {
+        match self {
+            Browser::Chrome if !cfg.browser.chrome_user_data.is_empty() => PathBuf::from(expand(&cfg.browser.chrome_user_data)),
+            Browser::Chrome => PathBuf::from(env("LOCALAPPDATA")).join(r"Google\Chrome\User Data"),
+            Browser::Edge => PathBuf::from(env("LOCALAPPDATA")).join(r"Microsoft\Edge\User Data"),
+        }
+    }
+
+    pub fn profile(self, cfg: &Config) -> &str {
+        match self {
+            Browser::Chrome => &cfg.browser.chrome_profile,
+            Browser::Edge => &cfg.browser.edge_profile,
+        }
+    }
+
+    /// exeの場所. 見つからなければNone
+    pub fn exe(self, cfg: &Config) -> Option<PathBuf> {
+        let (set, rel) = match self {
+            Browser::Chrome => (&cfg.browser.chrome_exe, r"Google\Chrome\Application\chrome.exe"),
+            Browser::Edge => (&cfg.browser.edge_exe, r"Microsoft\Edge\Application\msedge.exe"),
+        };
+        if !set.is_empty() {
+            let p = PathBuf::from(expand(set));
+            return p.is_file().then_some(p);
+        }
+        first_existing(&[
+            PathBuf::from(env("ProgramFiles(x86)")).join(rel),
+            PathBuf::from(env("ProgramFiles")).join(rel),
+            PathBuf::from(env("LOCALAPPDATA")).join(rel),
+        ])
+    }
+}
+
+/// Windowsの既定のブラウザー(httpsを開くアプリ). ChromeとEdge以外はNone
+pub fn default_browser() -> Option<Browser> {
+    let id = super::system::reg_string(r"Software\Microsoft\Windows\Shell\Associations\UrlAssociations\https\UserChoice", "ProgId")?;
+    let l = id.to_ascii_lowercase();
+    if l.starts_with("chrome") {
+        Some(Browser::Chrome)
+    } else if l.starts_with("msedge") {
+        Some(Browser::Edge)
+    } else {
+        None
+    }
+}
+
+/// 設定で選んだブラウザー. `default`なら既定のブラウザー(ChromeかEdgeでなければNone)
+pub fn chosen_browser(cfg: &Config) -> Option<Browser> {
+    match cfg.browser.browser.as_str() {
+        "chrome" => Some(Browser::Chrome),
+        "edge" => Some(Browser::Edge),
+        _ => default_browser(),
+    }
+}
+
+/// URLを設定のブラウザーで開く(E1, E4). 新しい窓か新しいタブかは設定で選ぶ
 pub fn open_url(url: &str, cfg: &Config) -> Result<(), String> {
-    if let Some(chrome) = chrome_exe(cfg) {
-        let r = std::process::Command::new(chrome)
-            .arg("--new-window")
-            .arg(format!("--profile-directory={}", cfg.chrome.profile))
-            .arg(url)
-            .creation_flags(CREATE_NO_WINDOW)
-            .spawn();
-        if r.is_ok() {
-            return Ok(());
+    open_url_with(url, cfg, chosen_browser(cfg))
+}
+
+/// URLをそのブラウザーで開く(ブックマークは読んだブラウザーで開く). Noneや見つからなければ既定のブラウザー
+pub fn open_url_with(url: &str, cfg: &Config, browser: Option<Browser>) -> Result<(), String> {
+    if let Some(b) = browser {
+        if let Some(exe) = b.exe(cfg) {
+            let mut c = std::process::Command::new(exe);
+            if cfg.browser.open_in != "tab" {
+                c.arg("--new-window");
+            }
+            let profile = b.profile(cfg);
+            if !profile.is_empty() {
+                c.arg(format!("--profile-directory={profile}"));
+            }
+            if c.arg(url).creation_flags(CREATE_NO_WINDOW).spawn().is_ok() {
+                return Ok(());
+            }
         }
     }
     shell("open", url, "", "", false)
@@ -270,6 +391,8 @@ pub fn system(a: SysAction, hwnd: HWND) -> Result<(), String> {
             SysAction::Restart => shell("open", "shutdown.exe", "/r /t 0", "", true),
             SysAction::ShutDown => shell("open", "shutdown.exe", "/s /t 0", "", true),
             SysAction::SignOut => shell("open", "shutdown.exe", "/l", "", true),
+            // 画面の側(App::open_settings)で開く
+            SysAction::HikidashiSettings => Ok(()),
         }
     }
 }

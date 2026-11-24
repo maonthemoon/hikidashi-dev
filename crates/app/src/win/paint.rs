@@ -315,10 +315,23 @@ pub fn paint(app: &mut App) {
             draw_text(mem, app.fonts.sub, "Enter Run    Esc Back", TEXT_TERTIARY, &mut frc, DT_VCENTER);
         } else if !app.rows.is_empty() {
             y += pad;
-            let rows = app.rows.clone();
+            let vis = app.visible_rows();
+            let top = app.top.min(app.rows.len().saturating_sub(vis));
+            let rows: Vec<Row> = app.rows[top..top + vis].to_vec();
+            let list_top = y;
             for (i, row) in rows.iter().enumerate() {
-                draw_row(mem, app, row, i == app.sel, pad, y, w);
+                draw_row(mem, app, row, top + i == app.sel, pad, y, w);
                 y += s(ROW_H, d);
+            }
+            // 9行目からあるときは, 右端に細いスクロールの印を描く(C2)
+            if app.rows.len() > vis && vis > 0 {
+                let track = (vis as i32) * s(ROW_H, d);
+                let thumb = (track * vis as i32 / app.rows.len() as i32).max(s(16, d));
+                let max_top = (app.rows.len() - vis) as i32;
+                let ty = list_top + (track - thumb) * top as i32 / max_top.max(1);
+                let bw = s(3, d).max(2);
+                let x = w - s(4, d) - bw / 2;
+                round_fill(mem, &RECT { left: x, top: ty, right: x + bw, bottom: ty + thumb }, bw, BORDER);
             }
             y += pad;
         }

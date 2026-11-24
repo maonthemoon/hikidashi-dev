@@ -115,7 +115,7 @@
         </div>
 
         <h2 id="about">Hikidashiとは</h2>
-        <p>ホットキーで入力欄を出し, 名前の一部を打って<kbd>Enter</kbd>を押すと開くランチャーです. アプリ, ファイルとフォルダー, Chromeのブックマーク, 開いている窓, プロセス, Windowsの設定を, 1つの入力欄からまとめて探せます.</p>
+        <p>ホットキーで入力欄を出し, 名前の一部を打って<kbd>Enter</kbd>を押すと開くランチャーです. アプリ, ファイルとフォルダー, ChromeとEdgeのブックマーク, 開いている窓, プロセス, Windowsの設定を, 1つの入力欄からまとめて探せます.</p>
         <ul>
           <li><strong>飛び飛びの文字で探せる</strong>: <code>pwpt</code>でPowerPoint, <code>kaigi</code>で「会議」の付くファイルが出ます.</li>
           <li><strong>パスを貼れば開く</strong>: メールやチャットで受け取ったパスを貼って<kbd>Enter</kbd>を押すだけです. 引用符やWSLのパスも読めます.</li>
@@ -192,14 +192,14 @@ git clone https://github.com/maonthemoon/hikidashi.git</code></pre>
         </ul>
 
         <h3 id="rows">一覧の見かた</h3>
-        <p>一覧は最大8行です. 1行目に名前(一致した文字は太字), 2行目に小さくパスなどが出ます. 右端の文字は種類です.</p>
+        <p>窓に見える一覧は8行です. 結果は50行まであり, 9行目からはホイールか<kbd>↓</kbd>でスクロールして見ます(右端に細い印が出ます). 1行目に名前(一致した文字は太字), 2行目に小さくパスなどが出ます. 右端の文字は種類です.</p>
         <div class="table-wrap">
           <table>
             <thead><tr><th>右端</th><th><kbd>Enter</kbd>で起きること</th></tr></thead>
             <tbody>
               <tr><td><code>app</code></td><td>起動する. 起動中ならその窓を前に出す</td></tr>
               <tr><td><code>file</code>, <code>folder</code></td><td>既定のアプリで開く. フォルダーはExplorerで開く</td></tr>
-              <tr><td><code>bookmark</code></td><td>Chromeの新しい窓で開く</td></tr>
+              <tr><td><code>bookmark</code></td><td>そのブックマークのブラウザー(ChromeかEdge)で開く</td></tr>
               <tr><td><code>window</code></td><td>その窓を前に出す</td></tr>
               <tr><td><code>setting</code>, <code>system</code></td><td>Windowsの設定のページを開く, スリープなどの操作をする</td></tr>
               <tr><td><code>kill</code></td><td>確認なしにプロセスを終わらせる</td></tr>
@@ -219,7 +219,7 @@ git clone https://github.com/maonthemoon/hikidashi.git</code></pre>
             <tbody>
               <tr><td><code>a </code></td><td>アプリ</td><td><code>a code</code></td></tr>
               <tr><td><code>f </code></td><td>ファイルとフォルダー</td><td><code>f 議事録</code></td></tr>
-              <tr><td><code>b </code></td><td>Chromeのブックマーク</td><td><code>b 勤怠</code></td></tr>
+              <tr><td><code>b </code></td><td>ChromeとEdgeのブックマーク</td><td><code>b 勤怠</code></td></tr>
               <tr><td><code>k </code></td><td>終わらせるプロセス</td><td><code>k excel</code></td></tr>
               <tr><td><code>w </code></td><td>開いている窓</td><td><code>w 見積</code></td></tr>
             </tbody>
@@ -239,6 +239,8 @@ git clone https://github.com/maonthemoon/hikidashi.git</code></pre>
               <tr><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Enter</kbd></td><td>選んだアプリ, ファイル, 設定を管理者として実行する</td></tr>
               <tr><td><kbd>Tab</kbd></td><td>選んだ行の開き方を選ぶ(<a href="#tab">開き方を選ぶ</a>)</td></tr>
               <tr><td><kbd>↑</kbd> <kbd>↓</kbd>, <kbd>Ctrl</kbd>+<kbd>P</kbd> <kbd>Ctrl</kbd>+<kbd>N</kbd></td><td>行を選ぶ. 端まで行くと反対の端へ回る</td></tr>
+              <tr><td><kbd>PageUp</kbd> <kbd>PageDown</kbd>, ホイール</td><td>9行目からの結果を見る. <kbd>PageUp</kbd> <kbd>PageDown</kbd>は8行ずつ動く</td></tr>
+              <tr><td>行をクリック</td><td>その行を開く(<kbd>Enter</kbd>と同じ). <kbd>Tab</kbd>の一覧の行も同じ. マウスを乗せた行が選ばれる</td></tr>
               <tr><td>入力欄が空で<kbd>↑</kbd></td><td>前に打った文字を呼び出す. 続けて<kbd>↑</kbd>でさらに前, <kbd>↓</kbd>で戻る(最大100件)</td></tr>
               <tr><td><kbd>Ctrl</kbd>+<kbd>Backspace</kbd></td><td>1語消す</td></tr>
               <tr><td><kbd>Esc</kbd></td><td>隠す. 入力は残る</td></tr>
@@ -282,16 +284,17 @@ git clone https://github.com/maonthemoon/hikidashi.git</code></pre>
           <li>前後の空白, 引用符(<code>"</code> <code>'</code> <code>「」</code>など), <code>&lt;&gt;</code>, 末尾の句読点は取ってから読みます. 複数行を貼ったときは1行目を使います.</li>
           <li>ないパスは2行目に<code>Not found</code>と出ます. 共有フォルダーとWSLのパスは, 届かないと待たされるので, あるかどうかを確かめずに出します.</li>
           <li>WSLのフォルダーを開くと, WezTermでそのフォルダーに入ります.</li>
-          <li>BoxのWebのURL(<code>https://app.box.com/file/...</code>)は, 今はChromeでそのURLを開きます. 手元のファイルとして開く機能は作っている途中です.</li>
+          <li>BoxのWebのURL(<code>https://app.box.com/file/...</code>)は, 今はブラウザーでそのURLを開きます. 手元のファイルとして開く機能は作っている途中です.</li>
+          <li>そのほかの<code>https://</code>で始まるURL(Boxの共有リンクなど)を貼ると, 2行目が<code>Open in browser</code>の1行だけが出ます. <kbd>Enter</kbd>でブラウザーで開きます.</li>
         </ul>
 
         <h2 id="web">ChatGPT, Google, ブックマーク</h2>
         <ul>
-          <li><strong>ChatGPT</strong>: 一致が1つもないときは, 右端が<code>ChatGPT</code>の1行だけが出ます. <kbd>Enter</kbd>でChromeの新しい窓に<code>chatgpt.com</code>を開き, 打った文字を送ります. 一致があっても<kbd>Shift</kbd>+<kbd>Enter</kbd>で送れます.</li>
+          <li><strong>ChatGPT</strong>: 一致が1つもないときは, 右端が<code>ChatGPT</code>の1行だけが出ます. <kbd>Enter</kbd>でブラウザーに<code>chatgpt.com</code>を開き, 打った文字を送ります. 一致があっても<kbd>Shift</kbd>+<kbd>Enter</kbd>で送れます.</li>
           <li><strong>Google</strong>: <kbd>Ctrl</kbd>+<kbd>Enter</kbd>で, 打った文字をGoogleで検索します.</li>
-          <li><strong>ブックマーク</strong>: Chromeのブックマークを名前で探します. Chromeでブックマークを足したら, 次に窓を出したときに読み直します.</li>
+          <li><strong>ブックマーク</strong>: ChromeとEdgeのブックマークを名前で探します(ある方だけ). 2行目の頭に<code>Chrome ·</code>か<code>Edge ·</code>が出て, 開くとそのブラウザーで開きます. ブックマークを足したら, 次に窓を出したときに読み直します.</li>
         </ul>
-        <p>どれもChromeの新しい窓で, <a href="#settings">設定</a>の<code>Web</code>で決めたプロフィールで開きます. Chromeがなければ既定のブラウザーで開きます.</p>
+        <p>どれも, 初めはWindowsの既定のブラウザーで開きます. <a href="#settings">設定</a>の<code>Web</code>で, ChromeかEdgeに決めたり, 新しい窓で開くか新しいタブで開くかを選んだりできます. ChromeとEdgeは, そこで決めたプロフィールで開きます.</p>
         <p>ChatGPTに自動で送られないときは, <a href="#settings">設定</a>の<code>Web</code>で, ChatGPTを<code>Copy the question and open ChatGPT</code>にします. 打った文字をコピーしてChatGPTを開くので, 貼り付けて送ります.</p>
 
         <h2 id="window">窓を切り替える</h2>
@@ -397,7 +400,7 @@ run = 'code "C:\Users\me\project\work\dotfile"'</code></pre>
         <p>Hikidashiは2つ同時には動きません. 動いているときにもう一度<code>Hikidashi.exe</code>を開くと, 動いている方の窓が出ます(<code>bin\Hikidashi.exe</code>のときは<a href="#update">更新</a>になります).</p>
 
         <h2 id="settings">設定</h2>
-        <p>タスクトレイのメニューの<code>Settings</code>で設定画面が開きます. 左で区分を選び, 右で変えて, <code>Save</code>を押すとすぐ反映されます. Hikidashiを起動し直す必要はありません.</p>
+        <p>タスクトレイのメニューの<code>Settings</code>か, 入力欄に<code>settings</code>と打って出る<code>Hikidashi settings</code>で, 設定画面が開きます. 左で区分を選び, 右で変えて, <code>Save</code>を押すとすぐ反映されます. Hikidashiを起動し直す必要はありません.</p>
         <div class="table-wrap">
           <table>
             <thead><tr><th>区分</th><th>変えられること</th></tr></thead>
@@ -406,7 +409,7 @@ run = 'code "C:\Users\me\project\work\dotfile"'</code></pre>
               <tr><td><code>Search</code></td><td>探すフォルダー, 外すフォルダー(中も全部外れる), 外す名前(<code>node_modules</code>など. どこにあっても外れる). フォルダーは<code>Add…</code>で選ぶ. 外す名前は<code>Restore defaults</code>で初めの一覧に戻る</td></tr>
               <tr><td><code>Box and WSL</code></td><td>Boxのフォルダー, BoxとWSLを作り直す間隔, WSLのホームを探すか, ディストリビューション, WSLで外す名前</td></tr>
               <tr><td><code>Apps</code></td><td>中のexeをアプリとして出すフォルダー, VS CodeとWezTermの場所</td></tr>
-              <tr><td><code>Web</code></td><td>Chromeの場所とプロフィール, ChatGPTへの送り方, ChatGPTとGoogleのURL</td></tr>
+              <tr><td><code>Web</code></td><td>開くブラウザー(既定のブラウザー, Chrome, Edge), 新しい窓か新しいタブか, ChromeとEdgeのプロフィール, chrome.exeの場所, ChatGPTへの送り方, ChatGPTとGoogleのURL</td></tr>
               <tr><td><code>Aliases</code></td><td>アプリの別名(<code>ppt</code>でPowerPointなど). <code>Add…</code>, <code>Edit…</code>(行のダブルクリックでも), <code>Remove</code></td></tr>
               <tr><td><code>Commands</code></td><td>自作コマンド(<code>jira ABC-123</code>でページを開くなど). 足し方は別名と同じ</td></tr>
             </tbody>
@@ -434,7 +437,8 @@ run = 'code "C:\Users\me\project\work\dotfile"'</code></pre>
               <tr><td><code>[files] refresh_minutes</code></td><td>BoxとWSLの索引を作り直す間隔(分)</td><td><code>30</code></td></tr>
               <tr><td><code>[files] exclude</code></td><td>索引に入れない名前(どこにあっても). 書くと初期値の一覧と置き換わる</td><td><code>AppData</code>, <code>node_modules</code>, <code>.git</code>など</td></tr>
               <tr><td><code>[wsl] enabled</code>, <code>distro</code></td><td>WSLのホームを索引に入れるか, どのディストリビューションか(空なら既定)</td><td><code>true</code>, <code>""</code></td></tr>
-              <tr><td><code>[chrome] exe</code>, <code>profile</code></td><td>Chromeの場所(空なら自動で探す)と, 開くプロフィール</td><td><code>""</code>, <code>"Default"</code></td></tr>
+              <tr><td><code>[browser] browser</code>, <code>open_in</code></td><td>開くブラウザー(<code>"default"</code>, <code>"chrome"</code>, <code>"edge"</code>)と, 新しい窓(<code>"window"</code>)か新しいタブ(<code>"tab"</code>)か</td><td><code>"default"</code>, <code>"window"</code></td></tr>
+              <tr><td><code>[browser] chrome_profile</code>, <code>edge_profile</code>, <code>chrome_exe</code>, <code>edge_exe</code></td><td>ChromeとEdgeのプロフィールと場所(場所は空なら自動で探す). 前の版の<code>[chrome]</code>は読んでここに移す</td><td><code>"Default"</code>, <code>""</code></td></tr>
               <tr><td><code>[chatgpt] mode</code></td><td><code>"url"</code>は自動で送る. <code>"clipboard"</code>はコピーして開く</td><td><code>"url"</code></td></tr>
               <tr><td><code>[tools] vscode</code>, <code>wezterm</code></td><td>VS CodeとWezTermの場所(空なら自動で探す)</td><td><code>""</code></td></tr>
             </tbody>

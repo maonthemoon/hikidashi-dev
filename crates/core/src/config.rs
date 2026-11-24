@@ -14,7 +14,10 @@ pub struct Config {
     pub apps: Apps,
     pub files: Files,
     pub wsl: Wsl,
-    pub chrome: Chrome,
+    /// ページを開くブラウザー(既定のブラウザー, Chrome, Edge)とブックマーク
+    pub browser: Browser,
+    /// 前の版の`[chrome]`. 読んだら`browser`に移す(書くときは`[browser]`だけ)
+    pub chrome: Option<Chrome>,
     pub chatgpt: ChatGpt,
     pub google: Google,
     pub tools: Tools,
@@ -82,6 +85,25 @@ pub struct Wsl {
 
 #[derive(Debug, Clone, Deserialize, PartialEq)]
 #[serde(default, deny_unknown_fields)]
+pub struct Browser {
+    /// `default`: Windowsの既定のブラウザー, `chrome`, `edge`
+    pub browser: String,
+    /// `window`: 新しい窓で開く, `tab`: 新しいタブで開く
+    pub open_in: String,
+    /// chrome.exeの場所. 空なら探す
+    pub chrome_exe: String,
+    /// ChromeのUser Data. 空なら`%LOCALAPPDATA%\Google\Chrome\User Data`
+    pub chrome_user_data: String,
+    /// Chromeのプロフィールのフォルダー名
+    pub chrome_profile: String,
+    /// msedge.exeの場所. 空なら探す
+    pub edge_exe: String,
+    /// Edgeのプロフィールのフォルダー名
+    pub edge_profile: String,
+}
+
+#[derive(Debug, Clone, Deserialize, PartialEq)]
+#[serde(default, deny_unknown_fields)]
 pub struct Chrome {
     /// chrome.exeの場所. 空なら探す
     pub exe: String,
@@ -124,7 +146,8 @@ impl Default for Config {
             apps: Apps::default(),
             files: Files::default(),
             wsl: Wsl::default(),
-            chrome: Chrome::default(),
+            browser: Browser::default(),
+            chrome: None,
             chatgpt: ChatGpt::default(),
             google: Google::default(),
             tools: Tools::default(),
@@ -175,6 +198,20 @@ impl Default for Wsl {
     }
 }
 
+impl Default for Browser {
+    fn default() -> Self {
+        Browser {
+            browser: "default".into(),
+            open_in: "window".into(),
+            chrome_exe: String::new(),
+            chrome_user_data: String::new(),
+            chrome_profile: "Default".into(),
+            edge_exe: String::new(),
+            edge_profile: "Default".into(),
+        }
+    }
+}
+
 impl Default for Chrome {
     fn default() -> Self {
         Chrome { exe: String::new(), user_data: String::new(), profile: "Default".into() }
@@ -205,14 +242,31 @@ pub struct ConfigError(pub String);
 
 impl Config {
     pub fn parse(src: &str) -> Result<Config, ConfigError> {
-        toml::from_str::<Config>(src).map_err(|e| {
+        let mut c = toml::from_str::<Config>(src).map_err(|e| {
             let line = e.span().map(|s| src.get(..s.start.min(src.len())).unwrap_or(src).matches('\n').count() + 1);
             let msg = e.message().to_string();
             ConfigError(match line {
                 Some(l) => format!("config.toml line {l}: {msg}"),
                 None => format!("config.toml: {msg}"),
             })
-        })
+        })?;
+        c.migrate();
+        Ok(c)
+    }
+
+    /// 前の版の`[chrome]`を`[browser]`に移す. 開くブラウザーは既定のブラウザーのまま(ユーザーの指示)
+    fn migrate(&mut self) {
+        let Some(old) = self.chrome.take() else { return };
+        let b = &mut self.browser;
+        if b.chrome_exe.is_empty() {
+            b.chrome_exe = old.exe;
+        }
+        if b.chrome_user_data.is_empty() {
+            b.chrome_user_data = old.user_data;
+        }
+        if b.chrome_profile == "Default" {
+            b.chrome_profile = old.profile;
+        }
     }
 
     /// 接頭辞とその種類. 長いものから試す
@@ -346,11 +400,17 @@ pub fn to_toml(c: &Config) -> String {
     line("# Names to skip inside WSL.");
     line(&format!("exclude = {}", list(&c.wsl.exclude)));
     line("");
-    line("[chrome]");
-    line("# Leave exe and user_data empty to find them automatically.");
-    line(&format!("exe = {}", q(&c.chrome.exe)));
-    line(&format!("user_data = {}", q(&c.chrome.user_data)));
-    line(&format!("profile = {}", q(&c.chrome.profile)));
+    line("[browser]");
+    line("# \"default\" uses the default browser of Windows. \"chrome\" or \"edge\" always uses that browser.");
+    line(&format!("browser = {}", q(&c.browser.browser)));
+    line("# \"window\" opens pages in a new window, \"tab\" in a new tab.");
+    line(&format!("open_in = {}", q(&c.browser.open_in)));
+    line("# Bookmarks are read from both profiles. Leave exe and user_data empty to find them automatically.");
+    line(&format!("chrome_profile = {}", q(&c.browser.chrome_profile)));
+    line(&format!("chrome_exe = {}", q(&c.browser.chrome_exe)));
+    line(&format!("chrome_user_data = {}", q(&c.browser.chrome_user_data)));
+    line(&format!("edge_profile = {}", q(&c.browser.edge_profile)));
+    line(&format!("edge_exe = {}", q(&c.browser.edge_exe)));
     line("");
     line("[chatgpt]");
     line("# \"url\" opens chatgpt.com/?q=... and sends the question.");
@@ -411,6 +471,12 @@ impl Config {
         if !(1..=1440).contains(&self.files.refresh_minutes) {
             return Err("Refresh interval must be between 1 and 1440 minutes.".into());
         }
+        if !["default", "chrome", "edge"].contains(&self.browser.browser.as_str()) {
+            return Err("Browser must be default, chrome or edge.".into());
+        }
+        if !["window", "tab"].contains(&self.browser.open_in.as_str()) {
+            return Err("Open pages in must be window or tab.".into());
+        }
         if self.chatgpt.mode != "url" && self.chatgpt.mode != "clipboard" {
             return Err("ChatGPT mode must be url or clipboard.".into());
         }
@@ -443,9 +509,22 @@ mod tests {
         c.files.exclude = vec!["it's".into()];
         c.wsl.enabled = false;
         c.chatgpt.mode = "clipboard".into();
+        c.browser.browser = "edge".into();
+        c.browser.open_in = "tab".into();
+        c.browser.edge_profile = "Profile 1".into();
         let text = to_toml(&c);
         assert_eq!(Config::parse(&text).unwrap(), c, "{text}");
         assert!(text.contains(r"roots = ['%USERPROFILE%', 'D:\work']"), "{text}");
+    }
+
+    #[test]
+    fn old_chrome_section_moves_to_browser() {
+        let c = Config::parse("[chrome]\nexe = 'C:\\c.exe'\nprofile = \"Profile 2\"\n").unwrap();
+        assert_eq!(c.chrome, None);
+        assert_eq!(c.browser.chrome_exe, r"C:\c.exe");
+        assert_eq!(c.browser.chrome_profile, "Profile 2");
+        assert_eq!(c.browser.browser, "default");
+        assert_eq!(Config::parse(&to_toml(&c)).unwrap(), c);
     }
 
     #[test]
@@ -462,6 +541,9 @@ mod tests {
         assert!(c.validate().is_err());
         let mut c = Config::default();
         c.files.refresh_minutes = 0;
+        assert!(c.validate().is_err());
+        let mut c = Config::default();
+        c.browser.open_in = "popup".into();
         assert!(c.validate().is_err());
     }
 

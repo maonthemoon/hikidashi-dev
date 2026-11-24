@@ -9,6 +9,8 @@ pub enum Pasted {
     WslPath(String),
     /// BoxのWebのURL. IDから手元のパスを引く(PoC待ち). 引けなければURLを開く.
     BoxUrl { url: String, folder: bool, id: String },
+    /// そのほかの`http://`, `https://`のURL(Boxの共有リンクなど). ブラウザーで開く(B4)
+    Url(String),
 }
 
 /// 前後の空白, 引用符, `<>`, 末尾の句読点を取る.
@@ -104,6 +106,10 @@ pub fn detect(input: &str) -> Option<Pasted> {
     if let Some(b) = box_url(s) {
         return Some(b);
     }
+    let l = s.to_ascii_lowercase();
+    if (l.starts_with("https://") || l.starts_with("http://")) && !s.contains(char::is_whitespace) && s.split_once("://").is_some_and(|(_, r)| !r.is_empty()) {
+        return Some(Pasted::Url(s.to_string()));
+    }
     None
 }
 
@@ -187,6 +193,15 @@ mod tests {
     }
 
     #[test]
+    fn urls_open_in_browser() {
+        assert_eq!(detect("https://example.box.com/s/abc123"), Some(Pasted::Url("https://example.box.com/s/abc123".into())));
+        assert_eq!(detect("  <http://example.com/a?b=1>  "), Some(Pasted::Url("http://example.com/a?b=1".into())));
+        assert!(matches!(detect("https://app.box.com/file/123"), Some(Pasted::BoxUrl { .. })));
+        assert_eq!(detect("https://"), None);
+        assert_eq!(detect("https://example.com/a b"), None);
+    }
+
+    #[test]
     fn contract_home_works() {
         assert_eq!(contract_home(r"C:\Users\me\Documents", r"C:\Users\me"), r"%USERPROFILE%\Documents");
         assert_eq!(contract_home(r"c:\users\ME", r"C:\Users\me"), "%USERPROFILE%");
@@ -221,7 +236,8 @@ mod tests {
         assert_eq!(detect("how to rename a branch"), None);
         assert_eq!(detect("C:"), None);
         assert_eq!(detect("100%"), None);
-        assert_eq!(detect("https://example.com/file/1"), None);
+        // Box以外のURLはBoxのURLではなく, ただのURL(ブラウザーで開く. B4)
+        assert_eq!(detect("https://example.com/file/1"), Some(Pasted::Url("https://example.com/file/1".into())));
     }
 
     #[test]

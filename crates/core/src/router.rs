@@ -1,5 +1,5 @@
 //! 入力から一覧の行を作る. 接頭辞(B1, K3), パスの貼り付け(H1), 自作コマンド(H2), 計算(H5, K6),
-//! 各一覧の検索と学習(B4), ヒットなしのChatGPT(B5)をまとめ, 最大8行(A4)にする.
+//! 各一覧の検索と学習(B4), ヒットなしのChatGPT(B5)をまとめる. 窓に見えるのは8行(A4)で, 9行目からはスクロール(C2).
 
 use crate::calc;
 use crate::catalog::{Catalog, Hit, Item, Kind};
@@ -10,7 +10,10 @@ use crate::pathlike::{self, Pasted};
 use crate::search::Prepared;
 use std::collections::BTreeMap;
 
-pub const MAX_ROWS: usize = 8;
+/// 窓に一度に見える行の数(A4)
+pub const VISIBLE_ROWS: usize = 8;
+/// 一覧に持つ行の数. 9行目からはスクロールで見る(C2)
+pub const MAX_ROWS: usize = 50;
 
 /// 種類の絞り込み
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -191,9 +194,23 @@ fn item_icon(it: &Item) -> Icon {
     }
 }
 
+/// コマンド(設定のページ, Windowsの操作, 自作コマンド)の名前か別名に, 打った文字がぴったり一致したときの加点.
+/// `lock`でLockをファイルより上に出す(C2).
+fn exact_command_bonus(it: &Item, query: &str) -> i32 {
+    if !matches!(it.kind, Kind::Setting | Kind::System | Kind::Command) {
+        return 0;
+    }
+    let q = query.trim();
+    if it.name.eq_ignore_ascii_case(q) || it.keys.iter().any(|k| k.eq_ignore_ascii_case(q)) {
+        200
+    } else {
+        0
+    }
+}
+
 fn item_row(src: Source, index: usize, it: &Item, hit: &Hit, ctx: &Ctx, query: &str) -> Row {
     let key = it.learn_key();
-    let score = hit.score + kind_weight(it.kind) + ctx.learn.boost(query, &key, ctx.now);
+    let score = hit.score + kind_weight(it.kind) + exact_command_bonus(it, query) + ctx.learn.boost(query, &key, ctx.now);
     let sub = match &hit.via {
         // 別名で一致したときは2行目にその語を出す(なぜ出たかがわかるように)
         Some(v) if !v.eq_ignore_ascii_case(&it.name) => {
@@ -238,6 +255,17 @@ fn path_row(p: Pasted, ctx: &Ctx) -> Row {
                 icon: Icon::Kind(Kind::File),
                 score: 0,
             },
+        },
+        Pasted::Url(url) => Row {
+            name: url.clone(),
+            sub: "Open in browser".into(),
+            tag: "url",
+            positions: vec![],
+            action: Action::OpenUrl(url),
+            learn_key: None,
+            warn: false,
+            icon: Icon::Web,
+            score: 0,
         },
         Pasted::BoxUrl { url, id, folder } => Row {
             name: format!("Box {} {}", if folder { "folder" } else { "file" }, id),
@@ -400,7 +428,7 @@ pub fn build(input: &str, ctx: &Ctx, prep: &Prepared, file_hits: &[(usize, FileH
     };
     for &s in sources {
         let cat = ctx.sources.get(s);
-        for h in cat.search(prep, 24, |_| true) {
+        for h in cat.search(prep, MAX_ROWS, |_| true) {
             rows.push(item_row(s, h.index, &cat.items[h.index], &h, ctx, text_trim));
         }
     }
@@ -438,7 +466,8 @@ pub fn build(input: &str, ctx: &Ctx, prep: &Prepared, file_hits: &[(usize, FileH
         }
         Some(c) => {
             let cr = calc_rows(c);
-            let room = MAX_ROWS.saturating_sub(out.len() + cr.len());
+            // 計算の行は見える8行の中の下に置く
+            let room = VISIBLE_ROWS.saturating_sub(out.len() + cr.len());
             out.extend(rows.into_iter().take(room));
             out.extend(cr);
         }
@@ -556,6 +585,10 @@ mod tests {
         assert_eq!(rows[0].action, Action::Path(r"C:\Users\me\Documents\報告書.docx".into()));
         let (_, rows) = run(&w, r"C:\Users\me\Missing");
         assert!(rows[0].sub.starts_with("Not found"));
+        let (_, rows) = run(&w, "https://example.box.com/s/abc");
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].action, Action::OpenUrl("https://example.box.com/s/abc".into()));
+        assert_eq!(rows[0].sub, "Open in browser");
         let (_, rows) = run(&w, "~/project");
         assert_eq!(rows[0].action, Action::Path(r"\\wsl.localhost\Ubuntu\home\me\project".into()));
     }
@@ -644,6 +677,40 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn exact_command_beats_files() {
+        let mut w = world();
+        // `lock`を名前に含むファイルがたくさんあっても, Lockの操作が1行目
+        let mut table = FileTable::new('\\');
+        let root = table.push(None, r"C:\Users\me", true);
+        for i in 0..30 {
+            table.push(Some(root), &format!("lock{i}.txt"), false);
+        }
+        table.push(Some(root), "lock", false);
+        w.table = table;
+        let (_, rows) = run(&w, "lock");
+        assert_eq!(rows[0].name, "Lock");
+        assert_eq!(rows[0].tag, "system");
+        let (_, rows) = run(&w, "settings");
+        assert_eq!(rows[0].name, "Hikidashi settings");
+        let (_, rows) = run(&w, "hikidashi");
+        assert_eq!(rows[0].name, "Hikidashi settings");
+    }
+
+    #[test]
+    fn keeps_more_than_visible_rows() {
+        let mut w = world();
+        let mut table = FileTable::new('\\');
+        let root = table.push(None, r"C:\Users\me", true);
+        for i in 0..80 {
+            table.push(Some(root), &format!("report{i}.txt"), false);
+        }
+        w.table = table;
+        let (_, rows) = run(&w, "report");
+        assert!(rows.len() > VISIBLE_ROWS, "{}", rows.len());
+        assert!(rows.len() <= MAX_ROWS);
     }
 
     #[test]

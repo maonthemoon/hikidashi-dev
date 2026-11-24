@@ -11,8 +11,8 @@
 ## できること
 
 - **飛び飛びの文字で探す**: `pwpt`でPowerPoint, `kaigi`で「会議」の付くファイルが出ます. 前に開いたものは上に出ます.
-- **まとめて探す**: アプリ, ユーザーフォルダーとBoxとWSLのファイル, Chromeのブックマーク, Windowsの設定を1つの一覧に出します.
-- **パスを貼って開く**: `C:\...`, `\\server\...`, `/mnt/c/...`, 引用符の付いたパスもそのまま読めます.
+- **まとめて探す**: アプリ, ユーザーフォルダーとBoxとWSLのファイル, ChromeとEdgeのブックマーク, Windowsの設定を1つの一覧に出します.
+- **パスを貼って開く**: `C:\...`, `\\server\...`, `/mnt/c/...`, 引用符の付いたパスもそのまま読めます. `https://`のURLを貼ればブラウザーで開きます.
 - **見つからなければChatGPT**: 一致がなければ, 打った文字をChatGPTに送ります. `Ctrl+Enter`でGoogle検索.
 - **窓の切り替えとkill**: `w `で開いている窓に切り替え, `k `でプロセスをすぐ終わらせます.
 - **計算**: 16進数と2進数, dBmとW, VSWR, リアクタンスなどを打つだけで出します.
@@ -50,6 +50,8 @@ Hikidashiは自分を`%LOCALAPPDATA%\Hikidashi\Hikidashi.exe`に写してから,
 | `Ctrl+Shift+Enter` | 管理者として実行する |
 | `Tab` | 開き方を選ぶ(入っているフォルダーを開く, パスをコピー, VS Codeで開くなど) |
 | `↑` `↓` | 行を選ぶ. 入力欄が空のときの`↑`は, 前に打った文字を呼び出す |
+| ホイール, `PageUp` `PageDown` | 9行目からの結果を見る(窓は8行のままスクロールする) |
+| クリック | その行を開く(`Tab`の一覧の行も) |
 | `Esc` | 隠す(`Tab`の一覧なら元に戻る) |
 
 ### 種類を絞る
@@ -60,7 +62,7 @@ Hikidashiは自分を`%LOCALAPPDATA%\Hikidashi\Hikidashi.exe`に写してから,
 |---|---|
 | `a ` | アプリ |
 | `f ` | ファイルとフォルダー |
-| `b ` | Chromeのブックマーク |
+| `b ` | ChromeとEdgeのブックマーク |
 | `k ` | 終わらせるプロセス(`Enter`で確認なしに終わらせる) |
 | `w ` | 開いている窓 |
 
@@ -76,7 +78,7 @@ Hikidashiは自分を`%LOCALAPPDATA%\Hikidashi\Hikidashi.exe`に写してから,
 
 | 場所 | 中身 |
 |---|---|
-| `%APPDATA%\Hikidashi\config.toml` | 設定. トレイの`Settings`で設定画面が開き, `Save`ですぐ反映される. 接頭辞, アプリの別名, 自作コマンド, 探すフォルダーと外すフォルダー, Chromeのプロフィールなど. メモ帳で直すこともでき, 書き方はファイルの中のコメントにある |
+| `%APPDATA%\Hikidashi\config.toml` | 設定. トレイの`Settings`で設定画面が開き, `Save`ですぐ反映される. 接頭辞, アプリの別名, 自作コマンド, 探すフォルダーと外すフォルダー, ブラウザー(既定のブラウザーかChromeかEdge, 新しい窓かタブか)など. 入力欄に`settings`と打っても設定画面が開く. メモ帳で直すこともでき, 書き方はファイルの中のコメントにある |
 | `%APPDATA%\Hikidashi\learn.tsv` | 学習(何を打って何を開いたか) |
 | `%APPDATA%\Hikidashi\history.txt` | 入力の履歴 |
 | `%APPDATA%\Hikidashi\state.txt` | ホットキー |
@@ -94,7 +96,7 @@ Hikidashiは自分を`%LOCALAPPDATA%\Hikidashi\Hikidashi.exe`に写してから,
 ## 動作環境
 
 - Windows 10, Windows 11(管理者権限は不要. Windows 10は自宅のPCで確認)
-- 追加で入れるものはありません. Chrome, VS Code, WezTerm, WSLは, あれば使います.
+- 追加で入れるものはありません. ChromeかEdge, VS Code, WezTerm, WSLは, あれば使います. ページは既定のブラウザーで開きます.
 
 ## 開発者向け
 

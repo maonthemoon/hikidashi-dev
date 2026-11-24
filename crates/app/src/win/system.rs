@@ -84,11 +84,34 @@ pub fn set_autostart(on: bool, exe: &str) {
     }
 }
 
+/// HKCUの文字列の値を読む(既定のブラウザーなど)
+pub fn reg_string(subkey: &str, name: &str) -> Option<String> {
+    let k = WStr::new(subkey);
+    let n = WStr::new(name);
+    let mut key = HKEY::default();
+    unsafe { RegOpenKeyExW(HKEY_CURRENT_USER, k.pcwstr(), Some(0), KEY_READ, &mut key).ok().ok()? };
+    let mut buf = [0u16; 512];
+    let mut len = (buf.len() * 2) as u32;
+    let ok = unsafe { RegQueryValueExW(key, n.pcwstr(), None, None, Some(buf.as_mut_ptr() as *mut u8), Some(&mut len)).is_ok() };
+    unsafe {
+        let _ = RegCloseKey(key);
+    }
+    let s = from_wide(&buf);
+    (ok && !s.is_empty()).then_some(s)
+}
+
+/// ホットキーを登録する. 結果はログに書く(会社PCで保存のあとホットキーが効かなくなった件の調べ)
 pub fn register_hotkey(hwnd: HWND, h: Hotkey) -> bool {
-    unsafe { RegisterHotKey(Some(hwnd), HOTKEY_ID, HOT_KEY_MODIFIERS(h.mods | MOD_NOREPEAT), h.vk).is_ok() }
+    let r = unsafe { RegisterHotKey(Some(hwnd), HOTKEY_ID, HOT_KEY_MODIFIERS(h.mods | MOD_NOREPEAT), h.vk) };
+    match &r {
+        Ok(()) => super::storage::log(&format!("hotkey registered: {}", h.format())),
+        Err(e) => super::storage::log(&format!("hotkey failed: {} ({})", h.format(), e.message())),
+    }
+    r.is_ok()
 }
 
 pub fn unregister_hotkey(hwnd: HWND) {
+    super::storage::log("hotkey unregistered");
     unsafe {
         let _ = UnregisterHotKey(Some(hwnd), HOTKEY_ID);
     }

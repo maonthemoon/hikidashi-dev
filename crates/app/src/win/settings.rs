@@ -2,7 +2,7 @@
 //! 部品はWindows標準(入力欄, リスト, 表, チェックボックス)で, 色だけランチャーに合わせる(Q6).
 //! Saveで`config.toml`を書き直す(Q7. 手で書いた`#`の行は残らない). 書いたファイルは監視が読み直す.
 
-use super::storage::{self, expand};
+use super::storage;
 use super::system;
 use super::theme::*;
 use super::util::{from_wide, hiword, loword, rgb, wide, WStr};
@@ -76,6 +76,9 @@ const ID_WEZ_BROWSE: i32 = 413;
 const ID_CHROME: i32 = 500;
 const ID_CHROME_BROWSE: i32 = 501;
 const ID_PROFILE: i32 = 502;
+const ID_BROWSER: i32 = 503;
+const ID_OPEN_IN: i32 = 504;
+const ID_EDGE_PROFILE: i32 = 505;
 const ID_GPT_MODE: i32 = 510;
 const ID_GPT_URL: i32 = 511;
 const ID_GOOGLE: i32 = 512;
@@ -97,6 +100,8 @@ const E_VALUE_LABEL: i32 = 15;
 
 const SECTIONS: [&str; 7] = ["General", "Search", "Box and WSL", "Apps", "Web", "Aliases", "Commands"];
 const PREFIX_LABELS: [&str; 5] = ["Apps", "Files", "Bookmarks", "Kill", "Windows"];
+const BROWSERS: [(&str, &str); 3] = [("default", "Default browser of Windows"), ("chrome", "Chrome"), ("edge", "Edge")];
+const OPEN_IN: [(&str, &str); 2] = [("window", "New window"), ("tab", "New tab")];
 const GPT_MODES: [(&str, &str); 2] = [("url", "Open chatgpt.com/?q= and send the question"), ("clipboard", "Copy the question and open ChatGPT")];
 
 /// 開くときに渡す値
@@ -629,7 +634,9 @@ struct Settings {
     autostart: bool,
     exe: String,
     apps: Vec<String>,
+    /// Chromeのプロフィール(フォルダー名, 表示名)
     profiles: Vec<(String, String)>,
+    edge_profiles: Vec<(String, String)>,
 }
 
 /// 借りている間にはできないこと(ほかの窓を出すなど). 借りるのをやめてから行う
@@ -712,17 +719,30 @@ pub fn pre_translate(msg: &MSG) -> bool {
     false
 }
 
-fn local_state_profiles(cfg: &Config) -> Vec<(String, String)> {
-    let base = if cfg.chrome.user_data.is_empty() {
-        std::path::PathBuf::from(storage::env("LOCALAPPDATA")).join("Google\\Chrome\\User Data")
-    } else {
-        std::path::PathBuf::from(expand(&cfg.chrome.user_data))
-    };
-    let mut v = std::fs::read_to_string(base.join("Local State")).map(|t| builtin::chrome_profiles(&t)).unwrap_or_default();
-    if !v.iter().any(|(d, _)| *d == cfg.chrome.profile) {
-        v.insert(0, (cfg.chrome.profile.clone(), cfg.chrome.profile.clone()));
+/// ブラウザーのプロフィールの一覧. `Local State`から名前付きで. 今の設定の値がなければ先頭に足す
+fn local_state_profiles(b: actions::Browser, cfg: &Config) -> Vec<(String, String)> {
+    let mut v = std::fs::read_to_string(b.user_data(cfg).join("Local State")).map(|t| builtin::chrome_profiles(&t)).unwrap_or_default();
+    let cur = b.profile(cfg).to_string();
+    if !v.iter().any(|(d, _)| *d == cur) {
+        v.insert(0, (cur.clone(), cur));
     }
     v
+}
+
+/// 一覧から選ぶコンボボックスで, 今の値を選ぶ
+fn select_key(h: HWND, keys: &[(&str, &str)], value: &str) {
+    let cur = keys.iter().position(|(k, _)| *k == value).unwrap_or(0);
+    unsafe { SendMessageW(h, CB_SETCURSEL, Some(WPARAM(cur)), None) };
+}
+
+fn selected_key(h: HWND, keys: &[(&str, &str)]) -> String {
+    let i = unsafe { SendMessageW(h, CB_GETCURSEL, None, None).0 };
+    keys.get(i.max(0) as usize).map(|(k, _)| k.to_string()).unwrap_or_else(|| keys[0].0.to_string())
+}
+
+/// プロフィールの表示名からフォルダー名に戻す(打ち込んだときはそのまま)
+fn profile_dir(list: &[(String, String)], text: &str) -> String {
+    list.iter().find(|(d, n)| profile_label(d, n) == text).map(|(d, _)| d.clone()).unwrap_or_else(|| text.to_string())
 }
 
 fn profile_label(dir: &str, name: &str) -> String {
@@ -847,22 +867,34 @@ fn build(hwnd: HWND, hinst: windows::Win32::Foundation::HINSTANCE, a: OpenArgs, 
         sections.push(rows);
     }
     // Web
-    let profiles = local_state_profiles(c);
+    let profiles = local_state_profiles(actions::Browser::Chrome, c);
+    let edge_profiles = local_state_profiles(actions::Browser::Edge, c);
     {
         let mut rows = vec![row(vec![it(m.head("Web"), W::Fill, 30)])];
-        rows.push(row(vec![it(m.label("Chrome"), W::Px(L), 26), it(m.edit(ID_CHROME, &c.chrome.exe, false), W::Fill, 26), it(m.button(ID_CHROME_BROWSE, "Browse…"), W::Px(96), 28)]));
-        rows.push(row(vec![gap(L), it(m.hint("Leave empty to find chrome.exe automatically."), W::Fill, 20)]));
-        let labels: Vec<String> = profiles.iter().map(|(d, n)| profile_label(d, n)).collect();
-        let combo = m.combo(ID_PROFILE, &labels, true);
-        let cur = profiles.iter().position(|(d, _)| *d == c.chrome.profile).unwrap_or(0);
-        unsafe { SendMessageW(combo, CB_SETCURSEL, Some(WPARAM(cur)), None) };
-        rows.push(row(vec![it(m.label("Profile"), W::Px(L), 26), combo_it(combo, W::Px(300))]));
-        rows.push(row(vec![gap(L), it(m.hint("Bookmarks are read from this profile, and pages open in it."), W::Fill, 20)]));
+        let labels = |v: &[(&str, &str)]| v.iter().map(|(_, l)| l.to_string()).collect::<Vec<_>>();
+        let bc = m.combo(ID_BROWSER, &labels(&BROWSERS), false);
+        select_key(bc, &BROWSERS, &c.browser.browser);
+        rows.push(row(vec![it(m.label("Browser"), W::Px(L), 26), combo_it(bc, W::Px(300))]));
+        let oc = m.combo(ID_OPEN_IN, &labels(&OPEN_IN), false);
+        select_key(oc, &OPEN_IN, &c.browser.open_in);
+        rows.push(row(vec![it(m.label("Open pages in"), W::Px(L), 26), combo_it(oc, W::Px(300))]));
+        for (id, list, cur, label) in [
+            (ID_PROFILE, &profiles, &c.browser.chrome_profile, "Chrome profile"),
+            (ID_EDGE_PROFILE, &edge_profiles, &c.browser.edge_profile, "Edge profile"),
+        ] {
+            let names: Vec<String> = list.iter().map(|(d, n)| profile_label(d, n)).collect();
+            let combo = m.combo(id, &names, true);
+            let i = list.iter().position(|(d, _)| d == cur).unwrap_or(0);
+            unsafe { SendMessageW(combo, CB_SETCURSEL, Some(WPARAM(i)), None) };
+            rows.push(row(vec![it(m.label(label), W::Px(L), 26), combo_it(combo, W::Px(300))]));
+        }
+        rows.push(row(vec![gap(L), it(m.hint("Bookmarks are read from both browsers. Pages open in these profiles."), W::Fill, 20)]));
+        rows.push(row(vec![it(m.label("chrome.exe"), W::Px(L), 26), it(m.edit(ID_CHROME, &c.browser.chrome_exe, false), W::Fill, 26), it(m.button(ID_CHROME_BROWSE, "Browse…"), W::Px(96), 28)]));
         let modes: Vec<String> = GPT_MODES.iter().map(|(_, l)| l.to_string()).collect();
         let gm = m.combo(ID_GPT_MODE, &modes, false);
         let cur = GPT_MODES.iter().position(|(k, _)| *k == c.chatgpt.mode).unwrap_or(0);
         unsafe { SendMessageW(gm, CB_SETCURSEL, Some(WPARAM(cur)), None) };
-        rows.push(row_gap(14, vec![it(m.label("ChatGPT"), W::Px(L), 26), combo_it(gm, W::Fill)]));
+        rows.push(row_gap(10, vec![it(m.label("ChatGPT"), W::Px(L), 26), combo_it(gm, W::Fill)]));
         rows.push(row(vec![gap(L), it(m.hint("Use \"Copy the question\" if the question stops being sent."), W::Fill, 20)]));
         rows.push(row(vec![it(m.label("ChatGPT URL"), W::Px(L), 26), it(m.edit(ID_GPT_URL, &c.chatgpt.url, false), W::Fill, 26)]));
         rows.push(row(vec![it(m.label("Google URL"), W::Px(L), 26), it(m.edit(ID_GOOGLE, &c.google.url, false), W::Fill, 26)]));
@@ -933,6 +965,7 @@ fn build(hwnd: HWND, hinst: windows::Win32::Foundation::HINSTANCE, a: OpenArgs, 
         exe: a.exe,
         apps: a.apps,
         profiles,
+        edge_profiles,
     }
 }
 
@@ -1025,11 +1058,13 @@ impl Settings {
         c.wsl.exclude = t(ID_WSL_EXCLUDE).split_whitespace().map(str::to_string).collect();
         c.tools.vscode = t(ID_VSCODE);
         c.tools.wezterm = t(ID_WEZ);
-        c.chrome.exe = t(ID_CHROME);
-        let pt = t(ID_PROFILE);
-        c.chrome.profile = self.profiles.iter().find(|(d, n)| profile_label(d, n) == pt).map(|(d, _)| d.clone()).unwrap_or(pt);
-        if c.chrome.profile.is_empty() {
-            return Err("Choose a Chrome profile (Default if unsure).".into());
+        c.browser.browser = selected_key(item(h, ID_BROWSER), &BROWSERS);
+        c.browser.open_in = selected_key(item(h, ID_OPEN_IN), &OPEN_IN);
+        c.browser.chrome_exe = t(ID_CHROME);
+        c.browser.chrome_profile = profile_dir(&self.profiles, &t(ID_PROFILE));
+        c.browser.edge_profile = profile_dir(&self.edge_profiles, &t(ID_EDGE_PROFILE));
+        if c.browser.chrome_profile.is_empty() || c.browser.edge_profile.is_empty() {
+            return Err("Choose a browser profile (Default if unsure).".into());
         }
         let gm = unsafe { SendMessageW(item(h, ID_GPT_MODE), CB_GETCURSEL, None, None).0 };
         c.chatgpt.mode = GPT_MODES.get(gm.max(0) as usize).map(|(k, _)| k.to_string()).unwrap_or_else(|| "url".into());

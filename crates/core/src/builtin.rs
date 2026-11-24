@@ -133,6 +133,8 @@ pub enum SysAction {
     Restart,
     ShutDown,
     SignOut,
+    /// Hikidashiの設定画面を開く(K16, G1)
+    HikidashiSettings,
 }
 
 impl SysAction {
@@ -149,6 +151,7 @@ impl SysAction {
             SysAction::Restart => "sys:restart",
             SysAction::ShutDown => "sys:shutdown",
             SysAction::SignOut => "sys:signout",
+            SysAction::HikidashiSettings => "sys:hikidashi-settings",
         }
     }
 
@@ -160,6 +163,7 @@ impl SysAction {
             "sys:restart" => SysAction::Restart,
             "sys:shutdown" => SysAction::ShutDown,
             "sys:signout" => SysAction::SignOut,
+            "sys:hikidashi-settings" => SysAction::HikidashiSettings,
             _ => return None,
         })
     }
@@ -183,6 +187,7 @@ pub fn system_items() -> Vec<Item> {
         (SysAction::Restart, "Restart", "Press Enter twice", "再起動 reboot"),
         (SysAction::ShutDown, "Shut down", "Press Enter twice", "シャットダウン shutdown 電源を切る"),
         (SysAction::SignOut, "Sign out", "Press Enter twice", "サインアウト ログオフ logoff logout"),
+        (SysAction::HikidashiSettings, "Hikidashi settings", "Open the settings window", "settings hikidashi config 設定"),
     ];
     list.iter()
         .map(|(a, name, sub, keys)| {
@@ -227,7 +232,8 @@ mod tests {
     fn builtins() {
         assert!(settings_items().iter().any(|s| s.name == "Display" && s.keys.contains(&"ディスプレイ".to_string())));
         let sys = system_items();
-        assert_eq!(sys.len(), 6);
+        assert_eq!(sys.len(), 7);
+        assert_eq!(SysAction::from_id(&sys[6].target), Some(SysAction::HikidashiSettings));
         assert!(SysAction::from_id(&sys[4].target).unwrap().needs_confirm());
         assert!(!SysAction::Lock.needs_confirm());
     }
