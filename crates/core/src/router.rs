@@ -581,9 +581,18 @@ pub fn build(input: &str, ctx: &Ctx, prep: &Prepared, file_hits: &[(usize, FileH
     }
     // どの索引を渡すかは画面の側で選ぶ(Boxの索引は`Mode::Box`のときだけ. K20)
     if matches!(mode, Mode::All | Mode::File | Mode::Box | Mode::Wsl) {
+        // アプリとして出したショートカット(デスクトップのものなど. K30)は, ファイルの行には出さない
+        let app_paths: std::collections::HashSet<String> = rows
+            .iter()
+            .filter(|r| r.tag == "app")
+            .filter_map(|r| if let Icon::Path(p) = &r.icon { Some(p.to_lowercase()) } else { None })
+            .collect();
         for (t, h) in file_hits {
             let Some(table) = ctx.tables.get(*t) else { continue };
             let path = table.path(h.id);
+            if app_paths.contains(&path.to_lowercase()) {
+                continue;
+            }
             let is_dir = table.is_dir(h.id);
             let kind = if is_dir { Kind::Folder } else { Kind::File };
             let key = format!("path:{}", path.to_lowercase());

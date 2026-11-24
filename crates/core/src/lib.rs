@@ -1,5 +1,6 @@
 //! Hikidashiの, 画面とOSに頼らない部分. Raspberry Piの`cargo test`で確かめる.
 
+pub mod appfilter;
 pub mod appx;
 pub mod fuzzy;
 pub mod calc;

@@ -654,6 +654,7 @@ fn apps_loop(shared: Arc<Shared>, hwnd: Hwnd) {
         *shared.apps.lock().unwrap() = Some(list);
         post(hwnd, WM_APP_APPS);
         let mut dirs = apps::start_menu_dirs();
+        dirs.extend(apps::desktop_dirs());
         dirs.extend(cfg.apps.extra_dirs.iter().map(|d| PathBuf::from(expand(d))));
         let handles = watch(&dirs, true, FILE_NOTIFY_CHANGE_FILE_NAME | FILE_NOTIFY_CHANGE_DIR_NAME | FILE_NOTIFY_CHANGE_LAST_WRITE);
         loop {

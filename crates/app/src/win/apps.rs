@@ -1,8 +1,10 @@
-//! アプリの一覧(C1): スタートメニューのショートカット, ストアアプリ, 設定で足したフォルダーのexe.
+//! アプリの一覧(C1): スタートメニューのショートカット, デスクトップのアプリのショートカット(K30), ストアアプリ, 設定で足したフォルダーのexe.
+//! スタートアップ, 説明書, Webページ, インストーラー, フォルダーへのショートカットは入れない(K30. `hikidashi_core::appfilter`).
 //! `.lnk`の読み取りは更新日時でキャッシュする(J1).
 
 use super::storage::{env, expand};
 use super::util::{from_wide, WStr};
+use hikidashi_core::appfilter;
 use hikidashi_core::catalog::{Item, Kind};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -90,6 +92,23 @@ pub fn start_menu_dirs() -> Vec<PathBuf> {
     v
 }
 
+/// デスクトップ(自分用と全員用. OneDriveに移していてもその場所)
+pub fn desktop_dirs() -> Vec<PathBuf> {
+    use windows::Win32::UI::Shell::{SHGetKnownFolderPath, FOLDERID_Desktop, FOLDERID_PublicDesktop, KNOWN_FOLDER_FLAG};
+    let mut v = Vec::new();
+    for id in [&FOLDERID_Desktop, &FOLDERID_PublicDesktop] {
+        unsafe {
+            if let Ok(p) = SHGetKnownFolderPath(id, KNOWN_FOLDER_FLAG(0), None) {
+                if let Ok(s) = p.to_string() {
+                    v.push(PathBuf::from(s));
+                }
+                windows::Win32::System::Com::CoTaskMemFree(Some(p.0 as *const _));
+            }
+        }
+    }
+    v
+}
+
 fn walk(dir: &Path, depth: usize, out: &mut Vec<PathBuf>, exts: &[&str]) {
     let Ok(rd) = std::fs::read_dir(dir) else { return };
     for e in rd.flatten() {
@@ -111,10 +130,24 @@ fn stem(p: &Path) -> String {
     p.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default()
 }
 
-/// アンインストーラーやヘルプなど, 探す対象にしないショートカット
+/// アンインストーラーやヘルプなど, 名前で探す対象にしないショートカット
 fn is_noise(name: &str) -> bool {
-    let l = name.to_lowercase();
-    ["uninstall", "アンインストール", "readme", "release notes", "website", "ウェブサイト", "help and support"].iter().any(|w| l.contains(w))
+    appfilter::is_noise_name(name)
+}
+
+/// リンク先で外すもの(説明書, インストーラー, フォルダー. K30)
+fn is_noise_target(target: &str) -> bool {
+    if appfilter::is_noise_target(target) {
+        return true;
+    }
+    // 拡張子のないリンク先はフォルダーのことがある(サンプルデータなど)
+    let p = Path::new(target);
+    !target.is_empty() && p.extension().is_none() && p.is_dir()
+}
+
+/// `.url`がWebページへのリンクか(読めなければ外さない)
+fn is_web_url_file(f: &Path) -> bool {
+    std::fs::read(f).map(|b| appfilter::url_file_is_web(&String::from_utf8_lossy(&b))).unwrap_or(false)
 }
 
 /// ストアアプリ(パッケージのアプリ)を`shell:AppsFolder`から取る
@@ -197,14 +230,21 @@ pub fn build(cache: &mut LnkCache, extra_dirs: &[String]) -> Vec<Item> {
             if name.is_empty() || is_noise(&name) {
                 continue;
             }
+            // スタートアップの中はWindowsの起動時に動くもの(K30)
+            if f.strip_prefix(&dir).is_ok_and(|rel| appfilter::in_startup(&rel.to_string_lossy())) {
+                continue;
+            }
             let key = name.to_lowercase();
             if seen.contains_key(&key) {
                 continue;
             }
             let ext = f.extension().and_then(|x| x.to_str()).unwrap_or("").to_ascii_lowercase();
+            if ext == "url" && is_web_url_file(&f) {
+                continue;
+            }
             let target = if ext == "lnk" { cache.target(&f) } else { String::new() };
-            // リンク先がアンインストーラーなら除く
-            if is_noise(&stem(Path::new(&target))) {
+            // リンク先がアンインストーラー, 説明書, フォルダーなら除く
+            if is_noise(&stem(Path::new(&target))) || is_noise_target(&target) {
                 continue;
             }
             let mut it = Item::new(Kind::App, name.clone(), short_dir(&f, &dir), f.to_string_lossy());
@@ -214,6 +254,34 @@ pub fn build(cache: &mut LnkCache, extra_dirs: &[String]) -> Vec<Item> {
                 if !exe.is_empty() && !exe.eq_ignore_ascii_case(&name) {
                     it.keys.push(exe);
                 }
+            }
+            it.args = target;
+            seen.insert(key, items.len());
+            items.push(it);
+        }
+    }
+    // デスクトップのショートカット(K30): リンク先がexeのものだけ(フォルダーや文書へのショートカットは外す)
+    for dir in desktop_dirs() {
+        let mut files = Vec::new();
+        walk(&dir, 0, &mut files, &["lnk", "appref-ms"]);
+        for f in files {
+            let name = stem(&f);
+            let key = name.to_lowercase();
+            if name.is_empty() || is_noise(&name) || seen.contains_key(&key) {
+                continue;
+            }
+            let is_lnk = f.extension().is_some_and(|x| x.eq_ignore_ascii_case("lnk"));
+            let target = if is_lnk { cache.target(&f) } else { String::new() };
+            if is_lnk && !target.to_ascii_lowercase().ends_with(".exe") {
+                continue;
+            }
+            if is_noise(&stem(Path::new(&target))) || is_noise_target(&target) {
+                continue;
+            }
+            let mut it = Item::new(Kind::App, name.clone(), "Desktop", f.to_string_lossy());
+            let exe = stem(Path::new(&target));
+            if !exe.is_empty() && !exe.eq_ignore_ascii_case(&name) {
+                it.keys.push(exe);
             }
             it.args = target;
             seen.insert(key, items.len());
