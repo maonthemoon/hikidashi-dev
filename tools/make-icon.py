@@ -22,7 +22,7 @@ BG = INK
 FG = IVORY
 SIZES = [16, 20, 24, 32, 40, 48, 64, 128, 256]
 SS = 8
-CHOSEN = "A"
+CHOSEN = "A2"
 
 
 def pill(d, x1, y1, x2, y2, fill):
