@@ -23,7 +23,8 @@
 - クレートは`windows`, `serde`, `toml`, `serde_json`, `rusqlite`(bundled), `rquickjs`(K41)だけ. `windows`の機能を足すのはよい.
 
 ## 今の状態と次にやること(2026-11-24夜の終わり)
-- **dupinに寄せる(K40, K41)を作っている(2026-11-24夜)**: 決まったもの: ふつうの計算, ファイルの絞り込み(`ext:` `in:` `modified:`), 速さのテスト, 選んだ文字で開く(`Ctrl+Alt+Space`), Tabの`Copy file`, 空のとき最近の10件, クリップボードの履歴(`cb `), スクリプトのフォルダー(run/list), `--query`, 設定を書かせるプロンプト, 比較表, JavaScriptの拡張(`crates/ext`, `rquickjs`)と見本の`extensions/rffe.js`, 手元だけの型番の拡張(社名を記録に書かない). 計算はcalcモード(`= `)だけにし, 共振, Z, Y, Γの変換を足す(K42). まとめる場所は`.claude/worktrees/integrate`(ブランチ`integrate-k40`. 拡張のクレートとWindows側の機能は入れた. 拡張をアプリに組み込む作業と, `worktree-agent-acffc69a2d7ab7391`の計算・絞り込みをmergeするのが残り. どれもpushしていない). 型番の拡張はリポジトリの外(scratchpadの`pn/`)で作り, ユーザーに直接渡す. 紹介のデモの「計算」の場面は空なので, calcモードで作る. まとめたら, SPEC, README, マニュアル, 確認のページを直す.
+- **dupinに寄せる(K40〜K42)のコードをmainにまとめた(2026-11-25)**: 計算はcalcモード(`= `), 絞り込み, 選んだ文字で開く(`Ctrl+Alt+Space`), `Copy file`, 最近のもの, クリップボードの履歴(`cb `), スクリプト, `--query`, JavaScriptの拡張と`rffe `. 確認用のexeも作り直した. **どれもWindowsでは未確認**. RFFEのパリティ(SAを含む12ビット)は規格書で未確認. 残り: SPEC, README, マニュアル, 比較表, 設定を書かせるプロンプト, 紹介のデモの「計算」の場面(空), 確認のページ, 型番の拡張をユーザーに渡す(リポジトリに入れない. scratchpadの`pn/extensions/pn.js`), `.claude/worktrees/`の片付け. 設定画面の接頭辞は10個になり, 見た目は未確認.
+- **自宅のWindowsでも確認する(2026-11-25. ユーザー)**: ActionsのArtifactsのZIPで確かめる.
 - **辞書はexeと別のファイルで同梱する形に変えた(K35, K36)**: 公開リポジトリの`bin/`とZIPに`SKK-JISYO.L`とGPLの本文(`tools/update-dict.sh`). exeと一緒に`%LOCALAPPDATA%\Hikidashi`に写す. 確認用の`dev/bin/`にも辞書(UTF-8版)を置いた. ネットから取るのは, exeの隣に辞書がないときだけ.
 - **リポジトリを分けた(K34)**: 公開用の`hikidashi`(新しい履歴. **まだ非公開**)と, 開発用の`hikidashi-dev`(この`dev/`. 古い履歴ごと). 配る準備の1.〜6.は済み(K33, K34). **Windowsでは未確認**: 辞書を写して読む形(K35. `:stats`のDictionaryが約147,000, `kaigi`で会議), ダークモード(K39), マニュアルの場所を変えたこと(トレイの`Manual`), ActionsのZIP. 公開の前に会社PCで確かめる(K39のQ4).
 - **会社PCでやること(ユーザーに伝えた)**: 今のcloneで`git remote set-url origin https://github.com/maonthemoon/hikidashi-dev.git`→`git pull`. 以後も`bin\Hikidashi.exe`で確かめる.
