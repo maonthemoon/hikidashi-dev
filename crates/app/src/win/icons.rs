@@ -1,8 +1,11 @@
 //! アイコン(K2): アプリ・ファイル・フォルダーはWindowsのアイコン(Explorerと同じ), ほかはWindowsのアイコン用の文字.
 //! ふつうのファイルとフォルダーは拡張子だけで引く(ファイルを開かないので, Boxや共有フォルダーでも待たされない).
+//! アプリやショートカットのようにパスごとに読むものは, 裏のスレッドで読む(K29. 会社PCでショートカットのアイコンを
+//! 読むのに0.6〜2秒かかり, 入力の途中で画面が止まった). 読めるまでは文字のアイコンを出し, 読めたら描き直す.
 
 use super::util::WStr;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::sync::{mpsc, Arc, Mutex};
 use windows::Win32::Foundation::SIZE;
 use windows::Win32::Graphics::Gdi::{
     AlphaBlend, CreateCompatibleDC, DeleteDC, DeleteObject, GetObjectW, SelectObject, AC_SRC_ALPHA, AC_SRC_OVER, BITMAP, BLENDFUNCTION, HBITMAP, HDC, HGDIOBJ,
@@ -44,14 +47,102 @@ enum Img {
     Icon(isize),
 }
 
+/// 裏で読んだアイコンを窓に知らせる
+pub const WM_APP_ICONS: u32 = 0x8000 + 31;
+
+/// 裏で読むアイコン: (覚える名前, パス, 大きさ)
+type Req = (String, String, i32);
+/// 読めたもの: (覚える名前, 大きさ, 絵)
+type Done = (String, i32, Option<isize>);
+
 pub struct Icons {
     cache: HashMap<String, Option<Img>>,
     size: i32,
+    /// 裏で読んでいる名前
+    pending: HashSet<String>,
+    tx: Option<mpsc::Sender<Req>>,
+    done: Arc<Mutex<Vec<Done>>>,
 }
 
 impl Icons {
     pub fn new(size: i32) -> Icons {
-        Icons { cache: HashMap::new(), size }
+        Icons { cache: HashMap::new(), size, pending: HashSet::new(), tx: None, done: Arc::new(Mutex::new(vec![])) }
+    }
+
+    /// 裏で読むスレッドを始める. 読めたら`hwnd`に`WM_APP_ICONS`を送る
+    pub fn start(&mut self, hwnd: windows::Win32::Foundation::HWND) {
+        let (tx, rx) = mpsc::channel::<Req>();
+        let done = self.done.clone();
+        let h = hwnd.0 as isize;
+        let ok = std::thread::Builder::new()
+            .name("icons".into())
+            .spawn(move || {
+                unsafe {
+                    let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_APARTMENTTHREADED);
+                }
+                for (key, path, size) in rx {
+                    let t0 = std::time::Instant::now();
+                    let img = load_by_path(&path, size);
+                    if t0.elapsed().as_millis() >= 500 {
+                        super::storage::log(&format!("icon: {} ms for {path}", t0.elapsed().as_millis()));
+                    }
+                    done.lock().unwrap().push((key, size, img));
+                    unsafe {
+                        let _ = windows::Win32::UI::WindowsAndMessaging::PostMessageW(
+                            Some(windows::Win32::Foundation::HWND(h as *mut _)),
+                            WM_APP_ICONS,
+                            windows::Win32::Foundation::WPARAM(0),
+                            windows::Win32::Foundation::LPARAM(0),
+                        );
+                    }
+                }
+            })
+            .is_ok();
+        if ok {
+            self.tx = Some(tx);
+        }
+    }
+
+    /// 裏で読めたものを受け取る(画面のスレッドで). 何か入ったらtrue(描き直す)
+    pub fn take_loaded(&mut self) -> bool {
+        let items: Vec<Done> = std::mem::take(&mut *self.done.lock().unwrap());
+        let mut any = false;
+        for (key, size, img) in items {
+            self.pending.remove(&key);
+            if size != self.size {
+                // 拡大率が変わる前の大きさ. 使わない
+                if let Some(h) = img {
+                    unsafe {
+                        let _ = DeleteObject(HGDIOBJ(h as *mut _));
+                    }
+                }
+                continue;
+            }
+            self.cache.insert(key, img.map(Img::Bitmap));
+            any = true;
+        }
+        any
+    }
+
+    /// 先に読んでおく(アプリの一覧ができたとき). 見るときに待たないように
+    pub fn prefetch<'a>(&mut self, paths: impl Iterator<Item = &'a str>) {
+        for p in paths {
+            let key = Self::key(p);
+            if !(key.starts_with('*') || key == FOLDER_KEY) {
+                self.request(key, p);
+            }
+        }
+    }
+
+    fn request(&mut self, key: String, path: &str) {
+        if self.cache.contains_key(&key) || self.pending.contains(&key) {
+            return;
+        }
+        if let Some(tx) = &self.tx {
+            if tx.send((key.clone(), path.to_string(), self.size)).is_ok() {
+                self.pending.insert(key);
+            }
+        }
     }
 
     /// 画面の拡大率が変わったら作り直す
@@ -63,6 +154,8 @@ impl Icons {
     }
 
     pub fn clear(&mut self) {
+        // 裏で読んでいるものは, 大きさが違えば捨てる(`take_loaded`)
+        self.pending.clear();
         for (_, v) in self.cache.drain() {
             unsafe {
                 match v {
@@ -107,16 +200,6 @@ impl Icons {
         }
     }
 
-    /// アプリなどのアイコン(パスのものを読む)
-    fn load_by_path(&self, path: &str) -> Option<Img> {
-        let _d = super::diag::doing(format!("icon {path}"));
-        unsafe {
-            let p = WStr::new(path);
-            let f: IShellItemImageFactory = SHCreateItemFromParsingName(p.pcwstr(), None).ok()?;
-            let bmp = f.GetImage(SIZE { cx: self.size, cy: self.size }, SIIGBF_ICONONLY | SIIGBF_BIGGERSIZEOK).ok()?;
-            Some(Img::Bitmap(bmp.0 as isize))
-        }
-    }
 
     /// ブックマークのアイコン(favicon. PNG)を描く. 一度読んだものは覚える. 描けなければfalse
     pub fn draw_png(&mut self, hdc: HDC, url: &str, png: Option<&[u8]>, x: i32, y: i32) -> bool {
@@ -156,10 +239,15 @@ impl Icons {
         let key = Self::key(path);
         let img = match self.cache.get(&key) {
             Some(v) => *v,
-            None => {
-                let v = if key.starts_with('*') || key == FOLDER_KEY { self.load_by_type(&key) } else { self.load_by_path(path) };
+            None if key.starts_with('*') || key == FOLDER_KEY => {
+                let v = self.load_by_type(&key);
                 self.cache.insert(key, v);
                 v
+            }
+            None => {
+                // パスごとのものは裏で読む. 読めるまでは文字のアイコン
+                self.request(key, path);
+                return false;
             }
         };
         let Some(img) = img else { return false };
@@ -235,5 +323,15 @@ fn decode_png(png: &[u8], size: i32) -> Option<HBITMAP> {
 impl Drop for Icons {
     fn drop(&mut self) {
         self.clear();
+    }
+}
+
+/// アプリなどのアイコン(パスのものを読む). 裏のスレッドで呼ぶ(時間がかかることがある)
+fn load_by_path(path: &str, size: i32) -> Option<isize> {
+    unsafe {
+        let p = WStr::new(path);
+        let f: IShellItemImageFactory = SHCreateItemFromParsingName(p.pcwstr(), None).ok()?;
+        let bmp = f.GetImage(SIZE { cx: size, cy: size }, SIIGBF_ICONONLY | SIIGBF_BIGGERSIZEOK).ok()?;
+        Some(bmp.0 as isize)
     }
 }

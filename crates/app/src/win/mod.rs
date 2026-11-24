@@ -2267,8 +2267,19 @@ fn wndproc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESUL
                 }
                 Some(LRESULT(0))
             }
+            icons::WM_APP_ICONS => {
+                if app.icons.take_loaded() && app.visible() {
+                    unsafe {
+                        let _ = InvalidateRect(Some(app.hwnd), None, false);
+                    }
+                }
+                Some(LRESULT(0))
+            }
             indexer::WM_APP_APPS => {
                 app.apply_apps();
+                // アプリのアイコンは先に裏で読んでおく(K29)
+                let paths: Vec<String> = app.apps.items.iter().map(|it| it.target.clone()).collect();
+                app.icons.prefetch(paths.iter().map(String::as_str));
                 if app.visible() {
                     app.refresh();
                 }
@@ -2663,6 +2674,7 @@ pub fn run() {
         system::tray_add(hwnd);
         indexer::start(&app.shared, hwnd);
         diag::start(hwnd);
+        app.icons.start(hwnd);
         app.reload_bookmarks();
         match app.hotkey {
             Some(h) if system::register_hotkey(hwnd, h) => {
