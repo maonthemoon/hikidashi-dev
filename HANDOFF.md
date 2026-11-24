@@ -23,11 +23,10 @@
 - クレートは`windows`, `serde`, `toml`, `serde_json`, `rusqlite`(bundled)だけ. `windows`の機能を足すのはよい.
 
 ## 今の状態と次にやること(2026-11-24夜の終わり)
-- **次は私用PCで試す段階**(ユーザーの指示: 会社PCでのデバッグはいったん終わり). 私用PC(自宅のPC)にはgitがないので, GitHubのページから`bin/Hikidashi.exe`を落として起動する(プロパティで「許可する」). 動いているものは起動し直せば置き換わる. 確認のページにPCの切り替えは付けない. 試す文はコピーボタンで渡す(メモリ`check-page-steps`). 私用PCにはBoxやWSLがない見込みなので, そこは試せなくてよい.
-- **確認10(K26〜K30)を出した**: https://claude.ai/artifact/JzPDBVNA6mX8LRjpdEP83d (元`docs/check10-src/index.html`). 私用PCで試してもらい, 「結果をコピー」の中身を待つ. 始める前に古い`hikidashi.log`を消してもらい, 最後にログの`sent Enter again`, `no response`, `apps list:`を見てもらう形.
-- **配る準備(K31)**: wakudoriと同じ形に整理する方針と順番を決めた(`docs/04_配る準備.md`の4章). 確認10が通ってから, 辞書を取ってくる形, exeの中のパスの除去, ライセンス表記を作る. 分割(今のリポジトリを`hikidashi-dev`に改名, 公開用は新しい履歴), Actions, README, 公開は一気に行う. wakudoriもexeを`bin\Wakudori.exe`に移した(wakudoriのG7. 公開側のcommitはpush待ち).
+- **確認10まで全部通った**(2026-11-24夜, 会社PCで15件全部OK. ページの表記は「私用PC」のまま). 作ったものの確認は一区切り. 次は配る準備(K31, `docs/04_配る準備.md`の4章)の2.(辞書を取ってくる形, `--remap-path-prefix`, LICENSEと`THIRD-PARTY-NOTICES.txt`, exeのバージョン情報)から. 私用PCで試すときは, GitHubのページから`bin/Hikidashi.exe`を落として起動する(プロパティで「許可する」).
+- **配る準備(K31)**: wakudoriと同じ形に整理する方針と順番を決めた(`docs/04_配る準備.md`の4章). 確認10が通ってから, 辞書を取ってくる形, exeの中のパスの除去, ライセンス表記を作る. 分割(今のリポジトリを`hikidashi-dev`に改名, 公開用は新しい履歴), Actions, README, 公開は一気に行う. wakudoriもexeを`bin\Wakudori.exe`に移した(wakudoriのG7. 公開側のcommitはpush待ち. pushしたら, wakudoriを使っているPCでは「終了」→`git pull`→`bin\Wakudori.exe`を一度起動).
 - **待っているもの**: 最初の確認(J9) https://claude.ai/artifact/SJnVAT4q5KRQydtNPUhN2A をそのとき試したブラウザーで開いて「結果をコピー」(どの項目が未確認かを出すため).
 - **済んだもの**: 確認8(K23)は15件OK. 確認9(K24: `c `ですぐ書く窓とChatGPTの帯, `w `をWSLに, 窓の検索の削除, 設定とトレイの日本語, 種類ごとのTabのメニュー. P5の再確認)は16件OK. 長い質問(K22), Box(K18, K20), 「〜で開く」, WezTermの件も通っている. 固まる件(K29)は会社PCのログでショートカットのアイコンを読む間(0.6〜2秒)と分かり直した.
 - **気づいて未対応のもの**: WSLの拡張子のないファイルを開くと`open retry: … (error 5)`(既定のアプリがないためと見た). Hikidashiとwakudoriはexeだけなのでアプリの一覧に出ない(設定のアプリの「アプリを足すフォルダー」に足せば出る, と説明済み).
 - **やめたもの・今は不要と言われたもの**: 完全な語の接頭辞(`file `など. K25). 書く窓の整え直しの速さ. バッククォートを打たずにコードを書く工夫.
-- **返事待ちの提案**: 新しいファイルを一覧に足すのを差分にする件(`docs/handoff/確認の記録.md`の経過の7.).
+- **返事待ちの提案**: 外す名前の初期値の`target`と`obj`(同じ名前の自分のフォルダーも外れる)と, WSL側だけ`*`が効く違いを直すか.  新しいファイルを一覧に足すのを差分にする件(`docs/handoff/確認の記録.md`の経過の7.).
