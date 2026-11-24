@@ -193,6 +193,7 @@
 
 ### 設定画面(K16. 2026-11-24)
 - トレイの`Settings`で開く. 左に区分(`General`, `Search`, `Box and WSL`, `Apps`, `Tab menu`, `Web`, `Aliases`, `Commands`), 右に中身, 下に`Open config file`, `Cancel`, `Save`(Q1).
+- テーマ(K39): `General`の`Theme`で`Same as the app mode of Windows`(初め), `Light`, `Dark`を選ぶ. ランチャーの窓と書く窓の色が変わる(保存してすぐ). 「自動」のときは, Windowsの設定の「既定のアプリモード」(`AppsUseLightTheme`)を起動時と`WM_SETTINGCHANGE`(`ImmersiveColorSet`)で読み, 動いている間に切り替えても追いかける. ダークは暖かい黒(窓`#1F1E1D`, 帯`#262624`, 選んだ行`#30302E`, 文字`#FAF9F5`, クレイの文字は`#E8956F`). 設定画面とトレイのメニューはライトのまま(標準の部品をダークにするには公開されていない手段が要るため). 設定ファイルは`[ui] theme`(`auto`, `light`, `dark`).
 - 言語(K24): `General`の`Language / 言語`で`Same as Windows / Windowsに合わせる`(初め), `日本語`, `English`を選ぶ. 設定画面の文字, 知らせ, トレイのメニューが変わる(保存して次に開いたときから). ランチャーの画面は英語のまま.
 - `Tab menu`(K24): 行が項目, 列がアプリ・ファイル・フォルダーのチェック. 種類に合わない所は「—」.
 - 全部の設定を画面で変えられる. 別名と自作コマンドは表で, `Add…`, `Edit…`, `Remove`(Q2). 画面に出さないのは`[browser]`の`chrome_user_data`と`edge_exe`, ChatGPTの`home`, Boxの`box_dir`と`box_db`(K26. いつも自動で見つかるので入力欄をなくした)だけ(ファイルで直す).
