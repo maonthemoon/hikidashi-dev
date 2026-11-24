@@ -162,6 +162,8 @@ pub struct App {
     /// 書きかけと送った文
     drafts: Drafts,
     browse: Browse,
+    /// 呼び出して書く窓に入れた文(これと同じ間は, 呼び出しを続ける)
+    recalled: String,
     /// 書く窓の中身の高さ(EN_REQUESTRESIZE)
     compose_h: i32,
     /// 整える頼みが来ている(文字が変わった, カーソルが動いた)
@@ -1112,7 +1114,10 @@ impl App {
 
     /// 書く窓の文字が変わった(自分で打った. Hikidashiが入れたときも呼ぶ)
     fn compose_changed(&mut self) {
-        self.browse.reset();
+        // 呼び出した文を入れたときの通知は, RichEditから遅れて届くことがある. 中身が呼び出した文のままなら続ける
+        if !self.recalled_unchanged() {
+            self.browse.reset();
+        }
         if self.animations {
             self.glow = Some(Instant::now());
             unsafe {
@@ -1177,9 +1182,13 @@ impl App {
                 self.compose_history(v == VK_UP.0);
                 true
             }
-            // 空なら↑だけでも前に送った文を呼び出す(検索の入力欄のJ5と同じ)
-            v if v == VK_UP.0 && !shift && empty => {
+            // 空なら↑だけでも前に送った文を呼び出す. 呼び出した文のままなら, 続けて↑でさらに前, ↓で戻る(検索の入力欄のJ5と同じ)
+            v if v == VK_UP.0 && !shift && (empty || self.recalled_unchanged()) => {
                 self.compose_history(true);
+                true
+            }
+            v if v == VK_DOWN.0 && !shift && self.recalled_unchanged() => {
+                self.compose_history(false);
                 true
             }
             v if v == VK_TAB.0 && !ctrl => self.compose_indent(shift),
@@ -1291,6 +1300,11 @@ impl App {
     }
 
     /// Ctrl+↑/Ctrl+↓: 送った文を呼び出す
+    /// 呼び出した文のまま(手を加えていない)か
+    fn recalled_unchanged(&self) -> bool {
+        self.browse.is_browsing() && self.compose.as_ref().is_some_and(|c| c.text() == self.recalled)
+    }
+
     fn compose_history(&mut self, older: bool) {
         let Some(c) = &mut self.compose else { return };
         let cur = c.text();
@@ -1298,7 +1312,8 @@ impl App {
         storage::log(&format!("compose: Ctrl+{} ({} sent kept, found: {})", if older { "Up" } else { "Down" }, self.drafts.sent.len(), r.is_some()));
         let Some(t) = r else { return };
         c.set_text(&t);
-        let n = compose::normalize(&t).encode_utf16().count();
+        self.recalled = compose::normalize(&t);
+        let n = self.recalled.encode_utf16().count();
         c.set_sel(n, n);
         self.schedule_restyle(true);
     }
@@ -2450,6 +2465,7 @@ pub fn run() {
         compose,
         drafts: storage::load_drafts(),
         browse: Browse::default(),
+        recalled: String::new(),
         compose_h: 0,
         restyle_text: false,
         restyle_sel: false,
