@@ -668,7 +668,6 @@ struct Settings {
 
 /// 借りている間にはできないこと(ほかの窓を出すなど). 借りるのをやめてから行う
 enum Task {
-    Close,
     AskClose,
     Pick { id: i32, folder: bool, title: &'static str },
     Editor(EditKind),
@@ -1149,7 +1148,17 @@ impl Settings {
     }
 
     fn error(&self, msg: &str) {
-        set_text(item(self.hwnd, ID_ERROR), msg);
+        self.footer_text(msg, DANGER);
+    }
+
+    /// 下の帯の文字(エラーは赤, 保存できた知らせは薄い色)
+    fn footer_text(&self, msg: &str, color: u32) {
+        let h = item(self.hwnd, ID_ERROR);
+        tint(h, color);
+        set_text(h, msg);
+        unsafe {
+            let _ = InvalidateRect(Some(h), None, true);
+        }
     }
 
     /// 画面の値から設定を作る
@@ -1234,7 +1243,13 @@ impl Settings {
         if on != self.autostart {
             system::set_autostart(on, &self.exe);
         }
-        vec![Task::Close]
+        // 保存しても閉じない(K28). 今の値を「保存した値」にして, 続けて直せるようにする
+        let lang_changed = c.ui.language != self.orig.ui.language;
+        self.orig = c.clone();
+        self.work = c;
+        self.autostart = on;
+        self.footer_text(if lang_changed { "Saved. Close and open Settings again to change the language." } else { "Saved. The changes are in effect now." }, TEXT_SECONDARY);
+        vec![]
     }
 
     fn list_for(&mut self, id: i32) -> Option<&mut Vec<String>> {
@@ -1557,7 +1572,6 @@ fn run_tasks(tasks: Vec<Task>) {
     for t in tasks {
         let Some(hwnd) = settings_hwnd() else { return };
         match t {
-            Task::Close => close_settings(),
             Task::AskClose => {
                 let dirty = with_settings(|s| s.dirty()).unwrap_or(false);
                 if !dirty || system::message_box_yes_no(hwnd, "Discard your changes?", "Hikidashi Settings") {

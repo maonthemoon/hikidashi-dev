@@ -199,6 +199,8 @@ const PAIRS: &[(&str, &str)] = &[
     ("Cancel", "キャンセル"),
     ("Save", "保存"),
     ("Hikidashi Settings", "Hikidashiの設定"),
+    ("Saved. The changes are in effect now.", "保存しました. 今から変わります."),
+    ("Saved. Close and open Settings again to change the language.", "保存しました. 言語は設定画面を閉じて開き直すと変わります."),
     ("Discard your changes?", "変更を捨てますか?"),
     ("Open config.toml and discard the changes made here?", "config.tomlを開き, ここで変えた内容を捨てますか?"),
     ("Programs", "プログラム"),
