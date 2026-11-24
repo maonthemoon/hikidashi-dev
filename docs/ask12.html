@@ -1,0 +1,1103 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>すりガラスとクリップボード履歴</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;600;700&family=Noto+Sans+Mono:wght@400;700&display=swap">
+  <style>
+
+
+:root {
+  color-scheme: light dark;
+
+  /* ---------- プリミティブ: 暖色グレー（slate） ---------- */
+  --gray-000: #ffffff;
+  --gray-050: #faf9f5;
+  --gray-100: #f5f4ed;
+  --gray-150: #f0eee6;
+  --gray-200: #e8e6dc;
+  --gray-250: #dedcd1;
+  --gray-300: #d1cfc5;
+  --gray-350: #c2c0b6;
+  --gray-400: #b0aea5;
+  --gray-450: #9c9a92;
+  --gray-500: #87867f;
+  --gray-550: #73726c;
+  --gray-600: #5e5d59;
+  --gray-650: #4d4c48;
+  --gray-700: #3d3d3a;
+  --gray-750: #30302e;
+  --gray-800: #262624;
+  --gray-850: #1f1e1d;
+  --gray-900: #1a1918;
+  --gray-950: #141413;
+  --gray-1000: #0f0f0e;
+
+  /* ---------- プリミティブ: ブランド系アクセント ---------- */
+  --clay: #d97757;
+  --clay-interactive: #c6613f;     
+  --clay-button: #b85a39;          /* 白文字で4.61（AA）を満たすボタン用に補正 */
+  --clay-deep: #a9472a;         /* 白背景上の小さい文字用（AA確保のため追加） */
+  --clay-light: #d4a27f;        
+  --oat: #e3dacc;
+  --olive: #788c5d;
+  --sky: #6a9bcc;
+  --fig: #c46686;
+  --cactus: #bcd1ca;
+  --heather: #cbcadb;
+  --coral: #ebcece;
+  --periwinkle: #cde2fb;
+  --periwinkle-deep: #184f95;
+  --focus: #2c84db;
+  --error: #bf4d43;
+
+  /* ---------- セマンティック: 色（ライト） ---------- */
+  --bg: var(--gray-050);              /* ページ背景 ivory light */
+  --bg-subtle: var(--gray-150);       /* セクション帯・サイドバー */
+  --bg-muted: var(--gray-200);        /* ホバー・トラック */
+  --bg-oat: var(--oat);
+  --bg-inverse: var(--gray-950);
+  --surface: var(--gray-000);         /* カード */
+  --surface-raised: var(--gray-000);
+  --code-bg: var(--gray-150);
+
+  --text: var(--gray-950);
+  --text-secondary: var(--gray-700);
+  --text-tertiary: var(--gray-600);
+  --text-inverse: var(--gray-050);
+  --text-on-accent: var(--gray-000);
+
+  --border: var(--gray-300);
+  --border-faint: var(--gray-200);
+  --border-strong: var(--gray-950);
+
+  --accent: var(--clay);              /* 装飾・アイコン・大きい面 */
+  --accent-interactive: var(--clay-button); /* ボタン背景 */
+  --accent-text: var(--clay-deep);    /* 本文中のアクセント文字 */
+  --link: var(--gray-950);
+  --link-underline: var(--clay);
+
+  
+  --docs-primary: var(--text);        /* 現在地・タブ下線・リンク下線・eyebrow */
+  --text-body: var(--text-secondary); /* ドキュメント本文 */
+  --line: color-mix(in srgb, var(--text) 10%, transparent); /* カード・コードブロックの枠 */
+  --nav-text: var(--text-secondary);  /* サイドバーのリンク */
+  --nav-hover-bg: color-mix(in srgb, var(--text) 5%, transparent);
+  --nav-active-bg: color-mix(in srgb, var(--docs-primary) 10%, transparent); /* サイドバーの現在ページ */
+  --nav-active-text: var(--docs-primary);
+  --toc-text: var(--text-tertiary);   /* 目次: h2 */
+  --toc-sub-text: var(--gray-550);    /* 目次: h3 */
+  --toc-active: var(--docs-primary);  /* 目次の現在位置 */
+  --code-inline-bg: color-mix(in srgb, var(--text) 5%, transparent);
+  --faux-bold: -0.2px 0 0 currentColor, 0.2px 0 0 currentColor; /* 太さを変えずに強調(幅が変わらない) */
+
+  --success: var(--olive);
+  --info: var(--sky);
+  --warning: #c08532;
+  --danger: var(--error);
+
+  /* チャート用カテゴリ色（この順で使う） */
+  --chart-1: var(--clay);
+  --chart-2: var(--sky);
+  --chart-3: var(--olive);
+  --chart-4: var(--fig);
+  --chart-5: var(--gray-500);
+  --chart-grid: var(--gray-300);
+
+  /* ---------- 書体（DADS） ---------- */
+  --font-sans: "Noto Sans JP", system-ui, -apple-system, "Hiragino Sans", "Yu Gothic UI", sans-serif;
+  --font-mono: "Noto Sans Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  
+  --font-serif: "Noto Serif JP", "Hiragino Mincho ProN", "Yu Mincho", serif;
+  --font-heading: var(--font-serif);
+  --weight-heading: 700;
+
+  --weight-regular: 400;
+  --weight-medium: 500;
+  --weight-semibold: 600;
+  --weight-bold: 700;
+
+  
+  --fs-display-1: 42px;
+  --fs-display-2: 36px;
+  --fs-h1: 32px;   /* headline-1 */
+  --fs-h2: 28px;   /* headline-3（和文の詰まりを避け1段控えめ） */
+  --fs-h3: 23px;   /* headline-4 */
+  --fs-h4: 20px;   /* headline-5 */
+  --fs-h5: 17px;   /* headline-6 */
+  --fs-lead: 20px; /* body-large-2 */
+  --fs-body-lg: 19px; /* body-1 */
+  --fs-body: 17px;    /* body-2（和文本文の基準） */
+  --fs-body-sm: 16px; /* DADS 最小基準 */
+  --fs-caption: 14px; /* caption（DADS例外サイズ・最小） */
+  --fs-mono: 15px;
+  
+  --fs-docs-title: 30px;  /* h1. 768px以上で36px */
+  --fs-docs-h2: 24px;
+  --fs-docs-h3: 20px;
+  --fs-docs-desc: 18px;   /* h1直下の説明文 */
+  --fs-nav: 14px;         /* サイドバー・目次・タブ・パンくず(DADSの例外サイズ) */
+
+  /* ---------- 行間・字間（DADS） ---------- */
+  --lh-display: 1.3;
+  --lh-heading: 1.4;
+  --lh-heading-sm: 1.5;
+  --lh-body: 1.75;
+  --lh-ui: 1.5;
+  --lh-dense: 1.3;
+  --lh-oneline: 1;
+  --lh-code: 1.6;
+  --ls-display: 0;
+  --ls-heading: 0.01em;
+  --ls-body: 0.02em;
+
+  /* ---------- 余白 ---------- */
+  --space-2: 2px;
+  --space-4: 4px;
+  --space-8: 8px;
+  --space-12: 12px;
+  --space-16: 16px;
+  --space-24: 24px;
+  --space-32: 32px;
+  --space-48: 48px;
+  --space-64: 64px;
+  --space-80: 80px;
+  --space-96: 96px;
+  --space-128: 128px;
+
+  --gap-xs: 12px;
+  --gap-sm: 16px;
+  --gap-md: 24px;
+  --gap-lg: 32px;
+  --gap-xl: 48px;
+
+  --page-margin: 16px;
+  --gutter: 24px;
+  --section-lg: 64px;
+  --section-sm: 32px;
+  --card-pad-sm: 16px;
+  --card-pad-md: 24px;
+  --card-pad-lg: 48px;
+
+  /* ---------- レイアウト幅 ---------- */
+  --container-max: 1400px;
+  --content-max: 1200px;
+  --reading-max: 720px;   /* 和文は 1行 35〜40字 程度が上限 */
+  --text-col-max: 640px;
+  --sidebar-w: 288px;   /* 右32pxの余白込み. リンクの箱は256px */
+  --toc-w: 304px;       /* 左40pxの余白込み. 目次本体は264px */
+  --docs-max: 1440px;
+  --header-h: 64px;     /* ドキュメントの2段ヘッダーでは112px(components.cssで切替) */
+  --tabs-h: 48px;
+  --cell-min: 150px;    
+
+  /* ---------- 形状 ---------- */
+  --radius-xs: 4px;
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-pill: 1000px;
+  --border-w: 1px;
+  --border-w-md: 1.5px;
+
+  /* 影は原則使わない。浮かせる必要がある要素（メニュー・ダイアログ）のみ */
+  --shadow-pop: 0 1px 2px rgb(20 20 19 / 0.06), 0 8px 24px rgb(20 20 19 / 0.08);
+
+  --ease: cubic-bezier(0.2, 0, 0, 1);
+  --dur: 160ms;
+}
+
+/* ---------- 任意: ゴシック見出し（<html data-heading="sans">。DADS に完全準拠させたい場合） ---------- */
+:root[data-heading="sans"] {
+  --font-heading: var(--font-sans);
+  --weight-heading: 700;
+}
+
+
+@media (min-width: 768px) {
+  :root {
+    --fs-display-1: 58px;
+    --fs-display-2: 48px;
+    --fs-h1: 44px;
+    --fs-h2: 32px;
+    --fs-h3: 23px;
+    --fs-h4: 20px;
+    --page-margin: 32px;
+    --gutter: 32px;
+    --section-lg: 80px;
+    --section-sm: 40px;
+    --card-pad-sm: 24px;
+    --card-pad-md: 32px;
+    --card-pad-lg: 64px;
+    --radius-sm: 12px;
+    --radius-md: 16px;
+    --radius-lg: 24px;
+    --fs-docs-title: 36px;
+  }
+}
+@media (min-width: 1024px) {
+  :root {
+    --fs-display-1: 72px;
+    --fs-display-2: 56px;
+    --fs-h1: 52px;
+    --fs-h2: 36px;
+    --fs-h3: 28px;
+    --fs-h4: 22px;
+    --fs-h5: 19px;
+    --fs-lead: 23px;
+    --fs-body-lg: 20px;
+    --page-margin: 64px;
+    --section-lg: 96px;
+    --section-sm: 48px;
+  }
+}
+
+/* ---------- ダークモード ---------- */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: var(--gray-950);
+    --bg-subtle: var(--gray-850);
+    --bg-muted: var(--gray-750);
+    --bg-oat: #2b2722;
+    --bg-inverse: var(--gray-050);
+    --surface: var(--gray-850);
+    --surface-raised: var(--gray-800);
+    --code-bg: var(--gray-900);
+    --text: var(--gray-050);
+    --text-secondary: var(--gray-300);
+    --text-tertiary: var(--gray-400);
+    --text-inverse: var(--gray-950);
+    --border: var(--gray-700);
+    --border-faint: var(--gray-800);
+    --border-strong: var(--gray-050);
+    --accent-text: #e8956f;
+    --link: var(--gray-050);
+    --docs-primary: var(--clay-light);
+    --text-body: var(--gray-400);
+    --nav-text: var(--gray-450);
+    --toc-text: var(--gray-450);
+    --toc-sub-text: var(--gray-450);
+    --chart-grid: var(--gray-700);
+    --shadow-pop: 0 8px 24px rgb(0 0 0 / 0.4);
+  }
+}
+:root[data-theme="dark"] {
+  --bg: var(--gray-950);
+  --bg-subtle: var(--gray-850);
+  --bg-muted: var(--gray-750);
+  --bg-oat: #2b2722;
+  --bg-inverse: var(--gray-050);
+  --surface: var(--gray-850);
+  --surface-raised: var(--gray-800);
+  --code-bg: var(--gray-900);
+  --text: var(--gray-050);
+  --text-secondary: var(--gray-300);
+  --text-tertiary: var(--gray-400);
+  --text-inverse: var(--gray-950);
+  --border: var(--gray-700);
+  --border-faint: var(--gray-800);
+  --border-strong: var(--gray-050);
+  --accent-text: #e8956f;
+  --link: var(--gray-050);
+    --docs-primary: var(--clay-light);
+    --text-body: var(--gray-400);
+    --nav-text: var(--gray-450);
+    --toc-text: var(--gray-450);
+    --toc-sub-text: var(--gray-450);
+  --chart-grid: var(--gray-700);
+  --shadow-pop: 0 8px 24px rgb(0 0 0 / 0.4);
+}
+
+
+
+/* ---------- ベース ---------- */
+*, *::before, *::after { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; scroll-padding-top: calc(var(--header-h) + 16px); }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-sans);
+  font-size: var(--fs-body);
+  font-weight: var(--weight-regular);
+  line-height: var(--lh-body);
+  letter-spacing: var(--ls-body);
+  font-feature-settings: "palt" 0;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+  
+  overflow-wrap: break-word;
+  line-break: strict;
+}
+/* 短い日本語(見出し・カード・表)は文節で折る(Chrome/Edge. 他のブラウザは通常の折り返し). lang="ja"が必要 */
+h1, h2, h3, h4, h5, h6, .display-1, .display-2, .card, th, td { word-break: auto-phrase; }
+img, svg, video { max-width: 100%; height: auto; display: block; }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 2px; }
+::selection { background: color-mix(in srgb, var(--clay) 30%, transparent); }
+
+h1, h2, h3, h4, h5, h6 {
+  font-family: var(--font-heading);
+  font-weight: var(--weight-heading);
+  color: var(--text);
+  margin: 0;
+  text-wrap: balance;
+}
+h1 { font-size: var(--fs-h1); line-height: var(--lh-heading); letter-spacing: var(--ls-display); }
+h2 { font-size: var(--fs-h2); line-height: var(--lh-heading); letter-spacing: var(--ls-heading); }
+h3 { font-size: var(--fs-h3); line-height: var(--lh-heading-sm); letter-spacing: var(--ls-heading); }
+h4 { font-size: var(--fs-h4); line-height: var(--lh-heading-sm); letter-spacing: var(--ls-body); }
+h5, h6 { font-size: var(--fs-h5); line-height: var(--lh-heading-sm); letter-spacing: var(--ls-body); }
+p { margin: 0; text-wrap: pretty; }
+
+a { color: var(--link); text-decoration: underline; text-decoration-color: var(--link-underline); text-decoration-thickness: 1px; text-underline-offset: 0.25em; transition: text-decoration-color var(--dur) var(--ease); }
+a:hover { text-decoration-color: currentColor; }
+
+/* パス・コマンドは記号の位置でも折らない(word-break: normal). 狭い箱からはみ出すときだけ折る(overflow-wrap: break-word) */
+code, kbd, samp, pre { font-family: var(--font-mono); font-size: 0.9em; letter-spacing: 0; overflow-wrap: break-word; word-break: normal; }
+pre { overflow-wrap: normal; }
+:not(pre) > code { background: var(--code-bg); border: 1px solid var(--border-faint); border-radius: var(--radius-xs); padding: 0.1em 0.35em; }
+pre {
+  margin: 0; background: var(--code-bg); border: 1px solid var(--border-faint); border-radius: var(--radius-sm);
+  padding: var(--space-16) var(--space-24); overflow-x: auto; font-size: var(--fs-mono); line-height: var(--lh-code);
+}
+kbd { border: 1px solid var(--border); border-bottom-width: 2px; border-radius: var(--radius-xs); padding: 0.05em 0.4em; background: var(--surface); }
+hr { border: 0; border-top: 1px solid var(--border); margin: var(--space-48) 0; }
+small, .caption { font-size: var(--fs-caption); line-height: var(--lh-ui); color: var(--text-tertiary); }
+
+/* ---------- タイポグラフィ ユーティリティ ---------- */
+.display-1 { font-family: var(--font-heading); font-size: var(--fs-display-1); line-height: var(--lh-display); font-weight: var(--weight-heading); letter-spacing: var(--ls-display); }
+.display-2 { font-family: var(--font-heading); font-size: var(--fs-display-2); line-height: var(--lh-display); font-weight: var(--weight-heading); letter-spacing: var(--ls-display); }
+.lead { font-size: var(--fs-lead); line-height: 1.7; color: var(--text-secondary); }
+.eyebrow { font-size: var(--fs-caption); font-weight: var(--weight-medium); letter-spacing: 0.06em; color: var(--text-tertiary); }
+.muted { color: var(--text-tertiary); }
+.serif { font-family: var(--font-serif); font-weight: var(--weight-medium); }
+.mono { font-family: var(--font-mono); letter-spacing: 0; }
+.num { font-variant-numeric: tabular-nums; }
+
+/* ---------- レイアウト ---------- */
+.container { width: 100%; max-width: var(--container-max); margin-inline: auto; padding-inline: var(--page-margin); }
+.container--narrow { max-width: calc(var(--reading-max) + 2 * var(--page-margin)); }
+.section { padding-block: var(--section-lg); }
+.section--sm { padding-block: var(--section-sm); }
+.section--subtle { background: var(--bg-subtle); }
+.section--oat { background: var(--bg-oat); }
+.section--inverse { background: var(--bg-inverse); color: var(--text-inverse); }
+.section--inverse :is(h1,h2,h3,h4,p) { color: inherit; }
+.stack { --stack: var(--space-16); }
+.stack > * + * { margin-top: var(--stack); }
+.cluster { display: flex; flex-wrap: wrap; gap: var(--gap, var(--space-12)); align-items: center; }
+.grid { display: grid; gap: var(--gutter); grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--min, 280px)), 1fr)); }
+.split { display: grid; gap: var(--gap-xl); align-items: center; }
+@media (min-width: 1024px) { .split { grid-template-columns: 1fr 1fr; } }
+.split-2-1 { display: grid; gap: var(--gutter); }
+@media (min-width: 1024px) { .split-2-1 { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); } }
+
+/* 読み物本文（docs / report） */
+.prose { max-width: var(--reading-max); }
+.prose > * + * { margin-top: 1.25em; }
+.prose > :is(h2) { margin-top: var(--space-64); }
+.prose > :is(h3) { margin-top: var(--space-48); }
+.prose > :is(h4) { margin-top: var(--space-32); }
+.prose > :is(h2,h3,h4) + * { margin-top: 0.75em; }
+.prose :is(ul, ol) { padding-left: 1.5em; }
+.prose li + li { margin-top: 0.4em; }
+.prose li::marker { color: var(--text-tertiary); }
+.prose blockquote { margin-inline: 0; padding: var(--space-4) 0 var(--space-4) var(--space-24); border-left: 2px solid var(--accent); color: var(--text-secondary); }
+.prose figure { margin-inline: 0; }
+.prose figcaption { margin-top: var(--space-8); font-size: var(--fs-caption); color: var(--text-tertiary); }
+
+/* ---------- ヘッダー / フッター ---------- */
+.site-header { position: sticky; top: 0; z-index: 50; background: color-mix(in srgb, var(--bg) 88%, transparent); backdrop-filter: blur(12px); border-bottom: 1px solid var(--border-faint); }
+.site-header__inner { height: var(--header-h); display: flex; align-items: center; gap: var(--space-32); }
+.brand { display: inline-flex; align-items: center; gap: var(--space-8); font-weight: var(--weight-bold); font-size: 18px; color: var(--text); text-decoration: none; letter-spacing: 0.01em; }
+.brand__mark { width: 22px; height: 22px; color: var(--accent); }
+.site-nav { display: flex; gap: var(--space-24); margin-left: auto; align-items: center; }
+.site-nav a:not(.btn) { color: var(--text-secondary); text-decoration: none; font-size: var(--fs-body-sm); }
+.site-nav a:not(.btn):hover, .site-nav a[aria-current="page"] { color: var(--text); }
+@media (max-width: 767px) { .site-nav .hide-sm { display: none; } }
+.site-footer { background: var(--bg-subtle); padding-block: var(--space-64); color: var(--text-secondary); font-size: var(--fs-body-sm); }
+.site-footer a { color: inherit; text-decoration: none; }
+.site-footer a:hover { color: var(--text); text-decoration: underline; }
+.footer-grid { display: grid; gap: var(--gap-lg); grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); }
+.footer-grid h4 { font-size: var(--fs-caption); font-weight: var(--weight-medium); color: var(--text-tertiary); margin-bottom: var(--space-12); }
+.footer-grid ul { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-8); }
+
+/* ---------- ボタン ---------- */
+.btn {
+  --btn-bg: var(--text); --btn-fg: var(--bg); --btn-bd: var(--text);
+  display: inline-flex; align-items: center; justify-content: center; gap: var(--space-8);
+  min-height: 44px; padding: 0 var(--space-24);
+  font: inherit; font-size: var(--fs-body-sm); font-weight: var(--weight-medium); line-height: var(--lh-oneline); letter-spacing: var(--ls-body);
+  color: var(--btn-fg); background: var(--btn-bg); border: var(--border-w) solid var(--btn-bd); border-radius: var(--radius-sm);
+  text-decoration: none; cursor: pointer; white-space: nowrap;
+  transition: background var(--dur) var(--ease), border-color var(--dur) var(--ease), color var(--dur) var(--ease);
+}
+.btn:hover { --btn-bg: var(--gray-700); --btn-bd: var(--gray-700); }
+.btn--accent { --btn-bg: var(--accent-interactive); --btn-bd: var(--accent-interactive); --btn-fg: var(--text-on-accent); }
+.btn--accent:hover { --btn-bg: var(--clay-deep); --btn-bd: var(--clay-deep); }
+.btn--secondary { --btn-bg: transparent; --btn-fg: var(--text); --btn-bd: var(--border); }
+.btn--secondary:hover { --btn-bg: var(--bg-muted); --btn-bd: var(--border); }
+.btn--ghost { --btn-bg: transparent; --btn-fg: var(--text); --btn-bd: transparent; padding-inline: var(--space-12); }
+.btn--ghost:hover { --btn-bg: var(--bg-muted); --btn-bd: transparent; }
+.btn--sm { min-height: 36px; padding-inline: var(--space-16); font-size: var(--fs-caption); }
+.btn--lg { min-height: 52px; padding-inline: var(--space-32); font-size: var(--fs-body); }
+.btn--pill { border-radius: var(--radius-pill); }
+.btn .arrow { transition: transform var(--dur) var(--ease); }
+.btn:hover .arrow { transform: translateX(3px); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .btn:not([class*="btn--"]):hover { --btn-bg: var(--gray-300); --btn-bd: var(--gray-300); } }
+:root[data-theme="dark"] .btn:not([class*="btn--"]):hover { --btn-bg: var(--gray-300); --btn-bd: var(--gray-300); }
+
+/* テキストリンク（矢印付き） */
+.link-arrow { display: inline-flex; gap: var(--space-8); align-items: center; font-weight: var(--weight-medium); text-decoration: none; color: var(--text); }
+.link-arrow::after { content: "→"; transition: transform var(--dur) var(--ease); }
+.link-arrow:hover::after { transform: translateX(3px); }
+
+/* ---------- カード ---------- */
+.card { background: var(--surface); border: 1px solid var(--border-faint); border-radius: var(--radius-md); padding: var(--card-pad-md); display: flex; flex-direction: column; gap: var(--space-12); }
+.card > .badge { align-self: flex-start; }
+.card--subtle { background: var(--bg-subtle); border-color: transparent; }
+.card--oat { background: var(--bg-oat); border-color: transparent; }
+.card--link { color: inherit; text-decoration: none; transition: border-color var(--dur) var(--ease), background var(--dur) var(--ease); }
+.card--link:hover { border-color: var(--border); background: var(--surface-raised); }
+.card__icon { width: 40px; height: 40px; border-radius: var(--radius-sm); display: grid; place-items: center; background: var(--bg-subtle); color: var(--accent); }
+.card__title { font-family: var(--font-heading); font-size: var(--fs-h4); font-weight: var(--weight-heading); line-height: var(--lh-heading-sm); }
+.card__body { color: var(--text-secondary); font-size: var(--fs-body-sm); }
+.card__footer { margin-top: auto; padding-top: var(--space-8); }
+
+
+.steps { list-style: none; margin: 0; padding: 0; counter-reset: step; display: flex; flex-wrap: wrap; gap: var(--gap-sm); }
+/* flexの子は中身(単語・<code>)の幅より縮まないので, 入らなければ折り返す. gridの固定幅だと途中で折れる */
+.steps > li { counter-increment: step; flex: 1 1 var(--min, 200px); }
+.steps > .card { padding: var(--card-pad-sm); }
+/* .prose内に置いたとき: ul/olの左paddingとli同士のmargin-topを打ち消し, 前の要素との間隔は.proseに合わせる */
+.prose > .steps { padding-left: 0; }
+.prose > * + .steps { margin-top: 1.25em; }
+.steps > li + li, .docs-main .prose .steps > li + li { margin-top: 0; }
+.steps > li::before { content: counter(step); align-self: flex-start; display: inline-grid; place-items: center; min-width: 1.75em; height: 1.75em; padding-inline: var(--space-4); border-radius: var(--radius-pill); background: var(--bg-muted); color: var(--text-secondary); font-size: var(--fs-caption); font-weight: var(--weight-medium); font-variant-numeric: tabular-nums; line-height: 1; }
+
+/* ---------- バッジ / タグ ---------- */
+.badge { white-space: nowrap; display: inline-flex; align-items: center; gap: var(--space-4); padding: 0.3em 0.75em; border-radius: var(--radius-pill); font-size: var(--fs-caption); font-weight: var(--weight-medium); line-height: var(--lh-oneline); background: var(--bg-muted); color: var(--text-secondary); }
+.badge--accent { background: color-mix(in srgb, var(--clay) 16%, var(--bg)); color: var(--accent-text); }
+.badge--success { background: color-mix(in srgb, var(--olive) 18%, var(--bg)); color: color-mix(in srgb, var(--olive) 70%, var(--text)); }
+.badge--info { background: color-mix(in srgb, var(--sky) 18%, var(--bg)); color: color-mix(in srgb, var(--sky) 55%, var(--text)); }
+.badge--danger { background: color-mix(in srgb, var(--error) 14%, var(--bg)); color: color-mix(in srgb, var(--error) 80%, var(--text)); }
+
+/* ---------- コールアウト ---------- */
+.callout { display: grid; grid-template-columns: auto 1fr; gap: var(--space-12); padding: var(--space-16) var(--space-24); border-radius: var(--radius-sm); background: var(--bg-subtle); border: 1px solid var(--border-faint); font-size: var(--fs-body-sm); }
+.callout__icon { color: var(--text-tertiary); line-height: var(--lh-body); }
+.callout > div > * + * { margin-top: var(--space-8); }
+.callout--note { border-left: 3px solid var(--sky); }
+.callout--tip { border-left: 3px solid var(--olive); }
+.callout--warning { border-left: 3px solid var(--warning); }
+.callout--danger { border-left: 3px solid var(--error); }
+.callout--accent { border-left: 3px solid var(--accent); }
+
+/* ---------- コードブロック（見出し付き） ---------- */
+.codeblock { border: 1px solid var(--border-faint); border-radius: var(--radius-sm); overflow: hidden; background: var(--code-bg); }
+.codeblock__bar { display: flex; justify-content: space-between; align-items: center; padding: var(--space-8) var(--space-16); border-bottom: 1px solid var(--border-faint); font-size: var(--fs-caption); color: var(--text-tertiary); }
+.codeblock pre { border: 0; border-radius: 0; }
+.copy-btn { font: inherit; font-size: var(--fs-caption); color: var(--text-tertiary); background: none; border: 0; cursor: pointer; padding: var(--space-4) var(--space-8); border-radius: var(--radius-xs); }
+.copy-btn:hover { background: var(--bg-muted); color: var(--text); }
+
+/* ---------- テーブル ---------- */
+.table-wrap > table { min-width: 520px; }
+.table-wrap { overflow-x: auto; border: 1px solid var(--border-faint); border-radius: var(--radius-sm); }
+table { width: 100%; border-collapse: collapse; font-size: var(--fs-body-sm); line-height: var(--lh-ui); }
+
+td:not(.num) { min-width: var(--cell-min); }
+th, td { padding: var(--space-12) var(--space-16); text-align: left; border-bottom: 1px solid var(--border-faint); vertical-align: top; }
+th { font-weight: var(--weight-medium); color: var(--text-tertiary); background: var(--bg-subtle); font-size: var(--fs-caption); white-space: nowrap; }
+tbody tr:last-child td { border-bottom: 0; }
+tbody tr:hover td { background: color-mix(in srgb, var(--bg-muted) 40%, transparent); }
+td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+.table--dense :is(th, td) { padding: var(--space-8) var(--space-12); line-height: var(--lh-dense); }
+
+/* ---------- フォーム ---------- */
+.field { display: grid; gap: var(--space-8); }
+.label { font-size: var(--fs-body-sm); font-weight: var(--weight-medium); }
+.hint { font-size: var(--fs-caption); color: var(--text-tertiary); }
+.input, .select, .textarea {
+  width: 100%; min-height: 44px; padding: var(--space-8) var(--space-12);
+  font: inherit; font-size: var(--fs-body-sm); color: var(--text); background: var(--surface);
+  border: 1px solid var(--border); border-radius: var(--radius-sm); transition: border-color var(--dur) var(--ease);
+}
+.textarea { min-height: 120px; resize: vertical; line-height: var(--lh-body); }
+.input:hover, .select:hover, .textarea:hover { border-color: var(--gray-500); }
+.input:focus, .select:focus, .textarea:focus { outline: 2px solid var(--focus); outline-offset: 0; border-color: var(--focus); }
+.check { display: inline-flex; gap: var(--space-8); align-items: center; font-size: var(--fs-body-sm); }
+.check input { accent-color: var(--accent-interactive); width: 18px; height: 18px; }
+
+/* ---------- タブ / セグメント ---------- */
+.tabs { display: flex; gap: var(--space-4); border-bottom: 1px solid var(--border); overflow-x: auto; }
+.tab { font: inherit; font-size: var(--fs-body-sm); padding: var(--space-12) var(--space-16); background: none; border: 0; border-bottom: 2px solid transparent; margin-bottom: -1px; color: var(--text-tertiary); cursor: pointer; white-space: nowrap; }
+.tab:hover { color: var(--text); }
+.tab[aria-selected="true"] { color: var(--text); border-bottom-color: var(--text); font-weight: var(--weight-medium); }
+
+
+:root:has(.site-header--docs) { --header-h: calc(var(--space-64) + var(--tabs-h)); }
+
+/* ヘッダー(2段) */
+.site-header--docs { border-bottom: 1px solid var(--border-faint); }
+.docs-header__inner { max-width: var(--docs-max); margin-inline: auto; padding-inline: var(--page-margin); }
+@media (min-width: 1024px) { .docs-header__inner { padding-inline: var(--space-48); } }
+.docs-header__bar { height: var(--space-64); display: flex; align-items: center; gap: var(--space-16); border-bottom: 1px solid var(--border-faint); }
+.docs-header__bar .site-nav { margin-left: 0; gap: var(--space-24); }
+.docs-header__bar .site-nav a:not(.btn) { font-size: var(--fs-nav); font-weight: var(--weight-medium); }
+.docs-search { flex: 0 1 240px; margin-inline: auto; display: flex; align-items: center; gap: var(--space-8); height: 36px; padding-inline: var(--space-12); border: 1px solid color-mix(in srgb, var(--text) 15%, transparent); border-radius: var(--radius-sm); background: var(--bg); color: var(--text-tertiary); cursor: text; }
+.docs-search:focus-within { outline: 2px solid var(--focus); outline-offset: 0; }
+.docs-search svg { width: 16px; height: 16px; flex: none; }
+.docs-search input { flex: 1; min-width: 0; border: 0; padding: 0; background: none; font: inherit; font-size: var(--fs-nav); color: var(--text); outline: none; }
+.docs-search input::placeholder { color: var(--text-tertiary); }
+.docs-search kbd { border: 0; background: none; padding: 0; font-family: var(--font-sans); font-size: var(--fs-nav); color: var(--text-tertiary); }
+@media (max-width: 767px) { .docs-search { display: none; } .docs-header__bar .site-nav { margin-left: auto; } }
+/* 全文検索(任意. search.js が使う): 検索欄の下に結果を出し, 移動先のページで語に印を付ける */
+.docs-search--full { position: relative; flex-basis: 320px; }
+.search-panel { position: absolute; top: calc(100% + var(--space-4)); left: 0; z-index: 60; width: min(560px, calc(100vw - 2 * var(--space-16))); max-height: min(70vh, 560px); overflow-y: auto; padding: var(--space-4); background: var(--surface-raised); border: 1px solid var(--border); border-radius: var(--radius-md); box-shadow: var(--shadow-pop); cursor: default; }
+.search-hit-item { display: block; padding: var(--space-8) var(--space-12); border-radius: var(--radius-sm); color: var(--text); text-decoration: none; }
+.search-hit-item[aria-selected="true"], .search-hit-item:hover { background: var(--bg-subtle); }
+.search-hit-item__where { display: block; font-size: var(--fs-nav); font-weight: var(--weight-semibold); }
+.search-hit-item__where span { color: var(--text-tertiary); font-weight: var(--weight-regular); }
+.search-hit-item__text { display: block; margin-top: var(--space-2); font-size: var(--fs-nav); line-height: 1.6; color: var(--text-secondary); overflow-wrap: break-word; }
+.search-panel mark, mark.search-hit { background: color-mix(in srgb, var(--clay) 28%, transparent); color: inherit; border-radius: var(--radius-xs); padding-inline: var(--space-2); }
+.search-panel__empty, .search-panel__count { margin: 0; padding: var(--space-8) var(--space-12); font-size: var(--fs-nav); color: var(--text-tertiary); }
+@media print { .search-panel { display: none !important; } }
+/* タブ: 文字14px/500. 現在地は文字色+1.5pxの下線(ライトはほぼ黒, ダークはクレイ) */
+.docs-tabs { height: var(--tabs-h); display: flex; gap: var(--space-24); overflow-x: auto; scrollbar-width: none; }
+.docs-tabs a { position: relative; display: flex; align-items: center; white-space: nowrap; font-size: var(--fs-nav); font-weight: var(--weight-medium); line-height: var(--lh-ui); color: var(--text-tertiary); text-decoration: none; }
+.docs-tabs a:hover { color: var(--text); }
+.docs-tabs a[aria-current="page"] { color: var(--text); text-shadow: var(--faux-bold); }
+.docs-tabs a[aria-current="page"]::after { content: ""; position: absolute; inset: auto 0 0; height: var(--border-w-md); background: var(--docs-primary); }
+/* 1023px以下: タブの代わりにメニューボタン+パンくず(現在地)の段を出す */
+.docs-mobilebar { height: var(--tabs-h); display: none; align-items: center; gap: var(--space-12); font-size: var(--fs-nav); color: var(--text-tertiary); }
+.docs-mobilebar__crumb { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.docs-mobilebar__crumb strong { color: var(--text); font-weight: var(--weight-semibold); }
+.docs-menu-btn { flex: none; display: grid; place-items: center; width: 36px; height: 36px; margin-left: calc(-1 * var(--space-8)); border: 0; border-radius: var(--radius-sm); background: none; color: var(--text-tertiary); cursor: pointer; }
+.docs-menu-btn:hover { background: var(--nav-hover-bg); color: var(--text); }
+.docs-menu-btn svg { width: 18px; height: 18px; }
+@media (max-width: 1023px) { .docs-tabs { display: none; } .docs-mobilebar { display: flex; } }
+
+/* 3カラム */
+.docs-layout { display: grid; grid-template-columns: minmax(0, 1fr); max-width: var(--docs-max); margin-inline: auto; }
+@media (min-width: 1024px) { .docs-layout { grid-template-columns: var(--sidebar-w) minmax(0, 1fr); padding-inline: var(--space-32); } }
+@media (min-width: 1280px) { .docs-layout { grid-template-columns: var(--sidebar-w) minmax(0, 1fr) var(--toc-w); } }
+
+/* 左ナビ: 区切り線なし. 独立してスクロールし, スクロールバーは出さない */
+.docs-sidebar { padding: var(--space-32) var(--space-32) var(--space-48) 0; scrollbar-width: none; }
+.docs-sidebar::-webkit-scrollbar { display: none; }
+@media (min-width: 1024px) { .docs-sidebar { position: sticky; top: var(--header-h); align-self: start; height: calc(100dvh - var(--header-h)); overflow-y: auto; } }
+@media (max-width: 1023px) {
+  /* ドロワー: ヘッダーの下から左に出す */
+  .docs-sidebar { position: fixed; z-index: 45; top: var(--header-h); bottom: 0; left: 0; width: min(320px, 85vw); overflow-y: auto; padding: var(--space-24) var(--space-16) var(--space-48); background: var(--bg); border-right: 1px solid var(--border-faint); transform: translateX(-100%); visibility: hidden; transition: transform var(--dur) var(--ease), visibility var(--dur); }
+  :root[data-nav-open] .docs-sidebar { transform: none; visibility: visible; }
+  :root[data-nav-open] body { overflow: hidden; }
+  .docs-backdrop { position: fixed; z-index: 44; inset: var(--header-h) 0 0; background: color-mix(in srgb, var(--gray-950) 30%, transparent); display: none; }
+  :root[data-nav-open] .docs-backdrop { display: block; }
+}
+@media (min-width: 1024px) { .docs-backdrop { display: none; } }
+.nav-group + .nav-group { margin-top: var(--space-32); }
+.nav-group__title { padding-left: var(--space-16); margin-bottom: 10px; font-size: var(--fs-nav); font-weight: var(--weight-semibold); line-height: 1.7; color: var(--text); }
+.nav-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 1px; }
+/* リンク: 14px, 行の高さ36px, 角丸12px. 現在ページは10%の地色+文字色(ライトはほぼ黒, ダークはクレイ). 太さは変えない */
+.nav-list a, .nav-sub > summary { display: flex; align-items: flex-start; gap: var(--space-12); padding: 6px var(--space-12) 6px var(--space-16); border-radius: var(--radius-sm); color: var(--nav-text); text-decoration: none; font-size: var(--fs-nav); line-height: 1.7; transition: background var(--dur) var(--ease), color var(--dur) var(--ease); }
+.nav-list a:hover, .nav-sub > summary:hover { background: var(--nav-hover-bg); color: var(--text); }
+.nav-list a[aria-current="page"] { background: var(--nav-active-bg); color: var(--nav-active-text); text-shadow: var(--faux-bold); }
+/* 外部リンク(↗)・子ページを開くグループ(›)の印は右端に寄せる */
+.nav-ext { flex: none; width: 10px; height: 10px; margin: 0.5em 0 0 auto; color: var(--text-tertiary); opacity: 0.7; }
+.nav-sub > summary { list-style: none; cursor: pointer; }
+.nav-sub > summary::-webkit-details-marker { display: none; }
+.nav-sub > summary::after { content: ""; flex: none; width: 6px; height: 6px; margin: 0.6em 4px 0 auto; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg); opacity: 0.6; transition: transform var(--dur) var(--ease); }
+.nav-sub[open] > summary::after { transform: rotate(45deg); }
+.nav-sub > .nav-list { margin-top: 1px; padding-left: var(--space-12); }
+.nav-list li[hidden], .nav-group[hidden] { display: none; }
+
+/* 本文 */
+.docs-main { min-width: 0; padding: calc(var(--space-32) + var(--space-8)) var(--page-margin) var(--space-96); }
+@media (min-width: 1024px) { .docs-main { padding-inline: var(--space-48); } }
+.docs-main > * { max-width: var(--reading-max); }
+.docs-page-header { margin-bottom: var(--space-32); }
+.docs-eyebrow { margin-bottom: 10px; font-size: var(--fs-nav); font-weight: var(--weight-semibold); line-height: var(--lh-ui); letter-spacing: 0.02em; color: var(--docs-primary); }
+.docs-main h1 { font-size: var(--fs-docs-title); line-height: 1.3; }
+.docs-desc { margin-top: var(--space-8); font-size: var(--fs-docs-desc); line-height: 1.6; color: var(--text-body); }
+.docs-main .prose { font-size: var(--fs-body-sm); line-height: var(--lh-body); color: var(--text-body); }
+.docs-main .prose :is(strong, b) { color: var(--text); font-weight: var(--weight-semibold); }
+.docs-main .prose > * + * { margin-top: 1.25em; }
+.docs-main .prose > h2 { margin-top: 1.5em; font-size: var(--fs-docs-h2); line-height: var(--lh-heading); }
+.docs-main .prose > h3 { margin-top: 1.6em; font-size: var(--fs-docs-h3); line-height: var(--lh-heading-sm); }
+.docs-main .prose > h2 + * { margin-top: 0.75em; }
+.docs-main .prose > h3 + * { margin-top: 0.7em; }
+.docs-main .prose li + li { margin-top: var(--space-8); }
+.docs-main .prose li::marker { color: var(--border); }
+/* 見出しの左にアンカー(#)をホバーで出す. theme.jsが付ける */
+.docs-main :is(h2, h3)[id] { position: relative; scroll-margin-top: calc(var(--header-h) + var(--space-32) + var(--space-8)); }
+.heading-anchor { position: absolute; right: 100%; top: 0; padding-right: 0.3em; font-family: var(--font-sans); font-weight: var(--weight-regular); color: var(--text-tertiary); text-decoration: none; opacity: 0; transition: opacity var(--dur) var(--ease); }
+:is(h2, h3):hover > .heading-anchor, .heading-anchor:focus-visible { opacity: 1; }
+/* リンク: 太字(600)+下線. 下線はライトでほぼ黒, ダークでクレイ */
+.docs-main .prose a:not([class]) { color: var(--text); font-weight: var(--weight-semibold); text-decoration-color: var(--docs-primary); text-underline-offset: 0.3em; }
+.docs-main .prose a:not([class]):hover { text-decoration-thickness: 2px; }
+/* インラインコード: 枠なし, 薄い地色 */
+.docs-main :not(pre) > code { border: 0; border-radius: 6px; padding: 0.125em 0.5em; background: var(--code-inline-bg); color: var(--text); font-size: 0.875em; font-weight: var(--weight-medium); }
+/* コードブロック: 地色はカードと同じ, 枠は文字色10%, 角丸16px. コピーは右上 */
+.docs-main .codeblock { position: relative; background: var(--surface); border-color: var(--line); border-radius: var(--radius-md); }
+.docs-main .codeblock pre { background: none; padding: calc(var(--space-12) + var(--space-2)) var(--space-16); font-size: var(--fs-nav); line-height: 1.7; }
+.docs-main .codeblock__bar { border-bottom-color: var(--line); padding-block: var(--space-4); }
+.codeblock > .copy-btn { position: absolute; top: var(--space-8); right: var(--space-8); background: var(--surface); }
+.codeblock > .copy-btn ~ pre { padding-right: 6em; }
+/* 表: 外枠・見出しの地色なし. 左端を本文にそろえ, 行の区切り線だけ */
+.docs-main .table-wrap { border: 0; border-radius: 0; }
+.docs-main table { font-size: var(--fs-nav); line-height: 1.6; color: var(--text-body); }
+.docs-main th { padding: 0 var(--space-8) var(--space-8) 0; background: none; color: var(--text); font-size: inherit; font-weight: var(--weight-semibold); vertical-align: bottom; white-space: normal; border-bottom-color: var(--border); }
+.docs-main td { padding: var(--space-8) var(--space-8) var(--space-8) 0; vertical-align: baseline; }
+.docs-main tbody tr:last-child td { border-bottom: 1px solid var(--border-faint); }
+.docs-main tbody tr:hover td { background: none; }
+/* コールアウト: 種類の色で薄い地色+1pxの枠, 角丸16px, 文字14px */
+.docs-main .callout { --c: var(--gray-500); border: 1px solid color-mix(in srgb, var(--c) 35%, transparent); background: color-mix(in srgb, var(--c) 9%, var(--bg)); border-radius: var(--radius-md); padding: var(--space-16) calc(var(--space-16) + var(--space-4)); font-size: var(--fs-nav); line-height: 1.6; color: color-mix(in srgb, var(--c) 45%, var(--text)); }
+.docs-main .callout--note { --c: var(--sky); }
+.docs-main .callout--tip { --c: var(--olive); }
+.docs-main .callout--warning { --c: var(--warning); }
+.docs-main .callout--danger { --c: var(--error); }
+.docs-main .callout--accent { --c: var(--clay); }
+.docs-main .callout__icon { color: var(--c); font-size: var(--fs-body-sm); line-height: 1.4; }
+.docs-main .callout a { color: inherit; }
+/* カード: 角丸16px, 枠は文字色10%, タイトル16px */
+.docs-main .grid { gap: var(--space-16); }
+.docs-main .card { border-color: var(--line); border-radius: var(--radius-md); padding: calc(var(--space-16) + var(--space-4)) var(--space-24); gap: var(--space-8); }
+.docs-main .card--link:hover { border-color: color-mix(in srgb, var(--text) 25%, transparent); background: var(--surface); }
+.docs-main .card__icon { width: 24px; height: 24px; background: none; color: var(--accent); }
+.docs-main .card__title { font-size: var(--fs-body-sm); }
+.docs-main .card__body { color: var(--text-body); }
+
+/* 右目次: 線なし. 見出しは14px/400+アイコン. h2は500, h3は400で16px字下げ. 現在位置は文字色だけ変える */
+.docs-toc { display: none; }
+@media (min-width: 1280px) { .docs-toc { display: block; position: sticky; top: var(--header-h); align-self: start; max-height: calc(100dvh - var(--header-h)); overflow-y: auto; scrollbar-width: none; padding: calc(var(--space-32) + var(--space-8)) 0 var(--space-16) calc(var(--space-32) + var(--space-8)); font-size: var(--fs-nav); } }
+.toc__title { display: flex; align-items: center; gap: var(--space-8); margin: 0; font-size: var(--fs-nav); font-weight: var(--weight-regular); line-height: 1.7; color: var(--text-secondary); }
+.toc__icon { width: 12px; height: 12px; flex: none; }
+.toc ul { list-style: none; margin: 0; padding: 0; }
+.toc a { display: block; padding-block: var(--space-4); color: var(--toc-text); font-weight: var(--weight-medium); line-height: 1.7; text-decoration: none; transition: color var(--dur) var(--ease); }
+.toc :is(.toc__sub, ul ul) a { padding-left: var(--space-16); color: var(--toc-sub-text); font-weight: var(--weight-regular); }
+.toc a:hover { color: var(--text); }
+.toc a.is-active, .toc a[aria-current="true"] { color: var(--toc-active); }
+
+/* パンくず(ドキュメント以外の1カラムページ用) */
+.breadcrumb { display: flex; flex-wrap: wrap; gap: var(--space-8); font-size: var(--fs-caption); color: var(--text-tertiary); margin-bottom: var(--space-16); }
+.breadcrumb a { color: inherit; text-decoration: none; }
+
+/* 前後のページ: 枠なしの文字リンク14px/600+山括弧 */
+.pager { display: flex; align-items: center; gap: var(--space-24); margin-top: var(--space-48); max-width: var(--reading-max); font-size: var(--fs-nav); font-weight: var(--weight-semibold); line-height: var(--lh-ui); }
+.pager a { display: inline-flex; align-items: center; gap: var(--space-12); min-width: 0; color: var(--text-secondary); text-decoration: none; }
+.pager a:hover { color: var(--text); }
+.pager a[rel="prev"]::before, .pager a[rel="next"]::after { content: ""; flex: none; width: 5px; height: 5px; border: solid var(--text-tertiary); border-width: 0 1.5px 1.5px 0; }
+.pager a[rel="prev"]::before { transform: rotate(135deg); }
+.pager a[rel="next"]::after { transform: rotate(-45deg); }
+.pager a[rel="next"] { margin-left: auto; text-align: right; }
+.pager small { display: none; }
+
+/* ドキュメントのフッター: 地色は本文と同じ, 上に線 */
+.site-footer--docs { background: var(--bg); border-top: 1px solid var(--border-faint); padding-block: var(--space-48); font-size: var(--fs-nav); color: var(--text-tertiary); }
+.site-footer--docs .footer-grid h4 { font-size: var(--fs-nav); font-weight: var(--weight-semibold); color: var(--text); }
+
+/* ---------- ヒーロー ---------- */
+.hero { padding-block: var(--space-80) var(--section-lg); }
+@media (min-width: 1024px) { .hero { padding-block: var(--space-128) var(--space-96); } }
+.hero__title { max-width: 16em; }
+.hero__lead { margin-top: var(--space-24); max-width: 36em; }
+.hero__actions { margin-top: var(--space-32); }
+
+/* ---------- 統計・KPI ---------- */
+.stat { display: grid; gap: var(--space-4); }
+.stat__label { font-size: var(--fs-caption); color: var(--text-tertiary); }
+.stat__value { font-size: var(--fs-h2); font-weight: var(--weight-bold); line-height: 1.2; font-variant-numeric: tabular-nums; letter-spacing: 0; }
+.stat__delta { font-size: var(--fs-caption); font-variant-numeric: tabular-nums; }
+.stat__delta--up { color: color-mix(in srgb, var(--olive) 75%, var(--text)); }
+.stat__delta--down { color: var(--error); }
+
+/* バー（簡易メーター） */
+.meter { height: 8px; background: var(--bg-muted); border-radius: var(--radius-pill); overflow: hidden; }
+.meter > span { display: block; height: 100%; background: var(--accent); border-radius: inherit; }
+
+/* ---------- ダッシュボード: サイドナビ ---------- */
+.app-layout { display: grid; min-height: 100dvh; grid-template-columns: 1fr; }
+@media (min-width: 1024px) { .app-layout { grid-template-columns: 240px minmax(0, 1fr); } }
+.app-nav { background: var(--bg-subtle); border-right: 1px solid var(--border-faint); padding: var(--space-24) var(--space-16); display: none; }
+@media (min-width: 1024px) { .app-nav { display: flex; flex-direction: column; gap: var(--space-24); position: sticky; top: 0; height: 100dvh; } }
+.app-main { padding: var(--space-32) var(--page-margin) var(--space-64); min-width: 0; }
+@media (min-width: 1024px) { .app-main { padding-inline: var(--space-48); } }
+.app-topbar { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: end; gap: var(--space-16); margin-bottom: var(--space-32); }
+
+/* ---------- テーマ切替ボタン ---------- */
+.theme-toggle { font: inherit; background: none; border: 1px solid var(--border); color: var(--text-secondary); border-radius: var(--radius-pill); width: 36px; height: 36px; display: grid; place-items: center; cursor: pointer; }
+.theme-toggle:hover { color: var(--text); background: var(--bg-muted); }
+
+/* ---------- アクセシビリティ ---------- */
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+.skip-link { position: absolute; left: var(--space-16); top: -100px; background: var(--text); color: var(--bg); padding: var(--space-8) var(--space-16); border-radius: var(--radius-sm); z-index: 100; }
+.skip-link:focus { top: var(--space-16); }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; animation: none !important; scroll-behavior: auto !important; } }
+@media print { .site-header, .docs-sidebar, .docs-toc, .docs-backdrop, .app-nav, .theme-toggle { display: none !important; } body { background: #fff; color: #000; } }
+
+</style>
+  <script>
+/* テーマ切替 + コードコピー + 目次の現在位置ハイライト + ドキュメントのナビ(依存なし) */
+(() => {
+  const root = document.documentElement;
+  try { const t = new URLSearchParams(location.search).get("theme") || localStorage.getItem("theme"); if (t === "light" || t === "dark") root.dataset.theme = t; } catch (_) {}
+
+  // ?heading=sans で見出しをゴシックに（比較用）
+  try { const h = new URLSearchParams(location.search).get("heading"); if (h === "sans" || h === "serif") root.dataset.heading = h; } catch (_) {}
+
+  const current = () => root.dataset.theme || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+  const label = (btn) => { btn.setAttribute("aria-label", current() === "dark" ? "ライトモードに切替" : "ダークモードに切替"); btn.textContent = current() === "dark" ? "☀" : "☾"; };
+
+  // 独自にスクロールする箱(左ナビ・右目次)の中で, 要素が見える位置までだけスクロールする(ページ自体は動かさない)
+  const keepVisible = (box, el) => {
+    if (!box || !el || box.scrollHeight <= box.clientHeight) return;
+    const b = box.getBoundingClientRect(), r = el.getBoundingClientRect(), m = 48;
+    if (r.top < b.top + m) box.scrollTop -= b.top + m - r.top;
+    else if (r.bottom > b.bottom - m) box.scrollTop += r.bottom - (b.bottom - m);
+  };
+
+  document.addEventListener("DOMContentLoaded", () => {
+    // ドキュメント: 左ナビのドロワー(1023px以下)
+    const navBtns = document.querySelectorAll("[data-nav-toggle]");
+    const setNav = (open) => {
+      if (open) root.dataset.navOpen = ""; else delete root.dataset.navOpen;
+      navBtns.forEach((b) => { b.setAttribute("aria-expanded", String(open)); b.setAttribute("aria-label", open ? "ナビゲーションを閉じる" : "ナビゲーションを開く"); });
+    };
+    navBtns.forEach((b) => b.addEventListener("click", () => setNav(!("navOpen" in root.dataset))));
+    document.querySelectorAll(".docs-backdrop, .docs-sidebar a").forEach((el) => el.addEventListener("click", () => setNav(false)));
+    addEventListener("keydown", (e) => { if (e.key === "Escape" && "navOpen" in root.dataset) setNav(false); });
+    matchMedia("(min-width: 1024px)").addEventListener("change", (e) => { if (e.matches) setNav(false); });
+
+    // ドキュメント: 左ナビの現在ページを見える位置に
+    const sidebar = document.querySelector(".docs-sidebar");
+    keepVisible(sidebar, sidebar && sidebar.querySelector('[aria-current="page"]'));
+
+    // ドキュメント: ヘッダーの検索欄で左ナビを絞り込む(⌘K / Ctrl+Kで移動, Escで解除)
+    const filter = document.querySelector("[data-nav-filter]");
+    if (filter && sidebar) {
+      const items = [...sidebar.querySelectorAll(".nav-list > li")];
+      const apply = () => {
+        const q = filter.value.trim().toLowerCase();
+        items.forEach((li) => { li.hidden = !!q && !li.textContent.toLowerCase().includes(q); });
+        sidebar.querySelectorAll(".nav-sub").forEach((d) => { if (q && !d.closest("li").hidden) d.open = true; });
+        sidebar.querySelectorAll(".nav-group").forEach((g) => { g.hidden = !!q && !g.querySelector(".nav-list > li:not([hidden])"); });
+      };
+      filter.addEventListener("input", apply);
+      filter.addEventListener("keydown", (e) => {
+        if (e.key === "Escape") { filter.value = ""; apply(); filter.blur(); }
+        if (e.key === "Enter") { const a = sidebar.querySelector(".nav-list > li:not([hidden]) a"); if (a) a.click(); }
+      });
+      addEventListener("keydown", (e) => { if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") { e.preventDefault(); filter.focus(); } });
+    }
+
+    // ドキュメント: 見出し(h2/h3)にアンカーリンクを付ける
+    document.querySelectorAll(".docs-main :is(h2, h3)[id]").forEach((h) => {
+      if (h.querySelector(".heading-anchor")) return;
+      const a = document.createElement("a");
+      a.className = "heading-anchor"; a.href = "#" + h.id; a.textContent = "#";
+      a.setAttribute("aria-label", "この見出しへのリンク");
+      h.append(a);
+    });
+
+    document.querySelectorAll("[data-theme-toggle]").forEach((btn) => {
+      label(btn);
+      btn.addEventListener("click", () => {
+        root.dataset.theme = current() === "dark" ? "light" : "dark";
+        try { localStorage.setItem("theme", root.dataset.theme); } catch (_) {}
+        document.querySelectorAll("[data-theme-toggle]").forEach(label);
+      });
+    });
+
+    document.querySelectorAll(".codeblock").forEach((block) => {
+      const btn = block.querySelector(".copy-btn");
+      const code = block.querySelector("pre");
+      if (!btn || !code) return;
+      btn.addEventListener("click", async () => {
+        try { await navigator.clipboard.writeText(code.innerText); btn.textContent = "コピーしました"; }
+        catch (_) { btn.textContent = "コピーできません"; }
+        setTimeout(() => (btn.textContent = "コピー"), 1600);
+      });
+    });
+
+    const links = [...document.querySelectorAll(".toc a[href^='#']")];
+    // 目次: 画面上部を通過した最後の見出しを現在位置にする（初期表示は先頭, 最下部では末尾）
+    const pairs = links.map((a) => [a, document.getElementById(decodeURIComponent(a.hash.slice(1)))]).filter(([, el]) => el);
+    if (pairs.length) {
+      const tocBox = document.querySelector(".docs-toc");
+      const setActive = (link) => {
+        links.forEach((a) => {
+          const on = a === link;
+          a.classList.toggle("is-active", on);
+          if (on) a.setAttribute("aria-current", "true"); else a.removeAttribute("aria-current");
+        });
+        keepVisible(tocBox, link);
+      };
+      let ticking = false, lockUntil = 0;
+      const update = () => {
+        ticking = false;
+        if (Date.now() < lockUntil) return; // 目次クリック直後はクリックした項目を優先
+        const hdr = document.querySelector(".site-header"); // 2段ヘッダー(112px)もあるので実際の高さを使う
+        const line = (hdr ? hdr.getBoundingClientRect().height : 64) + 96;
+        let current = pairs[0][0];
+        for (const [a, el] of pairs) { if (el.getBoundingClientRect().top <= line) current = a; else break; }
+        if (innerHeight + scrollY >= document.documentElement.scrollHeight - 2) current = pairs[pairs.length - 1][0];
+        setActive(current);
+      };
+      const onScroll = () => { if (!ticking) { ticking = true; requestAnimationFrame(update); } };
+      addEventListener("scroll", onScroll, { passive: true });
+      addEventListener("resize", onScroll);
+      links.forEach((a) => a.addEventListener("click", () => { lockUntil = Date.now() + 1000; setActive(a); }));
+      update();
+    }
+  });
+})();
+
+</script>
+  <style>
+    /* 上: 問5の試作(デスクトップの上に3案) → 良い点と悪い点 → クリップボードの履歴の問い → 回答のコピー */
+    /* 試作はHikidashiの実際の色(ライトだけ)で描く. 背景の壁紙と後ろの窓は架空 */
+    :root {
+      --hk-bg: #FAF9F5; --hk-subtle: #F0EEE6; --hk-muted: #E8E6DC; --hk-text: #141413;
+      --hk-text2: #3D3D3A; --hk-text3: #5E5D59; --hk-border: #D1CFC5; --hk-faint: #E8E6DC;
+      --hk-accent: #D97757; --hk-accent-text: #A9472A; --hk-sel: #E8E6DC;
+      --wall: radial-gradient(120% 90% at 20% 20%, #7FB2E8 0%, #3D6FC4 38%, #1E3A86 70%, #2B2466 100%);
+    }
+    .read { max-width: var(--reading-max); }
+    .q { margin-top: var(--section-sm); display: grid; gap: var(--space-16); }
+    .q h2, .q h3, .q > p { margin: 0; }
+    .opts { display: grid; gap: var(--space-16); grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }
+    .opt { display: grid; gap: var(--space-8); align-content: start; padding: var(--space-16); border-radius: var(--radius-md); background: var(--surface); border: 2px solid var(--border-faint); cursor: pointer; text-align: left; font: inherit; color: var(--text); min-width: 0; }
+    .opt[aria-pressed="true"] { border-color: var(--accent); }
+    .opt:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+    .opt__head { display: flex; gap: var(--space-8); align-items: baseline; flex-wrap: wrap; }
+    .opt__key { font-weight: 700; }
+    .opt__rec { font-size: var(--fs-caption); color: var(--accent-text, var(--accent)); }
+    .opt__desc { margin: 0; font-size: var(--fs-body-sm); color: var(--text-secondary); line-height: var(--lh-ui); }
+    .memo { font: inherit; font-size: var(--fs-body-sm); padding: 0.45em 0.7em; border: 1px solid var(--border); border-radius: var(--radius-xs); background: var(--bg); color: var(--text); width: 100%; box-sizing: border-box; }
+    .note { padding: var(--space-16) var(--space-24); border-radius: var(--radius-md); background: var(--bg-muted); }
+    .note p, .note ul { margin: 0; }
+    .note ul { padding-left: 1.2em; display: grid; gap: var(--space-4); }
+
+    /* デスクトップの試作 */
+    .desks { display: grid; gap: var(--space-16); grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
+    .desk-cap { margin: 0 0 var(--space-8); font-weight: 600; }
+    .desk-cap small { font-weight: 400; color: var(--text-tertiary); margin-left: var(--space-8); }
+    .desk { position: relative; height: 330px; border-radius: var(--radius-md); overflow: hidden; background: var(--wall); isolation: isolate; }
+    .appwin { position: absolute; left: 6%; top: 8%; width: 70%; height: 72%; background: #fff; border-radius: 8px; box-shadow: 0 6px 20px rgba(0,0,0,.25); overflow: hidden; }
+    .appwin__bar { height: 22px; background: #107C41; }
+    .appwin__grid { position: absolute; inset: 22px 0 0; background:
+      linear-gradient(#E1E1E1 1px, transparent 1px) 0 0 / 100% 18px,
+      linear-gradient(90deg, #E1E1E1 1px, transparent 1px) 0 0 / 56px 100%; }
+    .appwin__cell { position: absolute; font: 11px/18px var(--font-sans); color: #222; }
+    .launcher { position: absolute; left: 50%; top: 22%; transform: translateX(-50%); width: 86%; border-radius: 10px; overflow: hidden; color: var(--hk-text); font-family: var(--font-sans); letter-spacing: 0; box-shadow: 0 12px 32px rgba(0,0,0,.28); border: 1px solid rgba(0,0,0,.12); }
+    .launcher > * { position: relative; z-index: 1; }
+    /* 今: 不透明 */
+    .l-now { background: var(--hk-bg); }
+    /* Mica: 壁紙だけを強くぼかして薄く色を付ける(後ろの窓は透けない) */
+    .l-mica { background: transparent; }
+    .l-mica::before { content: ""; position: absolute; inset: -60px; background: var(--wall); filter: blur(50px) saturate(1.1); z-index: 0; }
+    .l-mica::after { content: ""; position: absolute; inset: 0; background: rgba(243,243,243,.84); z-index: 0; }
+    /* Acrylic: 後ろにあるもの(窓も)をぼかして透かす */
+    .l-acr { background: rgba(249,249,249,.62); -webkit-backdrop-filter: blur(26px) saturate(1.3); backdrop-filter: blur(26px) saturate(1.3); }
+    .lin { display: flex; align-items: center; gap: 8px; margin: 8px; padding: 0 12px; height: 40px; font-size: 16px; border-radius: 6px; }
+    .l-now .lin { margin: 0; border-radius: 0; border-bottom: 1px solid var(--hk-faint); height: 44px; }
+    .l-mica .lin, .l-acr .lin { background: #fff; border: 1px solid rgba(0,0,0,.08); }
+    .caret { display: inline-block; width: 1px; height: 1.1em; background: var(--hk-text); }
+    .rows { padding: 2px 4px 6px; z-index: 1; }
+    .r { display: grid; grid-template-columns: 22px minmax(0,1fr) auto; gap: 8px; align-items: center; padding: 5px 8px; border-radius: 6px; }
+    .l-now .r.sel { background: var(--hk-sel); }
+    .l-mica .r.sel, .l-acr .r.sel { background: rgba(0,0,0,.07); }
+    .ico { width: 22px; height: 22px; border-radius: 5px; display: grid; place-items: center; font-size: 11px; color: var(--hk-text2); background: rgba(0,0,0,.05); }
+    .nm { font-size: 13px; line-height: 1.3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .sb { font-size: 11px; color: var(--hk-text3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .tg { font-size: 11px; color: var(--hk-text3); }
+
+    .table-wrap { overflow-x: auto; }
+    table.pc { border-collapse: collapse; width: 100%; font-size: var(--fs-body-sm); }
+    table.pc th, table.pc td { text-align: left; vertical-align: top; padding: var(--space-8) var(--space-12); border-bottom: 1px solid var(--border-faint); }
+    table.pc th { white-space: nowrap; color: var(--text-secondary); font-weight: 600; }
+    table.pc td:first-child { white-space: nowrap; font-weight: 600; }
+
+    /* クリップボードの履歴の窓の試作 */
+    .hk { background: var(--hk-bg); color: var(--hk-text); border: 1px solid var(--hk-border); border-radius: var(--radius-md); overflow: hidden; font-family: var(--font-sans); letter-spacing: 0; }
+    .hk__in { display: flex; align-items: center; gap: 8px; padding: 0 12px; height: 44px; border-bottom: 1px solid var(--hk-faint); font-size: 16px; }
+    .hk__chip { background: var(--hk-muted); border-radius: 6px; padding: 1px 7px; font-size: 13px; }
+    .hk__rows { padding: 4px; }
+    .hk .r.sel { background: var(--hk-sel); }
+    .hk .nm { font-size: 14px; }
+    .hk .sb { font-size: 12px; }
+    .hk .tg { font-size: 12px; }
+
+    .summary { margin-top: var(--section-sm); display: grid; gap: var(--space-16); padding: var(--space-24); border-radius: var(--radius-md); background: var(--bg-muted); }
+    .summary h2 { margin: 0; }
+    .summary pre { margin: 0; white-space: pre-wrap; max-height: 360px; overflow: auto; }
+    .row { display: flex; flex-wrap: wrap; gap: var(--space-12); align-items: center; }
+    .progress { color: var(--text-secondary); font-size: var(--fs-body-sm); }
+  </style>
+<style>
+/* 見出し用: Noto Serif JP Bold のサブセット（SIL Open Font License 1.1） */
+@font-face { font-family: "Heading Serif"; font-weight: 700; font-style: normal; font-display: block;
+  src: local("Noto Serif JP Bold"), local("NotoSerifJP-Bold"), url(data:font/woff2;base64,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) format("woff2"); }
+:root { --font-serif: "Heading Serif", "Noto Serif JP", "Hiragino Mincho ProN", "Yu Mincho", serif; }
+</style>
+</head>
+<body>
+  <header class="site-header">
+    <div class="container site-header__inner">
+      <span class="brand">Hikidashi</span>
+      <nav class="site-nav"><button class="theme-toggle" type="button" data-theme-toggle aria-label="テーマを切り替える">☾</button></nav>
+    </div>
+  </header>
+
+  <main class="container" style="padding-block: var(--space-64) var(--space-96)">
+    <header class="stack read" style="--stack: var(--space-16)">
+      <p class="eyebrow">相談 · 2026年11月24日 · Q11の続き</p>
+      <h1>すりガラスの見た目と, クリップボードの履歴</h1>
+      <p class="lead">Q11の問5で見たいと言われたすりガラスの試作と, 新しく作るクリップボードの履歴の決めたいところです. おすすめを初めから選んでいます. 最後に「回答をコピー」の中身を貼ってください.</p>
+    </header>
+
+    <section class="q" aria-labelledby="h1">
+      <h2 id="h1">問5. 窓の背景</h2>
+      <p class="read">Windows 11には, 窓の背景をすりガラスにする仕組みが2種類あります. <b>Mica</b>は壁紙の色だけをうっすら写し(後ろの窓は透けない), <b>Acrylic</b>はスタートメニューと同じく, 後ろにあるものをぼかして透かします. 下は同じ壁紙とExcelの窓の上に, <code>pwpt</code>と打った窓を出したところです.</p>
+      <div class="desks">
+        <div><p class="desk-cap">A. 今のまま<small>不透明</small></p><div class="desk" id="d-now"></div></div>
+        <div><p class="desk-cap">B. Mica<small>壁紙の色がにじむ</small></p><div class="desk" id="d-mica"></div></div>
+        <div><p class="desk-cap">C. Acrylic<small>後ろの窓がぼけて透ける</small></p><div class="desk" id="d-acr"></div></div>
+      </div>
+      <p class="read caption" style="margin:0">すりガラスの案では, 入力欄だけ白い箱になります. 入力欄はWindows標準のテキストボックス(日本語入力のため)で, 透かせないためです.</p>
+
+      <div class="table-wrap">
+        <table class="pc">
+          <thead><tr><th></th><th>良い点</th><th>悪い点</th></tr></thead>
+          <tbody>
+            <tr><td>A. 今のまま</td><td>どの壁紙でも同じ色で読みやすい. wakudoriと見た目がそろう. 作り直しが要らない.</td><td>Windows 11の標準の窓(スタートメニュー, 設定)と比べると平たく見える.</td></tr>
+            <tr><td>B. Mica</td><td>Windows 11の設定やエクスプローラーと同じ質感になじむ. 後ろの窓が透けないので, 文字の読みやすさは今とほぼ同じ. 描くのはWindowsなので軽い.</td><td>壁紙が淡いと違いがほとんど分からない. 窓を出し続けるランチャーより, 長く開いておく窓向けの仕組み.</td></tr>
+            <tr><td>C. Acrylic</td><td>「浮いている」感じが一番出る. スタートメニューと同じで, 一瞬出して消す窓向けの仕組み. dupinのLiquid Glassに近い.</td><td>後ろが細かい表(Excelなど)だと, 文字が少し読みにくくなる. 窓の位置を動かすたびにWindowsがぼかし直す.</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="note read">
+        <p><b>BとCに共通すること</b></p>
+        <ul>
+          <li><b>描く仕組みを作り直す</b>: 今は文字や行をGDI(Windowsの古い描画)で描いています. GDIは透明度を扱えず, すりガラスの上では文字が抜けてしまうため, 窓の中を全部Direct2D(Windowsの標準. 新しいクレートは要らない)で描き直します. 今回の機能の中で一番大きい作業になります.</li>
+          <li><b>効かないPCがある</b>: Windows 10, 設定の「透明効果」がオフ, 省電力モードのときは不透明になります(そのときは今の色で描く).</li>
+          <li><b>メモリ</b>: Direct2Dを使うと数MB〜10MBほど増える見込みです(今は約20MB. 目標の150MBには十分収まる). 会社PCで測るまでは見込みです.</li>
+          <li><b>確かめにくい</b>: 見た目はWindowsでしか確かめられず, 色の濃さやぼかしの調整は会社PCでの確認と往復になります.</li>
+          <li><b>wakudoriとそろわなくなる</b>: wakudoriは今の不透明な色のままです.</li>
+        </ul>
+      </div>
+      <div class="opts" id="q5"></div>
+      <input class="memo" type="text" id="memo-5" placeholder="メモ(任意)" aria-label="問5のメモ">
+    </section>
+
+    <section class="q" aria-labelledby="h2">
+      <h2 id="h2">クリップボードの履歴</h2>
+      <p class="read">次の決まりは, 選ぶまでもないので先に決めておきます: ふだんの検索には混ぜず, 接頭辞のときだけ出す. 新しいものが上. 打った語を全部含むものに絞る. 最大200件. パスワード管理のアプリ(KeePass, 1Password, Bitwardenなど)がコピーしたものは残さない(Windowsの「履歴に残さない」の印を見る).</p>
+    </section>
+    <div id="qs"></div>
+
+    <section class="summary" aria-labelledby="hs">
+      <h2 id="hs">回答</h2>
+      <pre id="out"></pre>
+      <div class="row"><button class="btn btn--accent" type="button" id="copy">回答をコピー</button><span id="copied" class="progress" aria-live="polite"></span></div>
+    </section>
+  </main>
+
+  <script>
+    (function () {
+      // デスクトップの試作
+      var ROWS = [["P", "<b>P</b>o<b>w</b>er<b>P</b>oin<b>t</b>", "app"], ["P", "<b>P</b>o<b>w</b>er<b>P</b>oin<b>t</b> 2016", "app"], ["X", "<b>p</b>o<b>w</b>er_<b>p</b>lan<b>t</b>.xlsx", "file"], ["F", "<b>p</b>o<b>w</b>er<b>p</b>oin<b>t</b>-templates", "folder"]];
+      function desk(cls) {
+        var cells = "";
+        var vals = [["品番", "数量", "単価", "金額"], ["A-101", "12", "3,400", "40,800"], ["A-102", "8", "5,200", "41,600"], ["B-210", "30", "980", "29,400"], ["B-211", "4", "12,000", "48,000"], ["C-005", "15", "2,750", "41,250"], ["合計", "", "", "201,050"]];
+        vals.forEach(function (r, y) { r.forEach(function (v, x) { cells += '<span class="appwin__cell" style="left:' + (x * 56 + 4) + "px;top:" + (y * 18 + 18) + 'px">' + v + "</span>"; }); });
+        var rows = ROWS.map(function (r, i) { return '<div class="r' + (i === 0 ? " sel" : "") + '"><span class="ico">' + r[0] + '</span><span class="nm">' + r[1] + '</span><span class="tg">' + r[2] + "</span></div>"; }).join("");
+        return '<div class="appwin"><div class="appwin__bar"></div><div class="appwin__grid"></div>' + cells + '</div><div class="launcher ' + cls + '" role="img" aria-label="Hikidashiの窓の試作"><div class="lin">pwpt<span class="caret"></span></div><div class="rows">' + rows + "</div></div>";
+      }
+      document.getElementById("d-now").innerHTML = desk("l-now");
+      document.getElementById("d-mica").innerHTML = desk("l-mica");
+      document.getElementById("d-acr").innerHTML = desk("l-acr");
+
+      function hk(chip, input, rows) {
+        return '<div class="hk" role="img" aria-label="Hikidashiの窓の試作"><div class="hk__in"><span class="hk__chip">' + chip + "</span><span>" + input + '</span><span class="caret"></span></div><div class="hk__rows">' +
+          rows.map(function (r, i) { return '<div class="r' + (i === 0 ? " sel" : "") + '"><span class="ico">' + r[0] + '</span><span style="min-width:0"><div class="nm">' + r[1] + '</div><div class="sb">' + r[2] + '</div></span><span class="tg">' + r[3] + "</span></div>"; }).join("") + "</div></div>";
+      }
+
+      var Q5 = ["5", [["A", "今のまま", "読みやすさと軽さを優先し, 描く仕組みも作り直さない."], ["B", "Mica", "Windows 11の設定やエクスプローラーと同じ質感. 描く仕組みの作り直しが要る."], ["C", "Acrylic", "スタートメニューと同じ. 一番ガラスらしい. 描く仕組みの作り直しが要る."]]];
+
+      // クリップボードの履歴: [番号, 見出し, 説明, 選択肢[[記号, 名前, 説明, 試作]]]. Aがおすすめ
+      var QS = [
+        ["c1", "問C1. 呼び出し方", "ほかの接頭辞(<code>a </code>, <code>f </code>, <code>k </code>など)と同じく, 先頭に打ってから探します.",
+          [["A", "<code>v </code>", "Windowsの<code>Win+V</code>と同じ「V」. 1文字で打てる.", hk("clipboard", "v 見積", [["T", "見積の件, 来週の打ち合わせで…", "テキスト · 3分前 · 2行", "copy"], ["F", "見積_2026.xlsx", "ファイル · 1時間前 · Documents\\案件", "copy"]])],
+           ["B", "<code>clip </code>", "dupinと同じ. 打つ字は多いが, 何の接頭辞か分かりやすい.", ""]]],
+        ["c2", "問C2. 残すもの", "Windowsの<code>Win+V</code>は, テキストと画像を残します(ファイルは残さない).",
+          [["A", "テキストとファイル", "Explorerでコピーしたファイルは, パスを残す(ファイルそのものは写さない). 名前とパスで探せる. 消えたファイルは「Unavailable」と出す.", ""],
+           ["B", "テキストだけ", "一番小さく作れる.", ""],
+           ["C", "テキスト, ファイル, 画像", "画面の切り取りなども残す. 画像は名前がないので, 大きさ(<code>1280x720</code>)とコピーした時刻で探す. メモリが増える.", ""]]],
+        ["c3", "問C3. Windowsを再起動したら", "",
+          [["A", "消える", "メモリにだけ置く. 社外秘の文やパスワードがディスクに残らない. <code>Win+V</code>も, ピン留めしていないものは再起動で消える.", ""],
+           ["B", "残す", "設定のフォルダーに, Windowsの暗号化(DPAPI. そのユーザーでしか読めない)をかけて保存する. 7日たったら消す.", ""]]],
+        ["c4", "問C4. 選んで<code>Enter</code>を押したら", "",
+          [["A", "前のアプリに貼る", "窓を閉じ, 前に使っていたアプリに貼り付ける(<code>Shift+Insert</code>を送る. ターミナルでも効く). コピーだけしたいときは<code>Tab</code>のメニューの<code>Copy</code>.", ""],
+           ["B", "コピーだけ", "クリップボードに戻して窓を閉じる. 貼るのは自分で<code>Ctrl+V</code>.", ""]]]
+      ];
+
+      var KEY = "hikidashi-ask12-v1";
+      var state = { a: {}, memo: {} };
+      try { var saved = JSON.parse(localStorage.getItem(KEY) || "null"); if (saved && saved.a) state = saved; } catch (e) {}
+      function save() { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {} }
+      if (!state.a["5"]) state.a["5"] = "A";
+      QS.forEach(function (q) { if (!state.a[q[0]]) state.a[q[0]] = "A"; });
+
+      function optBtn(qid, o) {
+        return '<button type="button" class="opt" data-q="' + qid + '" data-v="' + o[0] + '" aria-pressed="false"><span class="opt__head"><span class="opt__key">' + o[0] + "</span><span>" + o[1] + "</span>" + (o[0] === "A" ? '<span class="opt__rec">おすすめ</span>' : "") + "</span>" + (o[2] ? '<p class="opt__desc">' + o[2] + "</p>" : "") + (o[3] || "") + "</button>";
+      }
+      document.getElementById("q5").innerHTML = Q5[1].map(function (o) { return optBtn("5", o); }).join("");
+      var html = "";
+      QS.forEach(function (q) {
+        html += '<section class="q" aria-labelledby="h' + q[0] + '"><h3 id="h' + q[0] + '">' + q[1] + "</h3>" + (q[2] ? '<p class="read">' + q[2] + "</p>" : "") + '<div class="opts">' + q[3].map(function (o) { return optBtn(q[0], o); }).join("") +
+          '</div><input class="memo" type="text" id="memo-' + q[0] + '" placeholder="メモ(任意)" aria-label="' + q[1].replace(/<[^>]+>/g, "") + 'のメモ"></section>';
+      });
+      document.getElementById("qs").innerHTML = html;
+
+      function strip(s) { return s.replace(/<[^>]+>/g, ""); }
+      function line(id, label, opts) {
+        var o = opts.filter(function (x) { return x[0] === state.a[id]; })[0];
+        var m = state.memo["memo-" + id];
+        return label + " " + state.a[id] + "(" + strip(o[1]) + ")" + (m ? ": " + m : "");
+      }
+      function summary() {
+        var lines = ["Q12(すりガラスとクリップボードの履歴)", line("5", "問5", Q5[1])];
+        QS.forEach(function (q) { lines.push(line(q[0], strip(q[1]).replace(/\..*/, ""), q[3])); });
+        return lines.join("\n");
+      }
+      function render() {
+        document.querySelectorAll(".opt").forEach(function (b) { b.setAttribute("aria-pressed", String(state.a[b.dataset.q] === b.dataset.v)); });
+        document.querySelectorAll(".memo").forEach(function (i) { if (document.activeElement !== i) i.value = state.memo[i.id] || ""; });
+        document.getElementById("out").textContent = summary();
+      }
+      document.addEventListener("click", function (e) {
+        var b = e.target.closest(".opt");
+        if (b) { state.a[b.dataset.q] = b.dataset.v; save(); render(); }
+      });
+      document.addEventListener("input", function (e) {
+        if (!e.target.matches(".memo")) return;
+        state.memo[e.target.id] = e.target.value; save();
+        document.getElementById("out").textContent = summary();
+      });
+      document.getElementById("copy").addEventListener("click", function () {
+        var t = summary(), msg = document.getElementById("copied");
+        function fallback() {
+          var rg = document.createRange(); rg.selectNodeContents(document.getElementById("out"));
+          var sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(rg);
+          msg.textContent = "選択しました. コピーしてください";
+        }
+        try { navigator.clipboard.writeText(t).then(function () { msg.textContent = "コピーしました"; }, fallback); } catch (err) { fallback(); }
+      });
+      render();
+    })();
+  </script>
+</body>
+</html>

@@ -1,0 +1,251 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>すりガラスとクリップボード履歴</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;600;700&family=Noto+Serif+JP:wght@500;600;700&family=Noto+Sans+Mono:wght@400;700&display=swap">
+  <link rel="stylesheet" href="base.css">
+  <script src="theme.js"></script>
+  <style>
+    /* 上: 問5の試作(デスクトップの上に3案) → 良い点と悪い点 → クリップボードの履歴の問い → 回答のコピー */
+    /* 試作はHikidashiの実際の色(ライトだけ)で描く. 背景の壁紙と後ろの窓は架空 */
+    :root {
+      --hk-bg: #FAF9F5; --hk-subtle: #F0EEE6; --hk-muted: #E8E6DC; --hk-text: #141413;
+      --hk-text2: #3D3D3A; --hk-text3: #5E5D59; --hk-border: #D1CFC5; --hk-faint: #E8E6DC;
+      --hk-accent: #D97757; --hk-accent-text: #A9472A; --hk-sel: #E8E6DC;
+      --wall: radial-gradient(120% 90% at 20% 20%, #7FB2E8 0%, #3D6FC4 38%, #1E3A86 70%, #2B2466 100%);
+    }
+    .read { max-width: var(--reading-max); }
+    .q { margin-top: var(--section-sm); display: grid; gap: var(--space-16); }
+    .q h2, .q h3, .q > p { margin: 0; }
+    .opts { display: grid; gap: var(--space-16); grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }
+    .opt { display: grid; gap: var(--space-8); align-content: start; padding: var(--space-16); border-radius: var(--radius-md); background: var(--surface); border: 2px solid var(--border-faint); cursor: pointer; text-align: left; font: inherit; color: var(--text); min-width: 0; }
+    .opt[aria-pressed="true"] { border-color: var(--accent); }
+    .opt:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+    .opt__head { display: flex; gap: var(--space-8); align-items: baseline; flex-wrap: wrap; }
+    .opt__key { font-weight: 700; }
+    .opt__rec { font-size: var(--fs-caption); color: var(--accent-text, var(--accent)); }
+    .opt__desc { margin: 0; font-size: var(--fs-body-sm); color: var(--text-secondary); line-height: var(--lh-ui); }
+    .memo { font: inherit; font-size: var(--fs-body-sm); padding: 0.45em 0.7em; border: 1px solid var(--border); border-radius: var(--radius-xs); background: var(--bg); color: var(--text); width: 100%; box-sizing: border-box; }
+    .note { padding: var(--space-16) var(--space-24); border-radius: var(--radius-md); background: var(--bg-muted); }
+    .note p, .note ul { margin: 0; }
+    .note ul { padding-left: 1.2em; display: grid; gap: var(--space-4); }
+
+    /* デスクトップの試作 */
+    .desks { display: grid; gap: var(--space-16); grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
+    .desk-cap { margin: 0 0 var(--space-8); font-weight: 600; }
+    .desk-cap small { font-weight: 400; color: var(--text-tertiary); margin-left: var(--space-8); }
+    .desk { position: relative; height: 330px; border-radius: var(--radius-md); overflow: hidden; background: var(--wall); isolation: isolate; }
+    .appwin { position: absolute; left: 6%; top: 8%; width: 70%; height: 72%; background: #fff; border-radius: 8px; box-shadow: 0 6px 20px rgba(0,0,0,.25); overflow: hidden; }
+    .appwin__bar { height: 22px; background: #107C41; }
+    .appwin__grid { position: absolute; inset: 22px 0 0; background:
+      linear-gradient(#E1E1E1 1px, transparent 1px) 0 0 / 100% 18px,
+      linear-gradient(90deg, #E1E1E1 1px, transparent 1px) 0 0 / 56px 100%; }
+    .appwin__cell { position: absolute; font: 11px/18px var(--font-sans); color: #222; }
+    .launcher { position: absolute; left: 50%; top: 22%; transform: translateX(-50%); width: 86%; border-radius: 10px; overflow: hidden; color: var(--hk-text); font-family: var(--font-sans); letter-spacing: 0; box-shadow: 0 12px 32px rgba(0,0,0,.28); border: 1px solid rgba(0,0,0,.12); }
+    .launcher > * { position: relative; z-index: 1; }
+    /* 今: 不透明 */
+    .l-now { background: var(--hk-bg); }
+    /* Mica: 壁紙だけを強くぼかして薄く色を付ける(後ろの窓は透けない) */
+    .l-mica { background: transparent; }
+    .l-mica::before { content: ""; position: absolute; inset: -60px; background: var(--wall); filter: blur(50px) saturate(1.1); z-index: 0; }
+    .l-mica::after { content: ""; position: absolute; inset: 0; background: rgba(243,243,243,.84); z-index: 0; }
+    /* Acrylic: 後ろにあるもの(窓も)をぼかして透かす */
+    .l-acr { background: rgba(249,249,249,.62); -webkit-backdrop-filter: blur(26px) saturate(1.3); backdrop-filter: blur(26px) saturate(1.3); }
+    .lin { display: flex; align-items: center; gap: 8px; margin: 8px; padding: 0 12px; height: 40px; font-size: 16px; border-radius: 6px; }
+    .l-now .lin { margin: 0; border-radius: 0; border-bottom: 1px solid var(--hk-faint); height: 44px; }
+    .l-mica .lin, .l-acr .lin { background: #fff; border: 1px solid rgba(0,0,0,.08); }
+    .caret { display: inline-block; width: 1px; height: 1.1em; background: var(--hk-text); }
+    .rows { padding: 2px 4px 6px; z-index: 1; }
+    .r { display: grid; grid-template-columns: 22px minmax(0,1fr) auto; gap: 8px; align-items: center; padding: 5px 8px; border-radius: 6px; }
+    .l-now .r.sel { background: var(--hk-sel); }
+    .l-mica .r.sel, .l-acr .r.sel { background: rgba(0,0,0,.07); }
+    .ico { width: 22px; height: 22px; border-radius: 5px; display: grid; place-items: center; font-size: 11px; color: var(--hk-text2); background: rgba(0,0,0,.05); }
+    .nm { font-size: 13px; line-height: 1.3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .sb { font-size: 11px; color: var(--hk-text3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .tg { font-size: 11px; color: var(--hk-text3); }
+
+    .table-wrap { overflow-x: auto; }
+    table.pc { border-collapse: collapse; width: 100%; font-size: var(--fs-body-sm); }
+    table.pc th, table.pc td { text-align: left; vertical-align: top; padding: var(--space-8) var(--space-12); border-bottom: 1px solid var(--border-faint); }
+    table.pc th { white-space: nowrap; color: var(--text-secondary); font-weight: 600; }
+    table.pc td:first-child { white-space: nowrap; font-weight: 600; }
+
+    /* クリップボードの履歴の窓の試作 */
+    .hk { background: var(--hk-bg); color: var(--hk-text); border: 1px solid var(--hk-border); border-radius: var(--radius-md); overflow: hidden; font-family: var(--font-sans); letter-spacing: 0; }
+    .hk__in { display: flex; align-items: center; gap: 8px; padding: 0 12px; height: 44px; border-bottom: 1px solid var(--hk-faint); font-size: 16px; }
+    .hk__chip { background: var(--hk-muted); border-radius: 6px; padding: 1px 7px; font-size: 13px; }
+    .hk__rows { padding: 4px; }
+    .hk .r.sel { background: var(--hk-sel); }
+    .hk .nm { font-size: 14px; }
+    .hk .sb { font-size: 12px; }
+    .hk .tg { font-size: 12px; }
+
+    .summary { margin-top: var(--section-sm); display: grid; gap: var(--space-16); padding: var(--space-24); border-radius: var(--radius-md); background: var(--bg-muted); }
+    .summary h2 { margin: 0; }
+    .summary pre { margin: 0; white-space: pre-wrap; max-height: 360px; overflow: auto; }
+    .row { display: flex; flex-wrap: wrap; gap: var(--space-12); align-items: center; }
+    .progress { color: var(--text-secondary); font-size: var(--fs-body-sm); }
+  </style>
+</head>
+<body>
+  <header class="site-header">
+    <div class="container site-header__inner">
+      <span class="brand">Hikidashi</span>
+      <nav class="site-nav"><button class="theme-toggle" type="button" data-theme-toggle aria-label="テーマを切り替える">☾</button></nav>
+    </div>
+  </header>
+
+  <main class="container" style="padding-block: var(--space-64) var(--space-96)">
+    <header class="stack read" style="--stack: var(--space-16)">
+      <p class="eyebrow">相談 · 2026年11月24日 · Q11の続き</p>
+      <h1>すりガラスの見た目と, クリップボードの履歴</h1>
+      <p class="lead">Q11の問5で見たいと言われたすりガラスの試作と, 新しく作るクリップボードの履歴の決めたいところです. おすすめを初めから選んでいます. 最後に「回答をコピー」の中身を貼ってください.</p>
+    </header>
+
+    <section class="q" aria-labelledby="h1">
+      <h2 id="h1">問5. 窓の背景</h2>
+      <p class="read">Windows 11には, 窓の背景をすりガラスにする仕組みが2種類あります. <b>Mica</b>は壁紙の色だけをうっすら写し(後ろの窓は透けない), <b>Acrylic</b>はスタートメニューと同じく, 後ろにあるものをぼかして透かします. 下は同じ壁紙とExcelの窓の上に, <code>pwpt</code>と打った窓を出したところです.</p>
+      <div class="desks">
+        <div><p class="desk-cap">A. 今のまま<small>不透明</small></p><div class="desk" id="d-now"></div></div>
+        <div><p class="desk-cap">B. Mica<small>壁紙の色がにじむ</small></p><div class="desk" id="d-mica"></div></div>
+        <div><p class="desk-cap">C. Acrylic<small>後ろの窓がぼけて透ける</small></p><div class="desk" id="d-acr"></div></div>
+      </div>
+      <p class="read caption" style="margin:0">すりガラスの案では, 入力欄だけ白い箱になります. 入力欄はWindows標準のテキストボックス(日本語入力のため)で, 透かせないためです.</p>
+
+      <div class="table-wrap">
+        <table class="pc">
+          <thead><tr><th></th><th>良い点</th><th>悪い点</th></tr></thead>
+          <tbody>
+            <tr><td>A. 今のまま</td><td>どの壁紙でも同じ色で読みやすい. wakudoriと見た目がそろう. 作り直しが要らない.</td><td>Windows 11の標準の窓(スタートメニュー, 設定)と比べると平たく見える.</td></tr>
+            <tr><td>B. Mica</td><td>Windows 11の設定やエクスプローラーと同じ質感になじむ. 後ろの窓が透けないので, 文字の読みやすさは今とほぼ同じ. 描くのはWindowsなので軽い.</td><td>壁紙が淡いと違いがほとんど分からない. 窓を出し続けるランチャーより, 長く開いておく窓向けの仕組み.</td></tr>
+            <tr><td>C. Acrylic</td><td>「浮いている」感じが一番出る. スタートメニューと同じで, 一瞬出して消す窓向けの仕組み. dupinのLiquid Glassに近い.</td><td>後ろが細かい表(Excelなど)だと, 文字が少し読みにくくなる. 窓の位置を動かすたびにWindowsがぼかし直す.</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="note read">
+        <p><b>BとCに共通すること</b></p>
+        <ul>
+          <li><b>描く仕組みを作り直す</b>: 今は文字や行をGDI(Windowsの古い描画)で描いています. GDIは透明度を扱えず, すりガラスの上では文字が抜けてしまうため, 窓の中を全部Direct2D(Windowsの標準. 新しいクレートは要らない)で描き直します. 今回の機能の中で一番大きい作業になります.</li>
+          <li><b>効かないPCがある</b>: Windows 10, 設定の「透明効果」がオフ, 省電力モードのときは不透明になります(そのときは今の色で描く).</li>
+          <li><b>メモリ</b>: Direct2Dを使うと数MB〜10MBほど増える見込みです(今は約20MB. 目標の150MBには十分収まる). 会社PCで測るまでは見込みです.</li>
+          <li><b>確かめにくい</b>: 見た目はWindowsでしか確かめられず, 色の濃さやぼかしの調整は会社PCでの確認と往復になります.</li>
+          <li><b>wakudoriとそろわなくなる</b>: wakudoriは今の不透明な色のままです.</li>
+        </ul>
+      </div>
+      <div class="opts" id="q5"></div>
+      <input class="memo" type="text" id="memo-5" placeholder="メモ(任意)" aria-label="問5のメモ">
+    </section>
+
+    <section class="q" aria-labelledby="h2">
+      <h2 id="h2">クリップボードの履歴</h2>
+      <p class="read">次の決まりは, 選ぶまでもないので先に決めておきます: ふだんの検索には混ぜず, 接頭辞のときだけ出す. 新しいものが上. 打った語を全部含むものに絞る. 最大200件. パスワード管理のアプリ(KeePass, 1Password, Bitwardenなど)がコピーしたものは残さない(Windowsの「履歴に残さない」の印を見る).</p>
+    </section>
+    <div id="qs"></div>
+
+    <section class="summary" aria-labelledby="hs">
+      <h2 id="hs">回答</h2>
+      <pre id="out"></pre>
+      <div class="row"><button class="btn btn--accent" type="button" id="copy">回答をコピー</button><span id="copied" class="progress" aria-live="polite"></span></div>
+    </section>
+  </main>
+
+  <script>
+    (function () {
+      // デスクトップの試作
+      var ROWS = [["P", "<b>P</b>o<b>w</b>er<b>P</b>oin<b>t</b>", "app"], ["P", "<b>P</b>o<b>w</b>er<b>P</b>oin<b>t</b> 2016", "app"], ["X", "<b>p</b>o<b>w</b>er_<b>p</b>lan<b>t</b>.xlsx", "file"], ["F", "<b>p</b>o<b>w</b>er<b>p</b>oin<b>t</b>-templates", "folder"]];
+      function desk(cls) {
+        var cells = "";
+        var vals = [["品番", "数量", "単価", "金額"], ["A-101", "12", "3,400", "40,800"], ["A-102", "8", "5,200", "41,600"], ["B-210", "30", "980", "29,400"], ["B-211", "4", "12,000", "48,000"], ["C-005", "15", "2,750", "41,250"], ["合計", "", "", "201,050"]];
+        vals.forEach(function (r, y) { r.forEach(function (v, x) { cells += '<span class="appwin__cell" style="left:' + (x * 56 + 4) + "px;top:" + (y * 18 + 18) + 'px">' + v + "</span>"; }); });
+        var rows = ROWS.map(function (r, i) { return '<div class="r' + (i === 0 ? " sel" : "") + '"><span class="ico">' + r[0] + '</span><span class="nm">' + r[1] + '</span><span class="tg">' + r[2] + "</span></div>"; }).join("");
+        return '<div class="appwin"><div class="appwin__bar"></div><div class="appwin__grid"></div>' + cells + '</div><div class="launcher ' + cls + '" role="img" aria-label="Hikidashiの窓の試作"><div class="lin">pwpt<span class="caret"></span></div><div class="rows">' + rows + "</div></div>";
+      }
+      document.getElementById("d-now").innerHTML = desk("l-now");
+      document.getElementById("d-mica").innerHTML = desk("l-mica");
+      document.getElementById("d-acr").innerHTML = desk("l-acr");
+
+      function hk(chip, input, rows) {
+        return '<div class="hk" role="img" aria-label="Hikidashiの窓の試作"><div class="hk__in"><span class="hk__chip">' + chip + "</span><span>" + input + '</span><span class="caret"></span></div><div class="hk__rows">' +
+          rows.map(function (r, i) { return '<div class="r' + (i === 0 ? " sel" : "") + '"><span class="ico">' + r[0] + '</span><span style="min-width:0"><div class="nm">' + r[1] + '</div><div class="sb">' + r[2] + '</div></span><span class="tg">' + r[3] + "</span></div>"; }).join("") + "</div></div>";
+      }
+
+      var Q5 = ["5", [["A", "今のまま", "読みやすさと軽さを優先し, 描く仕組みも作り直さない."], ["B", "Mica", "Windows 11の設定やエクスプローラーと同じ質感. 描く仕組みの作り直しが要る."], ["C", "Acrylic", "スタートメニューと同じ. 一番ガラスらしい. 描く仕組みの作り直しが要る."]]];
+
+      // クリップボードの履歴: [番号, 見出し, 説明, 選択肢[[記号, 名前, 説明, 試作]]]. Aがおすすめ
+      var QS = [
+        ["c1", "問C1. 呼び出し方", "ほかの接頭辞(<code>a </code>, <code>f </code>, <code>k </code>など)と同じく, 先頭に打ってから探します.",
+          [["A", "<code>v </code>", "Windowsの<code>Win+V</code>と同じ「V」. 1文字で打てる.", hk("clipboard", "v 見積", [["T", "見積の件, 来週の打ち合わせで…", "テキスト · 3分前 · 2行", "copy"], ["F", "見積_2026.xlsx", "ファイル · 1時間前 · Documents\\案件", "copy"]])],
+           ["B", "<code>clip </code>", "dupinと同じ. 打つ字は多いが, 何の接頭辞か分かりやすい.", ""]]],
+        ["c2", "問C2. 残すもの", "Windowsの<code>Win+V</code>は, テキストと画像を残します(ファイルは残さない).",
+          [["A", "テキストとファイル", "Explorerでコピーしたファイルは, パスを残す(ファイルそのものは写さない). 名前とパスで探せる. 消えたファイルは「Unavailable」と出す.", ""],
+           ["B", "テキストだけ", "一番小さく作れる.", ""],
+           ["C", "テキスト, ファイル, 画像", "画面の切り取りなども残す. 画像は名前がないので, 大きさ(<code>1280x720</code>)とコピーした時刻で探す. メモリが増える.", ""]]],
+        ["c3", "問C3. Windowsを再起動したら", "",
+          [["A", "消える", "メモリにだけ置く. 社外秘の文やパスワードがディスクに残らない. <code>Win+V</code>も, ピン留めしていないものは再起動で消える.", ""],
+           ["B", "残す", "設定のフォルダーに, Windowsの暗号化(DPAPI. そのユーザーでしか読めない)をかけて保存する. 7日たったら消す.", ""]]],
+        ["c4", "問C4. 選んで<code>Enter</code>を押したら", "",
+          [["A", "前のアプリに貼る", "窓を閉じ, 前に使っていたアプリに貼り付ける(<code>Shift+Insert</code>を送る. ターミナルでも効く). コピーだけしたいときは<code>Tab</code>のメニューの<code>Copy</code>.", ""],
+           ["B", "コピーだけ", "クリップボードに戻して窓を閉じる. 貼るのは自分で<code>Ctrl+V</code>.", ""]]]
+      ];
+
+      var KEY = "hikidashi-ask12-v1";
+      var state = { a: {}, memo: {} };
+      try { var saved = JSON.parse(localStorage.getItem(KEY) || "null"); if (saved && saved.a) state = saved; } catch (e) {}
+      function save() { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {} }
+      if (!state.a["5"]) state.a["5"] = "A";
+      QS.forEach(function (q) { if (!state.a[q[0]]) state.a[q[0]] = "A"; });
+
+      function optBtn(qid, o) {
+        return '<button type="button" class="opt" data-q="' + qid + '" data-v="' + o[0] + '" aria-pressed="false"><span class="opt__head"><span class="opt__key">' + o[0] + "</span><span>" + o[1] + "</span>" + (o[0] === "A" ? '<span class="opt__rec">おすすめ</span>' : "") + "</span>" + (o[2] ? '<p class="opt__desc">' + o[2] + "</p>" : "") + (o[3] || "") + "</button>";
+      }
+      document.getElementById("q5").innerHTML = Q5[1].map(function (o) { return optBtn("5", o); }).join("");
+      var html = "";
+      QS.forEach(function (q) {
+        html += '<section class="q" aria-labelledby="h' + q[0] + '"><h3 id="h' + q[0] + '">' + q[1] + "</h3>" + (q[2] ? '<p class="read">' + q[2] + "</p>" : "") + '<div class="opts">' + q[3].map(function (o) { return optBtn(q[0], o); }).join("") +
+          '</div><input class="memo" type="text" id="memo-' + q[0] + '" placeholder="メモ(任意)" aria-label="' + q[1].replace(/<[^>]+>/g, "") + 'のメモ"></section>';
+      });
+      document.getElementById("qs").innerHTML = html;
+
+      function strip(s) { return s.replace(/<[^>]+>/g, ""); }
+      function line(id, label, opts) {
+        var o = opts.filter(function (x) { return x[0] === state.a[id]; })[0];
+        var m = state.memo["memo-" + id];
+        return label + " " + state.a[id] + "(" + strip(o[1]) + ")" + (m ? ": " + m : "");
+      }
+      function summary() {
+        var lines = ["Q12(すりガラスとクリップボードの履歴)", line("5", "問5", Q5[1])];
+        QS.forEach(function (q) { lines.push(line(q[0], strip(q[1]).replace(/\..*/, ""), q[3])); });
+        return lines.join("\n");
+      }
+      function render() {
+        document.querySelectorAll(".opt").forEach(function (b) { b.setAttribute("aria-pressed", String(state.a[b.dataset.q] === b.dataset.v)); });
+        document.querySelectorAll(".memo").forEach(function (i) { if (document.activeElement !== i) i.value = state.memo[i.id] || ""; });
+        document.getElementById("out").textContent = summary();
+      }
+      document.addEventListener("click", function (e) {
+        var b = e.target.closest(".opt");
+        if (b) { state.a[b.dataset.q] = b.dataset.v; save(); render(); }
+      });
+      document.addEventListener("input", function (e) {
+        if (!e.target.matches(".memo")) return;
+        state.memo[e.target.id] = e.target.value; save();
+        document.getElementById("out").textContent = summary();
+      });
+      document.getElementById("copy").addEventListener("click", function () {
+        var t = summary(), msg = document.getElementById("copied");
+        function fallback() {
+          var rg = document.createRange(); rg.selectNodeContents(document.getElementById("out"));
+          var sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(rg);
+          msg.textContent = "選択しました. コピーしてください";
+        }
+        try { navigator.clipboard.writeText(t).then(function () { msg.textContent = "コピーしました"; }, fallback); } catch (err) { fallback(); }
+      });
+      render();
+    })();
+  </script>
+</body>
+</html>
