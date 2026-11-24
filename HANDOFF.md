@@ -20,7 +20,7 @@
 ## 作り方(Raspberry Pi)
 - テスト, マニュアル, exe: ルートで`./tools/build-exe.sh`(`cargo test`→`docs/index.html`→`x86_64-pc-windows-gnu`でビルド→`dev/bin/Hikidashi.exe`). ソースはルートで, 確認用のexeと文書は`dev/`でcommitしてpushする(K10, K34).
 - 確認のページ: 元`dev/docs/checkN-src/index.html`を`uv run ~/.claude/skills/anthropic-html/scripts/build_html.py`で1ファイルにし, CSSのコメントの他社名を消して(`tools/build-manual.sh`と同じ処理), `Artifact`で出す(出し直すときは同じファイル. 新しいセッションでは先に`read`). 試す文はコピーボタンで渡し, PCの切り替えは付けない.
-- クレートは`windows`, `serde`, `toml`, `serde_json`, `rusqlite`(bundled)だけ. `windows`の機能を足すのはよい.
+- クレートは`windows`, `serde`, `toml`, `serde_json`, `rusqlite`(bundled), `rquickjs`(K41)だけ. `windows`の機能を足すのはよい.
 
 ## 今の状態と次にやること(2026-11-24夜の終わり)
 - **dupinに寄せる(K40)**: 取り入れるものを決めた(Q11). Q12も回答済み(窓の背景は今のまま, 履歴は`cb `). 画像は残さない. 拡張をJavaScriptにするかを相談中(スクリプトのフォルダーとの比べ). 決まったら, 決めた機能をまとめて作り, 確認のページを1つにする.
