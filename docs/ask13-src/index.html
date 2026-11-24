@@ -1,0 +1,376 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Hikidashi設定画面の試作</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;600;700&family=Noto+Serif+JP:wght@500;600;700&family=Noto+Sans+Mono:wght@400;700&display=swap">
+  <link rel="stylesheet" href="base.css">
+  <script src="theme.js"></script>
+  <style>
+    /* 配置: 左に触れる設定画面(大きい画面では固定), 右に問い. 狭い画面では上下に並ぶ. 問いを選ぶと左の画面が変わる */
+    .wide { max-width: 1340px; }
+    .read { max-width: var(--reading-max); }
+    .stage { display: grid; gap: var(--space-32); margin-top: var(--space-32); }
+    .stage > * { min-width: 0; }
+    @media (min-width: 1240px) {
+      .stage { grid-template-columns: 782px minmax(0, 1fr); align-items: start; }
+      .demo { position: sticky; top: 16px; }
+    }
+    .bar { display: flex; flex-wrap: wrap; gap: var(--space-8) var(--space-16); margin-bottom: var(--space-12); align-items: center; }
+    .seg { display: inline-flex; border: 1px solid var(--border); border-radius: var(--radius-sm, 8px); overflow: hidden; }
+    .seg button { font: inherit; font-size: var(--fs-caption); padding: 6px 14px; border: 0; background: transparent; color: var(--text-secondary); cursor: pointer; }
+    .seg button[aria-pressed="true"] { background: var(--text); color: var(--bg); }
+    .seg button:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+    .bar small { color: var(--text-tertiary); font-size: var(--fs-caption); }
+    .scroll { overflow-x: auto; border-radius: 10px; }
+    .q { display: grid; gap: var(--space-12); padding-bottom: var(--space-32); margin-bottom: var(--space-32); border-bottom: 1px solid var(--border-faint); }
+    .q h2, .q p { margin: 0; }
+    .q h2 { font-size: 21px; font-family: var(--font-sans); }
+    .q p { font-size: var(--fs-body-sm); }
+    .opts { display: grid; gap: var(--space-12); grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); }
+    .opt { display: grid; gap: var(--space-8); align-content: start; padding: var(--space-12) var(--space-16); border-radius: var(--radius-md); background: var(--surface); border: 2px solid var(--border-faint); cursor: pointer; text-align: left; font: inherit; color: var(--text); min-width: 0; }
+    .opt[aria-pressed="true"] { border-color: var(--accent); }
+    .opt:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+    .opt__head { display: flex; gap: var(--space-8); align-items: baseline; flex-wrap: wrap; font-size: var(--fs-body-sm); }
+    .opt__key { font-weight: 700; }
+    .opt__rec { font-size: var(--fs-caption); color: var(--accent-text); }
+    .opt__desc { font-size: var(--fs-caption); color: var(--text-secondary); line-height: var(--lh-ui); }
+    .memo { font: inherit; font-size: var(--fs-body-sm); padding: 0.45em 0.7em; border: 1px solid var(--border); border-radius: var(--radius-xs); background: var(--bg); color: var(--text); width: 100%; box-sizing: border-box; }
+    .tbl { overflow-x: auto; }
+    .tbl table { font-size: var(--fs-caption); border-collapse: collapse; width: 100%; }
+    .tbl th, .tbl td { text-align: left; padding: 6px 12px 6px 0; border-bottom: 1px solid var(--border-faint); vertical-align: top; }
+    .tbl th { font-weight: 600; white-space: nowrap; }
+    #out { white-space: pre-wrap; font-family: var(--font-sans); padding: var(--space-16); border-radius: var(--radius-md); background: var(--bg-muted); font-size: var(--fs-caption); margin: 0; }
+
+    /* Hikidashiの画面. 色はtheme.rsの値. navとonの色は新しく足す案 */
+    .hk { --b: #FAF9F5; --sub: #F0EEE6; --mut: #E8E6DC; --t: #141413; --t2: #3D3D3A; --t3: #5E5D59; --bd: #D1CFC5; --fa: #E8E6DC; --ac: #D97757; --act: #A9472A; --field: #FFFFFF; --card: #FFFFFF; --on: #B85A39; --off: #87867F; --navA: #DCD8CA; --navC: #F4DDD2; --navCt: #8F3A20; --sel: #F0EEE6; --shadow: 0 1px 2px rgba(20,20,19,.05); }
+    .hk.dark { --b: #1F1E1D; --sub: #262624; --mut: #30302E; --t: #FAF9F5; --t2: #D1CFC5; --t3: #9C9A92; --bd: #4A4945; --fa: #30302E; --ac: #D97757; --act: #E8956F; --field: #2B2A28; --card: #262624; --on: #C6613F; --off: #8A8880; --navA: #3D3D3A; --navC: #4A2E24; --navCt: #F0B59C; --sel: #30302E; --shadow: none; }
+    .hk, .hk * { box-sizing: border-box; }
+    .hk { color: var(--t); font: 14px/1.45 "Yu Gothic UI", "Noto Sans JP", "Hiragino Sans", sans-serif; letter-spacing: 0; }
+    .hk button, .hk input, .hk select { font: inherit; color: inherit; letter-spacing: 0; }
+    .win { width: 780px; border: 1px solid var(--bd); border-radius: 8px; overflow: hidden; background: var(--b); }
+    .win__cap { height: 32px; display: flex; align-items: center; gap: 8px; padding: 0 14px; background: var(--field); font-size: 12px; border-bottom: 1px solid var(--fa); }
+    .win__cap i { width: 12px; height: 12px; border-radius: 3px; background: var(--ac); }
+    .win__cap b { margin-left: auto; font-weight: 400; color: var(--t3); letter-spacing: 1.2em; margin-right: -1em; }
+    .win__body { display: grid; grid-template-columns: 168px 1fr; height: 560px; }
+    .win.nar { width: 600px; }
+    .nar .win__body { grid-template-columns: 124px 1fr; }
+    .nar .pane { padding-inline: 16px; }
+    .nar .nav { padding-right: 4px; }
+    .hk.nar .sel, .hk.nar .tx:not(.s) { width: 190px; }
+    .nar .kw { grid-template-columns: 1fr 110px 72px; }
+    .nar .mx { grid-template-columns: 1fr 70px 70px 76px; }
+    .nar .keycap { min-width: 0; }
+    .layB.nar .r { grid-template-columns: 150px 1fr; }
+    .nar .lst__bar { flex-wrap: wrap; }
+    .side { background: var(--sub); padding: 16px 8px; display: flex; flex-direction: column; gap: 2px; border-right: 1px solid var(--fa); }
+    .nav { position: relative; height: 34px; padding: 0 12px 0 16px; border: 0; border-radius: 6px; background: transparent; text-align: left; cursor: pointer; color: var(--t2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .hk button.nav { color: var(--t2); }
+    .nav:hover { background: var(--mut); }
+    .navA .nav[aria-current="true"] { background: var(--navA); color: var(--t); font-weight: 700; }
+    .navA .nav[aria-current="true"]::before { content: ""; position: absolute; left: 4px; top: 8px; bottom: 8px; width: 4px; border-radius: 2px; background: var(--ac); }
+    .navB .nav[aria-current="true"] { background: var(--on); color: #fff; font-weight: 700; }
+    .navC .nav[aria-current="true"] { background: var(--navC); color: var(--navCt); font-weight: 700; }
+    .navO .nav[aria-current="true"] { background: var(--mut); color: var(--t); }
+    .nav:focus-visible, .hk .btn2:focus-visible, .sw:focus-visible, .ck:focus-visible { outline: 2px solid #2C84DB; outline-offset: 1px; }
+    .pane { overflow-y: auto; padding: 18px 24px 28px; background: var(--b); min-width: 0; }
+    .pane h3 { margin: 0 0 14px; font: 600 20px/1.4 inherit; font-size: 20px; font-weight: 600; font-family: inherit; color: var(--t); letter-spacing: 0; }
+    .pane h4 { margin: 18px 0 6px; font-size: 14px; font-weight: 600; font-family: inherit; color: var(--t); letter-spacing: 0; }
+    .pane h3 + .grp h4 { margin-top: 0; }
+    .ghint { color: var(--t3); font-size: 13px; margin: 0 0 8px; }
+    .hk .lab { min-width: 0; }
+    .hk .lab small { display: block; color: var(--t3); font-size: 12.5px; line-height: 1.4; }
+    .ctl { display: flex; gap: 8px; align-items: center; }
+    /* 部品. 高さ32, 角6, 幅は選ぶものと文字が232, 短いものが72で全部同じ */
+    .hk .sel, .hk .tx { height: 32px; border: 1px solid var(--bd); border-radius: 6px; background: var(--field); padding: 0 10px; width: 232px; font-size: 14px; min-width: 0; }
+    .hk .sel { appearance: none; -webkit-appearance: none; padding-right: 30px; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' fill='none' stroke='%2387867F' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2 4l4 4 4-4'/%3E%3C/svg%3E"); background-position: right 10px center; background-repeat: no-repeat; text-overflow: ellipsis; }
+    .hk .tx.s { width: 72px; text-align: center; font-family: Consolas, "Noto Sans Mono", "Noto Sans JP", monospace; }
+    .hk .sel:focus, .hk .tx:focus { outline: 0; border-color: #2C84DB; box-shadow: 0 0 0 1px #2C84DB; }
+    .hk .btn2 { height: 32px; padding: 0 14px; border: 1px solid var(--bd); border-radius: 6px; background: var(--field); cursor: pointer; white-space: nowrap; }
+    .hk .btn2:hover { background: var(--sel); }
+    .hk .btn2.pri { background: var(--on); border-color: var(--on); color: #fff; }
+    .keycap { height: 32px; display: inline-flex; align-items: center; justify-content: center; min-width: 120px; padding: 0 12px; border: 1px solid var(--bd); border-radius: 6px; background: var(--sub); font-family: Consolas, "Noto Sans Mono", "Noto Sans JP", monospace; font-size: 13px; white-space: nowrap; }
+    .hk .sw { width: 42px; height: 22px; border-radius: 11px; border: 1.5px solid var(--off); background: transparent; position: relative; cursor: pointer; padding: 0; flex: none; }
+    .sw::after { content: ""; position: absolute; left: 4px; top: 3.5px; width: 12px; height: 12px; border-radius: 50%; background: var(--off); }
+    .hk .sw[aria-checked="true"] { background: var(--on); border-color: var(--on); }
+    .sw[aria-checked="true"]::after { left: auto; right: 4px; background: #fff; }
+    .hk .ck { width: 20px; height: 20px; border-radius: 4px; border: 1.5px solid var(--off); background: var(--field); position: relative; cursor: pointer; padding: 0; flex: none; }
+    .hk .ck[aria-checked="true"] { background: var(--on); border-color: var(--on); }
+    .ck[aria-checked="true"]::after { content: ""; position: absolute; left: 5.5px; top: 1.5px; width: 5px; height: 10px; border: solid #fff; border-width: 0 2px 2px 0; transform: rotate(45deg); }
+    /* A カード */
+    .layA .box { background: var(--card); border: 1px solid var(--fa); border-radius: 8px; box-shadow: var(--shadow); }
+    .layA .r { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 9px 16px; min-height: 52px; border-top: 1px solid var(--fa); }
+    .layA .r:first-child { border-top: 0; }
+    .layA .r .ctl { flex: none; }
+    .layA .tight .r { min-height: 42px; padding-block: 4px; }
+    /* B 罫線の表 */
+    .layB h4 { padding-top: 14px; border-top: 1px solid var(--bd); }
+    .layB h3 + .grp h4 { padding-top: 0; border-top: 0; }
+    .layB .r { display: grid; grid-template-columns: 190px 1fr; gap: 2px 16px; padding: 5px 0; align-items: center; min-height: 42px; }
+    .layB .r .lab { display: contents; }
+    .layB .r .lab > span { grid-column: 1; grid-row: 1; }
+    .layB .r .ctl { grid-column: 2; grid-row: 1; }
+    .layB .r .lab small { grid-column: 2; grid-row: 2; }
+    /* 一覧と表 */
+    .lst { border: 1px solid var(--bd); border-radius: 8px; overflow: hidden; background: var(--field); }
+    .lst__rows { max-height: 138px; overflow-y: auto; }
+    .tall .lst__rows { max-height: 320px; min-height: 180px; }
+    .li { display: grid; width: 100%; padding: 5px 14px; min-height: 32px; align-items: center; border: 0; background: transparent; text-align: left; cursor: pointer; gap: 12px; }
+    .li span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .li.h { color: var(--t3); font-size: 12.5px; background: var(--sub); cursor: default; min-height: 28px; }
+    .hk .li[aria-selected="true"] { background: var(--navA); }
+    .lst__bar { display: flex; gap: 8px; padding: 7px 8px; border-top: 1px solid var(--fa); background: var(--sub); align-items: center; }
+    .lst__bar .btn2 { height: 28px; padding: 0 12px; }
+    .lst__bar .tx { height: 28px; flex: 1; width: auto; }
+    .lst__bar .sp { flex: 1; }
+    .emp { padding: 10px 14px; color: var(--t3); font-size: 13px; }
+    .mx { display: grid; grid-template-columns: 1fr 84px 84px 84px; align-items: center; }
+    .mx > * { padding: 0 16px; min-height: 40px; display: flex; align-items: center; border-top: 1px solid var(--fa); }
+    .mx > .c { justify-content: center; padding: 0; color: var(--t3); }
+    .mx > .hd { border-top: 0; min-height: 34px; color: var(--t3); font-size: 12.5px; }
+    .kw { display: grid; grid-template-columns: 1fr 200px 72px; width: 100%; align-items: center; gap: 12px; }
+    .kw code { color: var(--t3); font-size: 13px; background: none; padding: 0; border: 0; font-family: Consolas, "Noto Sans Mono", "Noto Sans JP", monospace; }
+    .layB .kwr { padding: 4px 0; min-height: 40px; display: flex; border-top: 1px solid var(--fa); }
+    .foot { height: 60px; display: flex; align-items: center; gap: 10px; padding: 0 24px 0 20px; border-top: 1px solid var(--fa); background: var(--b); }
+    .foot a { color: var(--act); text-decoration: none; margin-right: auto; font-size: 14px; cursor: default; }
+    .foot .btn2 { min-width: 96px; }
+    /* 今の画面 */
+    .old .pane h3 { font-size: 18px; margin-bottom: 8px; }
+    .old .or { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; min-height: 26px; }
+    .old .or > span { flex: none; }
+    .old .e { height: 26px; border: 1px solid #7A7A7A; background: var(--field); width: 56px; flex: none; padding: 1px 5px; border-radius: 0; }
+    .old .c { height: 26px; border: 1px solid #ADADAD; background: #E1E1E1; color: #000; padding: 1px 8px; display: flex; justify-content: space-between; flex: none; }
+    .old.dark .c { background: #333; color: #fff; border-color: #9B9B9B; }
+    .old .kb { width: 13px; height: 13px; border: 1px solid #333; background: #fff; color: #000; font-size: 11px; line-height: 12px; text-align: center; }
+    .mini { border: 1px solid var(--fa); border-radius: 8px; padding: 8px; background: var(--b); display: block; pointer-events: none; }
+    .mini.side { background: var(--sub); display: grid; gap: 2px; }
+    .mini .nav { display: flex; align-items: center; height: 30px; }
+    .mini .r { font-size: 13px; }
+    .layB.mini .r { grid-template-columns: 78px 1fr; }
+    .mini .lab small { font-size: 11.5px; }
+    .mini .sel, .mini .keycap { display: inline-flex; align-items: center; }
+    .hk.mini .sel { width: 104px; font-size: 12.5px; height: 28px; padding-right: 24px; }
+  </style>
+</head>
+<body>
+  <header class="site-header">
+    <div class="container site-header__inner">
+      <span class="brand">Hikidashi</span>
+      <nav class="site-nav"><button class="theme-toggle" type="button" data-theme-toggle aria-label="テーマを切り替える">☾</button></nav>
+    </div>
+  </header>
+
+  <main class="container wide" style="padding-block: var(--space-48) var(--space-96)">
+    <header class="stack read" style="--stack: var(--space-12)">
+      <p class="eyebrow">相談 · 2026年11月25日 · Q13</p>
+      <h1>設定画面の作り直し</h1>
+      <p>下の設定画面は触れます. 左の区分を押すと中身が変わり, 問いの答えを選ぶと画面に反映されます. おすすめ(A)を初めから選んでいます.</p>
+    </header>
+
+    <div class="stage">
+      <section class="demo" aria-label="設定画面の試作">
+        <div class="bar">
+          <span class="seg" id="seg-ver"><button type="button" data-ver="new">新しい案</button><button type="button" data-ver="old">今の画面</button></span>
+          <span class="seg" id="seg-mode"><button type="button" data-mode="light">ライト</button><button type="button" data-mode="dark">ダーク</button></span>
+          <small id="note"></small>
+        </div>
+        <div class="scroll"><div id="win"></div></div>
+      </section>
+      <div>
+        <div id="qs"></div>
+        <section class="q" style="border:0" aria-labelledby="hs">
+          <h2 id="hs">回答</h2>
+          <input class="memo" type="text" id="memo-all" placeholder="ほかに気になるところ(任意)" aria-label="ほかに気になるところ">
+          <pre id="out"></pre>
+          <div class="row"><button class="btn btn--accent" type="button" id="copy">回答をコピー</button><span id="copied" class="progress" aria-live="polite"></span></div>
+        </section>
+      </div>
+    </div>
+  </main>
+
+  <script>
+    (function () {
+      var WORD = { A: "キーワード", B: "ショートカット", C: "エイリアス", D: "プレフィックス" };
+      var KEY = "hikidashi-ask13-v1";
+      var S = { a: {}, memo: {}, mode: "light", ver: "new", page: "general" };
+      try { var sv = JSON.parse(localStorage.getItem(KEY) || "null"); if (sv && sv.a) Object.keys(sv).forEach(function (k) { S[k] = sv[k]; }); } catch (e) {}
+      function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} }
+
+      // ---- 部品
+      var n = 0;
+      function id() { n += 1; return "c" + S.page + n; }
+      function sel(items, i) { return '<select class="sel" id="' + id() + '" aria-label="選ぶ">' + items.map(function (t, k) { return "<option" + (k === (i || 0) ? " selected" : "") + ">" + t + "</option>"; }).join("") + "</select>"; }
+      function tx(v, s) { return '<input class="tx' + (s ? " s" : "") + '" id="' + id() + '" value="' + v + '" aria-label="入力">'; }
+      function sw(on) { return '<button type="button" class="' + (S.a.sw === "B" ? "ck" : "sw") + '" role="switch" aria-checked="' + !!on + '" aria-label="オンとオフ" data-tg></button>'; }
+      function ck(on) { return '<button type="button" class="ck" role="checkbox" aria-checked="' + !!on + '" aria-label="出す" data-tg></button>'; }
+      function btn(t, c) { return '<button type="button" class="btn2 ' + (c || "") + '">' + t + "</button>"; }
+      function key(k, clear) { return '<span class="keycap">' + k + "</span>" + btn(T("変更", "変える…")) + (clear ? btn(T("解除", "なし")) : ""); }
+      function r(l, hint, c) { return '<div class="r"><div class="lab"><span>' + l + "</span>" + (hint ? "<small>" + hint + "</small>" : "") + '</div><div class="ctl">' + c + "</div></div>"; }
+      function grp(t, rows, cls, hint) { return '<div class="grp ' + (cls || "") + '">' + (t ? "<h4>" + t + "</h4>" : "") + (hint ? '<p class="ghint">' + hint + "</p>" : "") + '<div class="box">' + rows.join("") + "</div></div>"; }
+      function list(t, hint, items, bar, cols, heads, tall) {
+        var st = cols ? ' style="grid-template-columns:' + cols + '"' : "";
+        var h = heads ? '<div class="li h"' + st + ">" + heads.map(function (x) { return "<span>" + x + "</span>"; }).join("") + "</div>" : "";
+        var body = items.length ? items.map(function (x, i) { return '<button type="button" class="li" role="option" aria-selected="' + (i === 0) + '"' + st + ">" + [].concat(x).map(function (y) { return "<span>" + y + "</span>"; }).join("") + "</button>"; }).join("") : '<div class="emp">まだありません</div>';
+        return '<div class="grp ' + (tall ? "tall" : "") + '">' + (t ? "<h4>" + t + "</h4>" : "") + (hint ? '<p class="ghint">' + hint + "</p>" : "") + '<div class="lst">' + h + '<div class="lst__rows" role="listbox">' + body + '</div><div class="lst__bar">' + bar + "</div></div></div>";
+      }
+      function T(a, b) { return S.a.terms === "B" ? b : a; }
+      function W() { return WORD[S.a.word]; }
+
+      // ---- 区分
+      function hotkeys() {
+        return grp("ホットキー", [r("Hikidashiを開く", "どのアプリを使っていても開きます", key("Alt + Space")), r(T("選択した文字で開く", "選択ホットキー"), "選択中の文字を入れて開きます", key("Ctrl + Alt + Space", true))]);
+      }
+      function enters() {
+        var ks = ["使わない", "Ctrl + Enter", "Shift + Enter", "Alt + Enter", "Ctrl + Shift + Enter", "Ctrl + Alt + Enter"];
+        return grp(T("Enterの組み合わせ", "Ctrl, Shift, Altを足したEnter"), [["ChatGPTに聞く", 1], ["Googleで検索", 5], ["長い質問を書く", 2], ["管理者として実行", 4], ["ターミナルで開く", 3]].map(function (x) { return r(x[0], "", sel(ks, x[1])); }));
+      }
+      function kws(t) {
+        var K = [["アプリ", "a", "power"], ["ファイル", "f", "見積"], ["ブックマーク", "b", "社内"], [T("プロセスを終了", "kill"), "k", "excel"], ["WSL", "w", "report"], ["Box", "bx", "設計"], ["Google", "g", "天気"], ["ChatGPT", "c", "質問"], ["クリップボード", "cb", "メモ"], ["計算", "=", "12*3"]];
+        return grp(t, K.map(function (k) { return '<div class="r kwr"><div class="kw"><span>' + k[0] + "</span><code>" + k[1] + " " + k[2] + "</code>" + tx(k[1], true) + "</div></div>"; }), "tight", W() + "と空白に続けて打つと, その種類だけを検索します.");
+      }
+      function disp() { return grp("起動", [r(T("Windowsの起動時に開始", "Windowsと一緒に起動する"), "", sw(true))]) + grp("表示", [r("言語", "", sel(["Windowsに合わせる", "日本語", "English"])), r("テーマ", "", sel(["Windowsに合わせる", "ライト", "ダーク"]))]); }
+      var aliasL = function () { return list("", "左の名前を打つと右のアプリが出ます.", [["ppt", "PowerPoint"], ["ps", "Windows PowerShell"], ["memo", "Notepad"]], btn("追加") + btn("編集") + btn("削除"), "160px 1fr", [T("入力する名前", "打つ名前"), "アプリ"], true); };
+      var cmdL = function () { return list("", "名前を打つと, Webのページを開くかコマンドを実行します. {q}は名前のあとに打った文字です.", [["jira", "Open Jira issue", "https://jira.example.com/browse/{q}"], ["maps", "Google Maps", "https://www.google.com/maps/search/{q}"]], btn("追加") + btn("編集") + btn("削除"), "90px 150px 1fr", ["名前", "表示名", T("動作", "すること")], true); };
+      function pages() {
+        var split = S.a.sec !== "B";
+        var P = [];
+        P.push(["general", "全般", function () { return disp() + (split ? "" : hotkeys() + kws(W()) + enters()); }]);
+        if (split) {
+          P.push(["keys", "キー", function () { return hotkeys() + enters(); }]);
+          P.push(["kw", W(), function () { return kws(""); }]);
+        }
+        P.push(["search", "検索", function () {
+          return grp("", [r(T("最近使ったものを表示", "入力欄が空のとき, 最近開いたものを出す"), "入力欄が空のときに出します", sw(false)), r("クリップボードの履歴", "コピーした文字とファイルをメモリの中だけに残します", sw(true))]) +
+            list(T("検索するフォルダー", "探すフォルダー"), "", ["~", "D:\\projects"], btn("追加") + btn("削除")) +
+            list(T("除外するフォルダー", "外すフォルダー"), "中のフォルダーとファイルも除外します.", [], btn("追加") + btn("削除")) +
+            list(T("除外する名前", "外す名前"), "どこにあっても, この名前のフォルダーとファイルを除外します.", ["AppData", "node_modules", ".git", "__pycache__", ".venv"], tx("") + btn("追加") + btn("削除") + btn(T("初期値に戻す", "初めの一覧に戻す")));
+        }]);
+        P.push(["box", "Box・WSL", function () {
+          return grp("Box", [r("自動で検出", "Box Driveから見つけ, 変わるたびに読み直します", '<span style="color:var(--t3)">設定は要りません</span>')]) +
+            grp("WSL", [r("WSLのホームを検索", W() + "(w)のあとに打つと検索します", sw(true)), r(T("ディストリビューション", "ディストリ"), "空なら既定のもの", tx(""))]) +
+            list(T("WSLで除外する名前", "外す名前"), "", ["node_modules", ".git", ".cache", ".npm", ".venv"], tx("") + btn("追加") + btn("削除") + btn(T("初期値に戻す", "初めの一覧に戻す")));
+        }]);
+        P.push(["apps", "アプリ", function () {
+          return list(T("アプリを探すフォルダー", "アプリを足すフォルダー"), "ここにある.exeをアプリとして出します.", ["D:\\tools"], btn("追加") + btn("削除")) +
+            list(T("別のアプリで開く", "〜で開く"), "Tabのメニューの「Open in …」に出ます.", [["VS Code", "(自動)", "(自動)"], ["WezTerm", "(自動)", "(自動)"], ["Windows Terminal", "(自動)", "(自動)"]], btn("追加") + btn("編集") + btn("削除"), "150px 1fr 120px", ["名前", "アプリ", T("引数", "渡すもの")]) +
+            grp("ターミナル", [r("使うターミナル", "「ターミナルで開く」で使います", sel(["自動", "WezTerm", "Windows Terminal"]))]);
+        }]);
+        P.push(["menu", T("Tabメニュー", "Tabのメニュー"), function () {
+          var M = [["ファイルをコピー", 0, 1, 1], ["新しく起動", 1, 0, 0], ["別のアプリで開く", 0, 1, 1], ["場所を開く", 1, 1, 1], ["パスをコピー", 1, 1, 1], ["WSLのパスをコピー", 0, 1, 1], ["管理者として実行", 1, 0, 0], ["Explorerで開く", 0, 0, 1]];
+          return '<p class="ghint">Tabを押したときに出すものを選びます.</p><div class="box"><div class="mx"><span class="hd"></span><span class="hd c">アプリ</span><span class="hd c">ファイル</span><span class="hd c">フォルダー</span>' + M.map(function (m) { return "<span>" + m[0] + "</span>" + [1, 2, 3].map(function (k) { return '<span class="c">' + (m[k] ? ck(true) : "—") + "</span>"; }).join(""); }).join("") + "</div></div>";
+        }]);
+        P.push(["web", "Web", function () {
+          return grp("ブラウザー", [r("ブラウザー", "", sel(["Windowsの既定", "Chrome", "Edge"])), r("ページの開き方", "", sel([T("新しいウィンドウ", "新しい窓"), "新しいタブ"])), r("Chromeのプロフィール", "", sel(["個人 (Default)", "仕事 (Profile 1)"])), r("Edgeのプロフィール", "", sel(["Default"])), r("chrome.exeの場所", "", tx("(自動)").replace('class="tx"', 'class="tx" style="width:150px"') + btn("参照"))]) +
+            grp("ChatGPT", [r("質問の渡し方", "送られなくなったら「コピーして開く」にします", sel(["URLで開いて送る", "コピーして開く"])), r("自動でEnterを押す", "ChatGPTが前にあるときだけ", sw(true)), r("Enterまでの待ち", "ミリ秒", tx("3000", true)), r("Markdownの記号を隠す", "長い質問で, 書いている行のほか", sw(true)), r("URL", "{q}は打った文字に置き換わります", tx("https://chatgpt.com/"))]) +
+            grp("Google", [r("URL", "{q}は打った文字に置き換わります", tx("https://www.google.com/search?q={q}"))]);
+        }]);
+        P.push(["alias", "別名", aliasL]);
+        P.push(["cmd", T("コマンド", "自作コマンド"), cmdL]);
+        return P;
+      }
+
+      function oldHtml() {
+        function o(h) { return '<div class="or">' + h + "</div>"; }
+        function L(t, w) { return '<span style="width:' + w + 'px">' + t + "</span>"; }
+        function C(t, w) { return '<span class="c" style="width:' + w + 'px"><span>' + t + "</span><span>⌄</span></span>"; }
+        var K = [["アプリ", "a"], ["ファイル", "f"], ["ブックマーク", "b"], ["kill", "k"], ["WSL", "w"], ["Box", "bx"], ["Google", "g"], ["ChatGPT", "c"], ["クリップボード", "cb"], ["Calc", "="]];
+        var rows = "";
+        for (var i = 0; i < K.length; i += 3) rows += o(K.slice(i, i + 3).map(function (k) { return L(k[0], 100) + '<span class="e">' + k[1] + '</span><span style="width:12px"></span>'; }).join(""));
+        return "<h3>全般</h3>" + o(L("ホットキー", 110) + L("Alt+Space", 160) + btn("変える…")) + o(L("選択ホットキー", 110) + L("Ctrl+Alt+Space", 160) + btn("変える…") + btn("なし")) +
+          o('<span class="kb">✓</span><span>Windowsと一緒に起動する</span>') + o(L("Language / 言語", 110) + C("Same as Windows / Windowsに合わせる", 300)) + o(L("テーマ", 110) + C("Windowsのアプリのモードに合わせる", 300)) +
+          '<h4>接頭辞</h4><p class="ghint">接頭辞と空白を打つと, 1つの種類だけを探します(例: f report).</p>' + rows +
+          "<h4>Ctrl, Shift, Altを足したEnter</h4>" + [["ChatGPTに聞く", "Ctrl+Enter"], ["Googleで検索", "Ctrl+Alt+Enter"], ["長い質問", "Shift+Enter"], ["管理者として実行", "Ctrl+Shift+Enter"], ["ターミナルで開く", "Alt+Enter"]].map(function (x) { return o(L(x[0], 150) + C(x[1], 220)); }).join("");
+      }
+      var OLD = ["全般", "検索", "Box・WSL", "アプリ", "Tabのメニュー", "Web", "別名", "自作コマンド"];
+
+      function draw() {
+        n = 0;
+        var old = S.ver === "old", P = pages();
+        var cur = P.filter(function (p) { return p[0] === S.page; })[0] || P[0];
+        var prev = document.querySelector("#win .pane"), top = prev && prev.dataset.p === cur[0] + S.ver ? prev.scrollTop : 0;
+        var nav = old ? OLD.map(function (t, i) { return '<button type="button" class="nav" aria-current="' + (i === 0) + '">' + t + "</button>"; }).join("") :
+          P.map(function (p) { return '<button type="button" class="nav" data-page="' + p[0] + '" aria-current="' + (p === cur) + '">' + p[1] + "</button>"; }).join("");
+        document.getElementById("win").innerHTML = '<div class="hk win ' + S.mode + " " + (old ? "old navO" : "nav" + S.a.nav + " lay" + S.a.lay) + '"><div class="win__cap"><i></i>Hikidashiの設定<b>–□×</b></div><div class="win__body"><div class="side">' + nav +
+          '</div><div class="pane" data-p="' + cur[0] + S.ver + '">' + (old ? oldHtml() : "<h3>" + cur[1] + "</h3>" + cur[2]()) + '</div></div><div class="foot"><a>設定ファイルを開く</a>' + btn("キャンセル") + btn("保存", "pri") + "</div></div>";
+        document.querySelector("#win .pane").scrollTop = top;
+        document.getElementById("note").textContent = old ? "今の画面は全般だけです" : "";
+        document.querySelectorAll("[data-ver]").forEach(function (b) { b.setAttribute("aria-pressed", String(b.dataset.ver === S.ver)); });
+        document.querySelectorAll("[data-mode]").forEach(function (b) { b.setAttribute("aria-pressed", String(b.dataset.mode === S.mode)); });
+        document.querySelectorAll(".mini").forEach(function (m) { m.classList.toggle("dark", S.mode === "dark"); });
+        fit();
+      }
+      function fit() {
+        var w = document.querySelector(".scroll").clientWidth;
+        var el = document.querySelector("#win .win"), nar = w < 600;
+        el.classList.toggle("nar", nar);
+        el.style.zoom = Math.min(1, w / (nar ? 600 : 780));
+      }
+
+      // ---- 問い
+      function mnav(v) { return '<span class="hk mini side nav' + v + '"><span class="nav">全般</span><span class="nav" aria-current="true">検索</span><span class="nav">アプリ</span></span>'; }
+      function mlay(v) { function x(l, h, c) { return '<span class="r"><span class="lab"><span>' + l + "</span>" + (h ? "<small>" + h + "</small>" : "") + '</span><span class="ctl">' + c + "</span></span>"; } return '<span class="hk mini lay' + v + '"><span class="box" style="display:block">' + x("テーマ", "", '<span class="sel">ライト</span>') + x("履歴", "メモリの中だけ", '<span class="sw" aria-checked="true" style="display:block"></span>') + "</span></span>"; }
+      function msw(c) { return '<span class="hk mini"><span style="display:flex;gap:16px;padding:4px 8px"><span class="' + c + '" aria-checked="true" style="display:block"></span><span class="' + c + '" style="display:block"></span></span></span>'; }
+      function ex(w) { return '<span class="hk mini" style="padding:8px 12px"><b>' + w + '</b><br><span style="color:var(--t3);font-size:12.5px">' + w + "と空白に続けて打つと, その種類だけを検索します.</span></span>"; }
+      var EV = '<div class="tbl"><table><thead><tr><th>ソフト</th><th>設定での呼び名</th></tr></thead><tbody>' +
+        "<tr><td>Flow Launcher(Windows)</td><td>Action keyword(日本語版は「キーワード」「アクションキーワード」)</td></tr><tr><td>Listary(Windows)</td><td>Keyword</td></tr><tr><td>Wox(Windows)</td><td>Trigger keywords</td></tr><tr><td>Alfred(Mac)</td><td>Keyword</td></tr>" +
+        "<tr><td>Raycast(Mac, Windows)</td><td>Alias</td></tr><tr><td>PowerToysのコマンド パレット</td><td>Alias(説明は「A short keyword」)</td></tr><tr><td>PowerToys Run</td><td>Direct activation command(日本語版は「直接アクティブ化コマンド」)</td></tr><tr><td>Chromeのサイト内検索</td><td>ショートカット</td></tr></tbody></table></div>";
+      var QS = [
+        ["nav", "問1. 左の選択の見せ方", "今は地の色がほとんど変わらず, 字の太さも同じです.", "",
+          [["A", "濃い地 + 左の棒 + 太字", "Windows 11の設定と同じ形. 色は控えめで, 形でも分かる.", mnav("A")], ["B", "塗りつぶし", "一番目立つ. 保存ボタンと同じ色なので, 主役が2つになる.", mnav("B")], ["C", "淡いクレイ + 色文字", "やわらかい. Aより弱い.", mnav("C")]]],
+        ["lay", "問2. 中身の並べ方", "どちらも部品の高さ(32), 幅, 角の丸みを1種類にそろえます. 追加や削除のボタンは一覧の枠の中に入れます.", "",
+          [["A", "カード", "名前と説明は左, 操作する部品は右端にそろえる. Windows 11の設定に近い.", mlay("A")], ["B", "罫線と2列", "名前の列と部品の列をそろえる. 枠が少なく平ら.", mlay("B")]]],
+        ["sw", "問3. オンとオフ", "位置は問2の部品の列にそろえます. Tabのメニューの表は, どちらでもチェックボックスです.", "",
+          [["A", "スイッチ", "オンとオフが離れていても見分けやすい.", msw("sw")], ["B", "チェックボックス", "今と同じ種類. 見た目だけ全部そろえる.", msw("ck")]]],
+        ["word", "問4. 「接頭辞」の呼び名", "", EV,
+          [["A", "キーワード", "一番多い. 何を打つものか伝わりやすい.", ex("キーワード")], ["B", "ショートカット", "Chromeと同じ. ホットキーやデスクトップのショートカットと紛らわしい.", ex("ショートカット")], ["C", "エイリアス", "Raycastと同じ. 今の「別名」と同じ意味になり紛らわしい.", ex("エイリアス")], ["D", "プレフィックス", "接頭辞の言い換え.", ex("プレフィックス")]]],
+        ["sec", "問5. 区分の分け方", "今の「全般」には, 起動, 言語, 接頭辞10個, キー5個が入っています.", "",
+          [["A", "分ける(10個)", "「全般」「キー」と, 問4の名前の区分に分ける. ほとんどの区分でスクロールが短くなる.", ""], ["B", "今のまま(8個)", "「全般」は長いまま.", ""]]],
+        ["terms", "問6. ほかの言葉", "ほかのソフトの設定でよく見る言い方にそろえる案です.", '<div class="tbl"><table><thead><tr><th>今</th><th>案</th></tr></thead><tbody>' +
+          [["選択ホットキー", "選択した文字で開く"], ["Ctrl, Shift, Altを足したEnter", "Enterの組み合わせ"], ["Windowsと一緒に起動する", "Windowsの起動時に開始"], ["探すフォルダー", "検索するフォルダー"], ["外すフォルダー / 外す名前", "除外するフォルダー / 除外する名前"], ["初めの一覧に戻す", "初期値に戻す"], ["アプリを足すフォルダー", "アプリを探すフォルダー"], ["〜で開く / 渡すもの", "別のアプリで開く / 引数"], ["新しい窓", "新しいウィンドウ"], ["kill", "プロセスを終了"], ["打つ名前 / すること", "入力する名前 / 動作"], ["自作コマンド", "コマンド"], ["変える… / なし", "変更 / 解除"]].map(function (x) { return "<tr><td>" + x[0] + "</td><td>" + x[1] + "</td></tr>"; }).join("") + "</tbody></table></div>",
+          [["A", "案に直す", "", ""], ["B", "今のまま", "", ""]]]
+      ];
+      QS.forEach(function (q) { if (!S.a[q[0]]) S.a[q[0]] = "A"; });
+      document.getElementById("qs").innerHTML = QS.map(function (q) {
+        return '<section class="q" aria-labelledby="h' + q[0] + '"><h2 id="h' + q[0] + '">' + q[1] + "</h2>" + (q[2] ? "<p>" + q[2] + "</p>" : "") + q[3] + '<div class="opts">' + q[4].map(function (o) {
+          return '<button type="button" class="opt" data-q="' + q[0] + '" data-v="' + o[0] + '"><span class="opt__head"><span class="opt__key">' + o[0] + "</span><span>" + o[1] + "</span>" + (o[0] === "A" ? '<span class="opt__rec">おすすめ</span>' : "") + "</span>" + o[3] + (o[2] ? '<span class="opt__desc">' + o[2] + "</span>" : "") + "</button>";
+        }).join("") + '</div><input class="memo" type="text" id="memo-' + q[0] + '" placeholder="メモ(任意)" aria-label="' + q[1] + 'のメモ"></section>';
+      }).join("");
+      function summary() {
+        var L = ["Q13(設定画面)"];
+        QS.forEach(function (q) { var o = q[4].filter(function (x) { return x[0] === S.a[q[0]]; })[0], m = S.memo["memo-" + q[0]]; L.push(q[1].split(".")[0] + " " + o[0] + "(" + o[1] + ")" + (m ? ": " + m : "")); });
+        if (S.memo["memo-all"]) L.push("ほか: " + S.memo["memo-all"]);
+        return L.join("\n");
+      }
+      function render() {
+        document.querySelectorAll(".opt").forEach(function (b) { b.setAttribute("aria-pressed", String(S.a[b.dataset.q] === b.dataset.v)); });
+        document.querySelectorAll(".memo").forEach(function (i) { i.value = S.memo[i.id] || ""; });
+        document.getElementById("out").textContent = summary();
+        draw();
+      }
+      document.addEventListener("click", function (e) {
+        var t = e.target.closest("[data-q],[data-page],[data-ver],[data-mode],[data-tg],.li[role]");
+        if (!t) return;
+        var d = t.dataset;
+        if (d.q) { S.a[d.q] = d.v; S.ver = "new"; if (d.q === "sw") S.page = "search"; if (d.q === "word") S.page = S.a.sec === "B" ? "general" : "kw"; if (d.q === "sec") S.page = "general"; }
+        else if (d.page) S.page = d.page;
+        else if (d.ver) S.ver = d.ver;
+        else if (d.mode) S.mode = d.mode;
+        else if ("tg" in d) { t.setAttribute("aria-checked", String(t.getAttribute("aria-checked") !== "true")); return; }
+        else { t.parentNode.querySelectorAll(".li").forEach(function (x) { x.setAttribute("aria-selected", String(x === t)); }); return; }
+        save(); render();
+      });
+      document.addEventListener("input", function (e) { if (!e.target.matches(".memo")) return; S.memo[e.target.id] = e.target.value; save(); document.getElementById("out").textContent = summary(); });
+      document.getElementById("copy").addEventListener("click", function () {
+        var msg = document.getElementById("copied");
+        function fb() { var g = document.createRange(); g.selectNodeContents(document.getElementById("out")); var s = getSelection(); s.removeAllRanges(); s.addRange(g); msg.textContent = "選択しました. コピーしてください"; }
+        try { navigator.clipboard.writeText(summary()).then(function () { msg.textContent = "コピーしました"; }, fb); } catch (err) { fb(); }
+      });
+      addEventListener("resize", fit);
+      render();
+    })();
+  </script>
+</body>
+</html>
