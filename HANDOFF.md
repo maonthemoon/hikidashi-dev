@@ -23,7 +23,7 @@
 - クレートは`windows`, `serde`, `toml`, `serde_json`, `rusqlite`(bundled)だけ. `windows`の機能を足すのはよい.
 
 ## 今の状態と次にやること(2026-11-24夜の終わり)
-- **dupinに寄せる(K40)**: 取り入れるものを決めた(Q11). Q12も回答済み(窓の背景は今のまま, 履歴は`cb `). 残りはクリップボードの履歴に画像も残すかの返事だけ. 返事が来たら, 決めた機能をまとめて作り, 確認のページを1つにする.
+- **dupinに寄せる(K40)**: 取り入れるものを決めた(Q11). Q12も回答済み(窓の背景は今のまま, 履歴は`cb `). 画像は残さない. 拡張をJavaScriptにするかを相談中(スクリプトのフォルダーとの比べ). 決まったら, 決めた機能をまとめて作り, 確認のページを1つにする.
 - **辞書はexeと別のファイルで同梱する形に変えた(K35, K36)**: 公開リポジトリの`bin/`とZIPに`SKK-JISYO.L`とGPLの本文(`tools/update-dict.sh`). exeと一緒に`%LOCALAPPDATA%\Hikidashi`に写す. 確認用の`dev/bin/`にも辞書(UTF-8版)を置いた. ネットから取るのは, exeの隣に辞書がないときだけ.
 - **リポジトリを分けた(K34)**: 公開用の`hikidashi`(新しい履歴. **まだ非公開**)と, 開発用の`hikidashi-dev`(この`dev/`. 古い履歴ごと). 配る準備の1.〜6.は済み(K33, K34). **Windowsでは未確認**: 辞書を写して読む形(K35. `:stats`のDictionaryが約147,000, `kaigi`で会議), ダークモード(K39), マニュアルの場所を変えたこと(トレイの`Manual`), ActionsのZIP. 公開の前に会社PCで確かめる(K39のQ4).
 - **会社PCでやること(ユーザーに伝えた)**: 今のcloneで`git remote set-url origin https://github.com/maonthemoon/hikidashi-dev.git`→`git pull`. 以後も`bin\Hikidashi.exe`で確かめる.
