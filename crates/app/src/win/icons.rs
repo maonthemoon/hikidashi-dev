@@ -118,6 +118,39 @@ impl Icons {
         }
     }
 
+    /// ブックマークのアイコン(favicon. PNG)を描く. 一度読んだものは覚える. 描けなければfalse
+    pub fn draw_png(&mut self, hdc: HDC, url: &str, png: Option<&[u8]>, x: i32, y: i32) -> bool {
+        let key = format!("fav:{url}");
+        let img = match self.cache.get(&key) {
+            Some(v) => *v,
+            None => {
+                let Some(png) = png else { return false };
+                let v = decode_png(png, self.size).map(|b| Img::Bitmap(b.0 as isize));
+                self.cache.insert(key, v);
+                v
+            }
+        };
+        match img {
+            Some(i) => {
+                self.blit(hdc, i, x, y);
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// faviconを読み直したら, 覚えていたものを捨てる
+    pub fn clear_favicons(&mut self) {
+        let keys: Vec<String> = self.cache.keys().filter(|k| k.starts_with("fav:")).cloned().collect();
+        for k in keys {
+            if let Some(Some(Img::Bitmap(h))) = self.cache.remove(&k) {
+                unsafe {
+                    let _ = DeleteObject(HGDIOBJ(h as *mut _));
+                }
+            }
+        }
+    }
+
     /// アイコンを描く. 描けなければfalse(呼ぶ側が文字のアイコンを描く)
     pub fn draw(&mut self, hdc: HDC, path: &str, x: i32, y: i32) -> bool {
         let key = Self::key(path);
@@ -130,6 +163,11 @@ impl Icons {
             }
         };
         let Some(img) = img else { return false };
+        self.blit(hdc, img, x, y);
+        true
+    }
+
+    fn blit(&self, hdc: HDC, img: Img, x: i32, y: i32) {
         unsafe {
             match img {
                 Img::Icon(h) => {
@@ -148,7 +186,49 @@ impl Icons {
                 }
             }
         }
-        true
+    }
+}
+
+/// PNGを読み, `size`四方の, 透明の値を掛けた32ビットの絵にする(AlphaBlendで描ける形). Windows標準のWICを使う
+fn decode_png(png: &[u8], size: i32) -> Option<HBITMAP> {
+    use windows::Win32::Graphics::Gdi::{CreateDIBSection, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS};
+    use windows::Win32::Graphics::Imaging::*;
+    use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_INPROC_SERVER};
+    unsafe {
+        let f: IWICImagingFactory = CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER).ok()?;
+        let stream = f.CreateStream().ok()?;
+        stream.InitializeFromMemory(png).ok()?;
+        let dec = f.CreateDecoderFromStream(&stream, std::ptr::null(), WICDecodeMetadataCacheOnDemand).ok()?;
+        let frame = dec.GetFrame(0).ok()?;
+        let scaler = f.CreateBitmapScaler().ok()?;
+        scaler.Initialize(&frame, size as u32, size as u32, WICBitmapInterpolationModeFant).ok()?;
+        let conv = f.CreateFormatConverter().ok()?;
+        conv.Initialize(&scaler, &GUID_WICPixelFormat32bppPBGRA, WICBitmapDitherTypeNone, None, 0.0, WICBitmapPaletteTypeCustom).ok()?;
+        let bmi = BITMAPINFO {
+            bmiHeader: BITMAPINFOHEADER {
+                biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+                biWidth: size,
+                biHeight: -size,
+                biPlanes: 1,
+                biBitCount: 32,
+                biCompression: BI_RGB.0,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let mut bits: *mut core::ffi::c_void = std::ptr::null_mut();
+        let bmp = CreateDIBSection(None, &bmi, DIB_RGB_COLORS, &mut bits, None, 0).ok()?;
+        if bits.is_null() {
+            let _ = DeleteObject(bmp.into());
+            return None;
+        }
+        let stride = size as u32 * 4;
+        let buf = std::slice::from_raw_parts_mut(bits as *mut u8, (stride * size as u32) as usize);
+        if conv.CopyPixels(std::ptr::null(), stride, buf).is_err() {
+            let _ = DeleteObject(bmp.into());
+            return None;
+        }
+        Some(bmp)
     }
 }
 

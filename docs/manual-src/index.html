@@ -223,6 +223,7 @@ git clone https://github.com/maonthemoon/hikidashi.git</code></pre>
               <tr><td><code>k </code></td><td>終わらせるプロセス</td><td><code>k excel</code></td></tr>
               <tr><td><code>w </code></td><td>開いている窓</td><td><code>w 見積</code></td></tr>
               <tr><td><code>bx </code></td><td>Boxのファイルとフォルダー(Boxはこのときだけ探す)</td><td><code>bx 見積</code></td></tr>
+              <tr><td><code>g </code></td><td>Googleで検索する(<kbd>Enter</kbd>で検索)</td><td><code>g 明日の天気</code></td></tr>
             </tbody>
           </table>
         </div>
@@ -236,7 +237,9 @@ git clone https://github.com/maonthemoon/hikidashi.git</code></pre>
               <tr><td>ホットキー</td><td>窓を出す. 出ていれば隠す</td></tr>
               <tr><td><kbd>Enter</kbd></td><td>選んだ行を開く</td></tr>
               <tr><td><kbd>Shift</kbd>+<kbd>Enter</kbd></td><td>改行して, 長い質問を書く窓にする. 続けて<kbd>Enter</kbd>でChatGPTに送る(<a href="#longq">長い質問</a>)</td></tr>
-              <tr><td><kbd>Ctrl</kbd>+<kbd>Enter</kbd></td><td>打った文字をGoogleで検索する</td></tr>
+              <tr><td><kbd>Ctrl</kbd>+<kbd>Enter</kbd></td><td>一致があっても, 打った文字をChatGPTに聞く</td></tr>
+              <tr><td><kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Enter</kbd></td><td>打った文字をGoogleで検索する</td></tr>
+              <tr><td><kbd>→</kbd>(入力欄の終わりで)</td><td>選んでいる<code>%APPDATA%</code>やフォルダーの中身を入力欄に入れて, 続きを打てるようにする</td></tr>
               <tr><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Enter</kbd></td><td>選んだアプリ, ファイル, 設定を管理者として実行する</td></tr>
               <tr><td><kbd>Alt</kbd>+<kbd>Enter</kbd></td><td>選んだファイルやフォルダーのフォルダーに, ターミナル(WezTermかWindows Terminal)で入る</td></tr>
               <tr><td><kbd>Tab</kbd></td><td>選んだ行の開き方を選ぶ(<a href="#tab">開き方を選ぶ</a>)</td></tr>
@@ -294,7 +297,7 @@ git clone https://github.com/maonthemoon/hikidashi.git</code></pre>
         <h2 id="web">ChatGPT, Google, ブックマーク</h2>
         <ul>
           <li><strong>ChatGPT</strong>: 一致が1つもないときは, 右端が<code>ChatGPT</code>の1行だけが出ます. <kbd>Enter</kbd>でブラウザーに<code>chatgpt.com</code>を開き, 打った文字を入力欄に入れます. 5秒たってChatGPTの窓が前にあれば, Hikidashiが<kbd>Enter</kbd>を押して送ります(ほかの窓が前にあるときは押しません). 一致があるときは, <kbd>Shift</kbd>+<kbd>Enter</kbd>で書く窓にしてから<kbd>Enter</kbd>で送れます.</li>
-          <li><strong>Google</strong>: <kbd>Ctrl</kbd>+<kbd>Enter</kbd>で, 打った文字をGoogleで検索します.</li>
+          <li><strong>Google</strong>: 先頭に<code>g </code>を打って<kbd>Enter</kbd>か, <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Enter</kbd>で, 打った文字をGoogleで検索します. <kbd>Ctrl</kbd>+<kbd>Enter</kbd>は, 一致があってもChatGPTに聞くキーです. どのキーに何をさせるかは, <a href="#settings">設定</a>の<code>General</code>で変えられます.</li>
           <li><strong>ブックマーク</strong>: ChromeとEdgeのブックマークを名前で探します(ある方だけ). 2行目の頭に<code>Chrome ·</code>か<code>Edge ·</code>が出て, 開くとそのブラウザーで開きます. ブックマークを足したら, 次に窓を出したときに読み直します.</li>
         </ul>
         <p>どれも, 初めはWindowsの既定のブラウザーで開きます. <a href="#settings">設定</a>の<code>Web</code>で, ChromeかEdgeに決めたり, 新しい窓で開くか新しいタブで開くかを選んだりできます. ChromeとEdgeは, そこで決めたプロフィールで開きます.</p>

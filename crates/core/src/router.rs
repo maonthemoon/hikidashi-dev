@@ -26,6 +26,8 @@ pub enum Mode {
     Window,
     /// Boxのファイルとフォルダーだけ(K20). Boxはこのときだけ探す
     Box,
+    /// Google検索(`g 天気`でEnter. 2026-11-24)
+    Google,
 }
 
 impl Mode {
@@ -39,6 +41,7 @@ impl Mode {
             Mode::Kill => "kill",
             Mode::Window => "window",
             Mode::Box => "box",
+            Mode::Google => "google",
         }
     }
 }
@@ -68,6 +71,8 @@ pub enum Source {
     Settings,
     System,
     Commands,
+    /// `%APPDATA%`などのフォルダー(2026-11-24)
+    Folders,
 }
 
 /// `Enter`で行うこと
@@ -102,6 +107,8 @@ pub enum Icon {
     ChatGpt,
     Google,
     Web,
+    /// ブックマークのサイトのアイコン(favicon. URL). 読めなければブックマークの印
+    Favicon(String),
 }
 
 /// 一覧の1行
@@ -141,6 +148,10 @@ pub trait Env {
     fn box_path(&self, _box_id: &str, _folder: bool) -> Option<(String, bool)> {
         None
     }
+    /// フォルダーの中身(名前, フォルダーか). パスの補完に使う. 読めなければ空
+    fn list_dir(&self, _dir: &str) -> Vec<(String, bool)> {
+        vec![]
+    }
 }
 
 /// 検索に使う一覧
@@ -152,6 +163,7 @@ pub struct Sources<'a> {
     pub settings: &'a Catalog,
     pub system: &'a Catalog,
     pub commands: &'a Catalog,
+    pub folders: &'a Catalog,
 }
 
 impl<'a> Sources<'a> {
@@ -164,6 +176,7 @@ impl<'a> Sources<'a> {
             Source::Settings => self.settings,
             Source::System => self.system,
             Source::Commands => self.commands,
+            Source::Folders => self.folders,
         }
     }
 
@@ -197,6 +210,7 @@ fn item_icon(it: &Item) -> Icon {
     match it.kind {
         Kind::App | Kind::File | Kind::Folder => Icon::Path(it.target.clone()),
         Kind::Window | Kind::Process if !it.args.is_empty() => Icon::Path(it.args.clone()),
+        Kind::Bookmark => Icon::Favicon(it.target.clone()),
         k => Icon::Kind(k),
     }
 }
@@ -405,11 +419,19 @@ fn calc_rows(c: &calc::Calc) -> Vec<Row> {
         .collect()
 }
 
-/// ヒットなしのときの行(B5): `Enter`でChatGPT
-pub fn chatgpt_row(text: &str) -> Row {
+/// ヒットなしのときの行(B5): `Enter`でChatGPT. 2行目にGoogleで探すキーを出す
+pub fn chatgpt_row(text: &str, cfg: &Config) -> Row {
+    let key = cfg.keys.label(crate::config::KeyAction::Google);
+    let sub = if !key.is_empty() {
+        format!("No results · {key} for Google")
+    } else if !cfg.prefix.google.is_empty() {
+        format!("No results · Type \"{} \" first for Google", cfg.prefix.google)
+    } else {
+        "No results".into()
+    };
     Row {
         name: text.trim().to_string(),
-        sub: "No results · Ctrl+Enter for Google".into(),
+        sub,
         tag: "ChatGPT",
         positions: vec![],
         action: Action::ChatGpt(text.trim().to_string()),
@@ -420,6 +442,87 @@ pub fn chatgpt_row(text: &str) -> Row {
     }
 }
 
+/// `g `のときの行: `Enter`でGoogle検索
+pub fn google_row(text: &str) -> Row {
+    Row {
+        name: text.trim().to_string(),
+        sub: "Search Google".into(),
+        tag: "Google",
+        positions: vec![],
+        action: Action::Google(text.trim().to_string()),
+        learn_key: None,
+        warn: false,
+        icon: Icon::Google,
+        score: 0,
+    }
+}
+
+/// パスの補完(2026-11-24): `%APPDATA%\`や`C:\Users\`のように`\`のあとに, そのフォルダーの中身を出す.
+/// `\`のあとに打った文字で絞る(頭が一致するもの → 途中に含むもの, それぞれフォルダーが先).
+/// 共有フォルダーとWSL(`\\`で始まる)は, 届かないと待たされるので出さない
+fn child_rows(raw: &str, ctx: &Ctx) -> Vec<Row> {
+    if raw.starts_with("\\\\") {
+        return vec![];
+    }
+    let Some(i) = raw.rfind('\\') else { return vec![] };
+    let (dir_raw, filter) = (&raw[..=i], &raw[i + 1..]);
+    let dir = ctx.env.expand(dir_raw);
+    let f = filter.to_lowercase();
+    let flen = f.chars().count();
+    let mut v: Vec<(u8, bool, String, Vec<u32>)> = ctx
+        .env
+        .list_dir(&dir)
+        .into_iter()
+        .filter_map(|(name, is_dir)| {
+            let l = name.to_lowercase();
+            if !f.is_empty() && l == f {
+                // 打った名前そのものは1行目(パスの行)に出ている
+                return None;
+            }
+            if f.is_empty() || l.starts_with(&f) {
+                Some((0, is_dir, name, (0..flen as u32).collect()))
+            } else {
+                let at = l.find(&f)?;
+                let start = l[..at].chars().count() as u32;
+                Some((1, is_dir, name, (start..start + flen as u32).collect()))
+            }
+        })
+        .collect();
+    v.sort_by(|a, b| a.0.cmp(&b.0).then(b.1.cmp(&a.1)).then_with(|| a.2.to_lowercase().cmp(&b.2.to_lowercase())));
+    v.truncate(MAX_ROWS - 1);
+    let parent = dir.trim_end_matches('\\').to_string();
+    v.into_iter()
+        .map(|(_, is_dir, name, positions)| {
+            let full = format!("{parent}\\{name}");
+            Row {
+                name,
+                sub: parent.clone(),
+                tag: if is_dir { "folder" } else { "file" },
+                positions,
+                action: Action::Path(full.clone()),
+                learn_key: None,
+                warn: false,
+                icon: if is_dir { Icon::Kind(Kind::Folder) } else { Icon::Path(full) },
+                score: 0,
+            }
+        })
+        .collect()
+}
+
+/// 補完で入力欄に入れる文字(`→`. 2026-11-24). `%APPDATA%`の行は`%APPDATA%\`, パスの中身の行は打ったフォルダー+名前(フォルダーなら`\`も)
+pub fn completion(input: &str, row: &Row, is_dir: bool) -> Option<String> {
+    if row.name.starts_with('%') && row.name.ends_with('%') && row.name.len() > 2 {
+        return Some(format!("{}\\", row.name));
+    }
+    let Some(Pasted::WinPath(raw)) = pathlike::detect(input) else { return None };
+    if !matches!(row.action, Action::Path(_)) {
+        return None;
+    }
+    let i = raw.rfind('\\')?;
+    let text = format!("{}{}{}", &raw[..=i], row.name, if is_dir { "\\" } else { "" });
+    (text != raw).then_some(text)
+}
+
 /// 一覧の行を作る. `file_hits`はファイルの検索の結果(まだなら空. 遅い検索は見つかった分から足す. J1).
 pub fn build(input: &str, ctx: &Ctx, prep: &Prepared, file_hits: &[(usize, FileHit)]) -> (Mode, Vec<Row>) {
     let prefixes = ctx.config.prefixes();
@@ -428,9 +531,21 @@ pub fn build(input: &str, ctx: &Ctx, prep: &Prepared, file_hits: &[(usize, FileH
     if text_trim.is_empty() {
         return (mode, vec![]);
     }
+    if mode == Mode::Google {
+        return (mode, vec![google_row(text_trim)]);
+    }
     if mode == Mode::All {
         if let Some(p) = pathlike::detect(input) {
-            return (mode, vec![path_row(p, ctx)]);
+            let mut out = vec![path_row(p.clone(), ctx)];
+            if let Pasted::WinPath(raw) = &p {
+                let kids = child_rows(raw, ctx);
+                // 打ちかけの名前(まだないパス)より, 中身の候補を出す
+                if !kids.is_empty() && out[0].sub.starts_with("Not found") {
+                    out.clear();
+                }
+                out.extend(kids);
+            }
+            return (mode, out);
         }
     }
     let mut rows: Vec<Row> = Vec::new();
@@ -443,12 +558,13 @@ pub fn build(input: &str, ctx: &Ctx, prep: &Prepared, file_hits: &[(usize, FileH
     let calc = if mode == Mode::All { calc::evaluate(text_trim) } else { None };
 
     let sources: &[Source] = match mode {
-        Mode::All => &[Source::Apps, Source::Bookmarks, Source::Settings, Source::System, Source::Commands],
+        Mode::All => &[Source::Apps, Source::Bookmarks, Source::Settings, Source::System, Source::Commands, Source::Folders],
         Mode::App => &[Source::Apps],
         Mode::Bookmark => &[Source::Bookmarks],
         Mode::Kill => &[Source::Processes],
         Mode::Window => &[Source::Windows],
-        Mode::File | Mode::Box => &[],
+        Mode::File => &[Source::Folders],
+        Mode::Box | Mode::Google => &[],
     };
     for &s in sources {
         let cat = ctx.sources.get(s);
@@ -499,7 +615,7 @@ pub fn build(input: &str, ctx: &Ctx, prep: &Prepared, file_hits: &[(usize, FileH
     }
     out.truncate(MAX_ROWS);
     if out.is_empty() && mode == Mode::All {
-        out.push(chatgpt_row(text_trim));
+        out.push(chatgpt_row(text_trim, ctx.config));
     }
     (mode, out)
 }
@@ -513,16 +629,23 @@ mod tests {
     struct FakeEnv;
     impl Env for FakeEnv {
         fn expand(&self, p: &str) -> String {
-            p.replace("%USERPROFILE%", r"C:\Users\me")
+            p.replace("%USERPROFILE%", r"C:\Users\me").replace("%APPDATA%", r"C:\Users\me\AppData\Roaming")
         }
         fn path_kind(&self, p: &str) -> PathKind {
-            if p.ends_with(".docx") { PathKind::File } else if p.ends_with("Missing") { PathKind::Missing } else { PathKind::Dir }
+            if p.ends_with(".docx") { PathKind::File } else if p.ends_with("Missing") || p.ends_with("hiki") { PathKind::Missing } else { PathKind::Dir }
         }
         fn wsl_unc(&self, p: &str) -> Option<String> {
             Some(pathlike::wsl_to_unc(p, "Ubuntu", Some("/home/me")))
         }
         fn box_path(&self, id: &str, folder: bool) -> Option<(String, bool)> {
             (id == "123" && !folder).then(|| (r"C:\Users\me\Box\Team\plan.xlsx".to_string(), false))
+        }
+        fn list_dir(&self, dir: &str) -> Vec<(String, bool)> {
+            if dir == r"C:\Users\me\AppData\Roaming\" {
+                vec![("Hikidashi".into(), true), ("Code".into(), true), ("my-hikidashi.txt".into(), false), ("Microsoft".into(), true)]
+            } else {
+                vec![]
+            }
         }
     }
 
@@ -535,6 +658,7 @@ mod tests {
         sets: Catalog,
         sys: Catalog,
         cmds: Catalog,
+        folders: Catalog,
         table: FileTable,
         learn: Learn,
     }
@@ -562,6 +686,7 @@ mod tests {
             sets: Catalog::new(builtin::settings_items()),
             sys: Catalog::new(builtin::system_items()),
             cmds: Catalog::new(command_items(&cfg)),
+            folders: Catalog::new(builtin::folder_items(&[("APPDATA".into(), r"C:\Users\me\AppData\Roaming".into()), ("LOCALAPPDATA".into(), r"C:\Users\me\AppData\Local".into())])),
             cfg,
             table,
             learn: Learn::default(),
@@ -572,7 +697,7 @@ mod tests {
         let tables = [&w.table];
         let ctx = Ctx {
             config: &w.cfg,
-            sources: Sources { apps: &w.apps, bookmarks: &w.bms, windows: &w.wins, processes: &w.procs, settings: &w.sets, system: &w.sys, commands: &w.cmds },
+            sources: Sources { apps: &w.apps, bookmarks: &w.bms, windows: &w.wins, processes: &w.procs, settings: &w.sets, system: &w.sys, commands: &w.cmds, folders: &w.folders },
             tables: &tables,
             learn: &w.learn,
             now: 0,
@@ -587,6 +712,40 @@ mod tests {
 
     fn names(rows: &[Row]) -> Vec<&str> {
         rows.iter().map(|r| r.name.as_str()).collect()
+    }
+
+    #[test]
+    fn google_prefix_and_chatgpt_hint() {
+        let w = world();
+        let (m, rows) = run(&w, "g 明日の天気");
+        assert_eq!(m, Mode::Google);
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].action, Action::Google("明日の天気".into()));
+        let (_, rows) = run(&w, "how to rename a git branch");
+        assert_eq!(rows[0].sub, "No results · Ctrl+Alt+Enter for Google");
+    }
+
+    #[test]
+    fn env_folders_and_completion() {
+        let w = world();
+        // %なしでも, 途中までの%でも出る
+        let (_, rows) = run(&w, "appdata");
+        assert!(names(&rows).contains(&"%APPDATA%"), "{:?}", names(&rows));
+        assert!(names(&rows).contains(&"%LOCALAPPDATA%"), "{:?}", names(&rows));
+        let (_, rows) = run(&w, "%app");
+        assert_eq!(rows[0].name, "%APPDATA%");
+        assert_eq!(completion("%app", &rows[0], true).as_deref(), Some(r"%APPDATA%\"));
+        // \のあとに中身. フォルダーが先
+        let (_, rows) = run(&w, r"%APPDATA%\");
+        assert_eq!(names(&rows), vec!["Roaming", "Code", "Hikidashi", "Microsoft", "my-hikidashi.txt"]);
+        // 打ちかけの名前で絞る. まだないパスの行は出さない
+        let (_, rows) = run(&w, r"%APPDATA%\hiki");
+        assert_eq!(names(&rows), vec!["Hikidashi", "my-hikidashi.txt"]);
+        assert_eq!(rows[0].action, Action::Path(r"C:\Users\me\AppData\Roaming\Hikidashi".into()));
+        assert_eq!(rows[0].positions, vec![0, 1, 2, 3]);
+        assert_eq!(rows[1].positions, vec![3, 4, 5, 6]);
+        assert_eq!(completion(r"%APPDATA%\hiki", &rows[0], true).as_deref(), Some(r"%APPDATA%\Hikidashi\"));
+        assert_eq!(completion(r"%APPDATA%\hiki", &rows[1], false).as_deref(), Some(r"%APPDATA%\my-hikidashi.txt"));
     }
 
     #[test]

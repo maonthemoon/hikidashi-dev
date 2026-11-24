@@ -82,6 +82,10 @@ impl Item {
             Kind::Window | Kind::Process => self.name.as_str(),
             _ => self.target.as_str(),
         };
+        // ブックマークは, 同じURLでもChromeとEdgeを別のものにする(両方出すため. 2026-11-24)
+        if self.kind == Kind::Bookmark && !self.args.is_empty() {
+            return format!("{}:{}:{}", self.kind.key_prefix(), self.args, t.to_lowercase());
+        }
         format!("{}:{}", self.kind.key_prefix(), t.to_lowercase())
     }
 }

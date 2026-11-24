@@ -18,3 +18,4 @@ pub mod hotkey;
 pub mod openwith;
 pub mod markdown;
 pub mod compose;
+pub mod favicon;

@@ -238,3 +238,17 @@ mod tests {
         assert!(!SysAction::Lock.needs_confirm());
     }
 }
+
+/// `%APPDATA%`などのフォルダー(2026-11-24). `%app`や`appdata`と打っても出す.
+/// `vars`は(環境変数の名前, 中身). 画面の側で, あるフォルダーだけを渡す. 名前はよく書く形(`%ProgramFiles%`など)で出す
+pub fn folder_items(vars: &[(String, String)]) -> Vec<Item> {
+    vars.iter()
+        .map(|(name, path)| {
+            let shown = FOLDER_VARS.iter().find(|v| v.eq_ignore_ascii_case(name)).copied().unwrap_or(name.as_str());
+            Item::new(Kind::Folder, &format!("%{shown}%"), path, path).with_keys(&[&name.to_lowercase()])
+        })
+        .collect()
+}
+
+/// 一覧に出す環境変数(フォルダーを指すもの)
+pub const FOLDER_VARS: [&str; 10] = ["APPDATA", "LOCALAPPDATA", "USERPROFILE", "TEMP", "ProgramFiles", "ProgramFiles(x86)", "ProgramData", "PUBLIC", "OneDrive", "WINDIR"];

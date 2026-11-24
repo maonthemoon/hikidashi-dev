@@ -13,7 +13,7 @@
 - **飛び飛びの文字で探す**: `pwpt`でPowerPoint, `kaigi`で「会議」の付くファイルが出ます. 前に開いたものは上に出ます.
 - **まとめて探す**: アプリ, ユーザーフォルダーとWSLのファイル, ChromeとEdgeのブックマーク, Windowsの設定を1つの一覧に出します. Boxは`bx `のときだけ探します. Box Driveの手元のデータから読むので, 件数が多くてもすぐ探せます.
 - **パスを貼って開く**: `C:\...`, `\\server\...`, `/mnt/c/...`, 引用符の付いたパスもそのまま読めます. `https://`のURLを貼ればブラウザーで開きます.
-- **見つからなければChatGPT**: 一致がなければ, 打った文字をChatGPTに送ります. `Ctrl+Enter`でGoogle検索.
+- **見つからなければChatGPT**: 一致がなければ, 打った文字をChatGPTに送ります. 一致があっても`Ctrl+Enter`でChatGPT. Google検索は`g `のあとに打つか`Ctrl+Alt+Enter`.
 - **窓の切り替えとkill**: `w `で開いている窓に切り替え, `k `でプロセスをすぐ終わらせます.
 - **計算**: 16進数と2進数, dBmとW, VSWR, リアクタンスなどを打つだけで出します.
 - **軽い**: exe 1つで動き, 管理者権限もインストールも要りません.
@@ -46,7 +46,8 @@ Hikidashiは自分を`%LOCALAPPDATA%\Hikidashi\Hikidashi.exe`に写してから,
 | ホットキー | 窓を出す. もう一度押すと隠れる. 前回の入力が全選択で残る |
 | `Enter` | 選んだ行を開く. 一致がなければChatGPTに聞く |
 | `Shift+Enter` | 改行して長い質問を書く窓にする. 見出しや太字を整えて見せ, `Enter`でChatGPTに送る |
-| `Ctrl+Enter` | Googleで検索する |
+| `Ctrl+Enter` | 一致があっても, 打った文字をChatGPTに聞く |
+| `Ctrl+Alt+Enter` | Googleで検索する |
 | `Ctrl+Shift+Enter` | 管理者として実行する |
 | `Alt+Enter` | ターミナル(WezTermかWindows Terminal)で, そのフォルダーに入る |
 | `Tab` | 開き方を選ぶ(入っているフォルダーを開く, パスをコピー, VS Codeで開くなど) |
@@ -67,6 +68,7 @@ Hikidashiは自分を`%LOCALAPPDATA%\Hikidashi\Hikidashi.exe`に写してから,
 | `k ` | 終わらせるプロセス(`Enter`で確認なしに終わらせる) |
 | `w ` | 開いている窓 |
 | `bx ` | Boxのファイルとフォルダー(Boxはこのときだけ探す) |
+| `g ` | Googleで検索する(`Enter`で検索) |
 
 ### 計算
 

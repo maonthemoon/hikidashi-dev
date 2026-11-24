@@ -8,7 +8,7 @@ use super::theme::*;
 use super::util::{from_wide, hiword, loword, rgb, wide, WStr};
 use super::{actions, paint};
 use hikidashi_core::builtin;
-use hikidashi_core::config::{self, Command, Config, Files, OpenWith};
+use hikidashi_core::config::{self, parse_enter_key, Command, Config, Files, OpenWith, ENTER_KEY_CHOICES};
 use hikidashi_core::pathlike;
 use std::cell::RefCell;
 use std::sync::OnceLock;
@@ -48,7 +48,8 @@ const ID_SIDE: i32 = 20;
 const ID_HOTKEY: i32 = 100;
 const ID_HOTKEY_CHANGE: i32 = 101;
 const ID_AUTOSTART: i32 = 102;
-const ID_PFX: i32 = 110; // 110〜115
+const ID_PFX: i32 = 110; // 110〜116
+const ID_KEYS: i32 = 120; // 120〜124
 const ID_ROOTS: i32 = 200;
 const ID_ROOTS_ADD: i32 = 201;
 const ID_ROOTS_DEL: i32 = 202;
@@ -105,7 +106,9 @@ const E_ERROR: i32 = 14;
 const E_VALUE_LABEL: i32 = 15;
 
 const SECTIONS: [&str; 7] = ["General", "Search", "Box and WSL", "Apps", "Web", "Aliases", "Commands"];
-const PREFIX_LABELS: [&str; 6] = ["Apps", "Files", "Bookmarks", "Kill", "Windows", "Box"];
+const PREFIX_LABELS: [&str; 7] = ["Apps", "Files", "Bookmarks", "Kill", "Windows", "Box", "Google"];
+/// Enterに修飾キーを足したときの操作(2026-11-24. 設定の`[keys]`の順)
+const KEY_LABELS: [&str; 5] = ["Ask ChatGPT", "Search Google", "Long question", "Run as admin", "Open in terminal"];
 const BROWSERS: [(&str, &str); 3] = [("default", "Default browser of Windows"), ("chrome", "Chrome"), ("edge", "Edge")];
 const OPEN_IN: [(&str, &str); 2] = [("window", "New window"), ("tab", "New tab")];
 const GPT_MODES: [(&str, &str); 2] = [("url", "Open chatgpt.com/?q= and send the question"), ("clipboard", "Copy the question and open ChatGPT")];
@@ -843,10 +846,10 @@ fn build(hwnd: HWND, hinst: windows::Win32::Foundation::HINSTANCE, a: OpenArgs, 
         rows.push(row_gap(14, vec![it(m.sub("Prefixes"), W::Fill, 24)]));
         rows.push(row(vec![it(m.hint("Type a prefix and a space to search only one kind, for example \"f report\"."), W::Fill, 22)]));
         let p = &c.prefix;
-        let vals = [&p.app, &p.file, &p.bookmark, &p.kill, &p.window, &p.boxdrive];
+        let vals = [&p.app, &p.file, &p.bookmark, &p.kill, &p.window, &p.boxdrive, &p.google];
         let mut items = vec![];
         for (i, (label, v)) in PREFIX_LABELS.iter().zip(vals).enumerate() {
-            if i == 3 {
+            if i > 0 && i % 3 == 0 {
                 rows.push(row(std::mem::take(&mut items)));
             }
             items.push(it(m.label(label), W::Px(84), 26));
@@ -854,6 +857,16 @@ fn build(hwnd: HWND, hinst: windows::Win32::Foundation::HINSTANCE, a: OpenArgs, 
             items.push(gap(12));
         }
         rows.push(row(items));
+        // Enterに修飾キーを足したときの操作(2026-11-24)
+        rows.push(row_gap(14, vec![it(m.sub("Enter with Ctrl, Shift or Alt"), W::Fill, 24)]));
+        let k = &c.keys;
+        let choices: Vec<String> = ENTER_KEY_CHOICES.iter().map(|c| if c.is_empty() { "Not used".to_string() } else { c.to_string() }).collect();
+        for (i, (label, v)) in KEY_LABELS.iter().zip([&k.chatgpt, &k.google, &k.write, &k.admin, &k.terminal]).enumerate() {
+            let combo = m.combo(ID_KEYS + i as i32, &choices, false);
+            let cur = parse_enter_key(v).and_then(|mods| ENTER_KEY_CHOICES.iter().position(|c| parse_enter_key(c) == Some(mods))).unwrap_or(0);
+            unsafe { SendMessageW(combo, CB_SETCURSEL, Some(WPARAM(cur)), None) };
+            rows.push(row(vec![it(m.label(label), W::Px(150), 26), combo_it(combo, W::Px(220))]));
+        }
         sections.push(rows);
     }
     // Search
@@ -918,8 +931,8 @@ fn build(hwnd: HWND, hinst: windows::Win32::Foundation::HINSTANCE, a: OpenArgs, 
         ]));
         let tc = m.combo(ID_TERMINAL, &[], false);
         fill_terminals(tc, c);
-        rows.push(row_gap(10, vec![it(m.label("Alt+Enter opens"), W::Px(L), 26), combo_it(tc, W::Fill)]));
-        rows.push(row(vec![gap(L), it(m.hint("Alt+Enter goes into the folder of the selected file or folder in this terminal."), W::Fill, 20)]));
+        rows.push(row_gap(10, vec![it(m.label("Terminal"), W::Px(L), 26), combo_it(tc, W::Fill)]));
+        rows.push(row(vec![gap(L), it(m.hint("\"Open in terminal\" (General, Alt+Enter at first) goes into the folder of the selected file or folder in this terminal."), W::Fill, 20)]));
         sections.push(rows);
     }
     // Web
@@ -958,7 +971,7 @@ fn build(hwnd: HWND, hinst: windows::Win32::Foundation::HINSTANCE, a: OpenArgs, 
             it(m.edit(ID_GPT_DELAY, &c.chatgpt.send_delay_ms.to_string(), true), W::Px(70), 26),
             it(m.hint("ms (only when ChatGPT is in front)"), W::Fill, 20),
         ]));
-        rows.push(row(vec![gap(L), it(m.check(ID_GPT_HIDE, "Long questions (Shift+Enter): hide Markdown marks except on the line you edit", c.chatgpt.hide_marks), W::Fill, 26)]));
+        rows.push(row(vec![gap(L), it(m.check(ID_GPT_HIDE, "Long questions: hide Markdown marks except on the line you edit", c.chatgpt.hide_marks), W::Fill, 26)]));
         rows.push(row(vec![it(m.label("ChatGPT URL"), W::Px(L), 26), it(m.edit(ID_GPT_URL, &c.chatgpt.url, false), W::Fill, 26)]));
         rows.push(row(vec![it(m.label("Google URL"), W::Px(L), 26), it(m.edit(ID_GOOGLE, &c.google.url, false), W::Fill, 26)]));
         rows.push(row(vec![gap(L), it(m.hint("{q} is replaced with what you type."), W::Fill, 20)]));
@@ -1115,6 +1128,16 @@ impl Settings {
         c.prefix.kill = t(ID_PFX + 3);
         c.prefix.window = t(ID_PFX + 4);
         c.prefix.boxdrive = t(ID_PFX + 5);
+        c.prefix.google = t(ID_PFX + 6);
+        let key = |i: i32| {
+            let n = unsafe { SendMessageW(item(h, ID_KEYS + i), CB_GETCURSEL, None, None).0 };
+            ENTER_KEY_CHOICES.get(n.max(0) as usize).copied().unwrap_or("").to_string()
+        };
+        c.keys.chatgpt = key(0);
+        c.keys.google = key(1);
+        c.keys.write = key(2);
+        c.keys.admin = key(3);
+        c.keys.terminal = key(4);
         c.files.box_dir = t(ID_BOX);
         c.files.box_db = t(ID_BOX_DB);
         c.files.refresh_minutes = t(ID_REFRESH).parse().map_err(|_| "Refresh interval must be a number of minutes.".to_string())?;

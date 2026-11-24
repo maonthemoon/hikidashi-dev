@@ -249,6 +249,7 @@ fn icon_of(row: &Row) -> (Option<String>, char) {
         Icon::ChatGpt => (None, glyph::CHAT),
         Icon::Google => (None, glyph::GLOBE),
         Icon::Web => (None, glyph::LINK),
+        Icon::Favicon(_) => (None, glyph::BOOKMARK),
     }
 }
 
@@ -409,9 +410,14 @@ fn draw_row(hdc: HDC, app: &mut App, row: &Row, selected: bool, pad: i32, y: i32
     let ix = pad + s(12, d);
     let iy = y + (rh - isz) / 2;
     let (path, g) = icon_of(row);
-    let drawn = match &path {
-        Some(p) => app.icons.draw(hdc, p, ix, iy),
-        None => false,
+    let drawn = match (&path, &row.icon) {
+        (Some(p), _) => app.icons.draw(hdc, p, ix, iy),
+        // ブックマークはサイトのアイコン(favicon. 2026-11-24)
+        (None, Icon::Favicon(url)) => {
+            let png = app.favicons.lock().unwrap().get(url).cloned();
+            app.icons.draw_png(hdc, url, png.as_deref(), ix, iy)
+        }
+        _ => false,
     };
     if !drawn {
         draw_glyph(hdc, app, g, ix, iy, isz, TEXT_SECONDARY, false);

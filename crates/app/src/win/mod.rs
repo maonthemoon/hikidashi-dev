@@ -18,7 +18,7 @@ use hikidashi_core::builtin::{self, SysAction};
 use hikidashi_core::catalog::{Catalog, Item, Kind};
 use hikidashi_core::compose::{Browse, Drafts};
 use hikidashi_core::markdown::{self, NewLine};
-use hikidashi_core::config::Config;
+use hikidashi_core::config::{Config, KeyAction, KEY_ALT, KEY_CTRL, KEY_SHIFT};
 use hikidashi_core::files::FileTable;
 use hikidashi_core::hotkey::{Hotkey, State, MOD_ALT, MOD_CONTROL, MOD_SHIFT, MOD_WIN};
 use hikidashi_core::learn::{History, Learn};
@@ -43,7 +43,7 @@ use windows::Win32::System::Threading::CreateMutexW;
 use windows::Win32::UI::Controls::RichEdit::{EN_REQUESTRESIZE, EN_SELCHANGE, REQRESIZE};
 use windows::Win32::UI::Controls::{EM_GETSEL, EM_SETCUEBANNER, EM_SETLIMITTEXT, EM_SETSEL, NMHDR};
 use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
-use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, SetFocus, VK_BACK, VK_CONTROL, VK_DOWN, VK_ESCAPE, VK_INSERT, VK_LWIN, VK_MENU, VK_NEXT, VK_PRIOR, VK_RETURN, VK_RWIN, VK_SHIFT, VK_TAB, VK_UP};
+use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, SetFocus, VK_BACK, VK_CONTROL, VK_DOWN, VK_ESCAPE, VK_INSERT, VK_RIGHT, VK_LWIN, VK_MENU, VK_NEXT, VK_PRIOR, VK_RETURN, VK_RWIN, VK_SHIFT, VK_TAB, VK_UP};
 use windows::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
 use windows::Win32::UI::WindowsAndMessaging::*;
 
@@ -56,6 +56,8 @@ const TIMER_GLOW: usize = 2;
 const TIMER_QUICK: usize = 3;
 /// 書く窓を整える頼み(K22. RichEditの通知の中では整えず, あとで行う)
 const WM_APP_COMPOSE: u32 = 0x8000 + 5;
+/// ブックマークのアイコンを読み終えた
+const WM_APP_FAVICONS: u32 = 0x8000 + 7;
 /// ファイルの結果を待つ時間. これより遅ければ先にほかの結果を出す
 const QUICK_MS: u32 = 60;
 
@@ -124,6 +126,11 @@ pub struct App {
     settings: Catalog,
     system: Catalog,
     commands: Catalog,
+    /// `%APPDATA%`などのフォルダー(2026-11-24)
+    folders: Catalog,
+    /// ブックマークのアイコン(URL → PNG). 別のスレッドで読む
+    pub favicons: Arc<std::sync::Mutex<std::collections::HashMap<String, Vec<u8>>>>,
+    favicons_at: Option<Instant>,
     learn: Learn,
     history: History,
     state: State,
@@ -220,6 +227,16 @@ impl Env for WinEnv<'_> {
         }
         Some(pathlike::wsl_to_unc(p, self.distro, self.home.as_deref()))
     }
+    fn list_dir(&self, dir: &str) -> Vec<(String, bool)> {
+        let Ok(rd) = std::fs::read_dir(dir) else { return vec![] };
+        rd.take(5000)
+            .filter_map(|e| e.ok())
+            .map(|e| {
+                let is_dir = e.file_type().map(|t| t.is_dir()).unwrap_or(false) || e.path().is_dir();
+                (e.file_name().to_string_lossy().into_owned(), is_dir)
+            })
+            .collect()
+    }
 }
 
 fn scale(v: i32, dpi: u32) -> i32 {
@@ -236,6 +253,7 @@ impl App {
             Mode::Kill => &p.kill,
             Mode::Window => &p.window,
             Mode::Box => &p.boxdrive,
+            Mode::Google => &p.google,
             Mode::All => "",
         }
     }
@@ -291,6 +309,7 @@ impl App {
                 settings: &self.settings,
                 system: &self.system,
                 commands: &self.commands,
+                folders: &self.folders,
             },
             tables: &refs,
             learn: &self.learn,
@@ -431,7 +450,10 @@ impl App {
             return Some(("Esc to cancel".into(), false));
         }
         if self.compose.is_some() && !self.drafts.draft.trim().is_empty() && self.mode == Mode::All && self.edit_text().is_empty() {
-            return Some(("Draft kept. Shift+Enter to continue writing".into(), false));
+            let k = self.config.keys.label(KeyAction::Write);
+            if !k.is_empty() {
+                return Some((format!("Draft kept. {k} to continue writing"), false));
+            }
         }
         None
     }
@@ -525,6 +547,10 @@ impl App {
         self.windows = Catalog::new(winlist::window_items(&wins));
         self.processes_fresh = false;
         self.reload_bookmarks();
+        // サイトのアイコンは, ブラウザーで開くと増えるので30分ごとに読み直す
+        if self.favicons_at.is_none_or(|t| t.elapsed().as_secs() > 30 * 60) {
+            self.load_favicons();
+        }
         self.history.reset();
         self.refresh();
         if self.composing() {
@@ -599,6 +625,55 @@ impl App {
             }
         }
         self.bookmarks = Catalog::new(items);
+        self.load_favicons();
+    }
+
+    /// ブックマークのアイコン(favicon)を, ChromeとEdgeの`Favicons`から読む(2026-11-24). ブックマークを読み直したときと, 30分ごと.
+    /// ブラウザーが使っている間は鍵がかかるので, 一時フォルダーに写して別のスレッドで読み, 終わったら知らせる
+    fn load_favicons(&mut self) {
+        self.favicons_at = Some(Instant::now());
+        let mut jobs = vec![];
+        for b in [actions::Browser::Chrome, actions::Browser::Edge] {
+            let path = b.user_data(&self.config).join(b.profile(&self.config)).join("Favicons");
+            let urls: Vec<String> = self.bookmarks.items.iter().filter(|it| it.args == b.key()).map(|it| it.target.clone()).collect();
+            if !urls.is_empty() && path.is_file() {
+                jobs.push((b.key().to_string(), path, urls));
+            }
+        }
+        if jobs.is_empty() {
+            return;
+        }
+        let want = scale(theme::ICON, self.dpi.max(96)) as i64;
+        let out = self.favicons.clone();
+        let hwnd = self.hwnd.0 as isize;
+        let _ = std::thread::Builder::new().name("favicons".into()).spawn(move || {
+            let mut all = std::collections::HashMap::new();
+            let tmp = std::env::temp_dir().join("Hikidashi");
+            let _ = std::fs::create_dir_all(&tmp);
+            let mut total = 0;
+            for (key, path, urls) in jobs {
+                total += urls.len();
+                let copy = tmp.join(format!("favicons-{key}.db"));
+                if let Err(e) = std::fs::copy(&path, &copy) {
+                    storage::log(&format!("favicons: could not copy {}: {e}", path.display()));
+                    continue;
+                }
+                match hikidashi_core::boxdrive::Connection::open(&copy) {
+                    Ok(conn) => {
+                        for (k, v) in hikidashi_core::favicon::read(&conn, &urls, want) {
+                            all.entry(k).or_insert(v);
+                        }
+                    }
+                    Err(e) => storage::log(&format!("favicons: could not open {}: {e}", path.display())),
+                }
+                let _ = std::fs::remove_file(&copy);
+            }
+            storage::log(&format!("favicons: {} of {} bookmarks", all.len(), total));
+            *out.lock().unwrap() = all;
+            unsafe {
+                let _ = PostMessageW(Some(HWND(hwnd as *mut _)), WM_APP_FAVICONS, WPARAM(0), LPARAM(0));
+            }
+        });
     }
 
     fn reload_config(&mut self) {
@@ -832,7 +907,7 @@ impl App {
             if let Some(i) = hit {
                 self.select(i);
             }
-            self.on_enter(false, false);
+            self.on_enter(0);
         }
     }
 
@@ -867,13 +942,21 @@ impl App {
         }
         match vk {
             v if v == VK_RETURN.0 => {
-                if alt && !ctrl && !shift {
-                    self.on_alt_enter();
-                } else {
-                    self.on_enter(ctrl, shift);
+                let mut mods = 0;
+                if ctrl {
+                    mods |= KEY_CTRL;
                 }
+                if shift {
+                    mods |= KEY_SHIFT;
+                }
+                if alt {
+                    mods |= KEY_ALT;
+                }
+                self.on_enter(mods);
                 true
             }
+            // 入力欄の終わりで→: パスや%APPDATA%の候補を入力欄に入れて, 続きを打てるようにする(2026-11-24)
+            v if v == VK_RIGHT.0 && !ctrl && !shift && !alt => self.complete_path(),
             v if v == VK_TAB.0 => {
                 if self.menu.is_some() {
                     self.menu = None;
@@ -1478,6 +1561,7 @@ impl App {
             Source::Settings => &self.settings,
             Source::System => &self.system,
             Source::Commands => &self.commands,
+            Source::Folders => &self.folders,
         };
         c.items.get(index).cloned()
     }
@@ -1511,6 +1595,28 @@ impl App {
         }
     }
 
+    /// →: 入力欄の終わりにカーソルがあれば, 選んでいる候補(`%APPDATA%`やフォルダーの中身)を入力欄に入れる. 入れたらtrue
+    fn complete_path(&mut self) -> bool {
+        if self.menu.is_some() || self.mode != Mode::All {
+            return false;
+        }
+        let text = self.edit_text();
+        let (mut s, mut e) = (0u32, 0u32);
+        unsafe {
+            SendMessageW(self.edit, EM_GETSEL, Some(WPARAM(&mut s as *mut _ as usize)), Some(LPARAM(&mut e as *mut _ as isize)));
+        }
+        let len = text.encode_utf16().count() as u32;
+        if s != e || e != len {
+            return false;
+        }
+        let Some(row) = self.rows.get(self.sel).cloned() else { return false };
+        let is_dir = self.row_is_dir(&row) || row.tag == "folder";
+        let Some(t) = router::completion(&text, &row, is_dir) else { return false };
+        self.set_edit_text(&t);
+        self.refresh();
+        true
+    }
+
     /// `Alt+Enter`: ファイルやフォルダーの行を, ターミナルでそのフォルダーに入って開く(Q6)
     fn on_alt_enter(&mut self) {
         if self.menu.is_some() {
@@ -1534,7 +1640,8 @@ impl App {
         }
     }
 
-    fn on_enter(&mut self, ctrl: bool, shift: bool) {
+    /// Enter(修飾キーなし)と, 修飾キーを足したEnter. 修飾キーで何をするかは設定の`[keys]`で決める(2026-11-24)
+    fn on_enter(&mut self, mods: u8) {
         if let Some(m) = self.menu.take() {
             if let Some(mi) = m.items.get(m.sel).cloned() {
                 self.run_menu(&m.row, &mi.act);
@@ -1543,39 +1650,53 @@ impl App {
         }
         let text = self.edit_text();
         let q = text.trim().to_string();
-        // Shift+Enter: 改行して書く窓にする(K22. 前の版は常にChatGPT), Ctrl+Enter: 常にGoogle(F4)
-        if shift && !ctrl && self.compose.is_some() {
-            if q.is_empty() {
-                let d = self.drafts.draft.clone();
-                self.enter_compose(d, None);
-            } else {
-                self.keep_old_draft();
-                self.enter_compose(format!("{}\r", text.trim_end()), None);
+        let action = if mods == 0 { None } else {
+            match self.config.keys.action_of(mods) {
+                Some(a) => Some(a),
+                // 決めていない組み合わせは何もしない
+                None => return,
             }
-            return;
-        }
-        if shift && !ctrl {
-            if q.is_empty() {
+        };
+        match action {
+            // 改行して書く窓にする(K22). RichEditを作れなかったときは, 前の版と同じくすぐChatGPTに送る
+            Some(KeyAction::Write) if self.compose.is_some() => {
+                if q.is_empty() {
+                    let d = self.drafts.draft.clone();
+                    self.enter_compose(d, None);
+                } else {
+                    self.keep_old_draft();
+                    self.enter_compose(format!("{}\r", text.trim_end()), None);
+                }
                 return;
             }
-            let hwnd = self.hwnd;
-            match actions::ask_chatgpt(hwnd, &q, &self.config) {
-                Ok(()) => self.finish(None),
-                Err(e) => self.fail(e),
-            }
-            return;
-        }
-        if ctrl && !shift {
-            if q.is_empty() {
+            Some(KeyAction::Write) | Some(KeyAction::ChatGpt) => {
+                if q.is_empty() {
+                    return;
+                }
+                let hwnd = self.hwnd;
+                match actions::ask_chatgpt(hwnd, &q, &self.config) {
+                    Ok(()) => self.finish(None),
+                    Err(e) => self.fail(e),
+                }
                 return;
             }
-            match actions::google(&q, &self.config) {
-                Ok(()) => self.finish(None),
-                Err(e) => self.fail(e),
+            Some(KeyAction::Google) => {
+                if q.is_empty() {
+                    return;
+                }
+                match actions::google(&q, &self.config) {
+                    Ok(()) => self.finish(None),
+                    Err(e) => self.fail(e),
+                }
+                return;
             }
-            return;
+            Some(KeyAction::Terminal) => {
+                self.on_alt_enter();
+                return;
+            }
+            Some(KeyAction::Admin) | None => {}
         }
-        let admin = ctrl && shift;
+        let admin = action == Some(KeyAction::Admin);
         self.wait_pending();
         let Some(row) = self.rows.get(self.sel).cloned() else { return };
         self.run_row(&row, admin);
@@ -1724,7 +1845,8 @@ impl App {
                 for ow in actions::installed_open_with(&self.config) {
                     let kind = hikidashi_core::openwith::ToolKind::of(&ow);
                     let glyph = if kind == hikidashi_core::openwith::ToolKind::VsCode { g::CODE } else if kind.is_terminal() { g::COMMAND } else { g::OPEN };
-                    let label = if term.as_deref() == Some(ow.name.as_str()) { format!("Open in {}  (Alt+Enter)", ow.name) } else { format!("Open in {}", ow.name) };
+                    let key = self.config.keys.label(KeyAction::Terminal);
+                    let label = if term.as_deref() == Some(ow.name.as_str()) && !key.is_empty() { format!("Open in {}  ({key})", ow.name) } else { format!("Open in {}", ow.name) };
                     items.push(MenuItem { label, glyph, act: MenuAct::OpenWith(ow) });
                 }
                 items.push(mi(if is_dir { "Open parent folder" } else { "Open folder" }, g::FOLDER, MenuAct::Reveal));
@@ -2012,6 +2134,13 @@ fn wndproc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESUL
             }
             WM_APP_COMPOSE => {
                 app.on_compose_posted();
+                Some(LRESULT(0))
+            }
+            WM_APP_FAVICONS => {
+                app.icons.clear_favicons();
+                unsafe {
+                    let _ = InvalidateRect(Some(hwnd), None, false);
+                }
                 Some(LRESULT(0))
             }
             actions::WM_APP_CLIP_RESTORE => {
@@ -2424,6 +2553,14 @@ pub fn run() {
         searcher,
         dict,
         commands: Catalog::new(router::command_items(&config)),
+        folders: Catalog::new(builtin::folder_items(
+            &builtin::FOLDER_VARS
+                .iter()
+                .filter_map(|v| std::env::var(v).ok().filter(|p| Path::new(p).is_dir()).map(|p| (v.to_string(), p)))
+                .collect::<Vec<_>>(),
+        )),
+        favicons: Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
+        favicons_at: None,
         config,
         config_error: err.map(|e| e.0),
         apps: Catalog::new(vec![]),

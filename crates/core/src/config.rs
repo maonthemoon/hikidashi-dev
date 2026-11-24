@@ -20,6 +20,8 @@ pub struct Config {
     pub chrome: Option<Chrome>,
     pub chatgpt: ChatGpt,
     pub google: Google,
+    /// Enterに修飾キーを足したときにすること(2026-11-24)
+    pub keys: Keys,
     pub tools: Tools,
     /// Tabのメニューの「〜で開く」(Q5). 入っているものだけ出す
     pub open_with: Vec<OpenWith>,
@@ -51,6 +53,111 @@ pub struct Prefix {
     /// Boxだけを探す(K20). Boxは件数が多いので, ふだんの検索には混ぜない. `box`はRustの予約語なので名前を変える
     #[serde(rename = "box")]
     pub boxdrive: String,
+    /// Google検索(2026-11-24. `g 天気`でEnter)
+    pub google: String,
+}
+
+/// Enterに修飾キーを足したときにすること. 値は`Ctrl+Enter`のような形. 空ならその操作はキーでは行わない.
+#[derive(Debug, Clone, Deserialize, PartialEq)]
+#[serde(default, deny_unknown_fields)]
+pub struct Keys {
+    /// 一致があっても, 打った文字をChatGPTに聞く
+    pub chatgpt: String,
+    /// 打った文字をGoogleで検索する
+    pub google: String,
+    /// 改行して, 長い質問を書く窓にする(K22)
+    pub write: String,
+    /// 管理者として実行する(C2)
+    pub admin: String,
+    /// ファイルやフォルダーをターミナルで開く(Q6)
+    pub terminal: String,
+}
+
+impl Default for Keys {
+    fn default() -> Self {
+        Keys {
+            chatgpt: "Ctrl+Enter".into(),
+            google: "Ctrl+Alt+Enter".into(),
+            write: "Shift+Enter".into(),
+            admin: "Ctrl+Shift+Enter".into(),
+            terminal: "Alt+Enter".into(),
+        }
+    }
+}
+
+/// Enterに足す修飾キー
+pub const KEY_CTRL: u8 = 1;
+pub const KEY_SHIFT: u8 = 2;
+pub const KEY_ALT: u8 = 4;
+
+/// `Ctrl+Alt+Enter`を修飾キーの組にする. Enterで終わらない, 修飾キーがない, 知らない語があればNone
+pub fn parse_enter_key(s: &str) -> Option<u8> {
+    let mut mods = 0u8;
+    let parts: Vec<&str> = s.split('+').map(str::trim).collect();
+    let (last, rest) = parts.split_last()?;
+    if !last.eq_ignore_ascii_case("enter") {
+        return None;
+    }
+    for p in rest {
+        mods |= match p.to_ascii_lowercase().as_str() {
+            "ctrl" | "control" => KEY_CTRL,
+            "shift" => KEY_SHIFT,
+            "alt" => KEY_ALT,
+            _ => return None,
+        };
+    }
+    (mods != 0).then_some(mods)
+}
+
+/// 修飾キーの組を`Ctrl+Alt+Enter`の形にする(Ctrl, Shift, Altの順)
+pub fn format_enter_key(mods: u8) -> String {
+    let mut s = String::new();
+    for (bit, name) in [(KEY_CTRL, "Ctrl+"), (KEY_SHIFT, "Shift+"), (KEY_ALT, "Alt+")] {
+        if mods & bit != 0 {
+            s.push_str(name);
+        }
+    }
+    s + "Enter"
+}
+
+/// 選べるキーの組(設定画面の選び. 空は「使わない」)
+pub const ENTER_KEY_CHOICES: [&str; 8] = ["", "Ctrl+Enter", "Shift+Enter", "Alt+Enter", "Ctrl+Shift+Enter", "Ctrl+Alt+Enter", "Alt+Shift+Enter", "Ctrl+Alt+Shift+Enter"];
+
+impl Keys {
+    /// キーの組に当たる操作
+    pub fn action_of(&self, mods: u8) -> Option<KeyAction> {
+        [
+            (&self.chatgpt, KeyAction::ChatGpt),
+            (&self.google, KeyAction::Google),
+            (&self.write, KeyAction::Write),
+            (&self.admin, KeyAction::Admin),
+            (&self.terminal, KeyAction::Terminal),
+        ]
+        .into_iter()
+        .find(|(k, _)| parse_enter_key(k) == Some(mods))
+        .map(|(_, a)| a)
+    }
+
+    /// その操作のキー(案内に出す). 使わないなら空
+    pub fn label(&self, a: KeyAction) -> String {
+        let k = match a {
+            KeyAction::ChatGpt => &self.chatgpt,
+            KeyAction::Google => &self.google,
+            KeyAction::Write => &self.write,
+            KeyAction::Admin => &self.admin,
+            KeyAction::Terminal => &self.terminal,
+        };
+        parse_enter_key(k).map(format_enter_key).unwrap_or_default()
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KeyAction {
+    ChatGpt,
+    Google,
+    Write,
+    Admin,
+    Terminal,
 }
 
 #[derive(Debug, Clone, Deserialize, PartialEq)]
@@ -180,6 +287,7 @@ impl Default for Config {
             chrome: None,
             chatgpt: ChatGpt::default(),
             google: Google::default(),
+            keys: Keys::default(),
             tools: Tools::default(),
             open_with: crate::openwith::defaults(),
         }
@@ -188,7 +296,7 @@ impl Default for Config {
 
 impl Default for Prefix {
     fn default() -> Self {
-        Prefix { app: "a".into(), file: "f".into(), bookmark: "b".into(), kill: "k".into(), window: "w".into(), boxdrive: "bx".into() }
+        Prefix { app: "a".into(), file: "f".into(), bookmark: "b".into(), kill: "k".into(), window: "w".into(), boxdrive: "bx".into(), google: "g".into() }
     }
 }
 
@@ -322,6 +430,7 @@ impl Config {
             (self.prefix.kill.clone(), Mode::Kill),
             (self.prefix.window.clone(), Mode::Window),
             (self.prefix.boxdrive.clone(), Mode::Box),
+            (self.prefix.google.clone(), Mode::Google),
         ];
         v.retain(|(p, _)| !p.is_empty());
         v.sort_by_key(|(p, _)| std::cmp::Reverse(p.len()));
@@ -385,7 +494,7 @@ pub fn to_toml(c: &Config) -> String {
     line("# Box is searched only with its prefix, e.g. \"bx report\" (it has too many files to mix in).");
     line("[prefix]");
     let p = &c.prefix;
-    for (k, v) in [("app", &p.app), ("file", &p.file), ("bookmark", &p.bookmark), ("kill", &p.kill), ("window", &p.window), ("box", &p.boxdrive)] {
+    for (k, v) in [("app", &p.app), ("file", &p.file), ("bookmark", &p.bookmark), ("kill", &p.kill), ("window", &p.window), ("box", &p.boxdrive), ("google", &p.google)] {
         line(&format!("{k} = {}", q(v)));
     }
     line("");
@@ -481,6 +590,15 @@ pub fn to_toml(c: &Config) -> String {
     line("[google]");
     line(&format!("url = {}", q(&c.google.url)));
     line("");
+    line("# What Enter does with Ctrl, Shift or Alt. Write it like \"Ctrl+Alt+Enter\". Leave empty to turn it off.");
+    line("# chatgpt: ask ChatGPT even when something matches. google: search Google.");
+    line("# write: start a long question (new line). admin: run as administrator. terminal: open the folder in a terminal.");
+    line("[keys]");
+    let k = &c.keys;
+    for (name, v) in [("chatgpt", &k.chatgpt), ("google", &k.google), ("write", &k.write), ("admin", &k.admin), ("terminal", &k.terminal)] {
+        line(&format!("{name} = {}", q(v)));
+    }
+    line("");
     line("[tools]");
     line("# Terminal for Alt+Enter: a name from [[open_with]]. Leave empty to use WezTerm, then Windows Terminal.");
     line(&format!("terminal = {}", q(&c.tools.terminal)));
@@ -506,7 +624,7 @@ impl Config {
     /// 設定画面で保存する前の確かめ. 問題があれば画面に出す文(英語)
     pub fn validate(&self) -> Result<(), String> {
         let p = &self.prefix;
-        let prefixes = [("Apps", &p.app), ("Files", &p.file), ("Bookmarks", &p.bookmark), ("Kill", &p.kill), ("Windows", &p.window), ("Box", &p.boxdrive)];
+        let prefixes = [("Apps", &p.app), ("Files", &p.file), ("Bookmarks", &p.bookmark), ("Kill", &p.kill), ("Windows", &p.window), ("Box", &p.boxdrive), ("Google", &p.google)];
         for (i, (label, v)) in prefixes.iter().enumerate() {
             if has_space(v) {
                 return Err(format!("Prefix for {label} cannot contain spaces."));
@@ -562,6 +680,21 @@ impl Config {
         let term = self.tools.terminal.trim();
         if !term.is_empty() && !self.open_with.iter().any(|o| o.name.eq_ignore_ascii_case(term)) {
             return Err(format!("Terminal \"{term}\" is not in the \"Open with\" list."));
+        }
+        let k = &self.keys;
+        let keys = [("ChatGPT", &k.chatgpt), ("Google", &k.google), ("Long question", &k.write), ("Run as administrator", &k.admin), ("Terminal", &k.terminal)];
+        let mut used: Vec<u8> = vec![];
+        for (label, v) in keys {
+            if v.trim().is_empty() {
+                continue;
+            }
+            let Some(m) = parse_enter_key(v) else {
+                return Err(format!("Key for {label} must look like \"Ctrl+Enter\" (Ctrl, Shift, Alt and Enter)."));
+            };
+            if used.contains(&m) {
+                return Err(format!("Key {} is used twice.", format_enter_key(m)));
+            }
+            used.push(m);
         }
         Ok(())
     }
@@ -637,6 +770,34 @@ mod tests {
         assert_eq!(c.browser.chrome_exe, r"C:\c.exe");
         assert_eq!(c.browser.chrome_profile, "Profile 2");
         assert_eq!(c.browser.browser, "default");
+        assert_eq!(Config::parse(&to_toml(&c)).unwrap(), c);
+    }
+
+    #[test]
+    fn enter_keys() {
+        assert_eq!(parse_enter_key("Ctrl+Alt+Enter"), Some(KEY_CTRL | KEY_ALT));
+        assert_eq!(parse_enter_key(" alt + shift + enter "), Some(KEY_ALT | KEY_SHIFT));
+        assert_eq!(parse_enter_key("Enter"), None);
+        assert_eq!(parse_enter_key("Ctrl+K"), None);
+        assert_eq!(format_enter_key(KEY_ALT | KEY_SHIFT | KEY_CTRL), "Ctrl+Shift+Alt+Enter");
+        let k = Keys::default();
+        assert_eq!(k.action_of(KEY_CTRL), Some(KeyAction::ChatGpt));
+        assert_eq!(k.action_of(KEY_CTRL | KEY_ALT), Some(KeyAction::Google));
+        assert_eq!(k.action_of(KEY_SHIFT), Some(KeyAction::Write));
+        assert_eq!(k.action_of(KEY_ALT | KEY_SHIFT), None);
+        assert_eq!(k.label(KeyAction::Google), "Ctrl+Alt+Enter");
+        for c in ENTER_KEY_CHOICES.iter().skip(1) {
+            assert!(parse_enter_key(c).is_some(), "{c}");
+        }
+        let mut c = Config::default();
+        c.keys.google = "Ctrl+Enter".into();
+        assert!(c.validate().unwrap_err().contains("twice"));
+        c.keys.google = "Ctrl+G".into();
+        assert!(c.validate().is_err());
+        c.keys.google = String::new();
+        assert!(c.validate().is_ok());
+        c.keys.chatgpt = "Alt+Shift+Enter".into();
+        c.prefix.google = "gg".into();
         assert_eq!(Config::parse(&to_toml(&c)).unwrap(), c);
     }
 
