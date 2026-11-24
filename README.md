@@ -109,5 +109,6 @@ Hikidashiは自分を`%LOCALAPPDATA%\Hikidashi\Hikidashi.exe`に写してから,
 - **ビルド**: Raspberry Piで`x86_64-pc-windows-gnu`向けにクロスコンパイルします. `./tools/build-exe.sh`でテストを通し, `bin/Hikidashi.exe`を作ります.
 - **マニュアル**: 元のファイルは`docs/manual-src/index.html`. 直したら`./tools/build-manual.sh`で`docs/index.html`を作り直します(`anthropic-html`スキルと`uv`を使う). マニュアルはexeに埋め込むので, `./tools/build-exe.sh`も元のファイルの方が新しければ作り直します.
 - **アイコン**: `uv run tools/make-icon.py`で`assets/hikidashi.ico`を作り直します.
-- **辞書**: ローマ字で日本語を探すための辞書(`dict/`)はGPLです. リポジトリが非公開の間だけ同梱しています.
+- **辞書**: ローマ字で日本語を探すための辞書(SKK-JISYO.L, GPL)はexeに入れず, 初めて起動したときに取ってきます. `dict/`のUTF-8版は速さを測る例(`crates/core/examples`)のためだけに置いています(リポジトリが非公開の間だけ).
+- **ライセンス**: MIT(`LICENSE`). exeに入るクレートなどの表記は`THIRD-PARTY-NOTICES.txt`で, 依存を変えたら`uv run tools/make-notices.py`で作り直します.
 - **文書**: 仕様は`SPEC.md`, 今の状態は`HANDOFF.md`, 決定と経緯は`docs/handoff/`, 検討のメモ, PoCの手順, READMEとマニュアルの構成, 配る準備は`docs/`.

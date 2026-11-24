@@ -4,9 +4,11 @@ mod actions;
 mod apps;
 mod compose;
 mod diag;
+mod dict;
 mod icons;
 mod i18n;
 mod indexer;
+mod net;
 mod paint;
 mod searcher;
 mod settings;
@@ -63,8 +65,6 @@ const WM_APP_FAVICONS: u32 = 0x8000 + 7;
 /// ファイルの結果を待つ時間. これより遅ければ先にほかの結果を出す
 const QUICK_MS: u32 = 60;
 
-/// Migemoの辞書(K5). exeに埋め込む
-static DICT_SRC: &[u8] = include_bytes!("../../../../dict/SKK-JISYO.L.utf8");
 /// マニュアル(`docs/index.html`). トレイの`Manual`で書き出して開く(K14).
 static MANUAL_HTML: &[u8] = include_bytes!("../../../../docs/index.html");
 
@@ -2588,13 +2588,7 @@ pub fn run() {
     let (config, err) = storage::load_config();
     let shared = Shared::new(config.clone());
     let dict: Arc<OnceLock<Dict>> = Arc::new(OnceLock::new());
-    {
-        let d = dict.clone();
-        let _ = std::thread::Builder::new().name("dict".into()).spawn(move || {
-            let src = String::from_utf8_lossy(DICT_SRC);
-            let _ = d.set(Dict::parse(&src));
-        });
-    }
+    dict::start(hwnd, shared.clone(), dict.clone());
     let searcher = Searcher::new(hwnd, dict.clone());
     let state = storage::load_state();
     let hotkey = state.hotkey.as_deref().and_then(Hotkey::parse);

@@ -23,9 +23,9 @@
 - クレートは`windows`, `serde`, `toml`, `serde_json`, `rusqlite`(bundled)だけ. `windows`の機能を足すのはよい.
 
 ## 今の状態と次にやること(2026-11-24夜の終わり)
-- **確認10まで全部通った**(2026-11-24夜, 会社PCで15件全部OK. ページの表記は「私用PC」のまま). 作ったものの確認は一区切り. 次は配る準備(K31, `docs/04_配る準備.md`の4章)の2.(辞書を取ってくる形, `--remap-path-prefix`, LICENSEと`THIRD-PARTY-NOTICES.txt`, exeのバージョン情報)から. 私用PCで試すときは, GitHubのページから`bin/Hikidashi.exe`を落として起動する(プロパティで「許可する」).
-- **配る準備(K31)**: wakudoriと同じ形に整理する方針と順番を決めた(`docs/04_配る準備.md`の4章). 確認10が通ってから, 辞書を取ってくる形, exeの中のパスの除去, ライセンス表記を作る. 分割(今のリポジトリを`hikidashi-dev`に改名, 公開用は新しい履歴), Actions, README, 公開は一気に行う. wakudoriもexeを`bin\Wakudori.exe`に移した(wakudoriのG7. 公開側のcommitはpush待ち. pushしたら, wakudoriを使っているPCでは「終了」→`git pull`→`bin\Wakudori.exe`を一度起動).
-- **待っているもの**: 最初の確認(J9) https://claude.ai/artifact/SJnVAT4q5KRQydtNPUhN2A をそのとき試したブラウザーで開いて「結果をコピー」(どの項目が未確認かを出すため).
+- **配る準備の2.と3.を作った(K33)**: 辞書はexeから外し, 初回に取ってくる(`crates/app/src/win/dict.rs`, `net.rs`). exeは約4MB. `--remap-path-prefix`(`tools/build-exe.sh`), `LICENSE`, `THIRD-PARTY-NOTICES.txt`(`uv run tools/make-notices.py`), バージョン情報(`build.rs`). 名前の重なりは問題なし. **Windowsでは未確認**: 特に会社のプロキシ越しに辞書が取れるか(`hikidashi.log`の`dictionary:`の行, `:stats`のDictionaryが約147,000か, `kaigi`で会議が出るか). 確認は配る準備をまとめて終えてから一度に行う.
+- **次は4.から(一気に行う. 始める前にユーザーに確認)**: GitHubの今のリポジトリを`hikidashi-dev`に改名し, 開発用の文書を`dev/`に分け, 公開用の`hikidashi`を新しい履歴で作る. 続けてActions, README, 公開(`docs/04_配る準備.md`の4章).
+- **配る準備(K31)**: wakudoriと同じ形に整理する(`docs/04_配る準備.md`の4章). 1.〜3.は済み. wakudoriもexeを`bin\Wakudori.exe`に移した(wakudoriのG7. 公開側のcommitはpush待ち. pushしたら, wakudoriを使っているPCでは「終了」→`git pull`→`bin\Wakudori.exe`を一度起動).
 - **済んだもの**: 確認8(K23)は15件OK. 確認9(K24: `c `ですぐ書く窓とChatGPTの帯, `w `をWSLに, 窓の検索の削除, 設定とトレイの日本語, 種類ごとのTabのメニュー. P5の再確認)は16件OK. 長い質問(K22), Box(K18, K20), 「〜で開く」, WezTermの件も通っている. 固まる件(K29)は会社PCのログでショートカットのアイコンを読む間(0.6〜2秒)と分かり直した.
 - **気づいて未対応のもの**: WSLの拡張子のないファイルを開くと`open retry: … (error 5)`(既定のアプリがないためと見た). Hikidashiとwakudoriはexeだけなのでアプリの一覧に出ない(設定のアプリの「アプリを足すフォルダー」に足せば出る, と説明済み).
 - **やめたもの・今は不要と言われたもの**: 完全な語の接頭辞(`file `など. K25). 書く窓の整え直しの速さ. バッククォートを打たずにコードを書く工夫.

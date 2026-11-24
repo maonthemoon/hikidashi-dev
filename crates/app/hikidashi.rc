@@ -1,9 +1,10 @@
-// アイコン(1番)とマニフェスト. build.rsがwindresでつなぐ
+// アイコン(1番), マニフェスト, バージョン情報. build.rsがwindresでつなぐ. 版はbuild.rsが作るversion.hから
+#include "version.h"
 1 ICON "../../assets/hikidashi.ico"
 1 24 "hikidashi.manifest"
 1 VERSIONINFO
-FILEVERSION 0,1,0,0
-PRODUCTVERSION 0,1,0,0
+FILEVERSION VER_MAJOR,VER_MINOR,VER_PATCH,0
+PRODUCTVERSION VER_MAJOR,VER_MINOR,VER_PATCH,0
 BEGIN
   BLOCK "StringFileInfo"
   BEGIN
@@ -11,8 +12,9 @@ BEGIN
     BEGIN
       VALUE "FileDescription", "Hikidashi launcher"
       VALUE "ProductName", "Hikidashi"
-      VALUE "FileVersion", "0.1.0"
-      VALUE "ProductVersion", "0.1.0"
+      VALUE "FileVersion", VER_STR
+      VALUE "ProductVersion", VER_STR
+      VALUE "LegalCopyright", "Copyright (c) 2026 maonthemoon. MIT License"
       VALUE "OriginalFilename", "Hikidashi.exe"
     END
   END

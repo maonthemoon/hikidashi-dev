@@ -30,13 +30,15 @@ use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
 pub const SLOT_USER: usize = 0;
 pub const SLOT_BOX: usize = 1;
 pub const SLOT_WSL: usize = 2;
+/// 状態の表示の場所. 0〜2は索引と同じ番号, 3は辞書を取ってくる知らせ
+pub const STATUS_DICT: usize = 3;
 
 /// 窓と裏のスレッドで共有するもの
 pub struct Shared {
     pub tables: Mutex<[Option<Arc<FileTable>>; 3]>,
     pub apps: Mutex<Option<Vec<Item>>>,
     /// 状態の表示(例: `Indexing files… 12,345`)
-    pub status: Mutex<[String; 3]>,
+    pub status: Mutex<[String; 4]>,
     /// 手動で作り直す(トレイの`Rebuild index`)
     pub rebuild: AtomicU64,
     /// ユーザーフォルダーの索引を作り終えた回数(手動の作り直しが終わったことを窓に知らせる)
@@ -72,7 +74,7 @@ impl Shared {
         Arc::new(Shared {
             tables: Mutex::new([None, None, None]),
             apps: Mutex::new(None),
-            status: Mutex::new([String::new(), String::new(), String::new()]),
+            status: Mutex::new(Default::default()),
             rebuild: AtomicU64::new(0),
             user_scans: AtomicU64::new(0),
             config: Mutex::new(config),
@@ -96,7 +98,7 @@ impl Shared {
         self.tables.lock().unwrap()[slot].iter().cloned().collect()
     }
 
-    fn set_status(&self, slot: usize, s: String) {
+    pub fn set_status(&self, slot: usize, s: String) {
         self.status.lock().unwrap()[slot] = s;
     }
 }
@@ -108,6 +110,11 @@ pub const WM_APP_CONFIG: u32 = 0x8000 + 12;
 #[derive(Clone, Copy)]
 struct Hwnd(isize);
 unsafe impl Send for Hwnd {}
+
+/// 窓(`HWND`の値)に知らせる. ほかのスレッドから使う
+pub fn post_to(h: isize, msg: u32) {
+    post(Hwnd(h), msg);
+}
 
 fn post(h: Hwnd, msg: u32) {
     unsafe {
