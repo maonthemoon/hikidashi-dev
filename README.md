@@ -109,4 +109,4 @@ Hikidashiは自分を`%LOCALAPPDATA%\Hikidashi\Hikidashi.exe`に写してから,
 - **マニュアル**: 元のファイルは`docs/manual-src/index.html`. 直したら`./tools/build-manual.sh`で`docs/index.html`を作り直します(`anthropic-html`スキルと`uv`を使う). マニュアルはexeに埋め込むので, `./tools/build-exe.sh`も元のファイルの方が新しければ作り直します.
 - **アイコン**: `uv run tools/make-icon.py`で`assets/hikidashi.ico`を作り直します.
 - **辞書**: ローマ字で日本語を探すための辞書(`dict/`)はGPLです. リポジトリが非公開の間だけ同梱しています.
-- **文書**: 仕様は`SPEC.md`, 決定と経緯は`HANDOFF.md`, 検討のメモ, PoCの手順, READMEとマニュアルの構成, 配る準備は`docs/`.
+- **文書**: 仕様は`SPEC.md`, 今の状態は`HANDOFF.md`, 決定と経緯は`docs/handoff/`, 検討のメモ, PoCの手順, READMEとマニュアルの構成, 配る準備は`docs/`.
