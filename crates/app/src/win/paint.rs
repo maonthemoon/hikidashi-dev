@@ -27,7 +27,7 @@ pub struct Fonts {
     pub icon_small: HFONT,
 }
 
-fn body_face() -> &'static str {
+pub(super) fn body_face() -> &'static str {
     static F: OnceLock<String> = OnceLock::new();
     F.get_or_init(|| pick_font(&["Noto Sans JP", "Yu Gothic UI", "Meiryo UI", "Segoe UI"]))
 }
@@ -37,7 +37,7 @@ fn icon_face() -> &'static str {
     F.get_or_init(|| pick_font(&["Segoe Fluent Icons", "Segoe MDL2 Assets"]))
 }
 
-fn font(face: &str, px: i32, weight: i32) -> HFONT {
+pub(super) fn font(face: &str, px: i32, weight: i32) -> HFONT {
     let mut lf = LOGFONTW { lfHeight: -px, lfWeight: weight, lfCharSet: DEFAULT_CHARSET, lfQuality: CLEARTYPE_QUALITY, ..Default::default() };
     let w = wide(face);
     let n = w.len().min(lf.lfFaceName.len());

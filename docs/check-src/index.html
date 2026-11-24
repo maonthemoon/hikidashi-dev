@@ -53,7 +53,7 @@
 
   <main class="container" style="padding-block: var(--space-64) var(--space-96)">
     <header class="stack read" style="--stack: var(--space-16)">
-      <p class="eyebrow">動作確認 · 2026年11月23日</p>
+      <p class="eyebrow">動作確認 · 2026年11月24日</p>
       <h1>Hikidashi動作確認</h1>
       <p class="lead">上から順に試し, 起きたことが書いてあるとおりならOK, 違えばNGを押してください. NGのときは, 何が起きたかを一言メモに書いてください. 最後の「結果をコピー」の中身をチャットに貼れば, こちらで直します.</p>
       <div class="card">
@@ -142,12 +142,26 @@
           ["L1", "何か打って, 2番目の結果を<code>Enter</code>で開く. もう一度同じ文字を打つ", "さっき選んだものが<b>1番目</b>に出る(B4)"],
           ["L2", "入力欄を空にして<code>↑</code>", "前に打った文字が出る. もう一度<code>↑</code>でその前(J5)"]
         ]],
-        ["設定ファイルとトレイ", "", [
+        ["設定画面", "11/24に追加(K16). トレイの<b>Settings</b>で開きます.", [
+          ["G1", "トレイのアイコンを右クリックし, <b>Settings</b>を押す", "<b>Hikidashi Settings</b>の窓が画面の中央に開く. 左に<b>General</b>から<b>Commands</b>までの7つ, 背景はアイボリー, 右下に<b>Cancel</b>とクレイ色の<b>Save</b>"],
+          ["G2", "左の区分を上から順に押す(<code>↑</code><code>↓</code>でも)", "右の中身が切り替わる. 文字や部品が重なったり, 切れたり, 窓からはみ出したりしない"],
+          ["G3", "<code>Tab</code>を何回か押す", "部品を順に移る. ボタンに来ると枠が青くなる"],
+          ["G4", "<b>Search</b> → <b>Skip these folders</b>の<b>Add…</b>で, ドキュメントの中のフォルダーを1つ選ぶ", "一覧に<code>%USERPROFILE%\\Documents\\…</code>の形で入る"],
+          ["G5", "そのまま<b>Save</b>. 少し待ってから, そのフォルダーの中にあるファイルの名前を打つ", "窓が閉じる. そのファイルは出ない(外したフォルダーの中は探さない)"],
+          ["G6", "<b>Search</b> → <b>Skip these names</b>で<code>AppData</code>を選んで<b>Remove</b>, 続けて<b>Restore defaults</b>", "<code>AppData</code>が消え, Restore defaultsで初めの一覧に戻る"],
+          ["G7", "<b>Aliases</b> → <b>Add…</b>. Typeに<code>ppt</code>, Appの一覧からPowerPointを選んで<b>OK</b>, <b>Save</b>. ランチャーで<code>ppt</code>", "PowerPointが出る. 2行目に何で一致したかが出る"],
+          ["G8", "<b>Commands</b> → <b>Add…</b>. Nameに<code>g</code>, Doesは<b>Open a web page</b>, Web addressに<code>https://www.google.com/search?q={q}</code>, <b>OK</b>, <b>Save</b>. ランチャーで<code>g hikidashi</code>と打って<code>Enter</code>", "ChromeでGoogle検索が開く(H2)"],
+          ["G9", "表の行をダブルクリック", "直す小さな窓が開き, 今の値が入っている. 開いている間は後ろの窓を触れない"],
+          ["G10", "<b>General</b> → <b>Change…</b>で別のキーを押し, 設定画面に戻る", "ランチャーにホットキーを聞く画面が出る. 押すと, 設定画面の<b>Hotkey</b>の表示も変わる"],
+          ["G11", "<b>General</b>の<b>Kill</b>の接頭辞を<code>f</code>にして<b>Save</b>", "閉じずに, 下に赤く<b>Prefix \"f\" is used twice.</b>と出る. <code>k</code>に戻す"],
+          ["G12", "何か変えてから<b>Cancel</b>(<code>Esc</code>, ×でも). 次に何も変えずに<b>Cancel</b>", "変えたときは<b>Discard your changes?</b>と聞かれ, Noなら残る. 変えていなければすぐ閉じる"],
+          ["G13", "<b>Web</b> → <b>Profile</b>を開く", "Chromeのプロフィールが名前付きで並ぶ(例: <b>Person 1 (Default)</b>)"],
+          ["G14", "左下の<b>Open config file</b>", "設定画面が閉じ, メモ帳で<code>config.toml</code>が開く. G4〜G8の内容(<code>skip_dirs</code>, <code>ppt = 'PowerPoint'</code>など)が書かれている"],
+          ["G15", "トレイの<b>Settings</b>を2回押す. 画面の拡大率が100%以外のモニターがあれば, そちらに窓を動かす", "窓は1つだけ. 拡大率が違っても文字と部品の大きさが揃っている"]
+        ]],
+        ["トレイと設定ファイル", "", [
           ["T1", "トレイのアイコンを右クリック", "<b>Show Hikidashi</b>, <b>Change hotkey…</b>, <b>Start with Windows</b>, <b>Rebuild index</b>, <b>Settings</b>, <b>Manual</b>, <b>Quit</b>が出る"],
-          ["T2", "<b>Settings</b>を押す", "メモ帳で<code>config.toml</code>が開く"],
-          ["T3", "<code>[alias]</code>の下に<code>ppt = \"PowerPoint\"</code>と書いて保存し, <code>ppt</code>と打つ", "PowerPointが出る(保存しただけで反映. K4)"],
-          ["T4", "わざと書き間違えて(例: <code>\"</code>を消して)保存し, ホットキーで出す", "窓の下に赤く<b>config.toml line 番号: …</b>と出る. 直して保存すると消える"],
-          ["T5", "<code>[[command]]</code>の例の<code>#</code>を外し, URLを本物に直して保存. <code>jira ABC-1</code>のように打って<code>Enter</code>", "Chromeでそのページが開く(H2)"],
+          ["T4", "設定画面の<b>Open config file</b>でメモ帳を開き, わざと書き間違えて(例: <code>'</code>を消して)保存し, ホットキーで出す", "窓の下に赤く<b>config.toml line 番号: …</b>と出る. このとき<b>Settings</b>を開くと, 下に赤く「Defaults are shown; Save replaces the file.」. 直して保存すると消える"],
           ["T6", "<b>Rebuild index</b>を押してからホットキー", "下に「Index rebuilt: 3,667 files」のように件数が出る(11/24に変更. ファイルが少ないと「Indexing your folder…」は一瞬で見えないため)"],
           ["T7", "<b>Manual</b>を押す", "ブラウザーでマニュアルが開く(K14. 中身は<code>%LOCALAPPDATA%\\Hikidashi\\manual.html</code>)"]
         ]],

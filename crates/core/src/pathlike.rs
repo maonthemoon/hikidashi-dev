@@ -154,6 +154,21 @@ pub fn wsl_to_unc(path: &str, distro: &str, home: Option<&str>) -> String {
     format!("\\\\wsl.localhost\\{}{}", distro, p.replace('/', "\\"))
 }
 
+/// ユーザーフォルダーの中のパスを`%USERPROFILE%\\…`の形にする(設定画面でフォルダーを選んだとき. K16).
+/// 設定ファイルを別のPCに写してもそのまま使えるように.
+pub fn contract_home(path: &str, home: &str) -> String {
+    let home = home.trim_end_matches('\\');
+    if home.is_empty() || path.len() < home.len() || !path.is_char_boundary(home.len()) {
+        return path.to_string();
+    }
+    let (head, rest) = path.split_at(home.len());
+    if head.to_lowercase() == home.to_lowercase() && (rest.is_empty() || rest.starts_with('\\')) {
+        format!("%USERPROFILE%{rest}")
+    } else {
+        path.to_string()
+    }
+}
+
 /// パスの最後の部分(ファイル名)と, その親のパス.
 pub fn split_name(path: &str) -> (&str, &str) {
     let t = path.trim_end_matches(['\\', '/']);
@@ -169,6 +184,15 @@ mod tests {
 
     fn win(s: &str) -> Pasted {
         Pasted::WinPath(s.into())
+    }
+
+    #[test]
+    fn contract_home_works() {
+        assert_eq!(contract_home(r"C:\Users\me\Documents", r"C:\Users\me"), r"%USERPROFILE%\Documents");
+        assert_eq!(contract_home(r"c:\users\ME", r"C:\Users\me"), "%USERPROFILE%");
+        assert_eq!(contract_home(r"C:\Users\me2\x", r"C:\Users\me"), r"C:\Users\me2\x");
+        assert_eq!(contract_home(r"D:\work", r"C:\Users\me"), r"D:\work");
+        assert_eq!(contract_home(r"D:\work", ""), r"D:\work");
     }
 
     #[test]

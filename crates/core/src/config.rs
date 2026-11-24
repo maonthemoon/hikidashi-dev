@@ -61,6 +61,8 @@ pub struct Files {
     pub roots: Vec<String>,
     /// 除く名前(フォルダー名もファイル名も. 大文字小文字は区別しない)
     pub exclude: Vec<String>,
+    /// 除くフォルダー(場所で指定. K16). `%USERPROFILE%\Documents\old`など
+    pub skip_dirs: Vec<String>,
     /// Boxのフォルダー(D2). 空なら使わない. ユーザーフォルダーの走査からは外し, 定期更新にする
     pub box_dir: String,
     /// BoxとWSLを作り直す間隔(分. D6)
@@ -153,6 +155,7 @@ impl Default for Files {
             .iter()
             .map(|s| s.to_string())
             .collect(),
+            skip_dirs: vec![],
             box_dir: "%USERPROFILE%\\Box".into(),
             refresh_minutes: 30,
         }
@@ -228,66 +231,192 @@ impl Config {
     }
 }
 
-/// 初めて起動したときに作る設定ファイル. 説明はコメントで書く.
-pub const TEMPLATE: &str = r#"# Hikidashi settings. Save this file and Hikidashi reloads it right away.
-# Lines starting with # are comments. Remove the # to use a setting.
+/// 初めて起動したときに作る設定ファイル(初期値を書き出したもの)
+pub fn template() -> String {
+    to_toml(&Config::default())
+}
 
-# Prefixes to search only one kind. Type the letter and a space, e.g. "f report".
-[prefix]
-app = "a"
-file = "f"
-bookmark = "b"
-kill = "k"
-window = "w"
+/// 文字列をTOMLの文字列にする. Windowsのパスの`\`をそのまま書けるよう, なるべく'...'にする
+fn q(s: &str) -> String {
+    if !s.contains('\'') && !s.chars().any(char::is_control) {
+        format!("'{s}'")
+    } else {
+        toml::Value::String(s.to_string()).to_string()
+    }
+}
 
-# Extra names for apps. Type the left side to find the app on the right.
-[alias]
-# ppt = "PowerPoint"
+fn list(v: &[String]) -> String {
+    let items: Vec<String> = v.iter().map(|s| q(s)).collect();
+    let one = format!("[{}]", items.join(", "));
+    if one.len() <= 100 {
+        return one;
+    }
+    let mut o = String::from("[\n");
+    for it in items {
+        o.push_str(&format!("  {it},\n"));
+    }
+    o.push(']');
+    o
+}
 
-# Your own commands. "url" opens a web page ({q} is what you type after the name).
-# "run" runs a command.
-# [[command]]
-# name = "jira"
-# title = "Open Jira issue"
-# url = "https://jira.example.com/browse/{q}"
-#
-# [[command]]
-# name = "dot"
-# title = "Open dotfile in VS Code"
-# run = 'code "C:\Users\me\project\work\dotfile"'
+fn key(k: &str) -> String {
+    if !k.is_empty() && k.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-') {
+        k.to_string()
+    } else {
+        q(k)
+    }
+}
 
-[apps]
-# Folders whose .exe files are listed as apps (portable apps, tools).
-extra_dirs = []
+/// 設定を設定ファイルの文にする(設定画面の保存. K16). 説明の行は毎回付け直す(Q7. 手で書いた`#`の行は残らない).
+pub fn to_toml(c: &Config) -> String {
+    let mut o = String::new();
+    let mut line = |s: &str| {
+        o.push_str(s);
+        o.push('\n');
+    };
+    line("# Hikidashi settings. Change them from Settings in the tray menu, or edit this file.");
+    line("# Save this file and Hikidashi reloads it right away. Lines starting with # are comments.");
+    line("# Saving from the Settings window rewrites this file, so your own comments are not kept.");
+    line("");
+    line("# Prefixes to search only one kind. Type the letter and a space, e.g. \"f report\".");
+    line("[prefix]");
+    let p = &c.prefix;
+    for (k, v) in [("app", &p.app), ("file", &p.file), ("bookmark", &p.bookmark), ("kill", &p.kill), ("window", &p.window)] {
+        line(&format!("{k} = {}", q(v)));
+    }
+    line("");
+    line("# Extra names for apps. Type the left side to find the app on the right.");
+    line("[alias]");
+    if c.alias.is_empty() {
+        line("# ppt = \"PowerPoint\"");
+    }
+    for (k, v) in &c.alias {
+        line(&format!("{} = {}", key(k), q(v)));
+    }
+    line("");
+    line("# Your own commands. \"url\" opens a web page ({q} is what you type after the name).");
+    line("# \"run\" runs a command.");
+    if c.command.is_empty() {
+        line("# [[command]]");
+        line("# name = \"jira\"");
+        line("# title = \"Open Jira issue\"");
+        line("# url = \"https://jira.example.com/browse/{q}\"");
+        line("#");
+        line("# [[command]]");
+        line("# name = \"dot\"");
+        line("# title = \"Open dotfile in VS Code\"");
+        line("# run = 'code \"C:\\Users\\me\\project\\work\\dotfile\"'");
+    }
+    for cmd in &c.command {
+        line("[[command]]");
+        line(&format!("name = {}", q(&cmd.name)));
+        if let Some(t) = &cmd.title {
+            line(&format!("title = {}", q(t)));
+        }
+        if let Some(u) = &cmd.url {
+            line(&format!("url = {}", q(u)));
+        }
+        if let Some(r) = &cmd.run {
+            line(&format!("run = {}", q(r)));
+        }
+        line("");
+    }
+    if c.command.is_empty() {
+        line("");
+    }
+    line("[apps]");
+    line("# Folders whose .exe files are listed as apps (portable apps, tools).");
+    line(&format!("extra_dirs = {}", list(&c.apps.extra_dirs)));
+    line("");
+    line("[files]");
+    line("# Folders to search.");
+    line(&format!("roots = {}", list(&c.files.roots)));
+    line("# Folders to skip, by place.");
+    line(&format!("skip_dirs = {}", list(&c.files.skip_dirs)));
+    line("# Names to skip (folders and files), wherever they are.");
+    line(&format!("exclude = {}", list(&c.files.exclude)));
+    line("# Box is scanned separately every refresh_minutes. Leave empty if you do not use Box.");
+    line(&format!("box_dir = {}", q(&c.files.box_dir)));
+    line(&format!("refresh_minutes = {}", c.files.refresh_minutes));
+    line("");
+    line("[wsl]");
+    line(&format!("enabled = {}", c.wsl.enabled));
+    line("# Leave empty for the default distro.");
+    line(&format!("distro = {}", q(&c.wsl.distro)));
+    line("# Names to skip inside WSL.");
+    line(&format!("exclude = {}", list(&c.wsl.exclude)));
+    line("");
+    line("[chrome]");
+    line("# Leave exe and user_data empty to find them automatically.");
+    line(&format!("exe = {}", q(&c.chrome.exe)));
+    line(&format!("user_data = {}", q(&c.chrome.user_data)));
+    line(&format!("profile = {}", q(&c.chrome.profile)));
+    line("");
+    line("[chatgpt]");
+    line("# \"url\" opens chatgpt.com/?q=... and sends the question.");
+    line("# \"clipboard\" copies the question and opens ChatGPT (use this if \"url\" stops working).");
+    line(&format!("mode = {}", q(&c.chatgpt.mode)));
+    line(&format!("url = {}", q(&c.chatgpt.url)));
+    line(&format!("home = {}", q(&c.chatgpt.home)));
+    line("");
+    line("[google]");
+    line(&format!("url = {}", q(&c.google.url)));
+    line("");
+    line("[tools]");
+    line("# Leave empty to find them automatically.");
+    line(&format!("vscode = {}", q(&c.tools.vscode)));
+    line(&format!("wezterm = {}", q(&c.tools.wezterm)));
+    o
+}
 
-[files]
-roots = ['%USERPROFILE%']
-# Box is scanned separately every refresh_minutes. Leave empty if you do not use Box.
-box_dir = '%USERPROFILE%\Box'
-refresh_minutes = 30
-# Names to skip (folders and files). Writing this list replaces the default list.
-# exclude = ["AppData", "node_modules", ".git"]
+/// 名前に使えない文字(空白)があるか
+fn has_space(s: &str) -> bool {
+    s.chars().any(char::is_whitespace)
+}
 
-[wsl]
-enabled = true
-# Leave empty for the default distro.
-distro = ""
-
-[chrome]
-# Leave empty to find chrome.exe automatically.
-exe = ""
-profile = "Default"
-
-[chatgpt]
-# "url" opens chatgpt.com/?q=... and sends the question.
-# "clipboard" copies the question and opens ChatGPT (use this if "url" stops working).
-mode = "url"
-
-[tools]
-# Leave empty to find them automatically.
-vscode = ""
-wezterm = ""
-"#;
+impl Config {
+    /// 設定画面で保存する前の確かめ. 問題があれば画面に出す文(英語)
+    pub fn validate(&self) -> Result<(), String> {
+        let p = &self.prefix;
+        let prefixes = [("Apps", &p.app), ("Files", &p.file), ("Bookmarks", &p.bookmark), ("Kill", &p.kill), ("Windows", &p.window)];
+        for (i, (label, v)) in prefixes.iter().enumerate() {
+            if has_space(v) {
+                return Err(format!("Prefix for {label} cannot contain spaces."));
+            }
+            if !v.is_empty() && prefixes[..i].iter().any(|(_, w)| w.eq_ignore_ascii_case(v)) {
+                return Err(format!("Prefix \"{v}\" is used twice."));
+            }
+        }
+        for (k, v) in &self.alias {
+            if k.trim().is_empty() || has_space(k) {
+                return Err(format!("Alias \"{k}\" cannot be empty or contain spaces."));
+            }
+            if v.trim().is_empty() {
+                return Err(format!("Alias \"{k}\" needs an app name."));
+            }
+        }
+        for (i, c) in self.command.iter().enumerate() {
+            if c.name.trim().is_empty() || has_space(&c.name) {
+                return Err(format!("Command name \"{}\" cannot be empty or contain spaces.", c.name));
+            }
+            if self.command[..i].iter().any(|d| d.name.eq_ignore_ascii_case(&c.name)) {
+                return Err(format!("Command \"{}\" is listed twice.", c.name));
+            }
+            let url = c.url.as_deref().is_some_and(|s| !s.trim().is_empty());
+            let run = c.run.as_deref().is_some_and(|s| !s.trim().is_empty());
+            if url == run {
+                return Err(format!("Command \"{}\" needs either a URL or a command to run.", c.name));
+            }
+        }
+        if !(1..=1440).contains(&self.files.refresh_minutes) {
+            return Err("Refresh interval must be between 1 and 1440 minutes.".into());
+        }
+        if self.chatgpt.mode != "url" && self.chatgpt.mode != "clipboard" {
+            return Err("ChatGPT mode must be url or clipboard.".into());
+        }
+        Ok(())
+    }
+}
 
 #[cfg(test)]
 mod tests {
@@ -295,10 +424,45 @@ mod tests {
 
     #[test]
     fn template_parses() {
-        let c = Config::parse(TEMPLATE).unwrap();
+        let c = Config::parse(&template()).unwrap();
+        assert_eq!(c, Config::default());
         assert_eq!(c.prefix.file, "f");
         assert_eq!(c.files.refresh_minutes, 30);
         assert!(c.files.exclude.contains(&"AppData".to_string()));
+    }
+
+    #[test]
+    fn to_toml_round_trips() {
+        let mut c = Config::default();
+        c.alias.insert("ppt".into(), "PowerPoint".into());
+        c.alias.insert("ワード".into(), "Word".into());
+        c.command.push(Command { name: "jira".into(), title: Some("Open \"Jira\"".into()), url: Some("https://x/{q}".into()), run: None });
+        c.command.push(Command { name: "dot".into(), title: None, url: None, run: Some(r#"code "C:\Users\me\dot""#.into()) });
+        c.files.roots.push(r"D:\work".into());
+        c.files.skip_dirs.push(r"%USERPROFILE%\Documents\old".into());
+        c.files.exclude = vec!["it's".into()];
+        c.wsl.enabled = false;
+        c.chatgpt.mode = "clipboard".into();
+        let text = to_toml(&c);
+        assert_eq!(Config::parse(&text).unwrap(), c, "{text}");
+        assert!(text.contains(r"roots = ['%USERPROFILE%', 'D:\work']"), "{text}");
+    }
+
+    #[test]
+    fn validate_catches_mistakes() {
+        assert!(Config::default().validate().is_ok());
+        let mut c = Config::default();
+        c.prefix.kill = "f".into();
+        assert!(c.validate().unwrap_err().contains("twice"));
+        let mut c = Config::default();
+        c.command.push(Command { name: "x".into(), title: None, url: None, run: None });
+        assert!(c.validate().is_err());
+        let mut c = Config::default();
+        c.alias.insert("a b".into(), "X".into());
+        assert!(c.validate().is_err());
+        let mut c = Config::default();
+        c.files.refresh_minutes = 0;
+        assert!(c.validate().is_err());
     }
 
     #[test]

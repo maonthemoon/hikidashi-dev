@@ -87,10 +87,16 @@ fn box_dir(cfg: &Config) -> Option<PathBuf> {
     p.is_dir().then_some(p)
 }
 
+/// 場所で除くフォルダー(K16)
+fn skip_dirs(cfg: &Config) -> Vec<PathBuf> {
+    cfg.files.skip_dirs.iter().filter(|d| !d.trim().is_empty()).map(|d| PathBuf::from(expand(d))).collect()
+}
+
 fn scan_user(shared: &Shared, cfg: &Config) -> FileTable {
     let mut t = FileTable::new('\\');
     let ex = Excludes::new(&cfg.files.exclude);
-    let skip: Vec<PathBuf> = box_dir(cfg).into_iter().collect();
+    let mut skip: Vec<PathBuf> = box_dir(cfg).into_iter().collect();
+    skip.extend(skip_dirs(cfg));
     let never = AtomicBool::new(false);
     for r in &cfg.files.roots {
         let root = PathBuf::from(expand(r));
@@ -250,13 +256,11 @@ impl Drop for DirWatcher {
     }
 }
 
-/// 変わったパスが, 索引に関係する場所か(除いた名前やBoxの中なら関係ない)
-fn relevant(rel: &str, ex: &Excludes, box_rel: Option<&str>) -> bool {
-    if let Some(b) = box_rel {
-        let l = rel.to_lowercase();
-        if l == b || l.starts_with(&format!("{b}\\")) {
-            return false;
-        }
+/// 変わったパスが, 索引に関係する場所か(除いた名前, 除いたフォルダー, Boxの中なら関係ない)
+fn relevant(rel: &str, ex: &Excludes, skip_rel: &[String]) -> bool {
+    let l = rel.to_lowercase();
+    if skip_rel.iter().any(|b| l == *b || l.starts_with(&format!("{b}\\"))) {
+        return false;
     }
     !rel.split('\\').any(|part| ex.contains(part))
 }
@@ -282,17 +286,25 @@ fn user_loop(shared: Arc<Shared>, hwnd: Hwnd) {
         post(hwnd, WM_APP_INDEX);
         let gap = rescan_gap(t0.elapsed());
         let ex = Excludes::new(&cfg.files.exclude);
-        let boxd = box_dir(&cfg);
-        let mut watchers: Vec<(DirWatcher, Option<String>)> = cfg
+        let mut skips: Vec<PathBuf> = box_dir(&cfg).into_iter().collect();
+        skips.extend(skip_dirs(&cfg));
+        let mut watchers: Vec<(DirWatcher, Vec<String>)> = cfg
             .files
             .roots
             .iter()
             .map(|r| PathBuf::from(expand(r)))
             .filter(|p| p.is_dir())
             .filter_map(|root| {
-                // Boxがこの根の中にあれば, その相対パス(小文字)
-                let box_rel = boxd.as_ref().and_then(|b| b.strip_prefix(&root).ok()).map(|r| r.to_string_lossy().to_lowercase());
-                DirWatcher::new(&root).map(|w| (w, box_rel))
+                // Boxや除いたフォルダーがこの根の中にあれば, その相対パス(小文字)
+                let root_l = root.to_string_lossy().trim_end_matches('\\').to_lowercase();
+                let rel: Vec<String> = skips
+                    .iter()
+                    .filter_map(|b| {
+                        let l = b.to_string_lossy().trim_end_matches('\\').to_lowercase();
+                        l.strip_prefix(&root_l).and_then(|r| r.strip_prefix('\\')).map(str::to_string)
+                    })
+                    .collect();
+                DirWatcher::new(&root).map(|w| (w, rel))
             })
             .collect();
         let scanned_at = Instant::now();
@@ -313,10 +325,10 @@ fn user_loop(shared: Arc<Shared>, hwnd: Hwnd) {
                 std::thread::sleep(Duration::from_millis(500));
             }
             let per = Duration::from_millis(500 / watchers.len().max(1) as u64);
-            for (w, box_rel) in watchers.iter_mut() {
+            for (w, skip_rel) in watchers.iter_mut() {
                 match w.wait(per) {
                     Change::Paths(paths) => {
-                        if paths.iter().any(|p| relevant(p, &ex, box_rel.as_deref())) {
+                        if paths.iter().any(|p| relevant(p, &ex, skip_rel)) {
                             changed = true;
                         }
                     }
@@ -347,7 +359,7 @@ fn box_loop(shared: Arc<Shared>, hwnd: Hwnd) {
             let mut t = FileTable::new('\\');
             let ex = Excludes::new(&cfg.files.exclude);
             let never = AtomicBool::new(false);
-            scan_into(&mut t, &dir, &ex, &[], &never);
+            scan_into(&mut t, &dir, &ex, &skip_dirs(&cfg), &never);
             t.shrink();
             storage::log(&format!("box index: {} entries, {:?}", t.len(), t0.elapsed()));
             shared.tables.lock().unwrap()[SLOT_BOX] = Some(Arc::new(t));

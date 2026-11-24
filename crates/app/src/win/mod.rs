@@ -6,6 +6,7 @@ mod icons;
 mod indexer;
 mod paint;
 mod searcher;
+mod settings;
 mod storage;
 mod system;
 mod theme;
@@ -818,6 +819,7 @@ impl App {
             storage::save_state(&self.state);
             self.capture = false;
             self.message = Some((format!("Hotkey set: {}", h.format()), false));
+            settings::set_hotkey(&h.format());
             unsafe {
                 SendMessageW(self.edit, EM_SETCUEBANNER, Some(WPARAM(1)), Some(LPARAM(w!("Search apps, files, bookmarks, or paste a path").0 as isize)));
             }
@@ -1182,6 +1184,20 @@ impl App {
 
     /// exeに埋め込んだマニュアルを`%LOCALAPPDATA%\Hikidashi\manual.html`に書き出して, 既定のブラウザーで開く.
     /// exeは写して動くので, exeの隣のファイルを開く形(wakudori)は使わない.
+    /// 設定画面(K16)
+    fn open_settings(&mut self) {
+        let mut apps: Vec<String> = self.apps.items.iter().map(|i| i.name.clone()).collect();
+        apps.sort_by_key(|a| a.to_lowercase());
+        apps.dedup();
+        settings::open(settings::OpenArgs {
+            config: self.config.clone(),
+            error: self.config_error.clone(),
+            hotkey: self.hotkey.map(|h| h.format()).unwrap_or_default(),
+            exe: self.exe_path.clone(),
+            apps,
+        });
+    }
+
     fn open_manual(&mut self) {
         let path = storage::install_dir().join("manual.html");
         let same = std::fs::read(&path).map(|b| b == MANUAL_HTML).unwrap_or(false);
@@ -1225,10 +1241,7 @@ impl App {
                     self.rebuild_wait = Some(self.shared.user_scans.load(std::sync::atomic::Ordering::Relaxed));
                     self.shared.rebuild.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                 }
-                5 => {
-                    let p = storage::config_path();
-                    let _ = actions::shell("open", "notepad.exe", &format!("\"{}\"", p.display()), "", false);
-                }
+                5 => self.open_settings(),
                 7 => self.open_manual(),
                 6 => {
                     self.shared.quit.store(true, std::sync::atomic::Ordering::Relaxed);
@@ -1651,6 +1664,9 @@ pub fn run() {
     let mut msg = MSG::default();
     unsafe {
         while GetMessageW(&mut msg, None, 0, 0).as_bool() {
+            if settings::pre_translate(&msg) {
+                continue;
+            }
             let _ = TranslateMessage(&msg);
             DispatchMessageW(&msg);
         }

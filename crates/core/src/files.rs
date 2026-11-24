@@ -186,6 +186,12 @@ impl Excludes {
     }
 }
 
+/// 同じ場所か(大文字小文字と末尾の区切りを無視する. Windowsのパスは大文字小文字を区別しないため)
+pub fn same_path(a: &Path, b: &Path) -> bool {
+    let n = |p: &Path| p.to_string_lossy().trim_end_matches(['\\', '/']).to_lowercase();
+    n(a) == n(b)
+}
+
 /// 走査の結果の数え上げ
 #[derive(Debug, Default, Clone)]
 pub struct ScanStats {
@@ -220,7 +226,7 @@ pub fn scan_into(table: &mut FileTable, root: &Path, excludes: &Excludes, skip_p
             }
             if ft.is_dir() {
                 let path = e.path();
-                if skip_paths.iter().any(|s| s == &path) {
+                if skip_paths.iter().any(|s| same_path(s, &path)) {
                     continue;
                 }
                 let cid = table.push(Some(id), &name, true);

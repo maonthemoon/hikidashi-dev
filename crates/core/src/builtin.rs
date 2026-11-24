@@ -4,6 +4,16 @@ use crate::catalog::{Item, Kind};
 use serde_json::Value;
 
 /// ChromeのBookmarksファイル(JSON)からブックマークを取り出す. 名前だけで探す(E2)ので別名は付けない.
+/// Chromeのプロフィールの一覧(フォルダー名, 表示名). `User Data\\Local State`のJSONから. Defaultを先に
+pub fn chrome_profiles(local_state: &str) -> Vec<(String, String)> {
+    let Ok(v) = serde_json::from_str::<serde_json::Value>(local_state) else { return vec![] };
+    let Some(cache) = v.pointer("/profile/info_cache").and_then(|c| c.as_object()) else { return vec![] };
+    let mut out: Vec<(String, String)> =
+        cache.iter().map(|(dir, info)| (dir.clone(), info.get("name").and_then(|n| n.as_str()).unwrap_or(dir).to_string())).collect();
+    out.sort_by_key(|(dir, _)| (dir != "Default", dir.len(), dir.clone()));
+    out
+}
+
 pub fn parse_bookmarks(json: &str) -> Vec<Item> {
     let mut out = Vec::new();
     let Ok(v) = serde_json::from_str::<Value>(json) else { return out };
@@ -186,6 +196,16 @@ pub fn system_items() -> Vec<Item> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn chrome_profiles_from_local_state() {
+        let json = r#"{"profile":{"info_cache":{"Profile 10":{"name":"Z"},"Profile 2":{"name":"Work"},"Default":{"name":"Person 1"}}}}"#;
+        let p = chrome_profiles(json);
+        let dirs: Vec<&str> = p.iter().map(|(d, _)| d.as_str()).collect();
+        assert_eq!(dirs, ["Default", "Profile 2", "Profile 10"]);
+        assert_eq!(p[1].1, "Work");
+        assert!(chrome_profiles("{}").is_empty());
+    }
 
     #[test]
     fn bookmarks() {

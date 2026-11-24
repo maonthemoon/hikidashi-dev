@@ -1,7 +1,7 @@
 //! `%APPDATA%\Hikidashi`のファイル(設定, 状態, 学習, 履歴)と, 環境変数の展開.
 
 use super::util::{from_wide, WStr};
-use hikidashi_core::config::{Config, ConfigError, TEMPLATE};
+use hikidashi_core::config::{self, Config, ConfigError};
 use hikidashi_core::hotkey::State;
 use hikidashi_core::learn::{History, Learn};
 use std::path::PathBuf;
@@ -54,14 +54,23 @@ fn write(name: &str, text: &str) {
     }
 }
 
+/// 設定画面で保存する(K16). 一時ファイルに書いてから置き換える
+pub fn write_config(text: &str) -> Result<(), String> {
+    let dir = data_dir();
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let tmp = dir.join("config.toml.tmp");
+    std::fs::write(&tmp, text).map_err(|e| e.to_string())?;
+    std::fs::rename(&tmp, dir.join("config.toml")).map_err(|e| e.to_string())
+}
+
 /// 設定を読む. なければひな形を書く. 書き間違いがあれば初期値とエラーの文を返す.
 pub fn load_config() -> (Config, Option<ConfigError>) {
     let path = config_path();
     let text = match std::fs::read_to_string(&path) {
         Ok(t) => t,
         Err(_) => {
-            write("config.toml", TEMPLATE);
-            TEMPLATE.to_string()
+            write("config.toml", &config::template());
+            config::template()
         }
     };
     // メモ帳で保存すると先頭にBOMが付くことがある
