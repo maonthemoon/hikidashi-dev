@@ -50,16 +50,17 @@ pub struct Shared {
 /// BoxのID → Boxの一覧の番号(K18). URLを貼ったときに手元のファイルを開くのに使う
 pub struct BoxLookup {
     pub table: Arc<FileTable>,
-    pub ids: HashMap<u64, u32>,
+    pub files: HashMap<u64, u32>,
+    pub folders: HashMap<u64, u32>,
     /// 読むのにかかった時間(写すのも含む)
     pub took: Duration,
 }
 
 impl BoxLookup {
-    /// BoxのIDの手元のパスと, フォルダーか
-    pub fn path_of(&self, box_id: &str) -> Option<(String, bool)> {
+    /// BoxのIDの手元のパスと, フォルダーか(`folder`はURLが`/folder/`のとき)
+    pub fn path_of(&self, box_id: &str, folder: bool) -> Option<(String, bool)> {
         let id: u64 = box_id.trim().parse().ok()?;
-        let n = *self.ids.get(&id)?;
+        let n = *if folder { self.folders.get(&id) } else { self.files.get(&id) }?;
         Some((self.table.path(n), self.table.is_dir(n)))
     }
 }
@@ -504,7 +505,7 @@ fn box_loop(shared: Arc<Shared>, hwnd: Hwnd) {
                                 idx.columns.describe()
                             ));
                             let table = Arc::new(idx.table);
-                            *shared.box_lookup.lock().unwrap() = Some(Arc::new(BoxLookup { table: table.clone(), ids: idx.ids, took: t0.elapsed() }));
+                            *shared.box_lookup.lock().unwrap() = Some(Arc::new(BoxLookup { table: table.clone(), files: idx.files, folders: idx.folders, took: t0.elapsed() }));
                             shared.tables.lock().unwrap()[SLOT_BOX] = Some(table);
                             last_error.clear();
                         }

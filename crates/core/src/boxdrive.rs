@@ -132,17 +132,19 @@ pub struct Stats {
 /// Boxの一覧と, BoxのIDから一覧の番号を引く表
 pub struct BoxIndex {
     pub table: FileTable,
-    /// BoxのID → 一覧の番号
-    pub ids: HashMap<u64, u32>,
+    /// ファイルのBoxのID → 一覧の番号
+    pub files: HashMap<u64, u32>,
+    /// フォルダーのBoxのID → 一覧の番号. Boxではファイルとフォルダーの番号は別々に振られ, 同じ数があり得るので分ける
+    pub folders: HashMap<u64, u32>,
     pub columns: Columns,
     pub stats: Stats,
 }
 
 impl BoxIndex {
-    /// BoxのIDの手元のパスと, フォルダーか
-    pub fn path_of(&self, box_id: &str) -> Option<(String, bool)> {
+    /// BoxのIDの手元のパスと, フォルダーか. `folder`はURLが`/folder/`ならtrue(`/file/`ならfalse)
+    pub fn path_of(&self, box_id: &str, folder: bool) -> Option<(String, bool)> {
         let id: u64 = box_id.trim().parse().ok()?;
-        let n = *self.ids.get(&id)?;
+        let n = *if folder { self.folders.get(&id) } else { self.files.get(&id) }?;
         Some((self.table.path(n), self.table.is_dir(n)))
     }
 }
@@ -211,6 +213,21 @@ pub fn read_index(conn: &Connection, root: &str, excludes: &Excludes, skip_paths
     stats.parent_refers = if by_box { cols.box_id.clone() } else { cols.key.clone() };
     let ref_of = |r: &Raw| -> String { if by_box { r.box_id.clone() } else { r.key.clone() } };
 
+    // 種類の列が0と1の数だけなら, 1がフォルダー(実際のsync.db: `item_type`は0がファイル, 1がフォルダー)
+    let binary_kind = has_kind
+        && raws.iter().all(|r| matches!(r.kind, Some(Value::Integer(0)) | Some(Value::Integer(1)) | Some(Value::Null)));
+    let known = |i: usize| -> Option<bool> {
+        let v = raws[i].kind.as_ref()?;
+        if binary_kind {
+            return match v {
+                Value::Integer(1) => Some(true),
+                Value::Integer(0) => Some(false),
+                _ => None,
+            };
+        }
+        kind_word(v)
+    };
+
     // 子の一覧
     let mut index_of: HashMap<String, usize> = HashMap::new();
     for (i, r) in raws.iter().enumerate() {
@@ -242,6 +259,10 @@ pub fn read_index(conn: &Connection, root: &str, excludes: &Excludes, skip_paths
         }
     }
     let is_folder = |i: usize| -> bool {
+        // 種類が分かるときはそれだけで決める(同じ番号のフォルダーの子を, ファイルの子と取り違えないため)
+        if let Some(b) = known(i) {
+            return b;
+        }
         if has_children(i) {
             return true;
         }
@@ -262,7 +283,7 @@ pub fn read_index(conn: &Connection, root: &str, excludes: &Excludes, skip_paths
     };
 
     // 根: BoxのIDが0の項目(すべてのファイル). なければ, 表にない親の値のうち一番多いもの
-    let root_ref: String = match raws.iter().position(|r| r.box_id == "0") {
+    let root_ref: String = match raws.iter().enumerate().position(|(i, r)| r.box_id == "0" && known(i) != Some(false)) {
         Some(i) => ref_of(&raws[i]),
         None => {
             let mut count: HashMap<&str, usize> = HashMap::new();
@@ -278,7 +299,8 @@ pub fn read_index(conn: &Connection, root: &str, excludes: &Excludes, skip_paths
     let mut table = FileTable::new('\\');
     let root_path = root.trim_end_matches('\\');
     let root_id = table.push(None, root_path, true);
-    let mut ids: HashMap<u64, u32> = HashMap::new();
+    let mut files: HashMap<u64, u32> = HashMap::new();
+    let mut folders: HashMap<u64, u32> = HashMap::new();
     let mut visited: HashSet<usize> = HashSet::new();
     let mut queue: VecDeque<(String, u32, String)> = VecDeque::new();
     queue.push_back((root_ref.clone(), root_id, root_path.to_string()));
@@ -301,7 +323,7 @@ pub fn read_index(conn: &Connection, root: &str, excludes: &Excludes, skip_paths
             let id = table.push(Some(tid), &r.name, dir);
             stats.placed += 1;
             if let Ok(b) = r.box_id.parse::<u64>() {
-                ids.insert(b, id);
+                if dir { folders.insert(b, id) } else { files.insert(b, id) };
             }
             if dir {
                 queue.push_back((ref_of(r), id, child_path));
@@ -310,7 +332,7 @@ pub fn read_index(conn: &Connection, root: &str, excludes: &Excludes, skip_paths
     }
     stats.orphans = raws.len().saturating_sub(stats.placed + stats.skipped + usize::from(raws.iter().any(|r| r.box_id == "0")));
     table.shrink();
-    Ok(BoxIndex { table, ids, columns: cols, stats })
+    Ok(BoxIndex { table, files, folders, columns: cols, stats })
 }
 
 #[cfg(test)]
@@ -342,13 +364,13 @@ mod tests {
         assert_eq!(b.columns.kind.as_deref(), Some("item_type"));
         assert_eq!(b.columns.deleted, vec!["is_deleted"]);
         assert_eq!(b.stats.parent_refers, "box_id");
-        assert_eq!(b.path_of("200"), Some((r"C:\Users\me\Box\Projects\plan.xlsx".to_string(), false)));
-        assert_eq!(b.path_of("100"), Some((r"C:\Users\me\Box\Projects".to_string(), true)));
+        assert_eq!(b.path_of("200", false), Some((r"C:\Users\me\Box\Projects\plan.xlsx".to_string(), false)));
+        assert_eq!(b.path_of("100", true), Some((r"C:\Users\me\Box\Projects".to_string(), true)));
         // 子のないフォルダーも, 種類の列でフォルダーと分かる
-        assert_eq!(b.path_of("400"), Some((r"C:\Users\me\Box\Empty".to_string(), true)));
-        assert_eq!(b.path_of("300"), None);
-        assert_eq!(b.path_of("500"), None);
-        assert_eq!(b.path_of("600"), None);
+        assert_eq!(b.path_of("400", true), Some((r"C:\Users\me\Box\Empty".to_string(), true)));
+        assert_eq!(b.path_of("300", false), None);
+        assert_eq!(b.path_of("500", false), None);
+        assert_eq!(b.path_of("600", true), None);
         assert_eq!(b.stats.deleted, 1);
         assert_eq!(b.stats.placed, 3);
         assert_eq!(b.stats.skipped, 1);
@@ -370,9 +392,9 @@ mod tests {
         let b = read_index(&c, r"D:\Box", &ex(), &[]).unwrap();
         assert_eq!(b.columns.key, "item_id");
         assert_eq!(b.stats.parent_refers, "item_id");
-        assert_eq!(b.path_of("1002"), Some((r"D:\Box\Team\Design\回路図.pdf".to_string(), false)));
-        assert_eq!(b.path_of("1001").map(|x| x.1), Some(true));
-        assert_eq!(b.path_of("1003").map(|x| x.1), Some(false));
+        assert_eq!(b.path_of("1002", false), Some((r"D:\Box\Team\Design\回路図.pdf".to_string(), false)));
+        assert_eq!(b.path_of("1001", true).map(|x| x.1), Some(true));
+        assert_eq!(b.path_of("1003", false).map(|x| x.1), Some(false));
         assert_eq!(b.table.len(), 5);
     }
 
@@ -396,11 +418,41 @@ mod tests {
         assert_eq!(b.columns.key, "rowid");
         assert_eq!(b.columns.kind, None);
         assert_eq!(b.columns.deleted, vec!["trashed_at"]);
-        assert_eq!(b.path_of("2"), Some((r"C:\Box\A\b.txt".to_string(), false)));
-        assert_eq!(b.path_of("1").map(|x| x.1), Some(true));
-        assert_eq!(b.path_of("3"), None);
-        assert_eq!(b.path_of("6"), None);
+        assert_eq!(b.path_of("2", false), Some((r"C:\Box\A\b.txt".to_string(), false)));
+        assert_eq!(b.path_of("1", true).map(|x| x.1), Some(true));
+        assert_eq!(b.path_of("3", true), None);
+        assert_eq!(b.path_of("6", false), None);
         assert_eq!(b.stats.deleted, 1);
+    }
+
+    /// 実際のsync.dbの形(2026-11-24に会社PCで調べた): 主キーは(box_id, item_type), item_typeは0がファイル, 1がフォルダー,
+    /// parent_item_idは親フォルダーのbox_id, 根はbox_id='0'. ファイルとフォルダーで同じbox_idがあり得る
+    #[test]
+    fn real_schema_with_same_id_for_file_and_folder() {
+        let c = Connection::open_in_memory().unwrap();
+        c.execute_batch(
+            "CREATE TABLE box_item (box_id TEXT, item_type INTEGER, parent_item_id TEXT, name TEXT COLLATE NOCASE, sort_name TEXT,
+               checksum TEXT, size INTEGER, version_id TEXT, content_created_at INTEGER, content_updated_at INTEGER,
+               lock_id TEXT, lock_owner_id TEXT, lock_app_type TEXT, owner_id TEXT, PRIMARY KEY (box_id, item_type));
+             INSERT INTO box_item (box_id, item_type, parent_item_id, name) VALUES ('0', 1, '', 'All Files');
+             INSERT INTO box_item (box_id, item_type, parent_item_id, name) VALUES ('500', 1, '0', 'Team');
+             INSERT INTO box_item (box_id, item_type, parent_item_id, name) VALUES ('500', 0, '0', 'readme.txt');
+             INSERT INTO box_item (box_id, item_type, parent_item_id, name) VALUES ('700', 0, '500', '設計.xlsx');
+             INSERT INTO box_item (box_id, item_type, parent_item_id, name) VALUES ('800', 1, '500', 'Empty');",
+        )
+        .unwrap();
+        let b = read_index(&c, r"C:\Users\me\Box", &ex(), &[]).unwrap();
+        assert_eq!(b.columns.box_id, "box_id");
+        assert_eq!(b.columns.parent, "parent_item_id");
+        assert_eq!(b.columns.kind.as_deref(), Some("item_type"));
+        assert_eq!(b.stats.parent_refers, "box_id");
+        assert_eq!(b.path_of("500", true), Some((r"C:\Users\me\Box\Team".to_string(), true)));
+        assert_eq!(b.path_of("500", false), Some((r"C:\Users\me\Box\readme.txt".to_string(), false)));
+        assert_eq!(b.path_of("700", false), Some((r"C:\Users\me\Box\Team\設計.xlsx".to_string(), false)));
+        assert_eq!(b.path_of("700", true), None);
+        assert_eq!(b.path_of("800", true).map(|x| x.1), Some(true));
+        assert_eq!(b.stats.placed, 4);
+        assert_eq!(b.stats.orphans, 0);
     }
 
     #[test]

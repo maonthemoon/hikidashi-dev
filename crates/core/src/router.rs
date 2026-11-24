@@ -134,8 +134,8 @@ pub trait Env {
     fn path_kind(&self, path: &str) -> PathKind;
     /// WSLのパスをWindowsから開ける形にする. WSLが使えなければNone
     fn wsl_unc(&self, path: &str) -> Option<String>;
-    /// BoxのIDの, Box Driveの手元のパスとフォルダーか(K18). 引けなければNone
-    fn box_path(&self, _box_id: &str) -> Option<(String, bool)> {
+    /// BoxのIDの, Box Driveの手元のパスとフォルダーか(K18). `folder`はURLが`/folder/`のとき. 引けなければNone
+    fn box_path(&self, _box_id: &str, _folder: bool) -> Option<(String, bool)> {
         None
     }
 }
@@ -271,7 +271,7 @@ fn path_row(p: Pasted, ctx: &Ctx) -> Row {
             icon: Icon::Web,
             score: 0,
         },
-        Pasted::BoxUrl { url, id, folder } => match ctx.env.box_path(&id) {
+        Pasted::BoxUrl { url, id, folder } => match ctx.env.box_path(&id, folder) {
             // Box Driveの手元のファイルに引けたら, 普通のファイルと同じ見た目にする(Enterで既定のアプリ)
             Some((local, is_dir)) => {
                 let (name, parent) = pathlike::split_name(&local);
@@ -517,8 +517,8 @@ mod tests {
         fn wsl_unc(&self, p: &str) -> Option<String> {
             Some(pathlike::wsl_to_unc(p, "Ubuntu", Some("/home/me")))
         }
-        fn box_path(&self, id: &str) -> Option<(String, bool)> {
-            (id == "123").then(|| (r"C:\Users\me\Box\Team\plan.xlsx".to_string(), false))
+        fn box_path(&self, id: &str, folder: bool) -> Option<(String, bool)> {
+            (id == "123" && !folder).then(|| (r"C:\Users\me\Box\Team\plan.xlsx".to_string(), false))
         }
     }
 

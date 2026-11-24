@@ -187,8 +187,8 @@ impl Env for WinEnv<'_> {
             Err(_) => PathKind::Missing,
         }
     }
-    fn box_path(&self, box_id: &str) -> Option<(String, bool)> {
-        self.box_lookup.as_ref()?.path_of(box_id)
+    fn box_path(&self, box_id: &str, folder: bool) -> Option<(String, bool)> {
+        self.box_lookup.as_ref()?.path_of(box_id, folder)
     }
     fn wsl_unc(&self, p: &str) -> Option<String> {
         if self.distro.is_empty() {
@@ -585,7 +585,7 @@ impl App {
             match self.shared.box_lookup.lock().unwrap().as_ref() {
                 Some(b) => (
                     format!("Box: {}", group(b.table.len().saturating_sub(1))),
-                    format!("Read from Box Drive in {:.1} s · {} IDs", b.took.as_secs_f64(), group(b.ids.len())),
+                    format!("Read from Box Drive in {:.1} s · {} IDs", b.took.as_secs_f64(), group(b.files.len() + b.folders.len())),
                 ),
                 None => ("Box: not read".to_string(), "Box Drive data (sync.db) was not found or could not be read. See hikidashi.log".to_string()),
             },
