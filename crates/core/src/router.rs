@@ -460,16 +460,15 @@ pub fn build(input: &str, ctx: &Ctx, prep: &Prepared, file_hits: &[(usize, FileH
 
     let mut out = head;
     match &calc {
-        Some(c) if c.top => {
-            out.extend(calc_rows(c));
-            out.extend(rows);
-        }
         Some(c) => {
+            // 計算の行は, 見えている8行の最後の方に置く(2026-11-24. `x29`のようにファイル名とぶつかるため).
+            // 一致したものが少なければそのすぐ下, 多ければ8行目まで. 残りは計算の行の後ろ(スクロールで見る)
             let cr = calc_rows(c);
-            // 計算の行は見える8行の中の下に置く
-            let room = VISIBLE_ROWS.saturating_sub(out.len() + cr.len());
-            out.extend(rows.into_iter().take(room));
+            let room = VISIBLE_ROWS.saturating_sub(out.len() + cr.len()).min(rows.len());
+            let rest = rows.split_off(room);
+            out.extend(rows);
             out.extend(cr);
+            out.extend(rest);
         }
         None => out.extend(rows),
     }
@@ -630,10 +629,27 @@ mod tests {
         let (_, rows) = run(&w, "2024");
         assert_eq!(rows[0].name, "2024_budget.xlsx");
         assert_eq!(rows.last().unwrap().tag, "copy");
+        // 一致するものがなければ, 計算が1行目
         let (_, rows) = run(&w, "0x1F");
         assert_eq!(names(&rows[..2]), vec!["31", "0001 1111"]);
         let (_, rows) = run(&w, "10nH@2.4GHz");
         assert_eq!(rows[0].name, "150.8 Ω");
+    }
+
+    #[test]
+    fn calc_goes_below_matches() {
+        let mut w = world();
+        // `x29`はdBの計算にもなるが, ファイル名に一致したものを先に出す
+        let root = 0;
+        for i in 0..12 {
+            w.table.push(Some(root), &format!("x29_dev_{i:02}"), true);
+        }
+        let (_, rows) = run(&w, "x29");
+        let calc_at: Vec<usize> = rows.iter().enumerate().filter(|(_, r)| r.tag == "copy").map(|(i, _)| i).collect();
+        assert_eq!(calc_at, vec![6, 7], "{:?}", names(&rows));
+        assert!(rows[0].name.starts_with("x29_dev"));
+        assert!(rows.len() > VISIBLE_ROWS);
+        assert!(rows[8].name.starts_with("x29_dev"));
     }
 
     #[test]
