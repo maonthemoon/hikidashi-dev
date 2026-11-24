@@ -109,11 +109,6 @@
       </header>
 
       <article class="prose">
-        <div class="callout callout--warning">
-          <span class="callout__icon" aria-hidden="true">!</span>
-          <div><p>このマニュアルは, Windowsでの動作確認の前に書いた下書きです. 画面の画像は, 確認のあとに足します.</p></div>
-        </div>
-
         <h2 id="about">Hikidashiとは</h2>
         <p>ホットキーで入力欄を出し, 名前の一部を打って<kbd>Enter</kbd>を押すと開くランチャーです. アプリ, ファイルとフォルダー, ChromeとEdgeのブックマーク, 開いている窓, プロセス, Windowsの設定を, 1つの入力欄からまとめて探せます.</p>
         <ul>
@@ -124,26 +119,28 @@
         </ul>
 
         <h2 id="install">インストール</h2>
-        <p>インストーラーはありません. リポジトリをcloneして, 中の<code>bin\Hikidashi.exe</code>を起動するだけです. ビルドは要りません.</p>
+        <p>インストーラーはありません. ZIPを展開して, <code>Hikidashi.exe</code>を起動するだけです. 管理者権限も要りません.</p>
         <ol class="steps" style="--min: 220px" aria-label="インストールの手順">
-          <li class="card card--subtle"><span class="card__title">clone</span><span class="card__body">自分のフォルダーで<code>git clone</code>します(下のコマンド).</span></li>
-          <li class="card card--subtle"><span class="card__title">起動</span><span class="card__body"><code>bin\Hikidashi.exe</code>をダブルクリックします.</span></li>
+          <li class="card card--subtle"><span class="card__title">ダウンロード</span><span class="card__body"><a href="https://github.com/maonthemoon/hikidashi/releases/latest" target="_blank" rel="noopener">Releases</a>から<code>Hikidashi-x.y.z.zip</code>をダウンロードします.</span></li>
+          <li class="card card--subtle"><span class="card__title">展開と起動</span><span class="card__body">好きな場所に展開して, <code>Hikidashi.exe</code>をダブルクリックします.</span></li>
           <li class="card card--subtle"><span class="card__title">ホットキー</span><span class="card__body">使いたいキー(例: <code>Alt+Space</code>)を押して登録します.</span></li>
         </ol>
+        <p>ZIPの中は, <code>Hikidashi.exe</code>, <code>LICENSE.txt</code>, <code>THIRD-PARTY-NOTICES.txt</code>, <code>Manual.html</code>(このマニュアル)です. 展開する前に, ZIPを右クリックして「プロパティ」を開き, 「許可する」にチェックを入れて「OK」を押すと, 初めて起動するときの警告が出にくくなります.</p>
+        <p>起動した<code>Hikidashi.exe</code>は, 自分を<code>%LOCALAPPDATA%\Hikidashi\Hikidashi.exe</code>に写してから, そちらで動きます. 展開したフォルダーのexeは掴んだままにならないので, 動かしたまま消したり, 新しい版で置き換えたりできます.</p>
+        <p>動作環境はWindows 10とWindows 11です. 必要なものはWindowsに入っているものだけで, 追加のインストールは要りません.</p>
+
+        <h3 id="git-install">gitで入れる場合</h3>
+        <p>リポジトリをcloneして, 中の<code>bin\Hikidashi.exe</code>を起動するだけでも使えます. <code>bin\Hikidashi.exe</code>は最新のリリースと同じexeで, ビルドは要りません.</p>
         <div class="codeblock">
           <button class="copy-btn" type="button">コピー</button>
           <pre><code>cd %USERPROFILE%
 git clone https://github.com/maonthemoon/hikidashi.git</code></pre>
         </div>
-        <ul>
-          <li>管理者として開いたコマンドプロンプトは<code>C:\Windows\System32</code>から始まり, そこではcloneできません. 普通に開くか, 先に<code>cd %USERPROFILE%</code>(PowerShellなら<code>cd $HOME</code>)で自分のフォルダーに移ります.</li>
-          <li>リポジトリは非公開です. ログインを求められたら, ブラウザーでGitHubにログインします. ブラウザーのログインが使えないときは, パスワードの代わりにトークンを入れます(<a href="#faq-token">トークンの作り方</a>).</li>
-        </ul>
-        <p>起動した<code>Hikidashi.exe</code>は, 自分を<code>%LOCALAPPDATA%\Hikidashi\Hikidashi.exe</code>に写してから, そちらで動きます. cloneしたフォルダーのexeは掴んだままにならないので, 動かしたまま<code>git pull</code>できます.</p>
-        <p>動作環境はWindows 10とWindows 11です. 必要なものはWindowsに入っているものだけで, 追加のインストールは要りません.</p>
+        <p>管理者として開いたコマンドプロンプトは<code>C:\Windows\System32</code>から始まり, そこではcloneできません. 普通に開くか, 先に<code>cd %USERPROFILE%</code>(PowerShellなら<code>cd $HOME</code>)で自分のフォルダーに移ります.</p>
 
         <h3 id="smart-app-control">初めて起動するとき</h3>
-        <p>Hikidashiには署名がないので, 「スマート アプリ コントロールが安全でない可能性のあるアプリをブロックしました」と出ることがあります. 署名のないexeは個別に許可できないため, Windowsセキュリティの「アプリとブラウザーコントロール」→「スマートアプリコントロールの設定」で「オフ」にします. 会社のPCで実行が禁止されている場合は, 管理者に確認してください.</p>
+        <p>Hikidashiには署名がないので, 「WindowsによってPCが保護されました」(SmartScreen)と出ることがあります. 「詳細情報」を押して, 出てきた「実行」を押すと起動します.</p>
+        <p>「スマート アプリ コントロールが安全でない可能性のあるアプリをブロックしました」と出たときは, スマートアプリコントロールがオンのPCです. 署名のないexeは個別に許可できないため, Windowsセキュリティの「アプリとブラウザーコントロール」→「スマートアプリコントロールの設定」で「オフ」にします. 会社のPCで実行が禁止されている場合は, 管理者に確認してください.</p>
 
         <h2 id="hotkey">ホットキーの登録</h2>
         <p>初めて起動すると, 窓が出て<code>Press the hotkey you want to use, for example Alt+Space</code>と聞かれます. 使いたいキーをそのまま押すと登録され, <code>Hotkey set: Alt+Space</code>のように出ます.</p>
@@ -169,10 +166,11 @@ git clone https://github.com/maonthemoon/hikidashi.git</code></pre>
 
         <h2 id="update">更新する</h2>
         <ol>
-          <li>cloneしたフォルダーで<code>git pull</code>します. Hikidashiは動かしたままでかまいません.</li>
-          <li><code>bin\Hikidashi.exe</code>をもう一度ダブルクリックします.</li>
+          <li><a href="https://github.com/maonthemoon/hikidashi/releases/latest" target="_blank" rel="noopener">Releases</a>から新しいZIPをダウンロードして展開します. Hikidashiは動かしたままでかまいません.</li>
+          <li>新しい<code>Hikidashi.exe</code>をダブルクリックします.</li>
         </ol>
         <p>動いている古いHikidashiが終わり, 新しいexeが<code>%LOCALAPPDATA%\Hikidashi</code>に写されて起動します. 入れ替わったら, 窓の一番下に<code>Hikidashi was updated</code>と出ます. 設定, 学習, 入力の履歴はそのまま残ります.</p>
+        <p>gitで入れた場合は, <code>git pull</code>してから<code>bin\Hikidashi.exe</code>をダブルクリックします.</p>
 
         <h2 id="search">探して開く</h2>
         <ol>
@@ -421,7 +419,7 @@ run = 'code "C:\Users\me\project\work\dotfile"'</code></pre>
             </tbody>
           </table>
         </div>
-        <p>Hikidashiは2つ同時には動きません. 動いているときにもう一度<code>Hikidashi.exe</code>を開くと, 動いている方の窓が出ます(<code>bin\Hikidashi.exe</code>のときは<a href="#update">更新</a>になります).</p>
+        <p>Hikidashiは2つ同時には動きません. 動いているときにもう一度<code>Hikidashi.exe</code>を開くと, 動いている方の窓が出ます(新しい版の<code>Hikidashi.exe</code>のときは<a href="#update">更新</a>になります).</p>
 
         <h2 id="settings">設定</h2>
         <p>タスクトレイのメニューの<code>Settings</code>か, 入力欄に<code>settings</code>と打って出る<code>Hikidashi settings</code>で, 設定画面が開きます. 左で区分を選び, 右で変えて, <code>Save</code>を押すとすぐ反映されます. 設定画面は閉じないので, 続けて直せます. Hikidashiを起動し直す必要はありません.</p>
@@ -479,7 +477,7 @@ run = 'code "C:\Users\me\project\work\dotfile"'</code></pre>
           <div><p>パスは<code>'C:\Users\me'</code>のように<code>'</code>で囲むと, <code>\</code>をそのまま書けます. <code>"</code>で囲むときは<code>\\</code>と2つ重ねます.</p></div>
         </div>
         <p>書き間違いがあると, 窓の一番下に<code>config.toml line 3: …</code>のように赤く出ます. 直すまでの間は, 初期値で動きます.</p>
-        <p>会社のURLや社内のパスは, この設定ファイルにだけ書きます. Hikidashiのリポジトリには入れません.</p>
+        <p>社内のURLやパスなど, 人に見せたくない値は, この設定ファイルにだけ書きます.</p>
 
         <h2 id="index">探す範囲</h2>
         <p>ファイルとフォルダーは, 起動したときに一覧(索引)をメモリに作ってから探します. 名前だけを探し, ファイルの中身は探しません.</p>
@@ -511,7 +509,7 @@ run = 'code "C:\Users\me\project\work\dotfile"'</code></pre>
               <tr><td><code>%APPDATA%\Hikidashi\learn.tsv</code></td><td>学習(何を打って何を開いたか)</td></tr>
               <tr><td><code>%APPDATA%\Hikidashi\history.txt</code></td><td>入力の履歴(最大100件)</td></tr>
               <tr><td><code>%APPDATA%\Hikidashi\hikidashi.log</code></td><td>索引の件数と時間, エラーの記録. 512KBを超えたら作り直す</td></tr>
-              <tr><td><code>%LOCALAPPDATA%\Hikidashi\Hikidashi.exe</code></td><td>動いているexe(<code>bin\Hikidashi.exe</code>を写したもの)</td></tr>
+              <tr><td><code>%LOCALAPPDATA%\Hikidashi\Hikidashi.exe</code></td><td>動いているexe(起動した<code>Hikidashi.exe</code>を写したもの)</td></tr>
               <tr><td><code>%LOCALAPPDATA%\Hikidashi\manual.html</code></td><td>このマニュアル. トレイの<code>Manual</code>で書き出す</td></tr>
               <tr><td><code>%LOCALAPPDATA%\Hikidashi\SKK-JISYO.L</code></td><td>ローマ字で日本語を探す辞書. 初めて起動したときに取ってくる(<a href="#faq-romaji">ローマ字で日本語の名前が出ない</a>)</td></tr>
             </tbody>
@@ -522,7 +520,7 @@ run = 'code "C:\Users\me\project\work\dotfile"'</code></pre>
         <ol>
           <li>Windowsと一緒に起動するようにしていたら, タスクトレイのメニューの<code>Start with Windows</code>をオフにします.</li>
           <li>タスクトレイのメニューの<code>Quit</code>で止めます.</li>
-          <li><code>%LOCALAPPDATA%\Hikidashi</code>と, cloneしたフォルダーを消します.</li>
+          <li><code>%LOCALAPPDATA%\Hikidashi</code>と, 展開したフォルダー(gitで入れた人はcloneしたフォルダー)を消します.</li>
           <li>設定と学習も消すなら, <code>%APPDATA%\Hikidashi</code>を消します.</li>
         </ol>
 
@@ -546,9 +544,6 @@ run = 'code "C:\Users\me\project\work\dotfile"'</code></pre>
 
         <h3 id="faq-log">動きがおかしいとき</h3>
         <p><code>%APPDATA%\Hikidashi\hikidashi.log</code>に, 索引の件数とかかった時間, エラーが残っています. 窓の一番下に赤い文字が出たときも, ここに詳しく書いてあります.</p>
-
-        <h3 id="faq-token">ブラウザーでGitHubにログインできない</h3>
-        <p>ユーザー名にGitHubのユーザー名, パスワードにトークンを入れます. トークンはGitHubの Settings → Developer settings → Fine-grained tokens で, Repository accessを<code>hikidashi</code>だけ, Permissionsの Contents を Read-only にして作ります.</p>
       </article>
     </main>
 
@@ -558,6 +553,7 @@ run = 'code "C:\Users\me\project\work\dotfile"'</code></pre>
         <ul>
           <li><a href="#about">Hikidashiとは</a></li>
           <li><a href="#install">インストール</a></li>
+          <li class="toc__sub"><a href="#git-install">gitで入れる場合</a></li>
           <li class="toc__sub"><a href="#smart-app-control">初めて起動するとき</a></li>
           <li><a href="#hotkey">ホットキーの登録</a></li>
           <li><a href="#autostart">Windowsと一緒に起動</a></li>

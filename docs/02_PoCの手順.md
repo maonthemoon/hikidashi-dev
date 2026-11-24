@@ -17,7 +17,7 @@ git clone https://github.com/maonthemoon/hikidashi.git
 
 ## 2. 計測用のexeを作って動かす
 
-1. `build-probe.cmd`をダブルクリックする. `bin\HikidashiProbe.exe`ができる.
+1. `dev/build-probe.cmd`をダブルクリックする. `bin\HikidashiProbe.exe`ができる.
 2. `bin\HikidashiProbe.exe`をダブルクリックし, Enterで始める.
 3. 途中で2つ聞かれる.
    - Boxの変更監視テスト: Enterを押してから, Explorerで Box の中のどれかのファイルの名前を変え(元に戻してよい), Enterを押す.

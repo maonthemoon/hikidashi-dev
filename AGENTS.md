@@ -1,13 +1,21 @@
 # Hikidashi
 
-Windows向けの, 自分専用に作り込むランチャー(アプリ起動, ファイル検索, Chromeのブックマーク, Google, ChatGPT, プロセスkill など).
+Windows向けの, 自分用に作り込みつつ人にも配るランチャー(アプリ起動, ファイル検索, Chromeのブックマーク, Google, ChatGPT, プロセスkill など).
 
-- セッションを始めたら, まず`HANDOFF.md`だけを読む(今の状態と次にやること. 短く保つ). 決定の経緯, 確認の記録, 会話の記録は`docs/handoff/`にあるので, 必要なときに番号や語で`grep`して部分だけ読む(全部は読まない. context節約のため).
-- 決定があるたびに`docs/handoff/決定事項.md`の表に1行足し, `HANDOFF.md`の「今の状態と次にやること」を直す. 済んだことは`docs/handoff/確認の記録.md`に移し, `HANDOFF.md`は6KBほどに収める.
+## リポジトリの構成(K31, K34. wakudoriと同じ)
+- ルート(`hikidashi/`)は公開リポジトリ`hikidashi`. 配るソフト(ソース, ビルド, 道具)と説明(README, マニュアル, LICENSE, `THIRD-PARTY-NOTICES.txt`)だけを入れる.
+- `dev/`は非公開リポジトリ`hikidashi-dev`(入れ子. 公開リポジトリからは`.gitignore`で外している). 開発用の文書(`HANDOFF.md`, `SPEC.md`, `AGENTS.md`, `dev/docs/handoff/`, 検討メモ, 確認のページ), `dev/probe/`, `dev/dict/`, 確認用のexe(`dev/bin/Hikidashi.exe`)はここにある. 2026-11-24までの履歴(ソースを含む)もここに残っている.
+- ルートの`HANDOFF.md`, `SPEC.md`, `AGENTS.md`は`dev/`へのリンク, `CLAUDE.md`は`AGENTS.md`へのリンク(どれもignore).
+- 開発用の文書と確認用のexeを変えたら, `dev/`の中でcommit, pushする(`git -C dev ...`). ソースを変えたら, ルートでcommit, pushする. 開発用の文書を公開リポジトリに入れない(`git add -f`しない).
+- `./tools/build-exe.sh`は確認用のexeを`dev/bin/Hikidashi.exe`に出す(`dev/`がなければ`out/`). 公開側の`bin/Hikidashi.exe`はリリースの版だけで, `v`のタグのあとActionsが差し替えるcommitを`main`に積む. 次に作業を始める前に`git pull`する.
+- 会社PCは`hikidashi-dev`をcloneして, その`bin\Hikidashi.exe`で確かめる(前と同じ場所).
+
+- セッションを始めたら, まず`HANDOFF.md`だけを読む(今の状態と次にやること. 短く保つ). 決定の経緯, 確認の記録, 会話の記録は`dev/docs/handoff/`にあるので, 必要なときに番号や語で`grep`して部分だけ読む(全部は読まない. context節約のため).
+- 決定があるたびに`dev/docs/handoff/決定事項.md`の表に1行足し, `HANDOFF.md`の「今の状態と次にやること」を直す. 済んだことは`dev/docs/handoff/確認の記録.md`に移し, `HANDOFF.md`は6KBほどに収める.
 - 開発はRaspberry Pi(Linux)で行い, Windowsでの動作確認は会社PCで行う(2026-11-24から自宅のPCは確認の対象外). こちらではWindowsでの動作確認ができない.
-- 本体はRust + Win32(2026-11-23に決定. I1). Raspberry Piで`x86_64-pc-windows-gnu`向けにクロスコンパイルする(`./tools/build-exe.sh`). 使うクレートはMicrosoft公式の`windows`と, 設定などの読み取り用の`serde`, `toml`, `serde_json`(2026-11-23に了承. K4)に絞り, 増やすときはユーザーに確認する. 画面はGPUで描く仕組みを使わず, 入力欄はWindows標準のテキストボックス(日本語入力のため).
+- 本体はRust + Win32(2026-11-23に決定. I1). Raspberry Piで`x86_64-pc-windows-gnu`向けにクロスコンパイルする(`./tools/build-exe.sh`). 使うクレートはMicrosoft公式の`windows`と, 設定などの読み取り用の`serde`, `toml`, `serde_json`(2026-11-23に了承. K4)と`rusqlite`(K18)に絞り, 増やすときはユーザーに確認する. 依存を変えたら`uv run tools/make-notices.py`で`THIRD-PARTY-NOTICES.txt`を作り直す. 画面はGPUで描く仕組みを使わず, 入力欄はWindows標準のテキストボックス(日本語入力のため).
 - 検索・並び順・計算など画面とOSに頼らない部分は, Windowsに依存しない別のクレートに分け, Raspberry Piの`cargo test`で確かめる.
-- PoCの計測用exe(`probe/`)だけはC# 5 + .NET Framework 4.8. Windowsの`csc.exe`でビルドするので, C# 5の文法で書き, 外部のライブラリは使わない. Raspberry Piでは.NET 8 SDKのRoslyn(`-langversion:5`)とnet48の参照アセンブリでコンパイルを確かめる.
-- リポジトリは非公開だが, 配る可能性があるので会社の情報(社内ホスト名, 社内のURL, 人の名前など)は入れない. 社内のパスなどは設定ファイル(`%APPDATA%`)に書く.
+- PoCの計測用exe(`dev/probe/`)だけはC# 5 + .NET Framework 4.8. Windowsの`csc.exe`でビルドするので, C# 5の文法で書き, 外部のライブラリは使わない. Raspberry Piでは.NET 8 SDKのRoslyn(`-langversion:5`)とnet48の参照アセンブリでコンパイルを確かめる.
+- 公開リポジトリにも`dev/`にも, 会社の情報(社名, 社内ホスト名, 社内のURL, 人の名前など)は入れない. 社内のパスなどは設定ファイル(`%APPDATA%`)に書く.
 - 仕様の確認では, 抽象的な機能名ではなく「何を押すと何が起きるか」の具体例で聞く.
 - 画面のデザインはwakudori(`~/project/work/wakudori`)と同じ`anthropic-html`のライトテーマ. wakudori(C#)のコード(ホットキー登録, 常駐, 自動起動, `Theme.cs`など)は, 考え方や色の値を流用してよい(同じ作者, MIT).
