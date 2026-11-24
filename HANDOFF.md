@@ -197,6 +197,7 @@
 - 窓の一覧(H4)は窓を出すたびに取り直す. killの一覧は`k `のときだけ取る. Windowsの中心のプロセス(`svchost.exe`など)はkillの一覧に出さない.
 
 ### 次
+0. **再確認(2026-11-24昼)**: 再確認のページ https://claude.ai/artifact/RgC5ug5AkQAzdGMNMcFZQN (元`docs/check3-src/index.html`. K17, M1, M2, M4, M5, A3と, 会社PCだけのBX1〜BX6)の「結果をコピー」を貼ってもらうところから始める. B3, Q4〜Q6はまだ作っていないので載せていない.
 0. **2026-11-24の次のセッション**: ユーザーは追加の確認のページ https://claude.ai/artifact/UXvvzRRvvpRbGpM5EeRAHB (元`docs/check2-src/index.html`. 11/24の版で直した・足した項目だけ: H1〜H3 ホットキー, X1〜X5, W2〜W8, G13, P5, C2, C4, B7, B2, B3, G9, G11, G12, と最後にQ6の選択)の「結果をコピー」を貼るところから始める. その回答とログで直し, 続けてQ3(Box: 選んだフォルダーだけ+`bx 語`), Q4(ChatGPTの自動Enter), Q5(「〜で開く」の一覧), Q6を作る. 出し直すときは`build_html.py`でこの元から作り, `url`を渡す.
 0. **追加の確認の結果(2026-11-24, 会社PC)**: 21件OK. P5 NG「open in browserしかでない」(URLを貼ると1行だけで, 何が足りないか聞く. Boxなら手元のファイルを期待している可能性), B3 NG「weztermが開こうとしたがすぐおちた」(`wezterm start -- wsl.exe -d <distro> --cd <path>`がすぐ終わる. `--cd`のパスかdistro名を疑う), Q6 A(`Enter`=Explorer, `Alt+Enter`=ターミナル). ホットキー(H1〜H3)はOKだった. 次はP5の聞き取り, B3, Q3〜Q6.
 0. **BoxのURLからExcelなどで開く(H1)**: ユーザーが受け取るのはほぼ共有リンク(`https://<会社>.box.com/s/<文字列>`). 共有リンクの文字列からはIDも名前も分からないので, 手元のパスを引くにはBoxのサーバーに聞く(Box API `GET /shared_items`)しかない. Box Driveのデータ(`%LOCALAPPDATA%\Box\Box\data`)は292MB. BoxのWebに「Box Driveで開く」「デスクトップアプリで開く」はない. 社内に「Box Driveのファイルの共有リンクを, 表示がファイルパス・リンク先がURLの形でコピーする」ツール(C#)がある(パス→URLの向き). 調べること: そのツールがBox APIを使っているか(使っていれば社内で許可されたBoxアプリがある), Box Driveのデータに共有リンクの文字列が入っているか(`findstr`), 受け取るリンクの多くがそのツールのもの(表示がパス)か.
