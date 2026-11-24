@@ -23,9 +23,10 @@
 - クレートは`windows`, `serde`, `toml`, `serde_json`, `rusqlite`(bundled)だけ. `windows`の機能を足すのはよい.
 
 ## 今の状態と次にやること(2026-11-24夜の終わり)
-- **リポジトリを分けた(K34)**: 公開用の`hikidashi`(新しい履歴. **まだ非公開**)と, 開発用の`hikidashi-dev`(この`dev/`. 古い履歴ごと). 配る準備の1.〜6.は済み(K33, K34). **Windowsでは未確認**: 辞書を取ってくる形(K33. 会社のプロキシ越しに取れるか)と, ActionsのZIP.
+- **辞書はZIPに同梱する形に変えた(K35)**: ZIPに`SKK-JISYO.L`とGPLの本文. exeと一緒に`%LOCALAPPDATA%\Hikidashi`に写す. 確認用の`dev/bin/`にも辞書(UTF-8版)を置いた. ネットから取るのは, exeの隣に辞書がないときだけ.
+- **リポジトリを分けた(K34)**: 公開用の`hikidashi`(新しい履歴. **まだ非公開**)と, 開発用の`hikidashi-dev`(この`dev/`. 古い履歴ごと). 配る準備の1.〜6.は済み(K33, K34). **Windowsでは未確認**: 辞書を写して読む形(K35. `:stats`のDictionaryが約147,000, `kaigi`で会議), ActionsのZIP.
 - **会社PCでやること(ユーザーに伝えた)**: 今のcloneで`git remote set-url origin https://github.com/maonthemoon/hikidashi-dev.git`→`git pull`. 以後も`bin\Hikidashi.exe`で確かめる.
-- **次は7.(公開. ユーザーの了承を得てから)**: 公開用のリポジトリで会社の情報がないかを最後に確かめ, 公開にし, GitHub Pagesでマニュアル(`docs/index.html`)を出し, `v0.1.0`のタグでリリース. その前に会社PCでK33を確かめるかはユーザーに聞く.
+- **次は7.(公開. ユーザーの了承を得てから)**: 公開用のリポジトリで会社の情報がないかを最後に確かめ, 公開にし, GitHub Pagesでマニュアル(`docs/index.html`)を出し, `v0.1.0`のタグでリリース. その前に会社PCでK35を確かめるかはユーザーに聞く.
 - **配る準備(K31)**: wakudoriと同じ形に整理する(`dev/docs/04_配る準備.md`の4章). 1.〜3.は済み. wakudoriもexeを`bin\Wakudori.exe`に移した(wakudoriのG7. 公開側のcommitはpush待ち. pushしたら, wakudoriを使っているPCでは「終了」→`git pull`→`bin\Wakudori.exe`を一度起動).
 - **済んだもの**: 確認8(K23)は15件OK. 確認9(K24: `c `ですぐ書く窓とChatGPTの帯, `w `をWSLに, 窓の検索の削除, 設定とトレイの日本語, 種類ごとのTabのメニュー. P5の再確認)は16件OK. 長い質問(K22), Box(K18, K20), 「〜で開く」, WezTermの件も通っている. 固まる件(K29)は会社PCのログでショートカットのアイコンを読む間(0.6〜2秒)と分かり直した.
 - **気づいて未対応のもの**: WSLの拡張子のないファイルを開くと`open retry: … (error 5)`(既定のアプリがないためと見た). Hikidashiとwakudoriはexeだけなのでアプリの一覧に出ない(設定のアプリの「アプリを足すフォルダー」に足せば出る, と説明済み).

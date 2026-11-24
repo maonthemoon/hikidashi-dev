@@ -8,4 +8,5 @@ desktop.ini
 *.user
 /target/
 !/bin/Hikidashi.exe
+!/bin/SKK-JISYO.L
 __pycache__/
