@@ -39,6 +39,8 @@
     .ck { border: 1.5px solid var(--off); border-radius: 4px; background: var(--field); }
     .ck.on { background: var(--on); border-color: var(--on); }
     .ck.on::after { content: ""; position: absolute; left: 5.5px; top: 1.5px; width: 5px; height: 10px; border: solid #fff; border-width: 0 2px 2px 0; transform: rotate(45deg); }
+    .okp { display: flex; align-items: center; gap: 9px; padding: 0 16px 0 14px; border-radius: 16px; background: #E1EAD2; color: #3F5A22; font-weight: 600; }
+    .dark .okp { background: #35412A; color: #C3DBA0; }
     .sw { border: 1px solid var(--off); border-radius: 11px; }
     .sw.on { background: var(--on); border-color: var(--on); }
     .sw::after { content: ""; position: absolute; left: 4px; top: 4px; width: 12px; height: 12px; border-radius: 50%; background: var(--off); }
@@ -72,7 +74,7 @@
     </header>
     <div class="bar"><span class="seg"><button type="button" data-mode="">ライト</button><button type="button" data-mode="dark">ダーク</button></span></div>
     <div id="all">
-      <section><h2>窓全体</h2><p>左の区分を押せます.</p><div class="fit" id="win"></div></section>
+      <section><h2>窓全体</h2><p>左の区分を押せます. 「反映しました」は, 変えたあと約4秒で消えます.</p><div class="fit" id="win"></div></section>
       <section><h2>区分の中身(全部)</h2><div class="shots" id="pages"></div></section>
       <section><h2>「追加」「編集」の小さな窓</h2><div class="shots" id="eds"></div></section>
     </div>
@@ -136,7 +138,7 @@
       function drawWin() {
         var side = P.map(function (s, i) { return '<button type="button" class="nv" data-i="' + i + '" aria-current="' + (i === cur) + '" style="left:8px;top:' + (17 + i * 36) + 'px;width:152px;height:34px">' + s[0] + "</button>"; }).join("");
         var p = build(cur), old = document.querySelector("#win .hk"), z = old ? old.style.transform : "";
-        document.getElementById("win").innerHTML = '<div class="hk" data-w="780" data-h="660" style="width:780px;height:660px;transform:' + z + '"><div class="side" style="left:0;top:0;width:168px;height:600px"></div>' + side + '<div class="pane" style="left:168px;top:0;width:612px;height:600px">' + p.html() + '<div style="top:' + p.y + 'px;height:4px;width:1px"></div></div><div class="ln" style="left:0;top:600px;width:780px;height:1px"></div><div class="tx" style="left:192px;top:616px;width:150px;height:28px;color:var(--act)">設定ファイルを開く</div><div class="bt" style="left:536px;top:614px;width:100px;height:32px">キャンセル</div><div class="bt pri" style="left:644px;top:614px;width:100px;height:32px">保存</div></div>';
+        document.getElementById("win").innerHTML = '<div class="hk" data-w="780" data-h="660" style="width:780px;height:660px;transform:' + z + '"><div class="side" style="left:0;top:0;width:168px;height:600px"></div>' + side + '<div class="pane" style="left:168px;top:0;width:612px;height:600px">' + p.html() + '<div style="top:' + p.y + 'px;height:4px;width:1px"></div></div><div class="ln" style="left:0;top:600px;width:780px;height:1px"></div><div class="tx" style="left:20px;top:616px;width:138px;height:28px;color:var(--act)">設定ファイルを開く</div><div class="tx" style="left:172px;top:616px;width:168px;height:28px;color:var(--act)">設定プロンプトをコピー</div><div class="okp" style="right:148px;top:614px;height:32px"><svg width="13" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 6.5l4 4L12 1.5"/></svg>反映しました</div><div class="bt" style="left:644px;top:614px;width:100px;height:32px">閉じる</div></div>';
       }
       document.getElementById("pages").innerHTML = P.map(function (s, i) { var p = build(i), h = p.y; return '<div class="fit"><div class="hk" data-w="600" data-h="' + h + '" style="width:600px;height:' + h + 'px">' + p.html() + "</div></div>"; }).join("");
       document.getElementById("eds").innerHTML = ED.map(function (e) { return '<div><p style="margin:0 0 8px;font-size:var(--fs-caption)">' + e[0] + '</p><div class="fit"><div class="hk" data-w="520" data-h="' + e[2] + '" style="width:520px;height:' + e[2] + 'px">' + e[1] + "</div></div></div>"; }).join("");

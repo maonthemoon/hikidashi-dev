@@ -422,7 +422,7 @@ run = 'code "C:\Users\me\project\work\dotfile"'</code></pre>
         <p>Hikidashiは2つ同時には動きません. 動いているときにもう一度<code>Hikidashi.exe</code>を開くと, 動いている方の窓が出ます(新しい版の<code>Hikidashi.exe</code>のときは<a href="#update">更新</a>になります).</p>
 
         <h2 id="settings">設定</h2>
-        <p>タスクトレイのメニューの<code>Settings</code>か, 入力欄に<code>settings</code>と打って出る<code>Hikidashi settings</code>で, 設定画面が開きます. 左で区分を選び, 右で変えて, <code>Save</code>を押すとすぐ反映されます. 設定画面は閉じないので, 続けて直せます. Hikidashiを起動し直す必要はありません.</p>
+        <p>タスクトレイのメニューの<code>Settings</code>か, 入力欄に<code>settings</code>と打って出る<code>Hikidashi settings</code>で, 設定画面が開きます. 左で区分を選び, 右で変えるとすぐ反映され, 下に<code>Applied</code>(反映しました)と出ます. 文字を打つ欄は, 打ち終えて離れたときか<kbd>Enter</kbd>で反映されます. 間違いのある欄は反映されず, 下に赤く出ます. Hikidashiを起動し直す必要はありません.</p>
         <div class="table-wrap">
           <table>
             <thead><tr><th>区分</th><th>変えられること</th></tr></thead>
@@ -438,13 +438,13 @@ run = 'code "C:\Users\me\project\work\dotfile"'</code></pre>
             </tbody>
           </table>
         </div>
-        <p><code>Save</code>を押すと, 設定を確かめてから保存して閉じます. 問題があれば, 窓の下に赤く出ます. <code>Cancel</code>, <kbd>Esc</kbd>, ×で閉じるときは, 変えていれば捨ててよいか聞きます.</p>
+        <p>間違い(同じキーワードが2つある, 空白が入っているなど)のある欄は前の値のままになり, 下に赤く出ます. <code>Close</code>か<kbd>Esc</kbd>で閉じます.</p>
 
         <h3 id="config-file">設定ファイル</h3>
-        <p>設定は<code>%APPDATA%\Hikidashi\config.toml</code>に保存されます. 設定画面の左下の<code>Open config file</code>でメモ帳で開け, 直して保存するとすぐ反映されます. 初めて起動したときに, 説明のコメント付きで作ります.</p>
+        <p>設定は<code>%APPDATA%\Hikidashi\config.toml</code>に保存されます. 設定画面の左下の<code>Open config file</code>でメモ帳で開け, 直して保存するとすぐ反映されます. <code>Copy setup prompt</code>(設定プロンプトをコピー)を押すと, ChatGPTなどのAIに設定を直してもらうための文が, 書き方の決まりと今の設定ごとコピーされます. AIに貼って希望を書き, 返ってきた全文をこのファイルに貼って保存します. 今の設定(フォルダーの場所やWebのアドレス)もAIに渡るので, 貼る前に確かめてください. 初めて起動したときに, 説明のコメント付きで作ります.</p>
         <div class="callout callout--warning">
           <span class="callout__icon" aria-hidden="true">!</span>
-          <div><p>設定画面で<code>Save</code>すると, ファイルを書き直します. 自分で書き足した<code>#</code>の行(メモ)は消えます.</p></div>
+          <div><p>設定画面で変えると, ファイルを書き直します. 自分で書き足した<code>#</code>の行(メモ)は消えます.</p></div>
         </div>
         <div class="table-wrap">
           <table>
