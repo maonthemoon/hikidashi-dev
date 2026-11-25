@@ -49,12 +49,6 @@
 
   const ALL = [
     {
-      id: "app",
-      tab: "アプリ",
-      caption: "<strong>飛び飛びの文字で探す.</strong> <code>pwpt</code>でPowerPoint. 前に開いたものは上に出ます.",
-      steps: [{ type: "pwpt", rows: (q) => APPS.filter((r) => q.length >= 2 || r.tag === "app").map((r) => ({ ...r, bold: fuzzy(q, r.name) })).filter((r) => r.bold) }, { key: "Enter" }, { open: { kind: "ppt" } }],
-    },
-    {
       id: "romaji",
       tab: "ローマ字で日本語",
       caption: "<strong>日本語入力を切り替えずに, 日本語の名前を探す.</strong> <code>kaigi</code>で「会議」. 打ちかけの<code>kai</code>から, 会, 開なども広げて探します.",
@@ -77,6 +71,12 @@
       tab: "長い質問",
       caption: "<strong>長い質問は, 整えて見ながら書く.</strong> <code>c </code>か<kbd>Shift</kbd>+<kbd>Enter</kbd>で書く窓. Markdownの印は, 書き終えた行から隠れて整います.",
       steps: [{ type: "c", rows: () => [] }, { key: "Space" }, { compose: ["## LNAの選び方", "2.4GHz帯で使う**LNA**を探しています.", "- NFは1dB以下", "- 電源は`3.3V`"] }, { key: "Enter" }, { open: { kind: "chat", long: true } }],
+    },
+    {
+      id: "app",
+      tab: "アプリ",
+      caption: "<strong>飛び飛びの文字で探す.</strong> <code>pwpt</code>でPowerPoint. 前に開いたものは上に出ます.",
+      steps: [{ type: "pwpt", rows: (q) => APPS.filter((r) => q.length >= 2 || r.tag === "app").map((r) => ({ ...r, bold: fuzzy(q, r.name) })).filter((r) => r.bold) }, { key: "Enter" }, { open: { kind: "ppt" } }],
     },
     {
       id: "calc",

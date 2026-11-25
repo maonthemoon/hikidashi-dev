@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>マニュアル | Hikidashi</title>
-  <meta name="description" content="Hikidashi(引き出し)の使い方. アプリ, ファイル, ブックマーク, 窓, プロセスを1つの入力欄から探して開くWindows用のランチャー.">
+  <meta name="description" content="Hikidashi(引き出し)の使い方. 日本語の名前も, もらったパスも, すぐ開くWindows用ランチャー.">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;600;700&family=Noto+Serif+JP:wght@500;600;700&family=Noto+Sans+Mono:wght@400;700&display=swap">
@@ -56,6 +56,7 @@
         <ul class="nav-list">
           <li><a href="#main" aria-current="page">マニュアル</a></li>
           <li><a href="#about">Hikidashiとは</a></li>
+          <li><a href="#quickstart">はじめての検索</a></li>
         </ul>
       </div>
       <div class="nav-group">
@@ -76,7 +77,7 @@
           <li><a href="#tab">開き方を選ぶ</a></li>
           <li><a href="#paste">パスを貼って開く</a></li>
           <li><a href="#web">ChatGPT, Google, ブックマーク</a></li>
-          <li><a href="#window">WSLのファイルを探す</a></li>
+          <li><a href="#wsl">WSLのファイルを探す</a></li>
           <li><a href="#kill">プロセスを終わらせる</a></li>
           <li><a href="#system">Windowsの設定と操作</a></li>
           <li><a href="#calc">計算</a></li>
@@ -110,20 +111,55 @@
       <header class="docs-page-header">
         <p class="docs-eyebrow">Hikidashi 0.1.0</p>
         <h1>Hikidashiのマニュアル</h1>
-        <p class="docs-desc">アプリ, ファイル, ブックマーク, 窓, プロセスを1つの入力欄から探して開く, Windows用のランチャーの使い方です.</p>
+        <p class="docs-desc">日本語の名前も, もらったパスも, すぐ開くWindows用ランチャーの使い方です.</p>
       </header>
 
       <article class="prose">
-        <h2 id="about">Hikidashiとは</h2>
-        <p>ホットキーで入力欄を出し, 名前の一部を打って<kbd>Enter</kbd>を押すと開くランチャーです. アプリ, ファイルとフォルダー, ChromeとEdgeのブックマーク, 開いている窓, プロセス, Windowsの設定を, 1つの入力欄からまとめて探せます.</p>
-        <ul>
-          <li><strong>飛び飛びの文字で探せる</strong>: <code>pwpt</code>でPowerPoint, <code>kaigi</code>で「会議」の付くファイルが出ます.</li>
-          <li><strong>パスを貼れば開く</strong>: メールやチャットで受け取ったパスを貼って<kbd>Enter</kbd>を押すだけです. 引用符やWSLのパスも読めます.</li>
-          <li><strong>見つからなければChatGPTに聞く</strong>: 一致がないときは, 打った文字をそのままChatGPTに送れます.</li>
-          <li><strong>軽い</strong>: exe 1つで動き, 管理者権限は要りません. 50万件のファイルを数十msで探します.</li>
-        </ul>
-
         <div class="demo" data-scenes="all"></div>
+
+        <h2 id="about">Hikidashiとは</h2>
+        <p>ホットキーで入力欄を出し, 名前の一部を打って<kbd>Enter</kbd>で開くランチャーです. 日本語の仕事で挟まる変換, 貼り直し, 探し直しを減らします.</p>
+        <ul>
+          <li><strong>変換しないで, 日本語の名前を探す</strong>: <code>kaigi</code>と打つと「会議」の付くファイルが出ます. 窓を出すと日本語入力はオフになります(<a href="#match">一致のしかた</a>).</li>
+          <li><strong>もらったパスを, 貼ってそのまま開く</strong>: 引用符付きでも, <code>/mnt/c/...</code>でも, BoxのファイルのURLでも開きます(<a href="#paste">パスを貼って開く</a>).</li>
+          <li><strong>見つからなければ, そのままChatGPTへ</strong>: いつものブラウザーのChatGPTに送ります(<a href="#web">ChatGPT</a>). 長い質問は, 整えて見ながら書けます(<a href="#longq">長い質問</a>).</li>
+          <li><strong>BoxもWSLも, 同じ入力欄で</strong>: <code>bx </code>でBox Drive, <code>w </code>でWSLのホームを探します(<a href="#prefix">種類を絞る</a>).</li>
+          <li><strong>電卓を開かず, RFまで</strong>: 進数, dBm, VSWR, 共振, MIPI RFFEを計算します(<a href="#calc">計算</a>).</li>
+        </ul>
+        <p>アプリ, ChromeとEdgeのブックマーク, Windowsの設定, クリップボードの履歴, プロセスの終了も, 同じ入力欄です. exe 1つで動き, 管理者権限もアカウントも要りません(<a href="#faq-network">どこかに送る?</a>).</p>
+
+        <h3 id="usecases">こんなときに</h3>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>したいこと</th><th>使い方</th></tr></thead>
+            <tbody>
+              <tr><td>先週の議事録を開く</td><td><code>gijiroku</code>と打って選ぶ. 同じ文字で次に打つと, 選んだものが1位に出る</td></tr>
+              <tr><td>チャットで届いたファイルを開く</td><td>パスかBoxのファイルのURLを貼って<kbd>Enter</kbd>. 入っているフォルダーを開くなら<kbd>→</kbd></td></tr>
+              <tr><td>エラーの意味を調べる</td><td>エラーの文を貼って<kbd>Enter</kbd>. 一致がなければChatGPTに送る</td></tr>
+              <tr><td>今週直した見積を探す</td><td><code>見積 ext:xlsx modified:7d</code>と打つ(<a href="#filter">ファイルを条件で絞る</a>)</td></tr>
+              <tr><td>VSWRからリターンロスを出す</td><td><code>=</code>と空白のあとに<code>vswr 1.5</code>. <kbd>Enter</kbd>でコピー</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <h3 id="limits">できないこと</h3>
+        <ul>
+          <li>名前だけを探します. ファイルの中身は探しません.</li>
+          <li>拡張を探して入れる店はありません. 自分で書いた<a href="#scripts">スクリプトと拡張</a>は足せます.</li>
+          <li>窓の整列と切り替え, 定型文, 単位や通貨の換算, 絵文字の入力はありません.</li>
+          <li>ChatGPTの答えはブラウザーに出ます. 窓の中では読めません.</li>
+          <li>ランチャーの窓の文字は英語です. 設定画面とトレイのメニューは日本語にできます.</li>
+        </ul>
+        <p>これらが要るときは, ほかのランチャーと使い分けてください(<a href="#faq-other">一緒に使う</a>).</p>
+
+        <h2 id="quickstart">はじめての検索</h2>
+        <p>「会議」の付くファイルを開き, もらったパスを開き, ChatGPTに聞くまでの流れです. 先に<a href="#install">インストール</a>と<a href="#hotkey">ホットキーの登録</a>を済ませてください.</p>
+        <ol>
+          <li><strong>探す</strong>: ホットキーを押し, <code>kaigi</code>と打ちます. 「会議」の付くファイルとフォルダーが出ます. <kbd>↑</kbd> <kbd>↓</kbd>で選び, <kbd>Enter</kbd>で開きます.</li>
+          <li><strong>もう一度開く</strong>: またホットキーを押すと, 前の<code>kaigi</code>が選ばれた状態で残っています. <kbd>Enter</kbd>で同じものが開きます.</li>
+          <li><strong>貼って開く</strong>: ホットキーを押し, コピーしておいたパスを貼って<kbd>Enter</kbd>を押します. 前の文字は消さなくてよく, そのまま上書きされます.</li>
+          <li><strong>聞く</strong>: ホットキーを押し, 聞きたいことを打ちます. 一致がなければ<kbd>Enter</kbd>, 一致があるときは<kbd>Ctrl</kbd>+<kbd>Enter</kbd>でChatGPTに送ります.</li>
+        </ol>
 
         <h2 id="install">インストール</h2>
         <p>インストーラーはありません. ZIPを展開して, <code>Hikidashi.exe</code>を起動するだけです. 管理者権限も要りません.</p>
@@ -132,9 +168,9 @@
           <li class="card card--subtle"><span class="card__title">展開と起動</span><span class="card__body">好きな場所に展開して, <code>Hikidashi.exe</code>をダブルクリックします.</span></li>
           <li class="card card--subtle"><span class="card__title">ホットキー</span><span class="card__body">使いたいキー(例: <code>Alt+Space</code>)を押して登録します.</span></li>
         </ol>
-        <p>ZIPの中は, <code>Hikidashi.exe</code>と3つのフォルダーです: <code>docs</code>(マニュアル), <code>data</code>(ローマ字で日本語の名前を探すための辞書), <code>licenses</code>(ライセンス). フォルダーごと置いてください. インストーラーも管理者権限も要りません.</p>
+        <p>ZIPの中は, <code>Hikidashi.exe</code>と3つのフォルダーです: <code>docs</code>(マニュアル), <code>data</code>(ローマ字で日本語の名前を探すための辞書), <code>licenses</code>(ライセンス). フォルダーごと置いてください.</p>
         <p>置いた場所の<code>Hikidashi.exe</code>がそのまま動きます. 展開したフォルダーは消さずに残してください. 別の場所へ移すときは, フォルダーごと移して, もう一度起動します(自動起動の登録先も直ります).</p>
-        <p>動作環境はWindows 10とWindows 11です. 必要なものはWindowsに入っているものだけで, 追加のインストールは要りません.</p>
+        <p>動作環境はWindows 10とWindows 11(64ビット)です. 必要なものはWindowsに入っているものだけで, 追加のインストールは要りません.</p>
 
         <h3 id="git-install">gitで入れる場合</h3>
         <p>リポジトリをcloneして, 中の<code>bin\Hikidashi.exe</code>を起動するだけでも使えます. <code>bin\Hikidashi.exe</code>は最新のリリースと同じexeで, ビルドは要りません.</p>
@@ -208,7 +244,6 @@ git clone https://github.com/maonthemoon/hikidashi.git</code></pre>
               <tr><td><code>app</code></td><td>起動する. 起動中ならその窓を前に出す</td></tr>
               <tr><td><code>file</code>, <code>folder</code></td><td>既定のアプリで開く. フォルダーはExplorerで開く</td></tr>
               <tr><td><code>bookmark</code></td><td>そのブックマークのブラウザー(ChromeかEdge)で開く</td></tr>
-              <tr><td><code>window</code></td><td>その窓を前に出す</td></tr>
               <tr><td><code>setting</code>, <code>system</code></td><td>Windowsの設定のページを開く, スリープなどの操作をする</td></tr>
               <tr><td><code>kill</code></td><td>確認なしにプロセスを終わらせる</td></tr>
               <tr><td><code>copy</code></td><td>計算の結果などをコピーする</td></tr>
@@ -262,11 +297,10 @@ git clone https://github.com/maonthemoon/hikidashi.git</code></pre>
             <thead><tr><th>キー</th><th>起きること</th></tr></thead>
             <tbody>
               <tr><td>ホットキー</td><td>窓を出す. 出ていれば隠す</td></tr>
-              <tr><td><kbd>Enter</kbd></td><td>選んだ行を開く</td></tr>
+              <tr><td><kbd>Enter</kbd></td><td>選んだ行を開く. 一致がなければChatGPTに聞く</td></tr>
               <tr><td><kbd>Shift</kbd>+<kbd>Enter</kbd></td><td>改行して, 長い質問を書く窓にする. 続けて<kbd>Enter</kbd>でChatGPTに送る(<a href="#longq">長い質問</a>)</td></tr>
               <tr><td><kbd>Ctrl</kbd>+<kbd>Enter</kbd></td><td>一致があっても, 打った文字をChatGPTに聞く</td></tr>
               <tr><td><kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Enter</kbd></td><td>打った文字をGoogleで検索する</td></tr>
-              <tr><td><kbd>→</kbd>(入力欄の終わりで)</td><td>選んでいる<code>%APPDATA%</code>やフォルダーの中身を入力欄に入れて, 続きを打てるようにする</td></tr>
               <tr><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Enter</kbd></td><td>選んだアプリ, ファイル, 設定を管理者として実行する</td></tr>
               <tr><td><kbd>Alt</kbd>+<kbd>Enter</kbd></td><td>選んだファイルやフォルダーのフォルダーに, ターミナル(WezTermかWindows Terminal)で入る</td></tr>
               <tr><td><kbd>Tab</kbd></td><td>選んだ行を入力欄に入れて, 続きを打つ(補完). フォルダーなら中身が続けて出る</td></tr>
@@ -326,8 +360,8 @@ git clone https://github.com/maonthemoon/hikidashi.git</code></pre>
         <h2 id="web">ChatGPT, Google, ブックマーク</h2>
         <div class="demo" data-scenes="chat"></div>
         <ul>
-          <li><strong>ChatGPT</strong>: 一致が1つもないときは, 右端が<code>ChatGPT</code>の1行だけが出ます. <kbd>Enter</kbd>でブラウザーに<code>chatgpt.com</code>を開き, 打った文字を入力欄に入れます. 5秒たってChatGPTの窓が前にあれば, Hikidashiが<kbd>Enter</kbd>を押して送ります(ほかの窓が前にあるときは押しません). 一致があるときは, <kbd>Shift</kbd>+<kbd>Enter</kbd>で書く窓にしてから<kbd>Enter</kbd>で送れます.</li>
-          <li><strong>Google</strong>: 先頭に<code>g </code>を打って<kbd>Enter</kbd>か, <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Enter</kbd>で, 打った文字をGoogleで検索します. <kbd>Ctrl</kbd>+<kbd>Enter</kbd>は, 一致があってもChatGPTに聞くキーです. どのキーに何をさせるかは, <a href="#settings">設定</a>の<code>Hotkeys</code>で変えられます.</li>
+          <li><strong>ChatGPT</strong>: ふだんブラウザーで使っているChatGPTに送ります(APIキーは要りません). 一致が1つもないときは, 右端が<code>ChatGPT</code>の1行だけが出ます. <kbd>Enter</kbd>でブラウザーに<code>chatgpt.com</code>を開き, 打った文字を入力欄に入れます. 5秒たってChatGPTの窓が前にあれば, Hikidashiが<kbd>Enter</kbd>を押して送ります(ほかの窓が前にあるときは押しません). 一致があるときは, <kbd>Ctrl</kbd>+<kbd>Enter</kbd>で送れます.</li>
+          <li><strong>Google</strong>: 先頭に<code>g </code>を打って<kbd>Enter</kbd>か, <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Enter</kbd>で, 打った文字をGoogleで検索します. どのキーに何をさせるかは, <a href="#settings">設定</a>の<code>Hotkeys</code>で変えられます.</li>
           <li><strong>ブックマーク</strong>: ChromeとEdgeのブックマークを名前で探します(ある方だけ). 2行目の頭に<code>Chrome ·</code>か<code>Edge ·</code>が出て, 開くとそのブラウザーで開きます. ブックマークを足したら, 次に窓を出したときに読み直します.</li>
         </ul>
         <p>どれも, 初めはWindowsの既定のブラウザーで開きます. <a href="#settings">設定</a>の<code>Web</code>で, ChromeかEdgeに決めたり, 新しい窓で開くか新しいタブで開くかを選んだりできます. ChromeとEdgeは, そこで決めたプロフィールで開きます.</p>
@@ -349,9 +383,9 @@ git clone https://github.com/maonthemoon/hikidashi.git</code></pre>
             </tbody>
           </table>
         </div>
-        <p>どの閉じ方でも書きかけは残り, 次に窓を出すと検索から始まります. <kbd>Shift</kbd>+<kbd>Enter</kbd>で続きを書けます. 表は記号のまま並び, 画像, 数式, 図は出ません. ChatGPTには書いた文字(記号つき)をそのまま送ります. 貼り付けで入れたときは, 送ったあとクリップボードを元の中身に戻します. 記号を隠さず薄く見せたいときは, <a href="#settings">設定</a>の<code>Web</code>で<code>hide Markdown marks</code>のチェックを外します.</p>
+        <p>どの閉じ方でも書きかけは残り, 次に窓を出すと検索から始まります. <kbd>Shift</kbd>+<kbd>Enter</kbd>で続きを書けます. 表は記号のまま並び, 画像, 数式, 図は出ません. ChatGPTには書いた文字(記号つき)をそのまま送ります. 貼り付けで入れたときは, 送ったあとクリップボードを元の中身に戻します. 記号を隠さず薄く見せたいときは, <a href="#settings">設定</a>の<code>Web</code>で<code>Hide Markdown marks</code>をオフにします.</p>
 
-        <h2 id="window">WSLのファイルを探す</h2>
+        <h2 id="wsl">WSLのファイルを探す</h2>
         <p><code>w </code>に続けて名前の一部を打つと, WSLのホームのファイルとフォルダーが出ます. 開き方はふだんのファイルと同じです. WSLの一覧は, 初めて<code>w </code>を打ったときと, 前に読んでから5分たっていたときに読み直します. 読んでいる間は一番下に<code>Reading WSL…</code>と出て, 前の一覧で探せます. WSLを使わない日はWSLを起こしません.</p>
 
         <h2 id="kill">プロセスを終わらせる</h2>
@@ -534,7 +568,7 @@ export function search(query) {
             <tbody>
               <tr><td><code>General</code></td><td>Windowsの起動時に開始するか, 設定画面とトレイのメニューの言語(<code>Language</code>. 日本語, English, Windowsに合わせる), 窓の色(<code>Theme</code>. Windowsのアプリのモードに合わせる, ライト, ダーク)</td></tr>
               <tr><td><code>Hotkeys</code></td><td>ホットキー(<code>Change</code>), 修飾キーを足した<kbd>Enter</kbd>で何をするか</td></tr>
-              <tr><td><code>Keywords</code></td><td>種類を絞るキーワード. 空にすると使わない(キーワード). 空にするとその種類を使わない</td></tr>
+              <tr><td><code>Keywords</code></td><td>種類を絞るキーワード. 空にするとその種類を使わない</td></tr>
               <tr><td><code>Search</code></td><td>最近使ったものを出すか, クリップボードの履歴, 検索するフォルダー, 除外するフォルダー(中も全部), 除外する名前(<code>node_modules</code>など. どこにあっても, WSLの中でも除外される. <code>*.tmp</code>のように<code>*</code>も使える). 除外する名前は<code>Restore defaults</code>で初めの一覧に戻る. BoxとWSLのホームは自動で見つける</td></tr>
               <tr><td><code>Apps</code></td><td>中のexeをアプリとして出すフォルダー, <kbd>→</kbd>の「別のアプリで開く」の一覧(名前, exe, 渡し方. exeが空ならVS Code, WezTerm, Windows Terminalを名前から探す), <kbd>Alt</kbd>+<kbd>Enter</kbd>で使うターミナル</td></tr>
               <tr><td><code>Actions</code></td><td><kbd>→</kbd>の操作の一覧に出すもの. 行が項目, 列がアプリ・ファイル・フォルダーのチェック</td></tr>
@@ -617,10 +651,12 @@ export function search(query) {
               <tr><td><code>%APPDATA%\Hikidashi\state.txt</code></td><td>ホットキーと, 自動起動を聞いたかどうか</td></tr>
               <tr><td><code>%APPDATA%\Hikidashi\learn.tsv</code></td><td>学習(何を打って何を開いたか)</td></tr>
               <tr><td><code>%APPDATA%\Hikidashi\history.txt</code></td><td>入力の履歴(最大100件)</td></tr>
+              <tr><td><code>%APPDATA%\Hikidashi\compose.json</code></td><td>長い質問の書きかけと, 送った文(20件まで)</td></tr>
+              <tr><td><code>%APPDATA%\Hikidashi\apps.txt</code></td><td>見つけたアプリの一覧</td></tr>
               <tr><td><code>%APPDATA%\Hikidashi\hikidashi.log</code></td><td>索引の件数と時間, エラーの記録. 512KBを超えたら作り直す</td></tr>
               <tr><td><code>%APPDATA%\Hikidashi\scripts</code>, <code>extensions</code></td><td><a href="#scripts">スクリプトと拡張</a>(自分で作る)</td></tr>
               <tr><td><code>%LOCALAPPDATA%\Hikidashi\extensions</code></td><td>同梱の拡張(MIPI RFFE)の写し</td></tr>
-              <tr><td><code>%LOCALAPPDATA%\Hikidashi\SKK-JISYO.L</code></td><td>ネットから取ってきた辞書. exeの隣(ZIPでは<code>data</code>)に辞書がないときだけ( <a href="#faq-romaji">ローマ字で日本語の名前が出ない</a>)</td></tr>
+              <tr><td><code>%LOCALAPPDATA%\Hikidashi\SKK-JISYO.L</code></td><td>ネットから取ってきた辞書. exeの隣(ZIPでは<code>data</code>)に辞書がないときだけ(<a href="#faq-romaji">ローマ字で日本語の名前が出ない</a>)</td></tr>
             </tbody>
           </table>
         </div>
@@ -634,6 +670,13 @@ export function search(query) {
         </ol>
 
         <h2 id="faq">よくある質問</h2>
+
+        <h3 id="faq-other">PowerToysやRaycastなどと一緒に使える?</h3>
+        <p>使えます. ホットキーを別のキーにしてください. 日本語の名前ともらったパスはHikidashi, 拡張や窓の整列, 中身の検索はほかのランチャーと分けられます. <kbd>Alt</kbd>+<kbd>Space</kbd>をHikidashiで使うときは, 先に相手の設定で外します(<a href="#faq-alt-space">引き継ぐ</a>).</p>
+
+        <h3 id="faq-network">打った文字や使い方を, どこかに送る?</h3>
+        <p>検索, 学習, 履歴, クリップボードは手元だけで扱い, 利用状況も送りません. Hikidashiが自分から通信するのは, 辞書が見つからず, 取ってくるときだけです(<a href="#faq-romaji">ローマ字</a>). ChatGPTへの質問とGoogle検索は, ブラウザーで開くので, 打った文字がそのサイトに渡ります. 一致がないときの<kbd>Enter</kbd>もChatGPTに送るので, 送りたくない文字を打ったときは<kbd>Esc</kbd>で閉じてください.</p>
+        <p>クリップボードの履歴はメモリの中だけで, 終了すると消えます. 入力の履歴と長い質問の文は, このPCのファイルに残ります(<a href="#files">保存されるファイル</a>).</p>
 
         <h3 id="faq-alt-space">PowerToysからAlt+Spaceを引き継ぐ</h3>
         <p>PowerToysのランチャー(PowerToys Run)が<kbd>Alt</kbd>+<kbd>Space</kbd>を使っていると, Hikidashiでは登録できません. PowerToysの設定でランチャーをオフにしてから, タスクトレイのメニューの<code>Change hotkey…</code>で<kbd>Alt</kbd>+<kbd>Space</kbd>を押します.</p>
@@ -662,6 +705,9 @@ export function search(query) {
         <p class="toc__title"><svg class="toc__icon" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M1 2.5h10M1 6h7M1 9.5h9"/></svg>このページの内容</p>
         <ul>
           <li><a href="#about">Hikidashiとは</a></li>
+          <li class="toc__sub"><a href="#usecases">こんなときに</a></li>
+          <li class="toc__sub"><a href="#limits">できないこと</a></li>
+          <li><a href="#quickstart">はじめての検索</a></li>
           <li><a href="#install">インストール</a></li>
           <li class="toc__sub"><a href="#git-install">gitで入れる場合</a></li>
           <li class="toc__sub"><a href="#smart-app-control">初めて起動するとき</a></li>
@@ -672,19 +718,27 @@ export function search(query) {
           <li class="toc__sub"><a href="#match">一致のしかた</a></li>
           <li class="toc__sub"><a href="#rows">一覧の見かた</a></li>
           <li><a href="#prefix">種類を絞る</a></li>
+          <li class="toc__sub"><a href="#filter">ファイルを条件で絞る</a></li>
+          <li class="toc__sub"><a href="#recent">最近使ったもの</a></li>
           <li><a href="#keys">キー操作</a></li>
           <li><a href="#tab">開き方を選ぶ</a></li>
           <li><a href="#paste">パスを貼って開く</a></li>
           <li><a href="#web">ChatGPT, Google, ブックマーク</a></li>
-          <li><a href="#window">WSLのファイルを探す</a></li>
+          <li class="toc__sub"><a href="#longq">長い質問</a></li>
+          <li><a href="#wsl">WSLのファイルを探す</a></li>
           <li><a href="#kill">プロセスを終わらせる</a></li>
           <li><a href="#system">Windowsの設定と操作</a></li>
           <li><a href="#calc">計算</a></li>
           <li class="toc__sub"><a href="#calc-base">進数</a></li>
           <li class="toc__sub"><a href="#calc-rf">RF</a></li>
+          <li class="toc__sub"><a href="#calc-mipi">MIPI RFFE</a></li>
+          <li><a href="#clip">クリップボードの履歴</a></li>
+          <li><a href="#selection">選択した文字で開く</a></li>
           <li><a href="#command">エイリアス</a></li>
+          <li><a href="#scripts">スクリプトと拡張</a></li>
           <li><a href="#tray">タスクトレイのメニュー</a></li>
           <li><a href="#settings">設定</a></li>
+          <li class="toc__sub"><a href="#config-file">設定ファイル</a></li>
           <li><a href="#index">探す範囲</a></li>
           <li><a href="#files">保存されるファイル</a></li>
           <li><a href="#uninstall">アンインストール</a></li>
