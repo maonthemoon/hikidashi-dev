@@ -33,6 +33,7 @@
 - **確認13の結果を直した(K51, 2026-11-26)**: 落ちた原因はログで分かった(空の文字を`DrawTextW`に渡していた. K50の推定は誤り). 選択した文字, 印, 書く窓, ローマ字の`*`など. **Windowsでは未確認**.
 - **確認14(自宅)の結果待ち**: https://claude.ai/artifact/NYW1dNodKcYfCVtUtkLuv7 (元`docs/check14-src/`. 34件. MIPIとTab/→を含む).
 - **MIPIを作り直し, Tabと→を入れ替えた(K52, 2026-11-26)**: 帯, 厳密な長さ, `sa=`などの名前, 補完. Masked Writeの値は持たず, `[ext.mipi] masked_write`に書く(社外秘の資料の値はリポジトリに入れない). **Windowsでは未確認**(確認14で見る).
+- **動く画像を撮り直した(2026-11-26)**: デモの「計算」が`mode`の行の`rows`を関数にしたせいで止まり, 録画も終わらなかった. 直して4枚を撮り直した. `make-demo.py`はデモのエラーで止まる. 並列で撮ると時間切れになるので1本ずつ(4枚で約6分). 確認14のZIP(`e877e00`)のマニュアルのデモは「計算」で止まる(exeには関係ない).
 - **自宅のWindowsでも確認する(2026-11-25. ユーザー)**: ActionsのArtifactsのZIPで確かめる.
 - **リポジトリを分けた(K34)**: 公開用の`hikidashi`(新しい履歴. **まだ非公開**)と, 開発用の`hikidashi-dev`(この`dev/`. 古い履歴ごと). 配る準備の1.〜6.は済み(K33, K34). **Windowsでは未確認**: 辞書を写して読む形(K35. `:stats`のDictionaryが約147,000, `kaigi`で会議), ダークモード(K39), マニュアルの場所を変えたこと(トレイの`Manual`), ActionsのZIP. 公開の前に会社PCで確かめる(K39のQ4).
 - **会社PCでやること(ユーザーに伝えた)**: 今のcloneで`git remote set-url origin https://github.com/maonthemoon/hikidashi-dev.git`→`git pull`. 以後も`bin\Hikidashi.exe`で確かめる.
