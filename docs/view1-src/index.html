@@ -39,6 +39,10 @@
     .ck { border: 1.5px solid var(--off); border-radius: 4px; background: var(--field); }
     .ck.on { background: var(--on); border-color: var(--on); }
     .ck.on::after { content: ""; position: absolute; left: 5.5px; top: 1.5px; width: 5px; height: 10px; border: solid #fff; border-width: 0 2px 2px 0; transform: rotate(45deg); }
+    .sw { border: 1px solid var(--off); border-radius: 11px; }
+    .sw.on { background: var(--on); border-color: var(--on); }
+    .sw::after { content: ""; position: absolute; left: 4px; top: 4px; width: 12px; height: 12px; border-radius: 50%; background: var(--off); }
+    .sw.on::after { left: auto; right: 4px; background: #fff; }
     .lst { border: 1px solid var(--bd); border-radius: 8px; background: var(--field); }
     .stripe { background: var(--sub); }
     .it { display: flex; align-items: center; border-radius: 6px; padding: 0 8px; }
@@ -88,7 +92,7 @@
         row: function (h) { var y = this.y; if (this.top !== null && y > this.top) this.d("ln", this.x + 1, y, this.w - 2, 1); this.y += h; return y; },
         named: function (l, hint, cw) { var h = hint ? 58 : 50, y = this.row(h), w = this.w - 48 - cw; this.d("tx", this.x + 16, hint ? y + 8 : y + 14, w, 22, esc(l)); if (hint) this.d("hint", this.x + 16, y + 30, w, 20, esc(hint)); return y + h / 2; },
         right: function () { return this.x + this.w - 16; },
-        check: function (l, hint, on) { var h = hint ? 58 : 50, y = this.row(h), m = y + 3 + (h - 6) / 2; if (hint) { this.d("tx", this.x + 16, m - 20, 470, 20, esc(l)); this.d("hint", this.x + 16, m + 1, 470, 20, esc(hint)); } else this.d("tx", this.x + 16, y + 14, 470, 22, esc(l)); this.d("ck" + (on ? " on" : ""), this.right() - 20, m - 10, 20, 20); },
+        check: function (l, hint, on) { var h = hint ? 58 : 50, y = this.row(h), m = y + 3 + (h - 6) / 2; if (hint) { this.d("tx", this.x + 16, m - 20, 470, 20, esc(l)); this.d("hint", this.x + 16, m + 1, 470, 20, esc(hint)); } else this.d("tx", this.x + 16, y + 14, 470, 22, esc(l)); this.d("sw" + (on ? " on" : ""), this.right() - 42, m - 11, 42, 22); },
         drop: function (x, y, w, t) { this.d("drop", x, y, w, CH, esc(t) + '<svg width="12" height="12" fill="none" stroke="#87867F" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M2 4l4 4 4-4"/></svg>'); },
         select: function (l, hint, t) { var c = this.named(l, hint, CW); this.drop(this.right() - CW, c - 16, CW, t); },
         num: function (l, hint, t) { var c = this.named(l, hint, 80); this.d("fl c", this.right() - 80, c - 16, 80, CH, t); },
