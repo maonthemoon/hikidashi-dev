@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Hikidashi | kaigiと打てば, 会議が開く</title>
+  <title>Hikidashi | ローマ字のまま, 日本語が見つかる</title>
   <meta name="description" content="日本語の名前も, もらったパスも, すぐ開くWindows用ランチャー. ローマ字のまま探せて, 見つからなければChatGPTに聞けます.">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -18,8 +18,7 @@
     .hero__title { max-width: 16em; }
 
     .points .card__title { font-size: var(--fs-h5); }
-    :is(.points, .compare, .calc-table) code { white-space: nowrap; }
-    .compare th:first-child { min-width: 11em; }
+    :is(.points, .calc-table) code { white-space: nowrap; }
     .fit h3 { margin-top: 0; }
     .stack > .steps { margin-top: var(--stack); }
   </style>
@@ -34,7 +33,7 @@
       </a>
       <nav class="site-nav" aria-label="グローバル">
         <a class="hide-sm" href="#why">強み</a>
-        <a class="hide-sm" href="#compare">使い分け</a>
+        <a class="hide-sm" href="#fit">使い分け</a>
         <a class="hide-sm" href="manual.html">マニュアル</a>
         <a class="hide-sm" href="https://github.com/maonthemoon/hikidashi">GitHub</a>
         <button class="theme-toggle" type="button" data-theme-toggle>☾</button>
@@ -46,8 +45,8 @@
   <main id="main">
     <section class="hero container">
       <p class="eyebrow">Windows用のランチャー</p>
-      <h1 class="display-2 hero__title">kaigiと打てば, 会議が開く.</h1>
-      <p class="lead hero__lead">日本語の名前は, ローマ字のまま探せます. もらったパスは, 貼れば開きます. 見つからなければ, そのままChatGPTへ. 日本語で仕事をする人のためのランチャーです.</p>
+      <h1 class="display-2 hero__title">ローマ字のまま, 日本語が見つかる.</h1>
+      <p class="lead hero__lead">変換も, 貼り直しも, 探し直しもなし. 打って開くだけのランチャーです.</p>
       <div class="cluster hero__actions">
         <a class="btn btn--accent btn--lg" href="https://github.com/maonthemoon/hikidashi/releases/latest">ダウンロード <span class="arrow" aria-hidden="true">→</span></a>
         <a class="btn btn--secondary btn--lg" href="manual.html">マニュアル</a>
@@ -110,40 +109,15 @@
       </div>
     </section>
 
-    <section id="compare" class="section section--subtle">
+    <section id="fit" class="section section--subtle">
       <div class="container stack" style="--stack: var(--space-32)">
         <div class="stack" style="max-width: 40em">
           <h2>ほかのランチャーとの使い分け</h2>
-          <p class="muted">拡張をたくさん使うならRaycastやFlow Launcher, Windowsの道具をまとめて使うならPowerToys, macOSやLinuxでも同じものを使うならUeli. 日本語の名前ともらったパスを毎日開くなら, Hikidashiです.</p>
+          <p class="muted">拡張をたくさん使うならRaycastやFlow Launcher, Windowsの道具をまとめて使うならPowerToys, macOSやLinuxでも同じものを使うならUeli. 日本語の名前ともらったパスを毎日開くなら, Hikidashiです. ホットキーを分ければ, 一緒に使えます.</p>
         </div>
-        <div class="table-wrap compare">
-          <table>
-            <thead><tr><th>したいこと</th><th>Hikidashi</th><th>PowerToys<br>コマンドパレット</th><th>Raycast<br>(Windows)</th><th>Flow Launcher</th><th>Ueli</th></tr></thead>
-            <tbody>
-              <tr><td>ローマ字で日本語の名前を探す</td><td>できる</td><td>記載なし</td><td>記載なし</td><td>記載なし</td><td>記載なし</td></tr>
-              <tr><td>引用符付きや<code>/mnt/c/</code>のパスを貼って開く</td><td>できる</td><td>記載なし</td><td>記載なし(パスを打てば開ける)</td><td>記載なし(環境変数のパスは開ける)</td><td>記載なし</td></tr>
-              <tr><td>BoxのファイルのURLを手元で開く</td><td>できる</td><td>記載なし</td><td>記載なし</td><td>記載なし</td><td>記載なし</td></tr>
-              <tr><td>一致がないとき, AIに聞く</td><td>ブラウザーのChatGPTに送る</td><td>記載なし(<code>??</code>でWeb検索)</td><td>窓の中で答える(有料プラン)</td><td>ChatGPTのプラグイン</td><td>記載なし</td></tr>
-              <tr><td>WSLのファイルを探す</td><td>できる</td><td>記載なし</td><td>記載なし</td><td>プラグイン</td><td>記載なし</td></tr>
-              <tr><td>計算</td><td>四則, 進数, RF</td><td>四則, 関数</td><td>四則, 進数, 単位(dBm→Wも)</td><td>四則, 関数, 16進数</td><td>四則, 単位</td></tr>
-              <tr><td>クリップボードの履歴</td><td>文字とファイル(終了すると消える)</td><td>ある</td><td>ある(無料は3か月まで)</td><td>プラグイン</td><td>記載なし</td></tr>
-              <tr><td>ファイルの中身を探す</td><td>できない</td><td>記載なし</td><td>できる</td><td>できる</td><td>記載なし</td></tr>
-              <tr><td>拡張を探して入れる</td><td>できない(自分で書いて置く)</td><td>できる</td><td>できる(ストア)</td><td>できる(プラグイン)</td><td>同梱の23個から選ぶ</td></tr>
-              <tr><td>始めるのに要るもの</td><td>ZIPを展開する</td><td>PowerToysを入れる</td><td>Storeかwingetで入れる</td><td>インストーラーか持ち運び版</td><td>Storeかwinget. ファイル検索にはEverything</td></tr>
-              <tr><td>料金</td><td>無料(MIT)</td><td>無料</td><td>無料, AIは有料</td><td>無料</td><td>無料</td></tr>
-            </tbody>
-          </table>
-        </div>
-        <p class="caption">ほかのランチャーの列は, 2026年11月に公式の説明で確かめました. 「記載なし」は, 読んだ範囲に書かれていないという意味で, できないという意味ではありません. 版や, 入れた拡張によって変わります. 製品名は, それぞれの権利者のものです.</p>
-      </div>
-    </section>
-
-    <section id="fit" class="section">
-      <div class="container stack" style="--stack: var(--space-32)">
-        <h2>向いている人, 向いていない人</h2>
         <div class="split fit" style="align-items: start">
           <div class="prose">
-            <h3>向いている</h3>
+            <h3>Hikidashiが向いている</h3>
             <ul>
               <li>日本語の名前のファイルを, 1日に何度も開く</li>
               <li>メールやチャットで, パスやBoxのURLをよく受け取る</li>
@@ -152,7 +126,7 @@
             </ul>
           </div>
           <div class="prose">
-            <h3>向いていない</h3>
+            <h3>ほかのランチャーが向いている</h3>
             <ul>
               <li>拡張を店から探して, 機能を増やしたい</li>
               <li>ファイルの中身まで探したい(名前だけを探します)</li>
@@ -161,10 +135,11 @@
             </ul>
           </div>
         </div>
+        <p class="caption">製品名は, それぞれの権利者のものです.</p>
       </div>
     </section>
 
-    <section id="light" class="section section--subtle">
+    <section id="light" class="section">
       <div class="container stack" style="--stack: var(--space-48)">
         <h2>試すのも, やめるのも簡単</h2>
         <div class="grid points" style="--min: 240px">
@@ -188,7 +163,7 @@
       </div>
     </section>
 
-    <section id="download" class="section">
+    <section id="download" class="section section--subtle">
       <div class="container stack" style="--stack: var(--space-32)">
         <h2>はじめかた</h2>
         <ol class="steps" style="--min: 240px">
@@ -203,7 +178,7 @@
 
     <section class="section section--inverse">
       <div class="container"><div class="stack" style="--stack: var(--space-24); max-width: var(--reading-max)">
-        <h2 class="display-2">まず, kaigiと打ってみる</h2>
+        <h2 class="display-2">まず, ローマ字で打ってみる</h2>
         <p style="opacity:.8">無料, MITライセンス. ソースはGitHubにあります.</p>
         <div class="cluster">
           <a class="btn btn--accent btn--lg" href="https://github.com/maonthemoon/hikidashi/releases/latest">ダウンロード <span class="arrow" aria-hidden="true">→</span></a>
