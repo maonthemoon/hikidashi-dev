@@ -118,10 +118,10 @@
         <div class="demo" data-scenes="all"></div>
 
         <h2 id="about">Hikidashiとは</h2>
-        <p>ホットキーで入力欄を出し, 名前の一部を打って<kbd>Enter</kbd>で開くランチャーです. 日本語の仕事で挟まる変換, 貼り直し, 探し直しを減らします.</p>
+        <p>ホットキーで入力欄を出し, 名前の一部を打って<kbd>Enter</kbd>で開くランチャーです. 変換, 貼り直し, 探し直しの手間を減らします.</p>
         <ul>
-          <li><strong>変換しないで, 日本語のファイルやフォルダーを探す</strong>: <code>kaigi</code>と打つと「会議」の付くファイルが出ます. 窓を出すと日本語入力はオフになります(<a href="#match">一致のしかた</a>).</li>
-          <li><strong>もらったパスを, 貼ってそのまま開く</strong>: 引用符付きでも, <code>/mnt/c/...</code>でも, BoxのファイルのURLでも開きます(<a href="#paste">パスを貼って開く</a>).</li>
+          <li><strong>変換しないで, 日本語のファイルやフォルダーを探す</strong>: <code>kaigi</code>と打つと「会議」の付くファイルが出ます. ウィンドウを出すと日本語入力はオフになります(<a href="#match">一致のしかた</a>).</li>
+          <li><strong>もらったパスを, 貼ってそのまま開く</strong>: 引用符付きでも, <code>/mnt/c/...</code>でも, 共有フォルダーのパスでも開きます(<a href="#paste">パスを貼って開く</a>).</li>
           <li><strong>見つからなければ, そのままChatGPTへ</strong>: いつものブラウザーのChatGPTに送ります(<a href="#web">ChatGPT</a>). 長い質問は, 整えて見ながら書けます(<a href="#longq">長い質問</a>).</li>
           <li><strong>BoxもWSLも, 同じ入力欄で</strong>: <code>bx </code>でBox Drive, <code>w </code>でWSLのホームを探します(<a href="#prefix">種類を絞る</a>).</li>
           <li><strong>電卓を開かず, RFまで</strong>: 進数, dBm, VSWR, 共振, MIPI RFFEを計算します(<a href="#calc">計算</a>).</li>
@@ -134,7 +134,7 @@
             <thead><tr><th>したいこと</th><th>使い方</th></tr></thead>
             <tbody>
               <tr><td>先週の議事録を開く</td><td><code>gijiroku</code>と打って選ぶ. 同じ文字で次に打つと, 選んだものが1位に出る</td></tr>
-              <tr><td>チャットで届いたファイルを開く</td><td>パスかBoxのファイルのURLを貼って<kbd>Enter</kbd>. 入っているフォルダーを開くなら<kbd>→</kbd></td></tr>
+              <tr><td>チャットで届いたファイルを開く</td><td>パスを貼って<kbd>Enter</kbd>. 入っているフォルダーを開くなら<kbd>→</kbd></td></tr>
               <tr><td>エラーの意味を調べる</td><td>エラーの文を貼って<kbd>Enter</kbd>. 一致がなければChatGPTに送る</td></tr>
               <tr><td>今週直した見積を探す</td><td><code>見積 ext:xlsx modified:7d</code>と打つ(<a href="#filter">ファイルを条件で絞る</a>)</td></tr>
               <tr><td>VSWRからリターンロスを出す</td><td><code>=</code>と空白のあとに<code>vswr 1.5</code>. <kbd>Enter</kbd>でコピー</td></tr>
@@ -145,10 +145,10 @@
         <h3 id="limits">できないこと</h3>
         <ul>
           <li>名前だけを探します. ファイルの中身は探しません.</li>
-          <li>拡張を探して入れる店はありません. 自分で書いた<a href="#scripts">スクリプトと拡張</a>は足せます.</li>
-          <li>窓の整列と切り替え, 定型文, 単位や通貨の換算, 絵文字の入力はありません.</li>
-          <li>ChatGPTの答えはブラウザーに出ます. 窓の中では読めません.</li>
-          <li>ランチャーの窓の文字は英語です. 設定画面とトレイのメニューは日本語にできます.</li>
+          <li>拡張を探して入れるストアはありません. 自分で書いた<a href="#scripts">スクリプトと拡張</a>は足せます.</li>
+          <li>ウィンドウの整列と切り替え, 定型文, 単位や通貨の換算, 絵文字の入力はありません.</li>
+          <li>ChatGPTの答えはブラウザーに出ます. ウィンドウの中では読めません.</li>
+          <li>ランチャーのウィンドウの文字は英語です. 設定画面とトレイのメニューは日本語にできます.</li>
         </ul>
         <p>これらが要るときは, ほかのランチャーと使い分けてください(<a href="#faq-other">一緒に使う</a>).</p>
 
@@ -186,7 +186,7 @@ git clone https://github.com/maonthemoon/hikidashi.git</code></pre>
         <p>「スマート アプリ コントロールが安全でない可能性のあるアプリをブロックしました」と出たときは, スマートアプリコントロールがオンのPCです. 署名のないexeは個別に許可できないため, Windowsセキュリティの「アプリとブラウザーコントロール」→「スマートアプリコントロールの設定」で「オフ」にします. 会社のPCで実行が禁止されている場合は, 管理者に確認してください.</p>
 
         <h2 id="hotkey">ホットキーの登録</h2>
-        <p>初めて起動すると, 窓が出て<code>Press the hotkey you want to use, for example Alt+Space</code>と聞かれます. 使いたいキーをそのまま押すと登録され, <code>Hotkey set: Alt+Space</code>のように出ます.</p>
+        <p>初めて起動すると, ウィンドウが出て<code>Press the hotkey you want to use, for example Alt+Space</code>と聞かれます. 使いたいキーをそのまま押すと登録され, <code>Hotkey set: Alt+Space</code>のように出ます.</p>
         <div class="table-wrap">
           <table>
             <thead><tr><th>使えるキー</th><th>例</th></tr></thead>
@@ -201,7 +201,7 @@ git clone https://github.com/maonthemoon/hikidashi.git</code></pre>
           <li>ほかのアプリが使っているキーを押すと, <code>Alt+Space is used by another app. Try another key.</code>と出ます. 別のキーを押すか, そのアプリの設定を変えます(<a href="#faq-alt-space">PowerToysからAlt+Spaceを引き継ぐ</a>).</li>
           <li><kbd>Esc</kbd>を押すと, 登録せずにやめます. あとからタスクトレイのメニューの<code>Change hotkey…</code>で登録できます.</li>
         </ul>
-        <p>ホットキーがなくても, タスクトレイのアイコンをクリックすれば窓を出せます.</p>
+        <p>ホットキーがなくても, タスクトレイのアイコンをクリックすればウィンドウを出せます.</p>
 
         <h2 id="autostart">Windowsと一緒に起動</h2>
         <p>ホットキーを登録すると, 「Start Hikidashi when Windows starts?」と聞かれます. 「はい」にすると, Windowsにサインインしたときに自動でタスクトレイに常駐します.</p>
@@ -213,17 +213,17 @@ git clone https://github.com/maonthemoon/hikidashi.git</code></pre>
           <li><a href="https://github.com/maonthemoon/hikidashi/releases/latest" target="_blank" rel="noopener">Releases</a>から新しいZIPをダウンロードして展開し, 古いものと置き換えます.</li>
           <li>新しい<code>Hikidashi.exe</code>をダブルクリックします.</li>
         </ol>
-        <p>設定, 学習, 入力の履歴はそのまま残ります. 終了せずに別のフォルダーの新しいexeを起動したときは, 動いている古いものが終わって入れ替わり, 窓の一番下に<code>Hikidashi was updated</code>と出ます.</p>
+        <p>設定, 学習, 入力の履歴はそのまま残ります. 終了せずに別のフォルダーの新しいexeを起動したときは, 動いている古いものが終わって入れ替わり, ウィンドウの一番下に<code>Hikidashi was updated</code>と出ます.</p>
         <p>gitで入れた場合は, <code>Quit</code>で終了し, <code>git pull</code>してから<code>bin\Hikidashi.exe</code>をダブルクリックします. 前の版が<code>%LOCALAPPDATA%\Hikidashi</code>に写したexeは, 新しい版を起動すると終わって消えます.</p>
 
         <h2 id="search">探して開く</h2>
         <div class="demo" data-scenes="app"></div>
         <ol>
-          <li>ホットキーを押します. 窓が出て, 日本語入力はオフになります.</li>
+          <li>ホットキーを押します. ウィンドウが出て, 日本語入力はオフになります.</li>
           <li>名前の一部を打ちます. 1文字打つごとに一覧が変わります.</li>
           <li><kbd>Enter</kbd>で1行目を開きます. ほかの行は<kbd>↑</kbd> <kbd>↓</kbd>で選びます.</li>
         </ol>
-        <p>開いたら窓は隠れます. 次に出したときは前回の入力が全選択で残っているので, そのまま打てば上書き, <kbd>Enter</kbd>なら同じものをもう一度開けます. 左に<code>file</code>などの印があったときも, 次に出したときは印が外れ, 全部を探す状態から始まります(文字は残ります).</p>
+        <p>開いたらウィンドウは隠れます. 次に出したときは前回の入力が全選択で残っているので, そのまま打てば上書き, <kbd>Enter</kbd>なら同じものをもう一度開けます. 左に<code>file</code>などの印があったときも, 次に出したときは印が外れ, 全部を探す状態から始まります(文字は残ります).</p>
 
         <h3 id="match">一致のしかた</h3>
         <div class="demo" data-scenes="romaji"></div>
@@ -236,12 +236,12 @@ git clone https://github.com/maonthemoon/hikidashi.git</code></pre>
         </ul>
 
         <h3 id="rows">一覧の見かた</h3>
-        <p>窓に見える一覧は8行です. 結果は50行まであり, 9行目からはホイールか<kbd>↓</kbd>でスクロールして見ます(右端に細い印が出ます). 1行目に名前(一致した文字は太字), 2行目に小さくパスなどが出ます. 右端の文字は種類です.</p>
+        <p>ウィンドウに見える一覧は8行です. 結果は50行まであり, 9行目からはホイールか<kbd>↓</kbd>でスクロールして見ます(右端に細い印が出ます). 1行目に名前(一致した文字は太字), 2行目に小さくパスなどが出ます. 右端の文字は種類です.</p>
         <div class="table-wrap">
           <table>
             <thead><tr><th>右端</th><th><kbd>Enter</kbd>で起きること</th></tr></thead>
             <tbody>
-              <tr><td><code>app</code></td><td>起動する. 起動中ならその窓を前に出す</td></tr>
+              <tr><td><code>app</code></td><td>起動する. 起動中ならそのウィンドウを前に出す</td></tr>
               <tr><td><code>file</code>, <code>folder</code></td><td>既定のアプリで開く. フォルダーはExplorerで開く</td></tr>
               <tr><td><code>bookmark</code></td><td>そのブックマークのブラウザー(ChromeかEdge)で開く</td></tr>
               <tr><td><code>setting</code>, <code>system</code></td><td>Windowsの設定のページを開く, スリープなどの操作をする</td></tr>
@@ -252,7 +252,7 @@ git clone https://github.com/maonthemoon/hikidashi.git</code></pre>
             </tbody>
           </table>
         </div>
-        <p>窓の一番下には, 索引を作っている間の<code>Indexing your folder…</code>や, エラー(赤)が出ます.</p>
+        <p>ウィンドウの一番下には, 索引を作っている間の<code>Indexing your folder…</code>や, エラー(赤)が出ます.</p>
 
         <h2 id="prefix">種類を絞る</h2>
         <p>先頭に1〜2文字と空白を打つと, その種類だけを探します. 入力欄の左に<code>file</code>などの印が出ます.</p>
@@ -267,7 +267,7 @@ git clone https://github.com/maonthemoon/hikidashi.git</code></pre>
               <tr><td><code>w </code></td><td>WSLのホームのファイルとフォルダー(WSLはこのときだけ読む)</td><td><code>w README</code></td></tr>
               <tr><td><code>bx </code></td><td>Boxのファイルとフォルダー(Boxはこのときだけ探す)</td><td><code>bx 見積</code></td></tr>
               <tr><td><code>g </code></td><td>Googleで検索する(<kbd>Enter</kbd>で検索)</td><td><code>g 明日の天気</code></td></tr>
-              <tr><td><code>c </code></td><td>ChatGPTに聞く長い質問の窓をすぐ開く(<a href="#longq">長い質問</a>)</td><td><code>c </code></td></tr>
+              <tr><td><code>c </code></td><td>ChatGPTに聞く長い質問のウィンドウをすぐ開く(<a href="#longq">長い質問</a>)</td><td><code>c </code></td></tr>
               <tr><td><code>cb </code></td><td>クリップボードの履歴(<a href="#clip">クリップボードの履歴</a>)</td><td><code>cb 見積</code></td></tr>
               <tr><td><code>= </code></td><td>計算(<a href="#calc">計算</a>)</td><td><code>= 0x1F</code></td></tr>
             </tbody>
@@ -296,9 +296,9 @@ git clone https://github.com/maonthemoon/hikidashi.git</code></pre>
           <table>
             <thead><tr><th>キー</th><th>起きること</th></tr></thead>
             <tbody>
-              <tr><td>ホットキー</td><td>窓を出す. 出ていれば隠す</td></tr>
+              <tr><td>ホットキー</td><td>ウィンドウを出す. 出ていれば隠す</td></tr>
               <tr><td><kbd>Enter</kbd></td><td>選んだ行を開く. 一致がなければChatGPTに聞く</td></tr>
-              <tr><td><kbd>Shift</kbd>+<kbd>Enter</kbd></td><td>改行して, 長い質問を書く窓にする. 続けて<kbd>Enter</kbd>でChatGPTに送る(<a href="#longq">長い質問</a>)</td></tr>
+              <tr><td><kbd>Shift</kbd>+<kbd>Enter</kbd></td><td>改行して, 長い質問を書くウィンドウにする. 続けて<kbd>Enter</kbd>でChatGPTに送る(<a href="#longq">長い質問</a>)</td></tr>
               <tr><td><kbd>Ctrl</kbd>+<kbd>Enter</kbd></td><td>一致があっても, 打った文字をChatGPTに聞く</td></tr>
               <tr><td><kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Enter</kbd></td><td>打った文字をGoogleで検索する</td></tr>
               <tr><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Enter</kbd></td><td>選んだアプリ, ファイル, 設定を管理者として実行する</td></tr>
@@ -314,7 +314,7 @@ git clone https://github.com/maonthemoon/hikidashi.git</code></pre>
             </tbody>
           </table>
         </div>
-        <p>ほかの窓をクリックしても隠れます. 速く打ってすぐ<kbd>Enter</kbd>を押したときは, 今の入力の結果を最大0.3秒待ってから開くので, 1つ前の入力の結果が開くことはありません.</p>
+        <p>ほかのウィンドウをクリックしても隠れます. 速く打ってすぐ<kbd>Enter</kbd>を押したときは, 今の入力の結果を最大0.3秒待ってから開くので, 1つ前の入力の結果が開くことはありません.</p>
 
         <h2 id="tab">開き方を選ぶ</h2>
         <p>行を選び, 入力欄の終わりで<kbd>→</kbd>を押すと, その行の操作の一覧に変わります. <kbd>↑</kbd> <kbd>↓</kbd>で選んで<kbd>Enter</kbd>で実行します. <kbd>←</kbd>か<kbd>Esc</kbd>で元の一覧に戻ります.</p>
@@ -353,23 +353,23 @@ git clone https://github.com/maonthemoon/hikidashi.git</code></pre>
           <li>ないパスは2行目に<code>Not found</code>と出ます. 共有フォルダーとWSLのパスは, 届かないと待たされるので, あるかどうかを確かめずに出します.</li>
           <li>WSLのフォルダーも, <kbd>Enter</kbd>ではExplorerで開きます. ターミナルでそのフォルダーに入るときは<kbd>Alt</kbd>+<kbd>Enter</kbd>です(WSLの中のそのフォルダーに入ります).</li>
           <li>BoxのWebのURL(<code>https://….box.com/file/...</code>. 社内のツールで作ったリンクもこの形)を貼ると, Box Driveの手元のファイルに引いて, ファイルの行を出します. <kbd>Enter</kbd>でExcelやPowerPointなど, いつものアプリで開きます. Box Driveにないときは, 2行目が<code>Not found in Box Drive · Open in browser</code>になり, ブラウザーで開きます.</li>
-          <li>Boxの共有リンク(<code>https://….box.com/s/...</code>)は, どのファイルか手元では分からないので, ブラウザーで開きます.</li>
+          <li>Boxの共有リンク(<code>https://….box.com/s/...</code>)は, 手元のファイルとしては開けません. どのファイルか手元では分からないので, ブラウザーで開きます.</li>
           <li>そのほかの<code>https://</code>で始まるURL(Boxの共有リンクなど)を貼ると, 2行目が<code>Open in browser</code>の1行だけが出ます. <kbd>Enter</kbd>でブラウザーで開きます.</li>
         </ul>
 
         <h2 id="web">ChatGPT, Google, ブックマーク</h2>
         <div class="demo" data-scenes="chat"></div>
         <ul>
-          <li><strong>ChatGPT</strong>: ふだんブラウザーで使っているChatGPTに送ります(APIキーは要りません). 一致が1つもないときは, 右端が<code>ChatGPT</code>の1行だけが出ます. <kbd>Enter</kbd>でブラウザーに<code>chatgpt.com</code>を開き, 打った文字を入力欄に入れます. 5秒たってChatGPTの窓が前にあれば, Hikidashiが<kbd>Enter</kbd>を押して送ります(ほかの窓が前にあるときは押しません). 一致があるときは, <kbd>Ctrl</kbd>+<kbd>Enter</kbd>で送れます.</li>
+          <li><strong>ChatGPT</strong>: ふだんブラウザーで使っているChatGPTに送ります(APIキーは要りません). 一致が1つもないときは, 右端が<code>ChatGPT</code>の1行だけが出ます. <kbd>Enter</kbd>でブラウザーに<code>chatgpt.com</code>を開き, 打った文字を入力欄に入れます. 5秒たってChatGPTのウィンドウが前にあれば, Hikidashiが<kbd>Enter</kbd>を押して送ります(ほかのウィンドウが前にあるときは押しません). 一致があるときは, <kbd>Ctrl</kbd>+<kbd>Enter</kbd>で送れます.</li>
           <li><strong>Google</strong>: 先頭に<code>g </code>を打って<kbd>Enter</kbd>か, <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Enter</kbd>で, 打った文字をGoogleで検索します. どのキーに何をさせるかは, <a href="#settings">設定</a>の<code>Hotkeys</code>で変えられます.</li>
-          <li><strong>ブックマーク</strong>: ChromeとEdgeのブックマークを名前で探します(ある方だけ). 2行目の頭に<code>Chrome ·</code>か<code>Edge ·</code>が出て, 開くとそのブラウザーで開きます. ブックマークを足したら, 次に窓を出したときに読み直します.</li>
+          <li><strong>ブックマーク</strong>: ChromeとEdgeのブックマークを名前で探します(ある方だけ). 2行目の頭に<code>Chrome ·</code>か<code>Edge ·</code>が出て, 開くとそのブラウザーで開きます. ブックマークを足したら, 次にウィンドウを出したときに読み直します.</li>
         </ul>
-        <p>どれも, 初めはWindowsの既定のブラウザーで開きます. <a href="#settings">設定</a>の<code>Web</code>で, ChromeかEdgeに決めたり, 新しい窓で開くか新しいタブで開くかを選んだりできます. ChromeとEdgeは, そこで決めたプロフィールで開きます.</p>
+        <p>どれも, 初めはWindowsの既定のブラウザーで開きます. <a href="#settings">設定</a>の<code>Web</code>で, ChromeかEdgeに決めたり, 新しいウィンドウで開くか新しいタブで開くかを選んだりできます. ChromeとEdgeは, そこで決めたプロフィールで開きます.</p>
         <p>ChatGPTに自動で送られないときは, <a href="#settings">設定</a>の<code>Web</code>で, ChatGPTを<code>Copy, then open</code>にします. 打った文字をコピーしてChatGPTを開くので, 貼り付けて送ります.</p>
 
         <h3 id="longq">長い質問</h3>
         <div class="demo" data-scenes="long"></div>
-        <p>入力欄で<kbd>Shift</kbd>+<kbd>Enter</kbd>を押すと改行され, 窓が下に伸びて何行も書けるようになります. 2行以上の文を貼ったときと, <code>c </code>を打ったときも同じです. 窓の上の帯に<code>ChatGPT</code>の印が出るので, ChatGPTに送る窓だと分かります. 見出しや太字などのMarkdownは, Obsidianのように整えて見せます. カーソルのある行だけ<code>**</code>や<code>#</code>などの記号が見え, ほかの行では隠れます. 箇条書きは<code>- </code>を打った時点で「•」になり, 引用には縦線, チェックボックスには□が出ます.</p>
+        <p>入力欄で<kbd>Shift</kbd>+<kbd>Enter</kbd>を押すと改行され, ウィンドウが下に伸びて何行も書けるようになります. 2行以上の文を貼ったときと, <code>c </code>を打ったときも同じです. ウィンドウの上の帯に<code>ChatGPT</code>の印が出るので, ChatGPTに送るウィンドウだと分かります. 見出しや太字などのMarkdownは, Obsidianのように整えて見せます. カーソルのある行だけ<code>**</code>や<code>#</code>などの記号が見え, ほかの行では隠れます. 箇条書きは<code>- </code>を打った時点で「•」になり, 引用には縦線, チェックボックスには□が出ます.</p>
         <div class="table-wrap">
           <table>
             <thead><tr><th>キー</th><th>起きること</th></tr></thead>
@@ -378,12 +378,12 @@ git clone https://github.com/maonthemoon/hikidashi.git</code></pre>
               <tr><td><kbd>Shift</kbd>+<kbd>Enter</kbd></td><td>改行. 箇条書き(<code>- </code>, <code>1. </code>, <code>- [ ] </code>, <code>&gt; </code>)の行なら, 次の行に印が付きます. 印だけの行で押すと箇条書きを終えます</td></tr>
               <tr><td><kbd>Tab</kbd>, <kbd>Shift</kbd>+<kbd>Tab</kbd></td><td>箇条書きの行を字下げする, 戻す</td></tr>
               <tr><td><kbd>Ctrl</kbd>+<kbd>B</kbd>, <kbd>Ctrl</kbd>+<kbd>I</kbd></td><td>選んだ文字を太字(<code>**</code>), 斜体(<code>*</code>)にする</td></tr>
-              <tr><td><kbd>Ctrl</kbd>+<kbd>↑</kbd>, <kbd>Ctrl</kbd>+<kbd>↓</kbd></td><td>前に送った文を新しい順に呼び出す(20件まで). 書く窓が空のときは<kbd>↑</kbd>だけでも呼び出せます</td></tr>
+              <tr><td><kbd>Ctrl</kbd>+<kbd>↑</kbd>, <kbd>Ctrl</kbd>+<kbd>↓</kbd></td><td>前に送った文を新しい順に呼び出す(20件まで). 書くウィンドウが空のときは<kbd>↑</kbd>だけでも呼び出せます</td></tr>
               <tr><td><kbd>Esc</kbd></td><td>検索に戻る. 書きかけは残り, 入力欄が空のときに<kbd>Shift</kbd>+<kbd>Enter</kbd>で続きを開けます</td></tr>
             </tbody>
           </table>
         </div>
-        <p>どの閉じ方でも書きかけは残り, 次に窓を出すと検索から始まります. <kbd>Shift</kbd>+<kbd>Enter</kbd>で続きを書けます. 表は記号のまま並び, 画像, 数式, 図は出ません. ChatGPTには書いた文字(記号つき)をそのまま送ります. 貼り付けで入れたときは, 送ったあとクリップボードを元の中身に戻します. 記号を隠さず薄く見せたいときは, <a href="#settings">設定</a>の<code>Web</code>で<code>Hide Markdown marks</code>をオフにします.</p>
+        <p>どの閉じ方でも書きかけは残り, 次にウィンドウを出すと検索から始まります. <kbd>Shift</kbd>+<kbd>Enter</kbd>で続きを書けます. 表は記号のまま並び, 画像, 数式, 図は出ません. ChatGPTには書いた文字(記号つき)をそのまま送ります. 貼り付けで入れたときは, 送ったあとクリップボードを元の中身に戻します. 記号を隠さず薄く見せたいときは, <a href="#settings">設定</a>の<code>Web</code>で<code>Hide Markdown marks</code>をオフにします.</p>
 
         <h2 id="wsl">WSLのファイルを探す</h2>
         <p><code>w </code>に続けて名前の一部を打つと, WSLのホームのファイルとフォルダーが出ます. 開き方はふだんのファイルと同じです. WSLの一覧は, 初めて<code>w </code>を打ったときと, 前に読んでから5分たっていたときに読み直します. 読んでいる間は一番下に<code>Reading WSL…</code>と出て, 前の一覧で探せます. WSLを使わない日はWSLを起こしません.</p>
@@ -391,8 +391,8 @@ git clone https://github.com/maonthemoon/hikidashi.git</code></pre>
         <h2 id="kill">プロセスを終わらせる</h2>
         <p><code>k </code>に続けて名前を打つと, 終わらせるプロセスが出ます. <kbd>Enter</kbd>を押すと, <strong>確認なしにすぐ終わらせます</strong>. 右端の<code>kill</code>がクレイ色なのは, この違いを示すためです.</p>
         <ul>
-          <li>窓のあるプロセスは, 窓のタイトルで1行ずつ出ます. 同じプロセスがほかの窓も持っているときは, 2行目に<code>Also closes its other windows</code>と出ます.</li>
-          <li>窓のないプロセスは, 名前ごとにまとめて出ます(<code>chrome.exe ×20</code>). <kbd>Enter</kbd>でまとめて全部を終わらせます.</li>
+          <li>ウィンドウのあるプロセスは, ウィンドウのタイトルで1行ずつ出ます. 同じプロセスがほかのウィンドウも持っているときは, 2行目に<code>Also closes its other windows</code>と出ます.</li>
+          <li>ウィンドウのないプロセスは, 名前ごとにまとめて出ます(<code>chrome.exe ×20</code>). <kbd>Enter</kbd>でまとめて全部を終わらせます.</li>
           <li>権限が足りないときは, UAC(管理者の確認)が出ます.</li>
           <li><code>svchost.exe</code>や<code>explorer.exe</code>など, Windowsの動作に欠かせないプロセスは出ません.</li>
         </ul>
@@ -481,8 +481,8 @@ git clone https://github.com/maonthemoon/hikidashi.git</code></pre>
         </ul>
 
         <h2 id="selection">選択した文字で開く</h2>
-        <p>ほかのアプリで文字を選び, <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Space</kbd>を押すと, その文字を入れて窓が出ます. 2行以上なら, <a href="#longq">長い質問</a>の窓に入ります. 選んだパスを開く, 分からない語をChatGPTに聞く, といった使い方ができます. キーは<a href="#settings">設定</a>の<code>Hotkeys</code>で変えられます.</p>
-        <p>選んだ文字は, そのアプリに<kbd>Ctrl</kbd>+<kbd>C</kbd>を送って読みます. ターミナルでは<kbd>Ctrl</kbd>+<kbd>C</kbd>が中断になるので, 送らずに空の窓を出します.</p>
+        <p>ほかのアプリで文字を選び, <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Space</kbd>を押すと, その文字を入れてウィンドウが出ます. 2行以上なら, <a href="#longq">長い質問</a>のウィンドウに入ります. 選んだパスを開く, 分からない語をChatGPTに聞く, といった使い方ができます. キーは<a href="#settings">設定</a>の<code>Hotkeys</code>で変えられます.</p>
+        <p>選んだ文字は, そのアプリに<kbd>Ctrl</kbd>+<kbd>C</kbd>を送って読みます. ターミナルでは<kbd>Ctrl</kbd>+<kbd>C</kbd>が中断になるので, 送らずに空のウィンドウを出します.</p>
 
         <h2 id="command">エイリアス</h2>
         <p><a href="#settings">設定</a>の<code>Aliases</code>で, 短い語を打つとアプリ, Webページ, コマンドが開くようにできます.</p>
@@ -504,12 +504,12 @@ run = 'code "C:\Users\me\project\work\dotfile"'</code></pre>
         <ul>
           <li><strong>アプリ</strong>: <code>ppt</code>と打つとPowerPointが出ます. 2行目に何で一致したかが出ます. アプリはexeの名前(<code>winword</code>など)でも探せます.</li>
           <li><strong><code>url</code>のコマンド</strong>: <code>jira ABC-123</code>と打つと, <code>{q}</code>に<code>ABC-123</code>を入れたページを開く行が1位に出ます. 右端は<code>url</code>です.</li>
-          <li><strong><code>run</code>のコマンド</strong>: 名前を打つと出て, <kbd>Enter</kbd>でコマンドを実行します(<code>cmd.exe /c</code>で, 窓は出しません). 右端は<code>run</code>です.</li>
+          <li><strong><code>run</code>のコマンド</strong>: 名前を打つと出て, <kbd>Enter</kbd>でコマンドを実行します(<code>cmd.exe /c</code>で, ウィンドウは出しません). 右端は<code>run</code>です.</li>
         </ul>
 
         <h2 id="scripts">スクリプトと拡張</h2>
         <h3 id="script-folder">スクリプト</h3>
-        <p><code>%APPDATA%\Hikidashi\scripts</code>フォルダーに置いた<code>.ps1</code>, <code>.bat</code>, <code>.cmd</code>, <code>.py</code>が一覧に出ます(フォルダーは自分で作ります). <kbd>Enter</kbd>で実行し, 出力が窓に並びます. 行を選んで<kbd>Enter</kbd>でその行を, <kbd>→</kbd>で全部をコピーできます. 30秒で打ち切ります.</p>
+        <p><code>%APPDATA%\Hikidashi\scripts</code>フォルダーに置いた<code>.ps1</code>, <code>.bat</code>, <code>.cmd</code>, <code>.py</code>が一覧に出ます(フォルダーは自分で作ります). <kbd>Enter</kbd>で実行し, 出力がウィンドウに並びます. 行を選んで<kbd>Enter</kbd>でその行を, <kbd>→</kbd>で全部をコピーできます. 30秒で打ち切ります.</p>
         <p>ファイルの先頭30行のコメントに, 次のように書けます(どれも省けます).</p>
         <div class="codeblock">
           <button class="copy-btn" type="button">コピー</button>
@@ -530,7 +530,7 @@ Get-PSDrive -PSProvider FileSystem | ForEach-Object { "$($_.Name): $([math]::Rou
           </table>
         </div>
         <h3 id="extensions">JavaScriptの拡張</h3>
-        <p>打つたびに答えを出すものは, JavaScriptで足せます. <code>%APPDATA%\Hikidashi\extensions</code>フォルダーに<code>.js</code>を置くと, 窓を出すたびに読み直します. 書き方の見本は, リポジトリの<code>extensions/mipi.js</code>です.</p>
+        <p>打つたびに答えを出すものは, JavaScriptで足せます. <code>%APPDATA%\Hikidashi\extensions</code>フォルダーに<code>.js</code>を置くと, ウィンドウを出すたびに読み直します. 書き方の見本は, リポジトリの<code>extensions/mipi.js</code>です.</p>
         <div class="codeblock">
           <button class="copy-btn" type="button">コピー</button>
           <pre><code>export const meta = { title: "文字数", keyword: "len" };
@@ -540,15 +540,15 @@ export function search(query) {
         </div>
         <p>ファイルやネットワークには触れません. 1回0.2秒で打ち切ります. <code>meta</code>に<code>calc: true</code>を書くと計算のモードでも, <code>clipboard: true</code>を書くとクリップボードの文字も使えます.</p>
         <h3 id="query">ほかのアプリから開く</h3>
-        <p><code>Hikidashi.exe --query "kaigi"</code>を実行すると, その文字を入れて窓が出ます. 動いていなければ起動します.</p>
+        <p><code>Hikidashi.exe --query "kaigi"</code>を実行すると, その文字を入れてウィンドウが出ます. 動いていなければ起動します.</p>
 
         <h2 id="tray">タスクトレイのメニュー</h2>
-        <p>タスクトレイのアイコンをクリックすると, 窓が出ます. 右クリックでメニューが出ます.</p>
+        <p>タスクトレイのアイコンをクリックすると, ウィンドウが出ます. 右クリックでメニューが出ます.</p>
         <div class="table-wrap">
           <table>
             <thead><tr><th>メニュー</th><th>動き</th></tr></thead>
             <tbody>
-              <tr><td><code>Show Hikidashi</code></td><td>窓を出す</td></tr>
+              <tr><td><code>Show Hikidashi</code></td><td>ウィンドウを出す</td></tr>
               <tr><td><code>Change hotkey…</code></td><td>ホットキーを登録し直す</td></tr>
               <tr><td><code>Start with Windows</code></td><td>Windowsと一緒に起動するかを切り替える</td></tr>
               <tr><td><code>Rebuild index</code></td><td>ファイルの索引をすぐ作り直す</td></tr>
@@ -558,7 +558,7 @@ export function search(query) {
             </tbody>
           </table>
         </div>
-        <p>Hikidashiは2つ同時には動きません. 動いているときにもう一度<code>Hikidashi.exe</code>を開くと, 動いている方の窓が出ます(新しい版の<code>Hikidashi.exe</code>のときは<a href="#update">更新</a>になります).</p>
+        <p>Hikidashiは2つ同時には動きません. 動いているときにもう一度<code>Hikidashi.exe</code>を開くと, 動いている方のウィンドウが出ます(新しい版の<code>Hikidashi.exe</code>のときは<a href="#update">更新</a>になります).</p>
 
         <h2 id="settings">設定</h2>
         <p>タスクトレイのメニューの<code>Settings</code>か, 入力欄に<code>settings</code>と打って出る<code>Hikidashi settings</code>で, 設定画面が開きます. 左で区分を選び, 右で変えるとすぐ反映され, 下に<code>Applied</code>(反映しました)と出ます. 文字を打つ欄は, 打ち終えて離れたときか<kbd>Enter</kbd>で反映されます. 間違いのある欄は反映されず, 下に赤く出ます. Hikidashiを起動し直す必要はありません.</p>
@@ -566,7 +566,7 @@ export function search(query) {
           <table>
             <thead><tr><th>区分</th><th>変えられること</th></tr></thead>
             <tbody>
-              <tr><td><code>General</code></td><td>Windowsの起動時に開始するか, 設定画面とトレイのメニューの言語(<code>Language</code>. 日本語, English, Windowsに合わせる), 窓の色(<code>Theme</code>. Windowsのアプリのモードに合わせる, ライト, ダーク)</td></tr>
+              <tr><td><code>General</code></td><td>Windowsの起動時に開始するか, 設定画面とトレイのメニューの言語(<code>Language</code>. 日本語, English, Windowsに合わせる), ウィンドウの色(<code>Theme</code>. Windowsのアプリのモードに合わせる, ライト, ダーク)</td></tr>
               <tr><td><code>Hotkeys</code></td><td>ホットキー(<code>Change</code>), 修飾キーを足した<kbd>Enter</kbd>で何をするか</td></tr>
               <tr><td><code>Keywords</code></td><td>種類を絞るキーワード. 空にするとその種類を使わない</td></tr>
               <tr><td><code>Search</code></td><td>最近使ったものを出すか, クリップボードの履歴, 検索するフォルダー, 除外するフォルダー(中も全部), 除外する名前(<code>node_modules</code>など. どこにあっても, WSLの中でも除外される. <code>*.tmp</code>のように<code>*</code>も使える). 除外する名前は<code>Restore defaults</code>で初めの一覧に戻る. BoxとWSLのホームは自動で見つける</td></tr>
@@ -599,11 +599,11 @@ export function search(query) {
               <tr><td><code>[files] box_db</code></td><td>Box Driveのデータ(<code>sync.db</code>)の場所. 空なら<code>%LOCALAPPDATA%\Box\Box\data</code>の下を探す</td><td><code>''</code></td></tr>
               <tr><td><code>[files] exclude</code></td><td>索引に入れない名前(どこにあっても. WSLの中でも). <code>*</code>は何文字にでも合う. 書くと初期値の一覧と置き換わる</td><td><code>AppData</code>, <code>node_modules</code>, <code>.git</code>など</td></tr>
               <tr><td><code>[wsl] distro</code></td><td>WSLのどのディストリビューションを使うか. 空なら既定</td><td><code>""</code></td></tr>
-              <tr><td><code>[browser] browser</code>, <code>open_in</code></td><td>開くブラウザー(<code>"default"</code>, <code>"chrome"</code>, <code>"edge"</code>)と, 新しい窓(<code>"window"</code>)か新しいタブ(<code>"tab"</code>)か</td><td><code>"default"</code>, <code>"window"</code></td></tr>
+              <tr><td><code>[browser] browser</code>, <code>open_in</code></td><td>開くブラウザー(<code>"default"</code>, <code>"chrome"</code>, <code>"edge"</code>)と, 新しいウィンドウ(<code>"window"</code>)か新しいタブ(<code>"tab"</code>)か</td><td><code>"default"</code>, <code>"window"</code></td></tr>
               <tr><td><code>[browser] chrome_profile</code>, <code>edge_profile</code>, <code>chrome_exe</code>, <code>edge_exe</code></td><td>ChromeとEdgeのプロフィールと場所(場所は空なら自動で探す). 前の版の<code>[chrome]</code>は読んでここに移す</td><td><code>"Default"</code>, <code>""</code></td></tr>
               <tr><td><code>[chatgpt] mode</code></td><td><code>"url"</code>は自動で送る. <code>"clipboard"</code>はコピーして開く</td><td><code>"url"</code></td></tr>
               <tr><td><code>[chatgpt] url</code>, <code>home</code>, <code>[google] url</code></td><td>開くページ. <code>{q}</code>は打った文字に置き換わる. <code>home</code>はコピーして開くときのページ</td><td>ChatGPTとGoogle検索</td></tr>
-              <tr><td><code>[chatgpt] send_enter</code>, <code>send_delay_ms</code></td><td>開いたあとChatGPTの窓が前にあれば<kbd>Enter</kbd>を押すか, 押すまで待つ時間(ミリ秒)</td><td><code>true</code>, <code>5000</code></td></tr>
+              <tr><td><code>[chatgpt] send_enter</code>, <code>send_delay_ms</code></td><td>開いたあとChatGPTのウィンドウが前にあれば<kbd>Enter</kbd>を押すか, 押すまで待つ時間(ミリ秒)</td><td><code>true</code>, <code>5000</code></td></tr>
               <tr><td><code>[chatgpt] hide_marks</code></td><td>長い質問で, カーソルのない行のMarkdownの記号を隠す. <code>false</code>なら薄く見せる</td><td><code>true</code></td></tr>
               <tr><td><code>[tools] terminal</code></td><td><kbd>Alt</kbd>+<kbd>Enter</kbd>で使うターミナル(<code>[[open_with]]</code>の名前). 空ならWezTerm, Windows Terminalの順で入っているもの</td><td><code>""</code></td></tr>
               <tr><td><code>[[open_with]]</code></td><td><kbd>→</kbd>の「別のアプリで開く」. <code>name</code>, <code>exe</code>(空なら名前から探す), <code>args</code>(<code>{path}</code>はファイルかフォルダー, <code>{dir}</code>はフォルダー. 空ならいつもの渡し方)</td><td>VS Code, WezTerm, Windows Terminal</td></tr>
@@ -611,7 +611,7 @@ export function search(query) {
               <tr><td><code>[search] recent</code>, <code>clipboard_history</code></td><td>入力欄が空のとき最近使ったものを出すか, クリップボードの履歴を残すか</td><td><code>false</code>, <code>true</code></td></tr>
               <tr><td><code>[hotkeys] selection</code></td><td>選択した文字で開くホットキー. 空なら使わない</td><td><code>"Ctrl+Alt+Space"</code></td></tr>
               <tr><td><code>[ui] language</code></td><td>設定画面とトレイのメニューの言語(<code>"auto"</code>, <code>"ja"</code>, <code>"en"</code>)</td><td><code>"auto"</code></td></tr>
-              <tr><td><code>[ui] theme</code></td><td>ランチャーの窓, 長い質問を書く窓, 設定画面, トレイのメニューの色(<code>"auto"</code>: Windowsの「既定のアプリモード」に合わせる, <code>"light"</code>, <code>"dark"</code>)</td><td><code>"auto"</code></td></tr>
+              <tr><td><code>[ui] theme</code></td><td>ランチャーのウィンドウ, 長い質問を書くウィンドウ, 設定画面, トレイのメニューの色(<code>"auto"</code>: Windowsの「既定のアプリモード」に合わせる, <code>"light"</code>, <code>"dark"</code>)</td><td><code>"auto"</code></td></tr>
             </tbody>
           </table>
         </div>
@@ -619,7 +619,7 @@ export function search(query) {
           <span class="callout__icon" aria-hidden="true">ⓘ</span>
           <div><p>パスは<code>'C:\Users\me'</code>のように<code>'</code>で囲むと, <code>\</code>をそのまま書けます. <code>"</code>で囲むときは<code>\\</code>と2つ重ねます.</p></div>
         </div>
-        <p>書き間違いがあると, 窓の一番下に<code>config.toml line 3: …</code>のように赤く出ます. 直すまでの間は, 初期値で動きます.</p>
+        <p>書き間違いがあると, ウィンドウの一番下に<code>config.toml line 3: …</code>のように赤く出ます. 直すまでの間は, 初期値で動きます.</p>
         <p>社内のURLやパスなど, 人に見せたくない値は, この設定ファイルにだけ書きます.</p>
 
         <h2 id="index">探す範囲</h2>
@@ -637,8 +637,8 @@ export function search(query) {
         </div>
         <ul>
           <li><code>AppData</code>, <code>node_modules</code>, <code>.git</code>などは索引に入れません(<a href="#settings">設定</a>の<code>Search</code>で変えられる). シンボリックリンクとジャンクションの先もたどりません.</li>
-          <li>すぐ作り直したいときは, タスクトレイのメニューの<code>Rebuild index</code>を押します. 終わると, 窓の一番下に<code>Index rebuilt: 3,667 files</code>のように出ます.</li>
-          <li>索引を作っている間は, 窓の一番下に<code>Indexing your folder…</code>などと出ます. 最初の索引ができるまでは, ファイルとフォルダーが出ないことがあります.</li>
+          <li>すぐ作り直したいときは, タスクトレイのメニューの<code>Rebuild index</code>を押します. 終わると, ウィンドウの一番下に<code>Index rebuilt: 3,667 files</code>のように出ます.</li>
+          <li>索引を作っている間は, ウィンドウの一番下に<code>Indexing your folder…</code>などと出ます. 最初の索引ができるまでは, ファイルとフォルダーが出ないことがあります.</li>
         </ul>
         <p>入力欄に<code>:stats</code>と打つと, ファイルの件数, 索引とHikidashi全体のメモリ, 最後の検索と表示にかかった時間が出ます. <kbd>Enter</kbd>で全部コピーします.</p>
 
@@ -672,7 +672,7 @@ export function search(query) {
         <h2 id="faq">よくある質問</h2>
 
         <h3 id="faq-other">PowerToysやRaycastなどと一緒に使える?</h3>
-        <p>使えます. ホットキーを別のキーにしてください. 日本語のファイルともらったパスはHikidashi, 拡張や窓の整列, 中身の検索はほかのランチャーと分けられます. <kbd>Alt</kbd>+<kbd>Space</kbd>をHikidashiで使うときは, 先に相手の設定で外します(<a href="#faq-alt-space">引き継ぐ</a>).</p>
+        <p>使えます. ホットキーを別のキーにしてください. 日本語のファイルともらったパスはHikidashi, 拡張やウィンドウの整列, 中身の検索はほかのランチャーと分けられます. <kbd>Alt</kbd>+<kbd>Space</kbd>をHikidashiで使うときは, 先に相手の設定で外します(<a href="#faq-alt-space">引き継ぐ</a>).</p>
 
         <h3 id="faq-network">打った文字や使い方を, どこかに送る?</h3>
         <p>検索, 学習, 履歴, クリップボードは手元だけで扱い, 利用状況も送りません. Hikidashiが自分から通信するのは, 辞書が見つからず, 取ってくるときだけです(<a href="#faq-romaji">ローマ字</a>). ChatGPTへの質問とGoogle検索は, ブラウザーで開くので, 打った文字がそのサイトに渡ります. 一致がないときの<kbd>Enter</kbd>もChatGPTに送るので, 送りたくない文字を打ったときは<kbd>Esc</kbd>で閉じてください.</p>
@@ -684,7 +684,7 @@ export function search(query) {
         <h3 id="faq-not-found">ファイルが出てこない</h3>
         <ul>
           <li>1文字だけでは, ファイルとフォルダーは探しません. 2文字以上打つか, <code>f </code>で絞ります.</li>
-          <li>起動した直後は, 索引ができるまで出ないことがあります(窓の一番下に<code>Indexing your folder…</code>などと出ている間).</li>
+          <li>起動した直後は, 索引ができるまで出ないことがあります(ウィンドウの一番下に<code>Indexing your folder…</code>などと出ている間).</li>
           <li>索引に入れない場所(<code>AppData</code>, <code>node_modules</code>, <code>.git</code>など)と, ユーザーフォルダーの外は探しません. 変えるときは<a href="#settings">設定</a>の<code>Search</code>で, 探すフォルダーと外すものを直します.</li>
           <li>作ったばかりのファイルは, 少しあとに出ます(数千件なら1秒ほど, 数十万件なら数十秒かかることがあります). すぐ出したいときは<code>Rebuild index</code>を押します.</li>
         </ul>
@@ -692,11 +692,11 @@ export function search(query) {
         <h3 id="faq-romaji">ローマ字で日本語の名前が出ない</h3>
         <p>ローマ字で日本語を探すのは, 英字を3文字以上打ったときです. 起動した直後は辞書を読んでいるので, 漢字に広げて探すのはそのあとになります.</p>
         <p>漢字に広げるための辞書(<code>SKK-JISYO.L</code>)は, ライセンス(GPL)の都合でexeには入れず, 別のファイルとしてZIPに入れています(gitで入れた場合は<code>bin\</code>にあります). <code>Hikidashi.exe</code>と同じフォルダーに置いたまま使います. exeを別の場所に移すときは, 辞書も同じフォルダーに置いてください.</p>
-        <p>exeの隣に辞書がないとき(exeだけを移した場合など)は, 初めて起動したときに<a href="https://github.com/skk-dev/dict">SKKの辞書の公開場所</a>から取ってきます(約5MB. 取ってくる間は窓の一番下に<code>Downloading the dictionary…</code>と出ます). 取れるまでは, ローマ字はひらがなとカタカナにだけ広げます(<code>pawa-</code>→パワーは出ますが, <code>kaigi</code>→会議は出ません).</p>
-        <p>会社のネットワークなどで取れないときは, 窓の一番下に<code>Couldn't download the dictionary…</code>と出ます. 次に起動したときにもう一度試します. 取れない場合は, ZIPの<code>SKK-JISYO.L</code>を使うか, 取れるPCで<a href="https://raw.githubusercontent.com/skk-dev/dict/master/SKK-JISYO.L"><code>SKK-JISYO.L</code></a>を保存し, <code>Hikidashi.exe</code>と同じフォルダーに置いてからHikidashiを起動し直します(タスクトレイの<code>Quit</code>で止めて, もう一度起動します).</p>
+        <p>exeの隣に辞書がないとき(exeだけを移した場合など)は, 初めて起動したときに<a href="https://github.com/skk-dev/dict">SKKの辞書の公開場所</a>から取ってきます(約5MB. 取ってくる間はウィンドウの一番下に<code>Downloading the dictionary…</code>と出ます). 取れるまでは, ローマ字はひらがなとカタカナにだけ広げます(<code>pawa-</code>→パワーは出ますが, <code>kaigi</code>→会議は出ません).</p>
+        <p>会社のネットワークなどで取れないときは, ウィンドウの一番下に<code>Couldn't download the dictionary…</code>と出ます. 次に起動したときにもう一度試します. 取れない場合は, ZIPの<code>SKK-JISYO.L</code>を使うか, 取れるPCで<a href="https://raw.githubusercontent.com/skk-dev/dict/master/SKK-JISYO.L"><code>SKK-JISYO.L</code></a>を保存し, <code>Hikidashi.exe</code>と同じフォルダーに置いてからHikidashiを起動し直します(タスクトレイの<code>Quit</code>で止めて, もう一度起動します).</p>
 
         <h3 id="faq-log">動きがおかしいとき</h3>
-        <p><code>%APPDATA%\Hikidashi\hikidashi.log</code>に, 索引の件数とかかった時間, エラーが残っています. 窓の一番下に赤い文字が出たときも, ここに詳しく書いてあります.</p>
+        <p><code>%APPDATA%\Hikidashi\hikidashi.log</code>に, 索引の件数とかかった時間, エラーが残っています. ウィンドウの一番下に赤い文字が出たときも, ここに詳しく書いてあります.</p>
       </article>
     </main>
 
