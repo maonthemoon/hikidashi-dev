@@ -7,8 +7,8 @@
     app: (color, ch) => `<svg viewBox="0 0 28 28" aria-hidden="true"><rect x="1" y="1" width="26" height="26" rx="6" fill="${C[color]}"/><text x="14" y="19" text-anchor="middle" font-size="14" font-weight="700" fill="#fff" font-family="Noto Sans JP, sans-serif">${ch}</text></svg>`,
     doc: (color) => `<svg viewBox="0 0 28 28" aria-hidden="true"><rect x="5" y="2" width="19" height="24" rx="3" fill="#fff" stroke="#d1cfc5"/><rect x="2" y="13" width="14" height="10" rx="2" fill="${C[color]}"/><path d="M18 8h3M18 12h3M18 16h3" stroke="#d1cfc5"/></svg>`,
     folder: () => `<svg viewBox="0 0 28 28" aria-hidden="true"><rect x="2" y="6" width="11" height="6" rx="2" fill="#d9b06c"/><rect x="2" y="9" width="24" height="16" rx="3" fill="${C.sand}"/></svg>`,
-    chat: () => `<svg viewBox="0 0 28 28" aria-hidden="true"><rect x="2.8" y="4.8" width="22.4" height="15.4" rx="5.5" fill="none" stroke="${C.ink}" stroke-width="1.6"/><path d="M8 20v6l6-6z" fill="${C.ink}"/><circle cx="9.8" cy="12.8" r="1.3" fill="${C.ink}"/><circle cx="14.8" cy="12.8" r="1.3" fill="${C.ink}"/><circle cx="19.8" cy="12.8" r="1.3" fill="${C.ink}"/></svg>`,
-    calc: () => `<svg viewBox="0 0 28 28" aria-hidden="true"><rect x="4.8" y="2.8" width="18.4" height="22.4" rx="4" fill="none" stroke="${C.ink}" stroke-width="1.6"/><rect x="8" y="6" width="12" height="5" fill="${C.ink}"/><g fill="${C.ink}"><rect x="8" y="14" width="2.6" height="2.6"/><rect x="12.6" y="14" width="2.6" height="2.6"/><rect x="17.2" y="14" width="2.6" height="2.6"/><rect x="8" y="19" width="2.6" height="2.6"/><rect x="12.6" y="19" width="2.6" height="2.6"/><rect x="17.2" y="19" width="2.6" height="2.6"/></g></svg>`,
+    chat: () => `<svg viewBox="0 0 28 28" aria-hidden="true"><rect x="2.8" y="4.8" width="22.4" height="15.4" rx="5.5" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M8 20v6l6-6z" fill="currentColor"/><circle cx="9.8" cy="12.8" r="1.3" fill="currentColor"/><circle cx="14.8" cy="12.8" r="1.3" fill="currentColor"/><circle cx="19.8" cy="12.8" r="1.3" fill="currentColor"/></svg>`,
+    calc: () => `<svg viewBox="0 0 28 28" aria-hidden="true"><rect x="4.8" y="2.8" width="18.4" height="22.4" rx="4" fill="none" stroke="currentColor" stroke-width="1.6"/><rect x="8" y="6" width="12" height="5" fill="currentColor"/><g fill="currentColor"><rect x="8" y="14" width="2.6" height="2.6"/><rect x="12.6" y="14" width="2.6" height="2.6"/><rect x="17.2" y="14" width="2.6" height="2.6"/><rect x="8" y="19" width="2.6" height="2.6"/><rect x="12.6" y="19" width="2.6" height="2.6"/><rect x="17.2" y="19" width="2.6" height="2.6"/></g></svg>`,
   };
   const icon = (spec) => { const [k, ...a] = spec.split(":"); return ICONS[k](...a); };
 
@@ -64,13 +64,13 @@
       id: "chat",
       tab: "ChatGPTに聞く",
       caption: "<strong>見つからなければ, そのままChatGPTへ.</strong> 一致がなければ, 打った文を送ります. Googleは<kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Enter</kbd>.",
-      steps: [{ type: "how to rename a git branch", fast: true, rows: (q) => (q.length < 3 ? [] : [chatRow(q)]) }, { key: "Enter" }, { open: { kind: "chat", q: "how to rename a git branch" } }],
+      steps: [{ key: "半角/全角" }, { ime: [["ぱわーあんぷの", "パワーアンプの"], ["P1dB", "P1dB"], ["とは", "とは"]], rows: (q) => (q.length < 3 ? [] : [chatRow(q)]) }, { key: "Enter" }, { open: { kind: "chat", q: "パワーアンプのP1dBとは" } }],
     },
     {
       id: "long",
       tab: "長い質問",
-      caption: "<strong>長い質問は, 整えて見ながら書く.</strong> <code>c </code>か<kbd>Shift</kbd>+<kbd>Enter</kbd>で書く窓. Markdownの印は, 書き終えた行から隠れて整います.",
-      steps: [{ type: "c", rows: () => [] }, { key: "Space" }, { compose: ["## LNAの選び方", "2.4GHz帯で使う**LNA**を探しています.", "- NFは1dB以下", "- 電源は`3.3V`"] }, { key: "Enter" }, { open: { kind: "chat", long: true } }],
+      caption: "<strong>続きの長い質問は, 整えて見ながら書く.</strong> <code>c </code>か<kbd>Shift</kbd>+<kbd>Enter</kbd>で書く窓. Markdownの印は, 書き終えた行から隠れて整います.",
+      steps: [{ type: "c", rows: () => [] }, { key: "Space" }, { compose: ["## PAの出力の決め方", "**OP1dBが30dBm**のPAで, OFDMの信号を送ります.", "- PAPRは`8dB`", "- 平均は何dBmまで上げられますか"] }, { key: "Enter" }, { open: { kind: "chat", long: true } }],
     },
     {
       id: "app",
@@ -110,10 +110,10 @@
     `<div class="row__name">${nameHtml(r.name, r.bold)}</div>${r.sub ? `<div class="row__sub">${esc(r.sub)}</div>` : ""}</span>` +
     `<span class="row__tag">${esc(r.tag)}</span></li>`).join("");
 
-  function showLauncher(text, rows, glow, chip) {
+  function showLauncher(text, rows, glow, chip, comp) {
     win.className = "win";
     win.innerHTML = `<div class="win__input${glow ? " is-glow" : ""}">` + (chip ? `<span class="win__chip">${chip}</span>` : "") +
-      (text ? `<span class="win__text">${esc(text)}</span>` : chip ? "" : `<span class="win__placeholder">Search apps, files, bookmarks, or paste a path</span>`) +
+      (text || comp ? `<span class="win__text">${esc(text)}${comp ? `<u>${esc(comp)}</u>` : ""}</span>` : chip ? "" : `<span class="win__placeholder">Search apps, files, bookmarks, or paste a path</span>`) +
       `<span class="caret" aria-hidden="true"></span></div><ul class="win__rows">${rowsHtml(rows)}</ul>`;
     win.hidden = false;
     if (glow) requestAnimationFrame(() => requestAnimationFrame(() => win.querySelector(".win__input")?.classList.remove("is-glow")));
@@ -176,14 +176,14 @@
     }
     // ChatGPT(ブラウザー)
     // アドレス欄は, ブラウザーと同じく日本語や空白をそのまま見せる(長い質問も?q=で開く. K22)
-    const q = o.long ? "## LNAの選び方 2.4GHz帯で使う**LNA**を探しています. - NFは1dB以下 - 電源は`3.3V`" : o.q;
+    const q = o.long ? "## PAの出力の決め方 **OP1dBが30dBm**のPAで, OFDMの信号を送ります. - PAPRは`8dB` - 平均は何dBmまで上げられますか" : o.q;
     const url = "chatgpt.com/?q=" + q;
     const user = o.long
-      ? `<div class="ap-user"><div class="h">LNAの選び方</div>2.4GHz帯で使う<strong>LNA</strong>を探しています.<ul><li>NFは1dB以下</li><li>電源は<code>3.3V</code></li></ul></div>`
+      ? `<div class="ap-user"><div class="h">PAの出力の決め方</div><strong>OP1dBが30dBm</strong>のPAで, OFDMの信号を送ります.<ul><li>PAPRは<code>8dB</code></li><li>平均は何dBmまで上げられますか</li></ul></div>`
       : `<div class="ap-user">${esc(o.q)}</div>`;
     const bot = o.long
-      ? `<div class="ap-bot"><p>2.4GHz帯で, NFが1dB以下, 3.3Vで動くLNAを選ぶときは, 次の3点を比べると絞りやすいです.</p><div class="ap-dots"><i></i><i></i><i></i></div></div>`
-      : `<div class="ap-bot"><p>To rename the branch you're on:</p><pre>git branch -m new-name</pre><p>To rename another branch, give both names: <code>git branch -m old new</code>.</p></div>`;
+      ? `<div class="ap-bot"><p>ピークをOP1dBに収めるなら, PAPRの分だけ下げます. 目安は30 − 8 = <strong>22dBm</strong>です.</p><p>ここから, ひずみを測りながら詰めます.</p><div class="ap-dots"><i></i><i></i><i></i></div></div>`
+      : `<div class="ap-bot"><p>P1dB(1dB利得圧縮点)は, パワーアンプの利得が, 小信号のときより1dB下がる点です.</p><p>そのときの出力がOP1dB, 入力がIP1dBで, <code>OP1dB = IP1dB + 利得 − 1dB</code>の関係です.</p></div>`;
     return `<div class="ap-btabs"><div class="ap-btab"><i></i>ChatGPT</div><div class="ap-bplus">+</div><span style="flex:1"></span>${CTL.replace("ap-title__ctl", "ap-title__ctl")}</div>` +
       `<div class="ap-addr"><span>&#x2190;</span><span>&#x2192;</span><span>&#x21BB;</span><div class="ap-addr__box"><b>${esc(url.split("/?")[0])}</b>${esc("/?" + url.split("/?")[1])}</div></div>` +
       `<div class="ap-chat"><div class="ap-chat__flow">${user}${bot}</div><div class="ap-ask">Ask anything</div></div>`;
@@ -230,6 +230,20 @@
           await wait(st.fast ? 55 : 150, id);
         }
         await wait(st.short ? 250 : 1400, id);
+      } else if (st.ime) {
+        // 日本語入力. 読みを打つ間は下線を付け, 変換して決める
+        for (const [kana, done] of st.ime) {
+          for (let i = 1; i <= kana.length; i++) {
+            showLauncher(text, st.rows(text + kana.slice(0, i)), true, chip, kana.slice(0, i));
+            await wait(80, id);
+          }
+          await wait(180, id);
+          text += done;
+          rows = st.rows(text);
+          showLauncher(text, rows, true, chip);
+          await wait(160, id);
+        }
+        await wait(1400, id);
       } else if (st.mode) {
         await press("Space", id);
         keycap.hidden = true;

@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Hikidashiの見出しの案</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;600;700&family=Noto+Serif+JP:wght@500;600;700&family=Noto+Sans+Mono:wght@400;700&display=swap">
+  <link rel="stylesheet" href="base.css">
+  <script src="theme.js"></script>
+  <style>
+    .opts { display: grid; gap: var(--space-16); }
+    .opt { font: inherit; text-align: left; display: grid; gap: var(--space-8); padding: var(--space-24); border-radius: var(--radius-md); background: var(--bg); color: var(--text); border: 1px solid var(--border); cursor: pointer; }
+    .opt[aria-pressed="true"] { border-color: var(--text); background: var(--bg-muted); }
+    .opt:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+    .opt > small { font-size: var(--fs-caption); color: var(--text-secondary); line-height: var(--lh-ui); }
+    .opt .h { font-family: var(--font-serif); font-weight: 700; font-size: var(--fs-h2); line-height: 1.3; }
+    .opt .l { color: var(--text-secondary); }
+    .rec { color: var(--accent-text); margin-left: 0.5em; }
+    #out { white-space: pre-wrap; margin: 0; font-family: var(--font-sans); }
+  </style>
+</head>
+<body>
+  <a class="skip-link" href="#main">本文へ移動</a>
+  <header class="site-header"><div class="container site-header__inner"><span class="brand">Hikidashi</span><nav class="site-nav" aria-label="グローバル"><button class="theme-toggle" type="button" data-theme-toggle>☾</button></nav></div></header>
+  <main id="main" class="container container--narrow section stack" style="--stack: var(--space-48)">
+    <div class="stack">
+      <p class="eyebrow">相談 · 2026年11月26日</p>
+      <h1>見出しと, 比較の出し方</h1>
+      <p class="lead">押して選び, 最後に「回答をコピー」の中身をチャットに貼ってください. おすすめのままなら, 何も押さなくてかまいません.</p>
+    </div>
+    <div id="qs" class="grid" style="--min: 100%; gap: var(--space-64)"></div>
+    <section class="stack">
+      <h2>回答</h2>
+      <div class="codeblock"><pre id="out"></pre></div>
+      <div class="cluster"><button class="btn btn--accent" type="button" id="copy">回答をコピー</button><span id="st" class="caption" aria-live="polite"></span></div>
+    </section>
+  </main>
+  <script>
+    (function () {
+      var Q = [
+        ["h", "問1 紹介のページの見出し", "下の文も組で変わります.", [
+          ["A", "変換せずに, 引き出す.", "日本語の名前は, ローマ字のまま. もらったパスは, 貼るだけ. 仕事のしまい場所を, 1つの入力欄から開くランチャーです.", "名前(引き出し)と, いちばんの違い(変換しない)を1行に入れた"],
+          ["B", "打てば, 出てくる.", "ローマ字のままの日本語も, もらったパスも, 見つからないときの答えも. 入力欄1つのランチャーです.", "いちばん短い. 違いは下の文で伝える"],
+          ["C", "ローマ字のまま, 日本語が見つかる.", "変換も, 貼り直しも, 探し直しもなし. 打って開くだけのランチャーです.", "いちばん分かりやすい. 説明に近い"],
+          ["D", "たどらず, 打って開く.", "フォルダーをたどる, 変換する, 貼り直す. その手間をなくすランチャーです.", "ランチャーを使ったことがない人にも伝わる. ほかのランチャーとの差は薄い"],
+          ["E", "探す, 開く, 聞く. 入力欄は1つ.", "日本語の名前も, もらったパスも, ChatGPTへの質問も, 同じところから.", "できることの全体が見える. ほかのランチャーとの差は薄い"],
+          ["F", "考えた言葉で, すぐ開く.", "日本語の名前はローマ字のまま. 見つからなければ, そのままChatGPTへ.", "気持ちを言う形. 具体的ではない"]
+        ], "A"],
+        ["c", "問2 ほかのランチャーとの比べ方", "紹介のページの「使い分け」の節です.", [
+          ["A", "名前は出し, 比べる表はやめる", "拡張をたくさん使うならRaycastやFlow Launcher, Windowsの道具をまとめて使うならPowerToys. 日本語の名前ともらったパスを毎日開くなら, Hikidashiです.", "相手が向く場面だけを書く. 表の「記載なし」は実機で確かめていないので外す"],
+          ["B", "今の表のまま", "「記載なし」が並ぶ4社との比較表.", "違いは一目で分かる. ただし相手は毎週のように変わり, 間違いが残りやすい"],
+          ["C", "名前を出さない", "拡張を増やしたい, ファイルの中身を探したい, 窓を整列したいときは, ほかのランチャーが向いています.", "wakudoriと同じ. いちばん無難だが, 何と違うかは伝わりにくい"]
+        ], "A"]
+      ], S = {};
+      function pick(q) { return S[q[0]] || q[4]; }
+      function text() { return "【見出しの相談】\n" + Q.map(function (q) { return q[1].split(" ")[0] + " " + pick(q) + " " + q[3].filter(function (o) { return o[0] === pick(q); })[0][1]; }).join("\n"); }
+      function render() {
+        document.querySelectorAll(".opt").forEach(function (b) { var q = Q.filter(function (x) { return x[0] === b.dataset.q; })[0]; b.setAttribute("aria-pressed", String(pick(q) === b.dataset.v)); });
+        document.getElementById("out").textContent = text();
+      }
+      document.getElementById("qs").innerHTML = Q.map(function (q) {
+        return '<section class="stack"><h2>' + q[1] + '</h2><p class="muted">' + q[2] + '</p><div class="opts">' + q[3].map(function (o) {
+          return '<button type="button" class="opt" id="' + q[0] + o[0] + '" data-q="' + q[0] + '" data-v="' + o[0] + '"><small><strong>' + o[0] + "</strong>" + (q[4] === o[0] ? '<span class="rec">おすすめ</span>' : "") + '</small><span class="h">' + o[1] + '</span><span class="l">' + o[2] + "</span><small>" + o[3] + "</small></button>";
+        }).join("") + "</div></section>";
+      }).join("");
+      document.addEventListener("click", function (e) { var b = e.target.closest(".opt"); if (b) { S[b.dataset.q] = b.dataset.v; render(); } });
+      document.getElementById("copy").addEventListener("click", function () {
+        var st = document.getElementById("st");
+        function fb() { var r = document.createRange(); r.selectNodeContents(document.getElementById("out")); var s = getSelection(); s.removeAllRanges(); s.addRange(r); st.textContent = "選択しました. コピーしてください"; }
+        try { navigator.clipboard.writeText(text()).then(function () { st.textContent = "コピーしました"; }, fb); } catch (e) { fb(); }
+      });
+      render();
+    })();
+  </script>
+</body>
+</html>
