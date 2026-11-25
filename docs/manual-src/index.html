@@ -78,7 +78,7 @@
           <li><a href="#kill">プロセスを終わらせる</a></li>
           <li><a href="#system">Windowsの設定と操作</a></li>
           <li><a href="#calc">計算</a></li>
-          <li><a href="#command">別名と自作コマンド</a></li>
+          <li><a href="#command">エイリアス</a></li>
         </ul>
       </div>
       <div class="nav-group">
@@ -203,7 +203,7 @@ git clone https://github.com/maonthemoon/hikidashi.git</code></pre>
               <tr><td><code>kill</code></td><td>確認なしにプロセスを終わらせる</td></tr>
               <tr><td><code>copy</code></td><td>計算の結果などをコピーする</td></tr>
               <tr><td><code>ChatGPT</code></td><td>打った文字をChatGPTに送る</td></tr>
-              <tr><td><code>run</code>, <code>url</code></td><td>自作コマンドを実行する, ページを開く</td></tr>
+              <tr><td><code>run</code>, <code>url</code></td><td>コマンドのエイリアスを実行する, ページを開く</td></tr>
             </tbody>
           </table>
         </div>
@@ -226,7 +226,7 @@ git clone https://github.com/maonthemoon/hikidashi.git</code></pre>
             </tbody>
           </table>
         </div>
-        <p>入力欄が空のときに<kbd>Backspace</kbd>を押すと, 印が消えて全部を探す状態に戻ります. プロセス, WSL, Boxは, 絞ったときだけ出ます. BoxとWSLはファイルが多く, ふだんの検索に混ぜると一覧が埋まるためです. 文字は<a href="#settings">設定</a>の<code>General</code>で変えられます.</p>
+        <p>入力欄が空のときに<kbd>Backspace</kbd>を押すと, 印が消えて全部を探す状態に戻ります. プロセス, WSL, Boxは, 絞ったときだけ出ます. BoxとWSLはファイルが多く, ふだんの検索に混ぜると一覧が埋まるためです. 文字は<a href="#settings">設定</a>の<code>Keys</code>で変えられます.</p>
 
         <h2 id="keys">キー操作</h2>
         <div class="table-wrap">
@@ -296,7 +296,7 @@ git clone https://github.com/maonthemoon/hikidashi.git</code></pre>
         <h2 id="web">ChatGPT, Google, ブックマーク</h2>
         <ul>
           <li><strong>ChatGPT</strong>: 一致が1つもないときは, 右端が<code>ChatGPT</code>の1行だけが出ます. <kbd>Enter</kbd>でブラウザーに<code>chatgpt.com</code>を開き, 打った文字を入力欄に入れます. 5秒たってChatGPTの窓が前にあれば, Hikidashiが<kbd>Enter</kbd>を押して送ります(ほかの窓が前にあるときは押しません). 一致があるときは, <kbd>Shift</kbd>+<kbd>Enter</kbd>で書く窓にしてから<kbd>Enter</kbd>で送れます.</li>
-          <li><strong>Google</strong>: 先頭に<code>g </code>を打って<kbd>Enter</kbd>か, <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Enter</kbd>で, 打った文字をGoogleで検索します. <kbd>Ctrl</kbd>+<kbd>Enter</kbd>は, 一致があってもChatGPTに聞くキーです. どのキーに何をさせるかは, <a href="#settings">設定</a>の<code>General</code>で変えられます.</li>
+          <li><strong>Google</strong>: 先頭に<code>g </code>を打って<kbd>Enter</kbd>か, <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Enter</kbd>で, 打った文字をGoogleで検索します. <kbd>Ctrl</kbd>+<kbd>Enter</kbd>は, 一致があってもChatGPTに聞くキーです. どのキーに何をさせるかは, <a href="#settings">設定</a>の<code>Keys</code>で変えられます.</li>
           <li><strong>ブックマーク</strong>: ChromeとEdgeのブックマークを名前で探します(ある方だけ). 2行目の頭に<code>Chrome ·</code>か<code>Edge ·</code>が出て, 開くとそのブラウザーで開きます. ブックマークを足したら, 次に窓を出したときに読み直します.</li>
         </ul>
         <p>どれも, 初めはWindowsの既定のブラウザーで開きます. <a href="#settings">設定</a>の<code>Web</code>で, ChromeかEdgeに決めたり, 新しい窓で開くか新しいタブで開くかを選んだりできます. ChromeとEdgeは, そこで決めたプロフィールで開きます.</p>
@@ -380,8 +380,8 @@ git clone https://github.com/maonthemoon/hikidashi.git</code></pre>
         <p><code>vswr 10 il 2dB</code>は, 部品の出力端から負荷を見たVSWRが10(リターンロス1.74dB)のとき, 損失2dBの部品(ケーブルやフィルターなど)の入力から見た値です. 部品そのものの反射はないとみなします. 反射は行きと帰りで損失を2回通るので, リターンロスが4dB良くなります. <code>rl</code>や<code>gamma</code>でも使えて, <code>dB</code>は省けます.</p>
         <p>結果は有効数字4桁です.</p>
 
-        <h2 id="command">別名と自作コマンド</h2>
-        <p><a href="#settings">設定</a>の<code>Aliases</code>と<code>Commands</code>で, アプリに別名を付けたり, 自分のコマンドを足したりできます.</p>
+        <h2 id="command">エイリアス</h2>
+        <p><a href="#settings">設定</a>の<code>Aliases</code>で, 短い語を打つとアプリ, Webページ, コマンドが開くようにできます.</p>
         <div class="codeblock">
           <button class="copy-btn" type="button">コピー</button>
           <pre><code>[alias]
@@ -398,7 +398,7 @@ title = "Open dotfile in VS Code"
 run = 'code "C:\Users\me\project\work\dotfile"'</code></pre>
         </div>
         <ul>
-          <li><strong>別名</strong>: <code>ppt</code>と打つとPowerPointが出ます. 2行目に何で一致したかが出ます. アプリはexeの名前(<code>winword</code>など)でも探せます.</li>
+          <li><strong>アプリ</strong>: <code>ppt</code>と打つとPowerPointが出ます. 2行目に何で一致したかが出ます. アプリはexeの名前(<code>winword</code>など)でも探せます.</li>
           <li><strong><code>url</code>のコマンド</strong>: <code>jira ABC-123</code>と打つと, <code>{q}</code>に<code>ABC-123</code>を入れたページを開く行が1位に出ます. 右端は<code>url</code>です.</li>
           <li><strong><code>run</code>のコマンド</strong>: 名前を打つと出て, <kbd>Enter</kbd>でコマンドを実行します(<code>cmd.exe /c</code>で, 窓は出しません). 右端は<code>run</code>です.</li>
         </ul>
@@ -427,14 +427,14 @@ run = 'code "C:\Users\me\project\work\dotfile"'</code></pre>
           <table>
             <thead><tr><th>区分</th><th>変えられること</th></tr></thead>
             <tbody>
-              <tr><td><code>General</code></td><td>ホットキー(<code>Change…</code>), Windowsと一緒に起動するか, 設定画面とトレイのメニューの言語(<code>Language / 言語</code>. 日本語, English, Windowsに合わせる), 窓の色(<code>Theme</code>. Windowsのアプリのモードに合わせる, ライト, ダーク), 種類を絞る文字(接頭辞)</td></tr>
-              <tr><td><code>Search</code></td><td>探すフォルダー, 外すフォルダー(中も全部外れる), 外す名前(<code>node_modules</code>など. どこにあっても外れる). フォルダーは<code>Add…</code>で選ぶ. 外す名前は<code>Restore defaults</code>で初めの一覧に戻る</td></tr>
-              <tr><td><code>Box and WSL</code></td><td>BoxはBox Driveから自動で見つけるので, 変えるものはない(場所を決めたいときは設定ファイルの<code>box_dir</code>, <code>box_db</code>). WSLのホームを探すか, ディストリビューション, WSLで外す名前(検索の外す名前と同じく, 一覧に<code>Add</code>で足す)</td></tr>
-              <tr><td><code>Apps</code></td><td>中のexeをアプリとして出すフォルダー, <kbd>Tab</kbd>の「〜で開く」の一覧(<code>Open with</code>. 名前, exe, 渡すもの. exeが空ならVS Code, WezTerm, Windows Terminalを名前から探す), <kbd>Alt</kbd>+<kbd>Enter</kbd>で使うターミナル</td></tr>
+              <tr><td><code>General</code></td><td>Windowsの起動時に開始するか, 設定画面とトレイのメニューの言語(<code>Language</code>. 日本語, English, Windowsに合わせる), 窓の色(<code>Theme</code>. Windowsのアプリのモードに合わせる, ライト, ダーク)</td></tr>
+              <tr><td><code>Keys</code></td><td>ホットキー(<code>Change</code>), 修飾キーを足した<kbd>Enter</kbd>で何をするか</td></tr>
+              <tr><td><code>Keywords</code></td><td>種類を絞るキーワード. 空にすると使わない(キーワード). 空にするとその種類を使わない</td></tr>
+              <tr><td><code>Search</code></td><td>最近使ったものを出すか, クリップボードの履歴, 検索するフォルダー, 除外するフォルダー(中も全部), 除外する名前(<code>node_modules</code>など. どこにあっても, WSLの中でも除外される. <code>*.tmp</code>のように<code>*</code>も使える). 除外する名前は<code>Restore defaults</code>で初めの一覧に戻る. BoxとWSLのホームは自動で見つける</td></tr>
+              <tr><td><code>Apps</code></td><td>中のexeをアプリとして出すフォルダー, <kbd>Tab</kbd>の「別のアプリで開く」の一覧(名前, exe, 渡し方. exeが空ならVS Code, WezTerm, Windows Terminalを名前から探す), <kbd>Alt</kbd>+<kbd>Enter</kbd>で使うターミナル</td></tr>
               <tr><td><code>Tab menu</code></td><td><kbd>Tab</kbd>のメニューに出すもの. 行が項目, 列がアプリ・ファイル・フォルダーのチェック</td></tr>
-              <tr><td><code>Web</code></td><td>開くブラウザー(既定のブラウザー, Chrome, Edge), 新しい窓か新しいタブか, ChromeとEdgeのプロフィール, chrome.exeの場所, ChatGPTへの送り方, ChatGPTとGoogleのURL</td></tr>
-              <tr><td><code>Aliases</code></td><td>アプリの別名(<code>ppt</code>でPowerPointなど). <code>Add…</code>, <code>Edit…</code>(行のダブルクリックでも), <code>Remove</code></td></tr>
-              <tr><td><code>Commands</code></td><td>自作コマンド(<code>jira ABC-123</code>でページを開くなど). 足し方は別名と同じ</td></tr>
+              <tr><td><code>Web</code></td><td>開くブラウザー(既定のブラウザー, Chrome, Edge), 新しいウィンドウか新しいタブか, ChromeとEdgeのプロフィール, ChatGPTへの渡し方</td></tr>
+              <tr><td><code>Aliases</code></td><td>短い語で開くもの. アプリ(<code>ppt</code>でPowerPointなど), Webページ(<code>jira ABC-123</code>など), コマンド. <code>Add</code>, <code>Edit</code>(行のダブルクリックでも), <code>Remove</code></td></tr>
             </tbody>
           </table>
         </div>
@@ -450,23 +450,24 @@ run = 'code "C:\Users\me\project\work\dotfile"'</code></pre>
           <table>
             <thead><tr><th>項目</th><th>内容</th><th>初期値</th></tr></thead>
             <tbody>
-              <tr><td><code>[prefix]</code></td><td>種類を絞る文字(<code>app</code>, <code>file</code>, <code>bookmark</code>, <code>kill</code>, <code>wsl</code>, <code>box</code>, <code>google</code>, <code>chatgpt</code>. 前の版の<code>window</code>は<code>wsl</code>として読む)</td><td><code>a</code> <code>f</code> <code>b</code> <code>k</code> <code>w</code> <code>bx</code> <code>g</code> <code>c</code></td></tr>
-              <tr><td><code>[alias]</code></td><td>アプリの別名(<code>ppt = "PowerPoint"</code>)</td><td>なし</td></tr>
-              <tr><td><code>[[command]]</code></td><td>自作コマンド. <code>name</code>, <code>title</code>, <code>url</code>か<code>run</code></td><td>なし</td></tr>
+              <tr><td><code>[prefix]</code></td><td>種類を絞るキーワード. 空にすると使わない(<code>app</code>, <code>file</code>, <code>bookmark</code>, <code>kill</code>, <code>wsl</code>, <code>box</code>, <code>google</code>, <code>chatgpt</code>, <code>clipboard</code>, <code>calc</code>. 前の版の<code>window</code>は<code>wsl</code>として読む)</td><td><code>a</code> <code>f</code> <code>b</code> <code>k</code> <code>w</code> <code>bx</code> <code>g</code> <code>c</code> <code>cb</code> <code>=</code></td></tr>
+              <tr><td><code>[alias]</code></td><td>アプリのエイリアス(<code>ppt = "PowerPoint"</code>)</td><td>なし</td></tr>
+              <tr><td><code>[[command]]</code></td><td>Webページかコマンドを開くエイリアス. <code>name</code>, <code>title</code>, <code>url</code>か<code>run</code></td><td>なし</td></tr>
               <tr><td><code>[apps] extra_dirs</code></td><td>中のexeをアプリとして出すフォルダー(持ち運び用のツールなど)</td><td><code>[]</code></td></tr>
               <tr><td><code>[files] roots</code></td><td>索引を作るフォルダー</td><td><code>['%USERPROFILE%']</code></td></tr>
               <tr><td><code>[files] skip_dirs</code></td><td>索引に入れないフォルダー(場所で指定. 中も全部入れない)</td><td><code>[]</code></td></tr>
               <tr><td><code>[files] box_dir</code></td><td>Boxのフォルダー. 空ならBox Driveのデータから自動で決める</td><td><code>''</code></td></tr>
               <tr><td><code>[files] box_db</code></td><td>Box Driveのデータ(<code>sync.db</code>)の場所. 空なら<code>%LOCALAPPDATA%\Box\Box\data</code>の下を探す</td><td><code>''</code></td></tr>
-              <tr><td><code>[files] exclude</code></td><td>索引に入れない名前(どこにあっても). 書くと初期値の一覧と置き換わる</td><td><code>AppData</code>, <code>node_modules</code>, <code>.git</code>など</td></tr>
-              <tr><td><code>[wsl] enabled</code>, <code>distro</code></td><td>WSLのホームを索引に入れるか, どのディストリビューションか(空なら既定)</td><td><code>true</code>, <code>""</code></td></tr>
+              <tr><td><code>[files] exclude</code></td><td>索引に入れない名前(どこにあっても. WSLの中でも). <code>*</code>は何文字にでも合う. 書くと初期値の一覧と置き換わる</td><td><code>AppData</code>, <code>node_modules</code>, <code>.git</code>など</td></tr>
+              <tr><td><code>[wsl] distro</code></td><td>WSLのどのディストリビューションを使うか. 空なら既定</td><td><code>""</code></td></tr>
               <tr><td><code>[browser] browser</code>, <code>open_in</code></td><td>開くブラウザー(<code>"default"</code>, <code>"chrome"</code>, <code>"edge"</code>)と, 新しい窓(<code>"window"</code>)か新しいタブ(<code>"tab"</code>)か</td><td><code>"default"</code>, <code>"window"</code></td></tr>
               <tr><td><code>[browser] chrome_profile</code>, <code>edge_profile</code>, <code>chrome_exe</code>, <code>edge_exe</code></td><td>ChromeとEdgeのプロフィールと場所(場所は空なら自動で探す). 前の版の<code>[chrome]</code>は読んでここに移す</td><td><code>"Default"</code>, <code>""</code></td></tr>
               <tr><td><code>[chatgpt] mode</code></td><td><code>"url"</code>は自動で送る. <code>"clipboard"</code>はコピーして開く</td><td><code>"url"</code></td></tr>
+              <tr><td><code>[chatgpt] url</code>, <code>home</code>, <code>[google] url</code></td><td>開くページ. <code>{q}</code>は打った文字に置き換わる. <code>home</code>はコピーして開くときのページ</td><td>ChatGPTとGoogle検索</td></tr>
               <tr><td><code>[chatgpt] send_enter</code>, <code>send_delay_ms</code></td><td>開いたあとChatGPTの窓が前にあれば<kbd>Enter</kbd>を押すか, 押すまで待つ時間(ミリ秒)</td><td><code>true</code>, <code>5000</code></td></tr>
               <tr><td><code>[chatgpt] hide_marks</code></td><td>長い質問で, カーソルのない行のMarkdownの記号を隠す. <code>false</code>なら薄く見せる</td><td><code>true</code></td></tr>
               <tr><td><code>[tools] terminal</code></td><td><kbd>Alt</kbd>+<kbd>Enter</kbd>で使うターミナル(<code>[[open_with]]</code>の名前). 空ならWezTerm, Windows Terminalの順で入っているもの</td><td><code>""</code></td></tr>
-              <tr><td><code>[[open_with]]</code></td><td><kbd>Tab</kbd>の「〜で開く」. <code>name</code>, <code>exe</code>(空なら名前から探す), <code>args</code>(<code>{path}</code>はファイルかフォルダー, <code>{dir}</code>はフォルダー. 空ならいつもの渡し方)</td><td>VS Code, WezTerm, Windows Terminal</td></tr>
+              <tr><td><code>[[open_with]]</code></td><td><kbd>Tab</kbd>の「別のアプリで開く」. <code>name</code>, <code>exe</code>(空なら名前から探す), <code>args</code>(<code>{path}</code>はファイルかフォルダー, <code>{dir}</code>はフォルダー. 空ならいつもの渡し方)</td><td>VS Code, WezTerm, Windows Terminal</td></tr>
               <tr><td><code>[menu] app</code>, <code>file</code>, <code>folder</code></td><td><kbd>Tab</kbd>のメニューに出すもの. <code>new_window</code>, <code>open_with</code>, <code>reveal</code>, <code>copy_path</code>, <code>copy_wsl_path</code>, <code>admin</code>, <code>explorer</code>から選ぶ</td><td>アプリ4つ, ファイル3つ, フォルダー2つ</td></tr>
               <tr><td><code>[ui] language</code></td><td>設定画面とトレイのメニューの言語(<code>"auto"</code>, <code>"ja"</code>, <code>"en"</code>)</td><td><code>"auto"</code></td></tr>
               <tr><td><code>[ui] theme</code></td><td>ランチャーの窓, 長い質問を書く窓, 設定画面, トレイのメニューの色(<code>"auto"</code>: Windowsの「既定のアプリモード」に合わせる, <code>"light"</code>, <code>"dark"</code>)</td><td><code>"auto"</code></td></tr>
@@ -574,7 +575,7 @@ run = 'code "C:\Users\me\project\work\dotfile"'</code></pre>
           <li><a href="#calc">計算</a></li>
           <li class="toc__sub"><a href="#calc-base">進数</a></li>
           <li class="toc__sub"><a href="#calc-rf">RF</a></li>
-          <li><a href="#command">別名と自作コマンド</a></li>
+          <li><a href="#command">エイリアス</a></li>
           <li><a href="#tray">タスクトレイのメニュー</a></li>
           <li><a href="#settings">設定</a></li>
           <li><a href="#index">探す範囲</a></li>
