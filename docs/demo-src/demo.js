@@ -51,7 +51,7 @@
     {
       id: "romaji",
       tab: "ローマ字で日本語",
-      caption: "<strong>日本語入力を切り替えずに, 日本語の名前を探す.</strong> <code>kaigi</code>で「会議」. 打ちかけの<code>kai</code>から, 会, 開なども広げて探します.",
+      caption: "<strong>日本語入力を切り替えずに, 日本語のファイルを探す.</strong> <code>kaigi</code>で「会議」. 打ちかけの<code>kai</code>から, 会, 開なども広げて探します.",
       steps: [{ type: "kaigi", rows: (q) => (q.length < 3 ? [] : q === "kai" ? kai : kaigi) }, { key: "Enter" }, { open: { kind: "word", file: "定例会議_議事録.docx", doc: "minutes" } }],
     },
     {

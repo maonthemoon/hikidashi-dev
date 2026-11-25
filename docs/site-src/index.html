@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Hikidashi | ローマ字のまま, 日本語が見つかる</title>
-  <meta name="description" content="日本語の名前も, もらったパスも, すぐ開くWindows用ランチャー. ローマ字のまま探せて, 見つからなければChatGPTに聞けます.">
+  <title>Hikidashi | ローマ字のまま, 日本語のファイルやフォルダーが見つかる</title>
+  <meta name="description" content="日本語のファイルも, もらったパスも, すぐ開くWindows用ランチャー. ローマ字のまま探せて, 見つからなければChatGPTに聞けます.">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;600;700&family=Noto+Serif+JP:wght@500;600;700&family=Noto+Sans+Mono:wght@400;700&display=swap">
@@ -15,7 +15,7 @@
   <style>
     .hero { padding-block: var(--space-64) var(--space-32); }
     @media (min-width: 1024px) { .hero { padding-block: var(--space-80) var(--space-32); } }
-    .hero__title { max-width: 16em; }
+    .hero__title { max-width: 22em; }
 
     .points .card__title { font-size: var(--fs-h5); }
     :is(.points, .calc-table) code { white-space: nowrap; }
@@ -45,7 +45,7 @@
   <main id="main">
     <section class="hero container">
       <p class="eyebrow">Windows用のランチャー</p>
-      <h1 class="display-2 hero__title">ローマ字のまま, 日本語が見つかる.</h1>
+      <h1 class="display-2 hero__title">ローマ字のまま,<br>日本語のファイルやフォルダーが見つかる.</h1>
       <p class="lead hero__lead">変換も, 貼り直しも, 探し直しもなし. 打って開くだけのランチャーです.</p>
       <div class="cluster hero__actions">
         <a class="btn btn--accent btn--lg" href="https://github.com/maonthemoon/hikidashi/releases/latest">ダウンロード <span class="arrow" aria-hidden="true">→</span></a>
@@ -66,7 +66,7 @@
         </div>
         <div class="grid points" style="--min: 440px">
           <article class="card">
-            <h3 class="card__title">変換しないで, 日本語の名前を探す</h3>
+            <h3 class="card__title">変換しないで, 日本語のファイルやフォルダーを探す</h3>
             <p class="card__body"><code>kaigi</code>で「定例会議_議事録」, <code>pawa-</code>で「パワー」. ローマ字を辞書で漢字とかなに広げて探します. 窓を出すと日本語入力はオフになるので, 切り替えも要りません.</p>
           </article>
           <article class="card">
@@ -113,13 +113,13 @@
       <div class="container stack" style="--stack: var(--space-32)">
         <div class="stack" style="max-width: 40em">
           <h2>ほかのランチャーとの使い分け</h2>
-          <p class="muted">拡張をたくさん使うならRaycastやFlow Launcher, Windowsの道具をまとめて使うならPowerToys, macOSやLinuxでも同じものを使うならUeli. 日本語の名前ともらったパスを毎日開くなら, Hikidashiです. ホットキーを分ければ, 一緒に使えます.</p>
+          <p class="muted">拡張をたくさん使うならRaycastやFlow Launcher, Windowsの道具をまとめて使うならPowerToys, macOSやLinuxでも同じものを使うならUeli. 日本語のファイルと, もらったパスを毎日開くなら, Hikidashiです. ホットキーを分ければ, 一緒に使えます.</p>
         </div>
         <div class="split fit" style="align-items: start">
           <div class="prose">
             <h3>Hikidashiが向いている</h3>
             <ul>
-              <li>日本語の名前のファイルを, 1日に何度も開く</li>
+              <li>日本語のファイルを, 1日に何度も開く</li>
               <li>メールやチャットで, パスやBoxのURLをよく受け取る</li>
               <li>調べものの多くを, ブラウザーのChatGPTで済ませる</li>
               <li>WindowsとWSLを行き来する, 16進数やdBmをよく使う</li>
