@@ -51,7 +51,7 @@
 | 2行以上の文を貼る(`Ctrl+V`, `Shift+Insert`) | 書く窓にして, 貼った文の続きから書ける | K22 |
 | `Ctrl+Enter` | 一致があっても, 打った文字をChatGPTに聞く(`?q=`で開いて自動のEnter. 2026-11-24にGoogleから変えた) | K23 |
 | `Ctrl+Alt+Enter` | 打った文字をGoogleで検索する | K23 |
-| 修飾キー+`Enter`の割り当て | ChatGPT, Google, 長い質問, 管理者として実行, ターミナルの5つは, 設定の`[keys]`(設定画面の`Keys`)で`Ctrl+Enter`などの組み合わせを選べる. 「使わない」もできる. 同じ組み合わせを2つに使うと書き間違いにする. 割り当てのない組み合わせは何もしない | K23 |
+| 修飾キー+`Enter`の割り当て | ChatGPT, Google, 長い質問, 管理者として実行, ターミナルの5つは, 設定の`[keys]`(設定画面の`Hotkeys`)で`Ctrl+Enter`などの組み合わせを選べる. 「使わない」もできる. 同じ組み合わせを2つに使うと書き間違いにする. 割り当てのない組み合わせは何もしない | K23 |
 | 入力欄の終わりで`→` | 選んでいる候補を入力欄に入れる. `%APPDATA%`の行なら`%APPDATA%\`, フォルダーの中身の行なら打ったフォルダー+名前(フォルダーなら`\`も). 続けて打てる | K23 |
 | `Ctrl+Shift+Enter` | 選んだアプリ・ファイル・設定を管理者として実行する | C2 |
 | `Tab` | 選んだ行の開き方のメニューを出す. もう一度`Tab`か`Esc`で戻る | D7 |
@@ -64,7 +64,7 @@
 | `Ctrl+Backspace` | 1語消す | |
 | `Esc` | 隠す. 入力は残る | A3 |
 | ほかの窓をクリック | 隠す | A3 |
-| 次に出したとき | 前回の入力が全選択で残る. そのまま打てば上書き, `Enter`で同じものを開く | A3 |
+| 次に出したとき | 前回の入力が全選択で残る. そのまま打てば上書き, `Enter`で同じものを開く. 印(モード)は引き継がない: 印だけなら外れ, 文字があれば打ち始めたとき(全体を選んだまま)に外れる | A3, K50 |
 
 - 打ってすぐ`Enter`を押したときは, 今の入力の結果を最大0.3秒待ってから開く(前の入力の結果を開かないため).
 
@@ -156,11 +156,11 @@
 - 名前だけを打てば一覧に出る(右端`run`). 名前の後ろに文字を打てば, その文字で実行する行が1位に出る.
 
 ### 6.12 K40〜K42で足したもの
-- 計算のモード(`= `. 印は`calc`. K42): 計算の行はこのときだけ出す. 空や答えがないときは例を出し, 例の`Enter`は入力欄に入れる(右端`try`. K49).
-- MIPI RFFE(K41, K49): `extensions/rffe.js`. 計算のモードでは, 13桁以上のビット列(1が3つ以上)をそのまま読み, モード, SA, アドレス, データ, パリティ, 区切ったビット列の行を出す. `rffe`で使い方の行(`Enter`で入力欄に入る). `rffe w|r|ew|er|ewl|erl|w0 …`(16進)でビット列. モードがなければ使えるものを全部. クリップボードの表も読む.
+- 計算のモード(`= `. 印は`calc`. K42): 計算の行はこのときだけ出す. 空や答えがないときは何も出さない(K50).
+- MIPI RFFE(K41, K49): `extensions/mipi.js`. 計算のモードでは, 13桁以上のビット列(1が3つ以上)をそのまま読み, モード, SA, アドレス, データ, パリティ, 区切ったビット列の行を出す. `mipi`で使い方の行(`Enter`で入力欄に入る). `mipi w|r|ew|er|ewl|erl|w0 …`(16進)でビット列. モードがなければ使えるものを全部. クリップボードの表も読む.
 - クリップボードの履歴(`cb `): 200件, メモリだけ, 文字とファイル. `Enter`で前のアプリに貼る(`Shift+Insert`). `Tab`に`Copy`, `Delete from history`.
-- 選択した文字で開く(`Ctrl+Alt+Space`): `Ctrl+C`を送って読む. ターミナルには送らない. 2行以上は書く窓.
-- ファイルの絞り込み: `ext:`, `in:`, `modified:`(`h`, `d`, `w`).
+- 選択した文字で開く(`Ctrl+Alt+Space`): 窓が出ているときは, 隠して前のアプリに戻ってから読む(K50). `Ctrl+C`を送って読む. ターミナルには送らない. 2行以上は書く窓.
+- ファイルの絞り込み: `*.pdf`(`*`を含む語. K50), `ext:`, `in:`, `modified:`(`h`, `d`, `w`).
 - 最近使ったもの(初めはオフ. 10件), `Copy file`, スクリプトのフォルダー, JavaScriptの拡張, `--query`.
 
 ### 6.10 計測
@@ -202,7 +202,7 @@
 
 ### 設定画面(K16. 2026-11-24)
 - 区分の中身が入りきらないときは, 右にスクロールの帯を出す(ホイール, `Tab`での移動でも動く). 画面が低ければ窓も低くする(K43).
-- トレイの`Settings`で開く. 左に区分(`General`, `Keys`, `Keywords`, `Search`, `Apps`, `Tab menu`, `Web`, `Aliases`), 右に中身, 下に`Open config file`, `Copy setup prompt`, 知らせ, `Close`(Q1, K44, K45). 選んだ区分は, 濃い地, 左の棒, 太字.
+- トレイの`Settings`で開く. 左に区分(`General`, `Hotkeys`, `Keywords`, `Search`, `Apps`, `Tab menu`, `Web`, `Aliases`), 右に中身, 下に`Open config file`, `Copy setup prompt`, 知らせ, `Close`(Q1, K44, K45). 選んだ区分は, 濃い地, 左の棒, 太字.
 - 見た目(K44): 中身はカードの並び. 名前と説明は左, 操作する部品は右端にそろえる. 入力欄, プルダウン, ボタンは高さ32, 角6. オンとオフはスイッチ(行のどこを押しても変わる). チェックボックスはTabメニューの表だけ. 一覧は枠の中に見出し, 中身, 足す・消すなどのボタンをまとめる. 部品は自分で描き(`parts.rs`), 文字を打つ欄と一覧の中身だけWindows標準. プルダウンは押すとメニューが出る(`↑`と`↓`でも変わる). 角の丸い形はGDI+.
 - テーマ(K39): `General`の`Theme`で`Same as Windows`(初め), `Light`, `Dark`を選ぶ. ランチャーの窓, 書く窓, 設定画面, トレイのメニューの色が変わる(保存してすぐ. 開いている設定画面も). 「自動」のときは, Windowsの設定の「既定のアプリモード」(`AppsUseLightTheme`)を起動時と`WM_SETTINGCHANGE`(`ImmersiveColorSet`)で読み, 動いている間に切り替えても追いかける. ダークは暖かい黒(窓`#1F1E1D`, 帯`#262624`, 選んだ行`#30302E`, 文字`#FAF9F5`, クレイの文字は`#E8956F`). 設定画面とトレイのメニューも変わる(K43. 標準の部品のダークは, 公開されていない`uxtheme.dll`の番号の関数で入れる. 使えないWindowsでは, 標準の部品だけ一部ライトのまま). 設定ファイルは`[ui] theme`(`auto`, `light`, `dark`).
 - 言語(K24): `General`の`Language`で`Same as Windows`(初め), `日本語`, `English`を選ぶ. 設定画面の文字, 知らせ, トレイのメニューが変わる(保存して次に開いたときから). ランチャーの画面は英語のまま.
@@ -211,7 +211,7 @@
 - 画面に出さないもの(ファイルで直す): `[browser]`の`chrome_exe`, `edge_exe`, `chrome_user_data`, ChatGPTの`url`と`home`, Googleの`url`, WSLの`distro`, Boxの`box_dir`と`box_db`(K26, K44).
 - `Web`: ブラウザー(`Windows default`, `Chrome`, `Edge`), 開き方(`New window`, `New tab`), ChromeとEdgeのプロフィール(`Local State`から名前付きで並べる), ChatGPTの渡し方, 自動のEnter, 待ち, Markdownの記号.
 - 入力欄に`settings`か`hikidashi`と打つと`Hikidashi settings`の行が出て, 開くと設定画面が出る(G1).
-- `General`: Windowsの起動時に開始, 言語, テーマ. `Keys`: ホットキー(`Change`でいまと同じ登録の流れ), Enterの組み合わせ(7通りか「使わない」). `Keywords`: 種類を絞るキーワード. 空にするとその種類を使わない(WSLも).
+- `General`: Windowsの起動時に開始, 言語, テーマ. `Hotkeys`: ホットキー(`Change`でいまと同じ登録の流れ), Enterの組み合わせ(7通りか「使わない」). `Keywords`: 種類を絞るキーワード. 空にするとその種類を使わない(WSLも).
 - `Search`: 最近使ったもの, クリップボードの履歴, 検索するフォルダー, 除外するフォルダー(中も全部), 除外する名前(Q3). 名前は初めからのものも全部並べ, 消せる. `Restore defaults`で初めの一覧に戻す(Q4). 除外する名前はWindows, Box, WSLに同じものが効き, `*`は何文字にでも合う(K44. 前の版の`[wsl] exclude`は読んで`[files] exclude`に足し, `[wsl] enabled = false`は`[prefix] wsl`を空にする).
 - フォルダーは`Add…`でWindowsの「フォルダーの選択」から選ぶ. ユーザーフォルダーの中なら`%USERPROFILE%\…`の形で書く(別のPCに写しても使えるように).
 - 変えるとすぐ反映する(K45. 保存とキャンセルのボタンはない). スイッチ, チェックボックス, プルダウン, 一覧は変えたとき, 打つ欄は打ち終えて離れたときか`Enter`. 下の帯に緑で`Applied`(反映しました)を出し, 約4秒で消す(続けて変えたときは一度消して出し直す). 間違い(キーワードの重なり, 空白, 同じキー, 待ちの範囲)がある欄だけ前の値のままにし, 下の帯に赤く出す. 閉じるときに反映していないものがあれば聞く. 言語は変えるとすぐ画面を作り直す. 設定ファイルをほかで直したときも, 開いている設定画面を作り直す.
@@ -228,7 +228,7 @@
 - **自動起動:** HKCUのRunキーに登録(管理者権限は不要). 登録していて登録先が別の場所なら, 起動したときに今のexeに直す(K47).
 - **2つ目の起動:** 同じexeなら起動せず, 動いている方の窓を出す. 別の場所のexeなら, 動いている方に終わってもらって入れ替わる(窓の一番下に`Hikidashi was updated`. K47).
 - **動かす場所と更新:** 置いた場所のexeがそのまま動く(K47. wakudoriと同じ. 前は`%LOCALAPPDATA%\Hikidashi`に写して動いていた(K10)). 更新は`Quit`→`git pull`(かZIPを置き換え)→起動. 前の版が写したexe, マニュアル, 辞書(exeの隣に同じ大きさのものがあるときだけ)は, 起動したときに消す. `%LOCALAPPDATA%\Hikidashi`には, 同梱の拡張の写しと, ネットから取ってきた辞書だけを置く.
-- **辞書:** ローマ字で日本語を探す辞書(SKK-JISYO.L, GPL)はexeに入れず, 別のファイルとして公開リポジトリの`bin/`に置き, ZIPにも入れる(GPLの本文`SKK-JISYO.L-COPYING.txt`を添える. `tools/update-dict.sh`で取ってくる. K35, K36). 起動後に裏でexeの隣, `%LOCALAPPDATA%\Hikidashi\SKK-JISYO.L`(前に取ってきたもの)の順に読み, どちらもなければ`https://raw.githubusercontent.com/skk-dev/dict/master/SKK-JISYO.L`から取ってきて保存する(EUC-JPのまま. 手で置いたUTF-8も読める). 取ってくる間は窓の一番下に`Downloading the dictionary for Japanese names…`. 取れなければ`Couldn't download the dictionary, so romaji finds kana only. See Manual`と出し, ローマ字はひらがな・カタカナだけに広げる. 次の起動でまた試す(K5, K33, K35).
+- **辞書:** ローマ字で日本語を探す辞書(SKK-JISYO.L, GPL)はexeに入れず, 別のファイルとして公開リポジトリの`bin/`に置き, ZIPの`data`にも入れる(GPLの本文`SKK-JISYO.L-COPYING.txt`を添える. `tools/update-dict.sh`で取ってくる. K35, K36). 起動後に裏でexeの隣, `%LOCALAPPDATA%\Hikidashi\SKK-JISYO.L`(前に取ってきたもの)の順に読み, どちらもなければ`https://raw.githubusercontent.com/skk-dev/dict/master/SKK-JISYO.L`から取ってきて保存する(EUC-JPのまま. 手で置いたUTF-8も読める). 取ってくる間は窓の一番下に`Downloading the dictionary for Japanese names…`. 取れなければ`Couldn't download the dictionary, so romaji finds kana only. See Manual`と出し, ローマ字はひらがな・カタカナだけに広げる. 次の起動でまた試す(K5, K33, K35).
 
 ## 10. 決まっていないこと, PoC待ち
 

@@ -132,7 +132,7 @@
           <li class="card card--subtle"><span class="card__title">展開と起動</span><span class="card__body">好きな場所に展開して, <code>Hikidashi.exe</code>をダブルクリックします.</span></li>
           <li class="card card--subtle"><span class="card__title">ホットキー</span><span class="card__body">使いたいキー(例: <code>Alt+Space</code>)を押して登録します.</span></li>
         </ol>
-        <p>ZIPの中は, <code>Hikidashi.exe</code>, ローマ字で日本語の名前を探すための辞書<code>SKK-JISYO.L</code>とそのライセンス(<code>SKK-JISYO.L-COPYING.txt</code>), <code>LICENSE.txt</code>, <code>THIRD-PARTY-NOTICES.txt</code>, <code>docs\manual.html</code>(このマニュアル)です. 展開する前に, ZIPを右クリックして「プロパティ」を開き, 「許可する」にチェックを入れて「OK」を押すと, 初めて起動するときの警告が出にくくなります.</p>
+        <p>ZIPの中は, <code>Hikidashi.exe</code>と3つのフォルダーです: <code>docs</code>(マニュアル), <code>data</code>(ローマ字で日本語の名前を探すための辞書), <code>licenses</code>(ライセンス). フォルダーごと置いてください. インストーラーも管理者権限も要りません.</p>
         <p>置いた場所の<code>Hikidashi.exe</code>がそのまま動きます. 展開したフォルダーは消さずに残してください. 別の場所へ移すときは, フォルダーごと移して, もう一度起動します(自動起動の登録先も直ります).</p>
         <p>動作環境はWindows 10とWindows 11です. 必要なものはWindowsに入っているものだけで, 追加のインストールは要りません.</p>
 
@@ -187,7 +187,7 @@ git clone https://github.com/maonthemoon/hikidashi.git</code></pre>
           <li>名前の一部を打ちます. 1文字打つごとに一覧が変わります.</li>
           <li><kbd>Enter</kbd>で1行目を開きます. ほかの行は<kbd>↑</kbd> <kbd>↓</kbd>で選びます.</li>
         </ol>
-        <p>開いたら窓は隠れます. 次に出したときは前回の入力が全選択で残っているので, そのまま打てば上書き, <kbd>Enter</kbd>なら同じものをもう一度開けます.</p>
+        <p>開いたら窓は隠れます. 次に出したときは前回の入力が全選択で残っているので, そのまま打てば上書き, <kbd>Enter</kbd>なら同じものをもう一度開けます. 左に<code>file</code>などの印があったときも, 打ち始めると印は外れ, 全部を探す状態に戻ります.</p>
 
         <h3 id="match">一致のしかた</h3>
         <div class="demo" data-scenes="romaji"></div>
@@ -238,7 +238,7 @@ git clone https://github.com/maonthemoon/hikidashi.git</code></pre>
             </tbody>
           </table>
         </div>
-        <p>入力欄が空のときに<kbd>Backspace</kbd>を押すと, 印が消えて全部を探す状態に戻ります. プロセス, WSL, Boxは, 絞ったときだけ出ます. BoxとWSLはファイルが多く, ふだんの検索に混ぜると一覧が埋まるためです. 文字は<a href="#settings">設定</a>の<code>Keys</code>で変えられます.</p>
+        <p>入力欄が空のときに<kbd>Backspace</kbd>を押すと, 印が消えて全部を探す状態に戻ります. プロセス, WSL, Boxは, 絞ったときだけ出ます. BoxとWSLはファイルが多く, ふだんの検索に混ぜると一覧が埋まるためです. 文字は<a href="#settings">設定</a>の<code>Keywords</code>で変えられます.</p>
 
         <h3 id="filter">ファイルを条件で絞る</h3>
         <p>ファイルの名前と一緒に, 次の条件を打てます. 条件だけでも探せて, 新しい順に並びます.</p>
@@ -246,6 +246,7 @@ git clone https://github.com/maonthemoon/hikidashi.git</code></pre>
           <table>
             <thead><tr><th>打つもの</th><th>絞り方</th></tr></thead>
             <tbody>
+              <tr><td><code>*.pdf</code>, <code>見積*</code></td><td>名前の形(<code>*</code>は何文字にでも合う)</td></tr>
               <tr><td><code>ext:pdf</code>, <code>ext:docx,xlsx</code></td><td>拡張子</td></tr>
               <tr><td><code>in:案件</code></td><td>名前にその語を含むフォルダーの中</td></tr>
               <tr><td><code>modified:7d</code></td><td>7日以内に更新したもの(<code>h</code>は時間, <code>d</code>は日, <code>w</code>は週)</td></tr>
@@ -325,7 +326,7 @@ git clone https://github.com/maonthemoon/hikidashi.git</code></pre>
         <div class="demo" data-scenes="chat"></div>
         <ul>
           <li><strong>ChatGPT</strong>: 一致が1つもないときは, 右端が<code>ChatGPT</code>の1行だけが出ます. <kbd>Enter</kbd>でブラウザーに<code>chatgpt.com</code>を開き, 打った文字を入力欄に入れます. 5秒たってChatGPTの窓が前にあれば, Hikidashiが<kbd>Enter</kbd>を押して送ります(ほかの窓が前にあるときは押しません). 一致があるときは, <kbd>Shift</kbd>+<kbd>Enter</kbd>で書く窓にしてから<kbd>Enter</kbd>で送れます.</li>
-          <li><strong>Google</strong>: 先頭に<code>g </code>を打って<kbd>Enter</kbd>か, <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Enter</kbd>で, 打った文字をGoogleで検索します. <kbd>Ctrl</kbd>+<kbd>Enter</kbd>は, 一致があってもChatGPTに聞くキーです. どのキーに何をさせるかは, <a href="#settings">設定</a>の<code>Keys</code>で変えられます.</li>
+          <li><strong>Google</strong>: 先頭に<code>g </code>を打って<kbd>Enter</kbd>か, <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Enter</kbd>で, 打った文字をGoogleで検索します. <kbd>Ctrl</kbd>+<kbd>Enter</kbd>は, 一致があってもChatGPTに聞くキーです. どのキーに何をさせるかは, <a href="#settings">設定</a>の<code>Hotkeys</code>で変えられます.</li>
           <li><strong>ブックマーク</strong>: ChromeとEdgeのブックマークを名前で探します(ある方だけ). 2行目の頭に<code>Chrome ·</code>か<code>Edge ·</code>が出て, 開くとそのブラウザーで開きます. ブックマークを足したら, 次に窓を出したときに読み直します.</li>
         </ul>
         <p>どれも, 初めはWindowsの既定のブラウザーで開きます. <a href="#settings">設定</a>の<code>Web</code>で, ChromeかEdgeに決めたり, 新しい窓で開くか新しいタブで開くかを選んだりできます. ChromeとEdgeは, そこで決めたプロフィールで開きます.</p>
@@ -379,7 +380,7 @@ git clone https://github.com/maonthemoon/hikidashi.git</code></pre>
 
         <h2 id="calc">計算</h2>
         <div class="demo" data-scenes="calc"></div>
-        <p><code>=</code>と空白を打つと, 左に<code>calc</code>の印が出て計算のモードになります. 続けて数や式を打つと, 結果が出ます. <kbd>Enter</kbd>で結果をコピーします. 何も打っていないときは, 使い方の例が出ます. ふだんの検索には, 計算の行は出ません.</p>
+        <p><code>=</code>と空白を打つと, 左に<code>calc</code>の印が出て計算のモードになります. 続けて数や式を打つと, 結果が出ます. <kbd>Enter</kbd>で結果をコピーします. ふだんの検索には, 計算の行は出ません.</p>
         <p>四則演算もできます(<code>(12+3)*4</code>. <code>+ - * / ^ ( ) %</code>).</p>
         <h3 id="calc-base">進数</h3>
         <p>16進数は<code>0x</code>, 2進数は<code>0b</code>を付けて打ち, 10進数は数字だけで打ちます. 打った進数<strong>以外</strong>の2つが出ます. 2進数は4桁ごとに区切って見せ, コピーは<code>0b</code>付きで区切りなしです. 16進数のコピーは<code>0x</code>付きです.</p>
@@ -408,27 +409,27 @@ git clone https://github.com/maonthemoon/hikidashi.git</code></pre>
               <tr><td><code>10nH 1pF</code></td><td>共振周波数</td></tr>
               <tr><td><code>10nH 2.4G</code></td><td>その周波数で共振する相手の値</td></tr>
               <tr><td><code>50+j50@2G</code></td><td>アドミタンスと等価回路</td></tr>
-              <tr><td><code>rffe</code></td><td>MIPI RFFE(下の<a href="#calc-rffe">MIPI RFFE</a>)</td></tr>
+              <tr><td><code>mipi</code></td><td>MIPI RFFE(下の<a href="#calc-mipi">MIPI RFFE</a>)</td></tr>
             </tbody>
           </table>
         </div>
         <p><code>vswr 10 il 2dB</code>は, 部品の出力端から負荷を見たVSWRが10(リターンロス1.74dB)のとき, 損失2dBの部品(ケーブルやフィルターなど)の入力から見た値です. 部品そのものの反射はないとみなします. 反射は行きと帰りで損失を2回通るので, リターンロスが4dB良くなります. <code>rl</code>や<code>gamma</code>でも使えて, <code>dB</code>は省けます.</p>
         <p>結果は有効数字4桁です.</p>
 
-        <h3 id="calc-rffe">MIPI RFFE</h3>
-        <p>計算のモードで, ビット列からモード, スレーブアドレス, アドレス, データを読み解き, 逆に値からビット列を作ります. <code>rffe</code>と打つと, 使えるモードの例が並びます. 例を選んで<kbd>Enter</kbd>を押すと入力欄に入るので, 値を直して使います.</p>
+        <h3 id="calc-mipi">MIPI RFFE</h3>
+        <p>計算のモードで, ビット列からモード, スレーブアドレス, アドレス, データを読み解き, 逆に値からビット列を作ります. <code>mipi</code>と打つと, 使えるモードの例が並びます. 例を選んで<kbd>Enter</kbd>を押すと入力欄に入るので, 値を直して使います.</p>
         <div class="table-wrap">
           <table>
             <thead><tr><th>打つもの</th><th>出るもの</th></tr></thead>
             <tbody>
               <tr><td><code>0110010111001001110000</code>(13桁以上のビット列をそのまま. 空白と<code>_</code>は無視)</td><td>モード(<code>Register Write</code>など), SA, アドレス, データ, パリティが合っているか, 区切ったビット列</td></tr>
-              <tr><td><code>rffe w 6 1C 38</code></td><td>Register Writeのビット列(SA, アドレス, データ. 値は16進)</td></tr>
-              <tr><td><code>rffe r 6 1C</code></td><td>Register Read</td></tr>
-              <tr><td><code>rffe ew 6 40 12 34</code>, <code>rffe er 6 40 2</code></td><td>Extended Register Write, Read(Readの最後はバイト数)</td></tr>
-              <tr><td><code>rffe ewl 6 1234 AB</code>, <code>rffe erl 6 1234 2</code></td><td>Extended Register Write Long, Read Long</td></tr>
-              <tr><td><code>rffe w0 6 38</code></td><td>Register 0 Write</td></tr>
-              <tr><td><code>rffe 6 1C 38</code></td><td>モードを書かなければ, 使えるモードを全部</td></tr>
-              <tr><td>Excelの表をコピーして<code>rffe</code></td><td>SCLKの列とデータの列(0と1)を, 列ごとに読み解く</td></tr>
+              <tr><td><code>mipi w 6 1C 38</code></td><td>Register Writeのビット列(SA, アドレス, データ. 値は16進)</td></tr>
+              <tr><td><code>mipi r 6 1C</code></td><td>Register Read</td></tr>
+              <tr><td><code>mipi ew 6 40 12 34</code>, <code>mipi er 6 40 2</code></td><td>Extended Register Write, Read(Readの最後はバイト数)</td></tr>
+              <tr><td><code>mipi ewl 6 1234 AB</code>, <code>mipi erl 6 1234 2</code></td><td>Extended Register Write Long, Read Long</td></tr>
+              <tr><td><code>mipi w0 6 38</code></td><td>Register 0 Write</td></tr>
+              <tr><td><code>mipi 6 1C 38</code></td><td>モードを書かなければ, 使えるモードを全部</td></tr>
+              <tr><td>Excelの表をコピーして<code>mipi</code></td><td>SCLKの列とデータの列(0と1)を, 列ごとに読み解く</td></tr>
             </tbody>
           </table>
         </div>
@@ -442,7 +443,7 @@ git clone https://github.com/maonthemoon/hikidashi.git</code></pre>
         </ul>
 
         <h2 id="selection">選択した文字で開く</h2>
-        <p>ほかのアプリで文字を選び, <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Space</kbd>を押すと, その文字を入れて窓が出ます. 2行以上なら, <a href="#longq">長い質問</a>の窓に入ります. 選んだパスを開く, 分からない語をChatGPTに聞く, といった使い方ができます. キーは<a href="#settings">設定</a>の<code>Keys</code>で変えられます.</p>
+        <p>ほかのアプリで文字を選び, <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Space</kbd>を押すと, その文字を入れて窓が出ます. 2行以上なら, <a href="#longq">長い質問</a>の窓に入ります. 選んだパスを開く, 分からない語をChatGPTに聞く, といった使い方ができます. キーは<a href="#settings">設定</a>の<code>Hotkeys</code>で変えられます.</p>
         <p>選んだ文字は, そのアプリに<kbd>Ctrl</kbd>+<kbd>C</kbd>を送って読みます. ターミナルでは<kbd>Ctrl</kbd>+<kbd>C</kbd>が中断になるので, 送らずに空の窓を出します.</p>
 
         <h2 id="command">エイリアス</h2>
@@ -491,7 +492,7 @@ Get-PSDrive -PSProvider FileSystem | ForEach-Object { "$($_.Name): $([math]::Rou
           </table>
         </div>
         <h3 id="extensions">JavaScriptの拡張</h3>
-        <p>打つたびに答えを出すものは, JavaScriptで足せます. <code>%APPDATA%\Hikidashi\extensions</code>フォルダーに<code>.js</code>を置くと, 窓を出すたびに読み直します. 書き方の見本は, リポジトリの<code>extensions/rffe.js</code>です.</p>
+        <p>打つたびに答えを出すものは, JavaScriptで足せます. <code>%APPDATA%\Hikidashi\extensions</code>フォルダーに<code>.js</code>を置くと, 窓を出すたびに読み直します. 書き方の見本は, リポジトリの<code>extensions/mipi.js</code>です.</p>
         <div class="codeblock">
           <button class="copy-btn" type="button">コピー</button>
           <pre><code>export const meta = { title: "文字数", keyword: "len" };
@@ -528,7 +529,7 @@ export function search(query) {
             <thead><tr><th>区分</th><th>変えられること</th></tr></thead>
             <tbody>
               <tr><td><code>General</code></td><td>Windowsの起動時に開始するか, 設定画面とトレイのメニューの言語(<code>Language</code>. 日本語, English, Windowsに合わせる), 窓の色(<code>Theme</code>. Windowsのアプリのモードに合わせる, ライト, ダーク)</td></tr>
-              <tr><td><code>Keys</code></td><td>ホットキー(<code>Change</code>), 修飾キーを足した<kbd>Enter</kbd>で何をするか</td></tr>
+              <tr><td><code>Hotkeys</code></td><td>ホットキー(<code>Change</code>), 修飾キーを足した<kbd>Enter</kbd>で何をするか</td></tr>
               <tr><td><code>Keywords</code></td><td>種類を絞るキーワード. 空にすると使わない(キーワード). 空にするとその種類を使わない</td></tr>
               <tr><td><code>Search</code></td><td>最近使ったものを出すか, クリップボードの履歴, 検索するフォルダー, 除外するフォルダー(中も全部), 除外する名前(<code>node_modules</code>など. どこにあっても, WSLの中でも除外される. <code>*.tmp</code>のように<code>*</code>も使える). 除外する名前は<code>Restore defaults</code>で初めの一覧に戻る. BoxとWSLのホームは自動で見つける</td></tr>
               <tr><td><code>Apps</code></td><td>中のexeをアプリとして出すフォルダー, <kbd>Tab</kbd>の「別のアプリで開く」の一覧(名前, exe, 渡し方. exeが空ならVS Code, WezTerm, Windows Terminalを名前から探す), <kbd>Alt</kbd>+<kbd>Enter</kbd>で使うターミナル</td></tr>
@@ -615,7 +616,7 @@ export function search(query) {
               <tr><td><code>%APPDATA%\Hikidashi\hikidashi.log</code></td><td>索引の件数と時間, エラーの記録. 512KBを超えたら作り直す</td></tr>
               <tr><td><code>%APPDATA%\Hikidashi\scripts</code>, <code>extensions</code></td><td><a href="#scripts">スクリプトと拡張</a>(自分で作る)</td></tr>
               <tr><td><code>%LOCALAPPDATA%\Hikidashi\extensions</code></td><td>同梱の拡張(MIPI RFFE)の写し</td></tr>
-              <tr><td><code>%LOCALAPPDATA%\Hikidashi\SKK-JISYO.L</code></td><td>ネットから取ってきた辞書. exeの隣に辞書がないときだけ( <a href="#faq-romaji">ローマ字で日本語の名前が出ない</a>)</td></tr>
+              <tr><td><code>%LOCALAPPDATA%\Hikidashi\SKK-JISYO.L</code></td><td>ネットから取ってきた辞書. exeの隣(ZIPでは<code>data</code>)に辞書がないときだけ( <a href="#faq-romaji">ローマ字で日本語の名前が出ない</a>)</td></tr>
             </tbody>
           </table>
         </div>
