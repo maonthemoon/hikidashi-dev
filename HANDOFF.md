@@ -1,6 +1,6 @@
 # HANDOFF: Hikidashi(Windows向けランチャー)
 
-最終更新: 2026-11-25
+最終更新: 2026-11-26
 
 新しいセッションでは, まずこのファイルだけを読む(短く保つ). 詳しい記録は`dev/docs/handoff/`にあり, 必要なときに番号や語で`grep`して, その部分だけ読む.
 
@@ -29,6 +29,7 @@
 - **置いた場所のexeがそのまま動く(K47), マニュアルは`docs\manual.html`を開く(K46)**. 更新は`Quit`→`git pull`→起動. `build-exe.sh`が`dev/docs/manual.html`にも写す. **Windowsでは未確認**(前の版が動いたまま新しい版を起動→入れ替わり, 写しが消えるか, トレイの`Manual`, 自動起動の登録先).
 - **動くデモをマニュアルとREADMEにも入れた(K48)**. 元は`dev/docs/demo-src/`. 変えたら`./tools/build-manual.sh`と`uv run tools/make-demo.py`.
 - **自宅での確認の直し(K49)**: テーマの切り替え, アイコン, 書く窓の点, rffe. **書く窓のダークがおかしい件は写真待ち**.
+- **確認12(自宅のPC)の結果待ち(2026-11-26)**: https://claude.ai/artifact/GtMLn1A47eK2v4ihKs3QY8 (元`docs/check12-src/`. 43件. 押さなければOK, 区分ごとに「見ていない」). 入れていないもの: スクリプト, 自作の拡張, `--query`, WSL, Box, 前の版からの入れ替わり.
 - **自宅のWindowsでも確認する(2026-11-25. ユーザー)**: ActionsのArtifactsのZIPで確かめる.
 - **リポジトリを分けた(K34)**: 公開用の`hikidashi`(新しい履歴. **まだ非公開**)と, 開発用の`hikidashi-dev`(この`dev/`. 古い履歴ごと). 配る準備の1.〜6.は済み(K33, K34). **Windowsでは未確認**: 辞書を写して読む形(K35. `:stats`のDictionaryが約147,000, `kaigi`で会議), ダークモード(K39), マニュアルの場所を変えたこと(トレイの`Manual`), ActionsのZIP. 公開の前に会社PCで確かめる(K39のQ4).
 - **会社PCでやること(ユーザーに伝えた)**: 今のcloneで`git remote set-url origin https://github.com/maonthemoon/hikidashi-dev.git`→`git pull`. 以後も`bin\Hikidashi.exe`で確かめる.
