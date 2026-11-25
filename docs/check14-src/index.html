@@ -1,0 +1,234 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Hikidashi確認14</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;600;700&family=Noto+Serif+JP:wght@500;600;700&family=Noto+Sans+Mono:wght@400;700&display=swap">
+  <link rel="stylesheet" href="base.css">
+  <script src="theme.js"></script>
+  <style>
+    /* 配置: 上に始め方 → 区分ごとに行を並べる(押さなければOK) → 下にいつも見える帯と結果 */
+    .read { max-width: var(--reading-max); }
+    .prep { margin: 0; padding-left: 1.4em; display: grid; gap: var(--space-8); }
+    .area { margin-top: var(--section-sm); }
+    .area__head { display: flex; flex-wrap: wrap; gap: var(--space-8) var(--space-16); align-items: center; justify-content: space-between; }
+    .area__head h2 { margin: 0; }
+    .area > p { margin: var(--space-8) 0 0; color: var(--text-secondary); font-size: var(--fs-body-sm); }
+    .items { list-style: none; margin: var(--space-16) 0 0; padding: 0; border-top: 1px solid var(--border-faint); }
+    .item { display: grid; grid-template-columns: 3em minmax(0, 1fr) auto; gap: var(--space-4) var(--space-12); padding: var(--space-16) var(--space-8); border-bottom: 1px solid var(--border-faint); }
+    .item[data-r="ng"] { background: color-mix(in srgb, var(--danger) 10%, var(--bg)); }
+    .item[data-r="hm"], .item[data-r="skip"] { background: var(--bg-muted); }
+    .area[data-unseen="1"] .items { opacity: 0.5; }
+    .no { color: var(--text-tertiary); font-size: var(--fs-caption); font-variant-numeric: tabular-nums; padding-top: 0.25em; }
+    .do { margin: 0; font-weight: 600; line-height: var(--lh-ui); }
+    .want { margin: var(--space-4) 0 0; color: var(--text-secondary); font-size: var(--fs-body-sm); line-height: var(--lh-ui); }
+    .want b { color: var(--text); font-weight: 600; }
+    .res { display: flex; flex-wrap: wrap; gap: var(--space-4); align-items: start; }
+    .chip, .cp { font: inherit; font-size: var(--fs-caption); cursor: pointer; border: 1px solid var(--border); background: var(--bg); color: var(--text); border-radius: var(--radius-xs); white-space: nowrap; }
+    .chip { padding: 0.4em 0.9em; }
+    .cp { padding: 0.1em 0.7em; margin-inline: 0.3em; font-weight: 400; }
+    .chip:focus-visible, .cp:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+    .chip[aria-pressed="true"] { background: var(--text); color: var(--bg); border-color: var(--text); }
+    .chip[data-v="ng"][aria-pressed="true"] { background: var(--danger); border-color: var(--danger); color: var(--gray-000, var(--bg)); }
+    .note { grid-column: 2 / -1; }
+    .sample { margin: var(--space-8) 0 0; white-space: pre-line; padding: var(--space-8) var(--space-12); background: var(--bg-muted); border-radius: var(--radius-xs); font-weight: 400; }
+    .bits { display: block; overflow-x: auto; white-space: nowrap; }
+    .summary { margin-top: var(--section-sm); display: grid; gap: var(--space-16); }
+    .summary h2, .summary p { margin: 0; }
+    .summary pre { margin: 0; white-space: pre-wrap; }
+    .dock { position: sticky; bottom: 0; z-index: 5; margin-top: var(--space-32); padding: var(--space-12) 0 calc(var(--space-12) + env(safe-area-inset-bottom, 0px)); background: var(--bg); border-top: 1px solid var(--border); display: flex; flex-wrap: wrap; gap: var(--space-8) var(--space-16); align-items: center; justify-content: space-between; }
+    .dock span { font-size: var(--fs-body-sm); color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+    @media (max-width: 720px) {
+      .item { grid-template-columns: 2.4em minmax(0, 1fr); }
+      .res, .note { grid-column: 2; }
+    }
+  </style>
+</head>
+<body>
+  <header class="site-header">
+    <div class="container site-header__inner">
+      <span class="brand">Hikidashi</span>
+      <nav class="site-nav"><button class="theme-toggle" type="button" data-theme-toggle aria-label="テーマを切り替える">☾</button></nav>
+    </div>
+  </header>
+
+  <main class="container" style="padding-block: var(--space-48) var(--space-32)">
+    <header class="stack read" style="--stack: var(--space-16)">
+      <p class="eyebrow">確認14 · 2026年11月26日の3つめの版 · 自宅のPC</p>
+      <h1>確認13で直したところ</h1>
+      <p class="lead"><strong>書いてあるとおりなら, 何も押さずに次へ進んでください.</strong> 違ったときだけ「NG」, 動くけれど引っかかるときは「気になる」を押すと, メモの欄が出ます. 最後に「結果をコピー」の中身をチャットに貼ってください.</p>
+      <ul class="prep">
+        <li>押さなかったものはOKとして数えます. 見なかった区分は, 見出しの横の「この区分は見ていない」を押してください.</li>
+        <li>途中で閉じても, 同じブラウザーなら続きから始められます.</li>
+        <li>見た目のNGは, 写真をチャットに付けてもらえると早く直せます.</li>
+      </ul>
+      <div class="stack" style="--stack: var(--space-8)">
+        <p style="margin:0"><strong>始める前に</strong></p>
+        <ol class="prep">
+          <li>前の版が動いていれば, トレイのアイコンを右クリック →「終了」.</li>
+          <li><a href="https://github.com/maonthemoon/hikidashi/actions/runs/45687387417" target="_blank" rel="noopener">新しいZIP</a>を落として展開し, フォルダーごと好きな場所に置いて起動します.</li>
+        </ol>
+      </div>
+    </header>
+
+    <div id="areas"></div>
+
+    <section class="summary" aria-labelledby="hs">
+      <h2 id="hs">結果</h2>
+      <pre id="out"></pre>
+    </section>
+    <div class="dock"><span id="status" aria-live="polite"></span><button class="btn btn--accent btn--sm" type="button" id="copy">結果をコピー</button></div>
+  </main>
+
+  <script>
+    (function () {
+      function esc(t) { return t.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/\n/g, "&#10;"); }
+      function cp(t, label) { return '<button type="button" class="cp" data-t="' + esc(t) + '">' + (label || "コピー") + "</button>"; }
+      function c(t) { return "<code>" + esc(t) + "</code>" + cp(t); }
+      var LONG = "# 見出しの大きさ\n## 小さい見出し\n**太字**と`code`と[リンク](https://example.com)\n- 箇条書きの1つめ\n- 箇条書きの2つめ\n  - 字下げした箇条書き\n1. 番号\n- [ ] まだの作業\n- [x] 済んだ作業\n> 引用の文です\n```\nlet x = 1;\nprintln!(\"{x}\");\n```\n" + Array.from({ length: 24 }, function (_, i) { return "長い文の" + (i + 1) + "行目です"; }).join("\n");
+      // mipi ew 6 40 12 34 のビット列
+      var EW = "0110000000010010000000000100101001101000";
+
+      // [番号, やること, こうなればOK]
+      var AREAS = [
+        ["計算とMIPI", "前に落ちたところです. 1つずつコピーし, 窓を出して貼ってください. <b>落ちたらNGを押し</b>, 起動し直して次へ進んでください.", [
+          ["E1", c("= 0110010111001001110000"), "落ちない. <b>Register Write</b> / <b>SA 0x6</b> / <b>Address 0x1C PM_TRIG</b> / <b>Data 0x38</b> / <b>Parity OK</b> / 区切ったビット列が並ぶ"],
+          ["E2", c("= mipi"), "打ち方の例が並ぶ(ビット列, <code>w 6 1C 38</code>, <code>r 6 1C</code>など)"],
+          ["E3", "E2の<code>w 6 1C 38</code>の行を選んで<code>Enter</code>", "窓は閉じず, 入力欄が<code>mipi w 6 1C 38</code>になり, <b>0110 010 11100 1 00111000 0</b>が出る"],
+          ["E4", c("= mipi ew 6 40 12 34") + "を貼って<code>Enter</code>し, メモ帳に貼る", "メモ帳に<code class=\"bits\">" + EW + "</code>"],
+          ["E5", "E4のビット列を戻す: " + cp("= " + EW, "= とビット列をコピー"), "<b>Extended Register Write</b> / <b>SA 0x6</b> / <b>Address 0x40</b> / <b>Data 0 0x12</b> / <b>Data 1 0x34</b> / <b>Parity OK</b>"],
+          ["E6", c("= mipi 6 1C 38") + "(種類なし)", "Register Write, Extended Register Write, Extended Register Write Longの3行が出る"],
+          ["E7", c("= 0110010111001001110001") + "(最後のパリティを変えたもの)", "<b>Parity NG</b>の行が出て, 2行目に<code>data NG</code>"],
+          ["E8", "<code>= </code>, <code>f </code>, <code>cb </code>をそれぞれ打つ", "薄い案内が, <b>Calculate: …</b>, <b>Search files and folders</b>, <b>Search clipboard history</b>と変わる"]
+        ]],
+        ["選択した文字で開く", "下の文字を使います. 前は, 成功と失敗が交互になっていました.<span class=\"sample\" style=\"display:block\">C:\\Windows</span>", [
+          ["N1", "上の文字を選んで<code>Ctrl+Alt+Space</code>, 見たら<code>Esc</code>. これを<b>続けて5回</b>くり返す(毎回選び直す)", "<b>5回とも</b><code>C:\\Windows</code>が入り, フォルダーの行が出る"],
+          ["N2", "<code>a </code>のあとに何か打って<code>Esc</code>. 上の文字を選んで<code>Ctrl+Alt+Space</code>", "<b>印がなく</b>, <code>C:\\Windows</code>が入る"],
+          ["N3", "上の文字を選び, ホットキーで窓を出して<code>b </code>を打つ. 窓が出たまま<code>Ctrl+Alt+Space</code>", "窓がいったん消えて, <code>C:\\Windows</code>が入って出直す"],
+          ["N4", cp("もとの中身", "もとの中身をコピー") + "してから, N1を1回行い, メモ帳に貼る", "メモ帳に<b>もとの中身</b>と出る(クリップボードが元に戻っている)"]
+        ]],
+        ["モード", "動きを1つにそろえました. <b>印は引き継がず, 文字だけ残ります.</b>", [
+          ["M1", "<code>f </code>のあとにファイルの名前を打ち, <code>Esc</code>. もう一度窓を出す", "<b>印がなく</b>, 前の文字だけが全選択で残っている"],
+          ["M2", "M1のまま, 日本語入力をオンにして打つ", "前の文字が消えて新しい文字になり, 全部から探す"],
+          ["M3", "<code>cb </code>だけを打って<code>Esc</code>. もう一度出す", "印がなく, 空の入力欄から始まる"]
+        ]],
+        ["長い質問", "ChatGPTには送りません. 「変わった行だけ整える」形に作り直したので, 見た目が崩れないかも見てください.", [
+          ["D1", "この文を" + cp(LONG, "長い文をコピー") + "して入力欄に貼り, ホイールとスクロールバーで動かす", "文字が<b>点滅しない</b>. 上や下の帯に四角や線が残らない"],
+          ["D2", "そのまま一番下に, 文を速く打つ", "前より<b>引っかからない</b>"],
+          ["D3", "上へ戻り, 見出し, 太字, 箇条書き, 引用の行を順にクリックする", "その行だけ記号(<code>#</code>, <code>**</code>など)が見え, 離れると隠れる. <b>ほかの行の見た目が変わらない</b>"],
+          ["D4", "行の途中で<code>Shift+Enter</code>で分ける, <code>Backspace</code>で前の行とつなぐ, 何行か選んで消す, を何度か行う", "見出しの大きさや「•」が, <b>違う行に移ったり残ったりしない</b>"],
+          ["D5", "書きかけのまま, ほかの窓をクリックして閉じる. もう一度出す", "<b>検索から始まり</b>, 下に<code>Draft kept. Shift+Enter …</code>. すぐ別のものを探せる"],
+          ["D6", "D5のまま, 入力欄を空にして<code>Shift+Enter</code>", "書きかけの続きが開く"],
+          ["D7", "書く窓を開いたまま, 設定の「テーマ」をライトとダークに切り替え, それぞれ<code>Shift+Enter</code>で開き直す", "どちらも字と地が読める. 見たら<code>Esc</code>"]
+        ]],
+        ["探し方とアイコン", "", [
+          ["F1", "ローマ字と<code>*</code>で探す(例: <code>benkyo*pdf</code>, <code>benkyo*</code>)", "<b>日本語の名前</b>のファイルも出る(<code>勉強*pdf</code>と同じもの)"],
+          ["F2", "起動し直してすぐ, いろいろな種類のファイルを探す", "打つ途中で<b>止まらない</b>. アイコンは, 線の絵から少しして本物に替わる(どちらでもOK)"]
+        ]],
+        ["全体とログ", "", [
+          ["G1", "ここまで使ってみて", "止まる, 落ちる, 遅い, 気になることがなかった"],
+          ["G2", c("%APPDATA%\\Hikidashi\\hikidashi.log") + "を貼って開き, <b>今日の最後の方</b>で<code>crash</code>と<code>selection: </code>を探す", "どちらもない. <b>あればNGを押し, その行だけをメモに貼る</b>(ログ全体は要りません)"]
+        ]]
+      ];
+      var V = { ng: "NG", hm: "気になる", skip: "試せない" };
+      var KEY = "hikidashi-check14-v1", state = {};
+      try { var saved = JSON.parse(localStorage.getItem(KEY) || "null"); if (saved && typeof saved === "object") state = saved; } catch (e) {}
+      function save() { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {} }
+
+      var html = "";
+      AREAS.forEach(function (a, ai) {
+        html += '<section class="area" data-area="' + ai + '" aria-labelledby="a' + ai + '"><div class="area__head"><h2 id="a' + ai + '">' + a[0] + '</h2><button type="button" class="chip" data-unseen aria-pressed="false">この区分は見ていない</button></div>' + (a[1] ? '<p class="read">' + a[1] + "</p>" : "") + '<ol class="items">';
+        a[2].forEach(function (it) {
+          html += '<li class="item" data-id="' + it[0] + '"><span class="no">' + it[0] + '</span><div><div class="do">' + it[1] + '</div><p class="want">' + it[2] + '</p></div><div class="res">' +
+            Object.keys(V).map(function (v) { return '<button type="button" class="chip" data-v="' + v + '" aria-pressed="false">' + V[v] + "</button>"; }).join("") +
+            '</div><input class="input note" type="text" id="note-' + it[0] + '" placeholder="何が起きたか(一言でOK)" aria-label="' + it[0] + 'のメモ" hidden></li>';
+        });
+        html += "</ol></section>";
+      });
+      document.getElementById("areas").innerHTML = html;
+
+      function tally() {
+        var r = { ok: 0, ng: 0, hm: 0, skip: 0, unseen: 0, total: 0, lines: [], areas: [] };
+        AREAS.forEach(function (a, ai) {
+          var un = !!state["area" + ai], n = 0;
+          a[2].forEach(function (it) {
+            var s = state[it[0]] || {};
+            r.total++;
+            if (s.v) { r[s.v]++; r.lines.push(it[0] + " " + V[s.v] + (s.note ? ": " + s.note : "")); }
+            else if (un) { r.unseen++; n++; }
+            else r.ok++;
+          });
+          if (un && n) r.areas.push(a[0] + "(" + n + "件)");
+        });
+        return r;
+      }
+      function summary() {
+        var r = tally();
+        var out = ["【確認14 自宅のPC】OK " + r.ok + " / NG " + r.ng + " / 気になる " + r.hm + " / 試せない " + r.skip + " / 見ていない " + r.unseen + "(全" + r.total + "件)"];
+        if (r.areas.length) out.push("見ていない: " + r.areas.join(", "));
+        return out.concat(r.lines).join("\n");
+      }
+      function text() {
+        var r = tally();
+        document.getElementById("out").textContent = summary();
+        document.getElementById("status").textContent = "NG " + r.ng + " · 気になる " + r.hm + " · 試せない " + r.skip + " · 見ていない " + r.unseen + " · 残り" + r.ok + "件はOK";
+      }
+      function render() {
+        document.querySelectorAll(".area").forEach(function (s) {
+          var un = !!state["area" + s.dataset.area];
+          s.dataset.unseen = un ? "1" : "";
+          s.querySelector("[data-unseen].chip").setAttribute("aria-pressed", String(un));
+        });
+        document.querySelectorAll(".item").forEach(function (li) {
+          var s = state[li.dataset.id] || {}, inp = li.querySelector("input");
+          li.dataset.r = s.v || "";
+          li.querySelectorAll(".chip").forEach(function (b) { b.setAttribute("aria-pressed", String(b.dataset.v === s.v)); });
+          inp.hidden = !s.v;
+          if (document.activeElement !== inp) inp.value = s.note || "";
+        });
+        text();
+      }
+      document.addEventListener("click", function (e) {
+        var b = e.target.closest(".cp");
+        if (b) {
+          var label = b.dataset.label || (b.dataset.label = b.textContent);
+          var show = function (t) { b.textContent = t; setTimeout(function () { b.textContent = label; }, 1500); };
+          try { navigator.clipboard.writeText(b.dataset.t).then(function () { show("コピーしました"); }, function () { show("コピーできません"); }); } catch (err) { show("コピーできません"); }
+          return;
+        }
+        b = e.target.closest(".chip");
+        if (!b) return;
+        if (b.dataset.v) {
+          var li = b.closest(".item"), s = state[li.dataset.id] || (state[li.dataset.id] = {});
+          s.v = s.v === b.dataset.v ? "" : b.dataset.v;
+          save(); render();
+          if (s.v) li.querySelector("input").focus();
+        } else {
+          var k = "area" + b.closest(".area").dataset.area;
+          state[k] = !state[k];
+          save(); render();
+        }
+      });
+      document.addEventListener("input", function (e) {
+        if (!e.target.matches(".note")) return;
+        var id = e.target.closest(".item").dataset.id;
+        (state[id] || (state[id] = {})).note = e.target.value;
+        save(); text();
+      });
+      document.getElementById("copy").addEventListener("click", function () {
+        var st = document.getElementById("status");
+        function fallback() {
+          var rg = document.createRange(); rg.selectNodeContents(document.getElementById("out"));
+          var sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(rg);
+          st.textContent = "結果を選択しました. コピーしてください";
+        }
+        try { navigator.clipboard.writeText(summary()).then(function () { st.textContent = "コピーしました. チャットに貼ってください"; }, fallback); } catch (err) { fallback(); }
+      });
+      render();
+    })();
+  </script>
+</body>
+</html>
