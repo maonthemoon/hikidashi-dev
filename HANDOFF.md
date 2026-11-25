@@ -27,7 +27,8 @@
 - **自宅で試した結果を直した(K43, 2026-11-25)**: 設定画面のスクロール, 「最近のもの」は初めはオフ, 計算のモードの中の`rffe `, 設定画面とトレイのダーク(`dark.rs`), 入力欄の案内の左の欠け(原因は推定. 再現できていない). **Windowsでは未確認**. 計算はユーザーが確認してOK.
 - **設定画面を作り直した(K44, 2026-11-25)**: すぐ反映(K45), 設定プロンプトのコピー(`core/src/prompt.rs`), 部品を自分で描く形(`parts.rs`, GDI+), カード, 8区分, エイリアスに統合, 除外する名前を1つに. 仕様, README, マニュアルも直した. 完成形の絵 https://claude.ai/artifact/BmCtA9CCMgs8FVybjRhDgq (元`dev/docs/view1-src/`). **Windowsでは未確認**(写真をもらって直す).
 - **置いた場所のexeがそのまま動く(K47), マニュアルは`docs\manual.html`を開く(K46)**. 更新は`Quit`→`git pull`→起動. `build-exe.sh`が`dev/docs/manual.html`にも写す. **Windowsでは未確認**(前の版が動いたまま新しい版を起動→入れ替わり, 写しが消えるか, トレイの`Manual`, 自動起動の登録先).
-- **動くデモをマニュアルとREADMEにも入れた(K48)**. 元は`dev/docs/demo-src/`. 変えたら`./tools/build-manual.sh`と`uv run tools/make-demo.py`. 残り: マニュアルとREADMEの, 計算のほかのK40〜K42の説明.
+- **動くデモをマニュアルとREADMEにも入れた(K48)**. 元は`dev/docs/demo-src/`. 変えたら`./tools/build-manual.sh`と`uv run tools/make-demo.py`.
+- **自宅での確認の直し(K49)**: テーマの切り替え, アイコン, 書く窓の点, rffe. **書く窓のダークがおかしい件は写真待ち**.
 - **自宅のWindowsでも確認する(2026-11-25. ユーザー)**: ActionsのArtifactsのZIPで確かめる.
 - **リポジトリを分けた(K34)**: 公開用の`hikidashi`(新しい履歴. **まだ非公開**)と, 開発用の`hikidashi-dev`(この`dev/`. 古い履歴ごと). 配る準備の1.〜6.は済み(K33, K34). **Windowsでは未確認**: 辞書を写して読む形(K35. `:stats`のDictionaryが約147,000, `kaigi`で会議), ダークモード(K39), マニュアルの場所を変えたこと(トレイの`Manual`), ActionsのZIP. 公開の前に会社PCで確かめる(K39のQ4).
 - **会社PCでやること(ユーザーに伝えた)**: 今のcloneで`git remote set-url origin https://github.com/maonthemoon/hikidashi-dev.git`→`git pull`. 以後も`bin\Hikidashi.exe`で確かめる.
@@ -38,4 +39,4 @@
 - **済んだもの**: 確認8(K23)は15件OK. 確認9(K24: `c `ですぐ書く窓とChatGPTの帯, `w `をWSLに, 窓の検索の削除, 設定とトレイの日本語, 種類ごとのTabのメニュー. P5の再確認)は16件OK. 長い質問(K22), Box(K18, K20), 「〜で開く」, WezTermの件も通っている. 固まる件(K29)は会社PCのログでショートカットのアイコンを読む間(0.6〜2秒)と分かり直した.
 - **気づいて未対応のもの**: WSLの拡張子のないファイルを開くと`open retry: … (error 5)`(既定のアプリがないためと見た). Hikidashiとwakudoriはexeだけなのでアプリの一覧に出ない(設定のアプリの「アプリを足すフォルダー」に足せば出る, と説明済み).
 - **やめたもの・今は不要と言われたもの**: 完全な語の接頭辞(`file `など. K25). 書く窓の整え直しの速さ. バッククォートを打たずにコードを書く工夫.
-- **返事待ちの提案**: 新しいファイルを一覧に足すのを差分にする件(`dev/docs/handoff/確認の記録.md`の経過の7.). 設定プロンプトのボタンの名前(K45).
+- **返事待ちの提案**: 新しいファイルを一覧に足すのを差分にする件(`dev/docs/handoff/確認の記録.md`の経過の7.).

@@ -8,6 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;600;700&family=Noto+Serif+JP:wght@500;600;700&family=Noto+Sans+Mono:wght@400;700&display=swap">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect x='2' y='2' width='60' height='60' rx='14' fill='%23141413'/%3E%3Cg fill='none' stroke='%23D97757' stroke-linecap='round'%3E%3Ccircle cx='27' cy='27' r='12.5' stroke-width='5'/%3E%3Cpath d='M37 37 49.5 49.5' stroke-width='9'/%3E%3C/g%3E%3C/svg%3E">
   <link rel="stylesheet" href="base.css">
   <link rel="stylesheet" href="../demo-src/demo.css">
   <script src="theme.js"></script>
@@ -27,7 +28,7 @@
   <header class="site-header">
     <div class="container site-header__inner">
       <a class="brand" href="#">
-        <svg class="brand__mark" viewBox="0 0 24 24" role="img" aria-label="Hikidashiのアイコン"><rect x="3" y="4" width="18" height="16" rx="4" fill="currentColor"/><rect x="7" y="10" width="10" height="7" rx="1.5" fill="none" stroke="var(--bg)" stroke-width="1.6"/><rect x="10" y="12.6" width="4" height="1.8" rx=".9" fill="var(--bg)"/></svg>
+        <svg class="brand__mark" viewBox="0 0 64 64" aria-hidden="true"><rect x="2" y="2" width="60" height="60" rx="14" fill="#141413" style="stroke: var(--border)" stroke-width="1.5"/><g fill="none" stroke="#D97757" stroke-linecap="round"><circle cx="27" cy="27" r="12.5" stroke-width="5"/><path d="M37 37 49.5 49.5" stroke-width="9"/></g></svg>
         Hikidashi
       </a>
       <nav class="site-nav" aria-label="グローバル">
@@ -81,7 +82,7 @@
           </article>
           <article class="card">
             <h3 class="card__title">進数とRFの計算を, その場で</h3>
-            <p class="card__body"><code>=</code>と空白で計算のモードに入り, <code>0x1F</code>で10進数と2進数, <code>10dBm</code>でWと電圧, <code>vswr 1.5</code>でリターンロス, <code>rffe 6 1C 38</code>でMIPI RFFEのフレーム. <kbd>Enter</kbd>で結果をコピーします.</p>
+            <p class="card__body"><code>=</code>と空白で計算のモードに入り, <code>0x1F</code>で10進数と2進数, <code>10dBm</code>でWと電圧, <code>vswr 1.5</code>でリターンロス, MIPI RFFEはビット列を打つとモード, SA, アドレス, データに分けます. <kbd>Enter</kbd>で結果をコピーします.</p>
           </article>
           <article class="card">
             <h3 class="card__title">Windowsのダークモードに合わせる</h3>

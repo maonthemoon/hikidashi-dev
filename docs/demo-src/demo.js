@@ -45,7 +45,7 @@
   const calc = (v, note) => row("calc", v, note, "copy");
 
   // 計算のモードに入ったときの例(Hikidashiでは7行. デモは5行)
-  const CALC_HINTS = [["0x1F", "Hex to decimal and binary"], ["(12+3)*4", "Calculator: + - * / ^ ( ) %"], ["10dBm", "dBm to watts and volts"], ["vswr 1.5", "VSWR to return loss and reflection"], ["10nH 2.4G", "Capacitance that resonates with 10 nH at 2.4 GHz"]].map(([v, n]) => calc(v, "Example · " + n));
+  const CALC_HINTS = [["0x1F", "Hex to decimal and binary"], ["(12+3)*4", "Calculator: + - * / ^ ( ) %"], ["10dBm", "dBm to watts and volts"], ["vswr 1.5", "VSWR to return loss and reflection"], ["10nH 2.4G", "Capacitance that resonates with 10 nH at 2.4 GHz"]].map(([v, n]) => ({ ...calc(v, "Example · " + n), tag: "try" }));
   const CALC_NONE = CALC_HINTS;
 
   const ALL = [
@@ -82,14 +82,15 @@
     {
       id: "calc",
       tab: "計算",
-      caption: "<strong>計算のモードで, 進数もRFも.</strong> <code>=</code>と空白で計算のモード. 16進数, dBm, VSWR, 共振, MIPI RFFEのフレーム. <kbd>Enter</kbd>で結果をコピーします.",
+      caption: "<strong>計算のモードで, 進数もRFも.</strong> <code>=</code>と空白で計算のモード. 16進数, dBm, VSWR, 共振, MIPI RFFEのビット列と値. <kbd>Enter</kbd>で結果をコピーします.",
       steps: [
         { type: "=", short: true, rows: () => [] }, { mode: "calc", rows: CALC_HINTS },
         { type: "0x1F", rows: (q) => (q === "0x1F" ? [calc("31", "dec"), calc("0001 1111", "bin")] : CALC_NONE) }, { clear: true },
         { type: "10dBm", rows: (q) => (q === "10dBm" ? [calc("10 mW", "Power"), calc("1 V", "Peak voltage at Z0 = 50 Ω · Vrms 707.1 mV · Vpp 2 V")] : CALC_NONE) }, { clear: true },
         { type: "vswr 1.5", rows: (q) => (q === "vswr 1.5" ? [calc("13.98 dB", "Return loss"), calc("0.200", "|Γ| reflection coefficient"), calc("4.00 %", "Reflected power"), calc("0.1773 dB", "Mismatch loss")] : CALC_NONE) }, { clear: true },
         { type: "10nH 2.4G", rows: (q) => (q === "10nH 2.4G" ? [calc("0.4398 pF", "Capacitance C = 1/(ω²L) for resonance")] : CALC_NONE) }, { clear: true },
-        { type: "rffe 6 1C 38", rows: (q) => (q === "rffe 6 1C 38" ? [calc("0110 010 11100 1 00111000 0", "SA 0x6 · Register Write · 0x1C PM_TRIG ← 0x38 · Active, mask 111, trig 000")] : CALC_NONE) }, { key: "Enter" },
+        { type: "0110010111001001110000", fast: true, rows: (q) => (q.length >= 22 ? [calc("Register Write", "SA 0x6 · Register Write · 0x1C PM_TRIG ← 0x38 · Active, mask 111, trig 000 · parity OK"), calc("SA 0x6", "Slave address · 0110"), calc("Address 0x1C PM_TRIG", "11100"), calc("Data 0x38", "00111000 · Active, mask 111, trig 000"), calc("Parity OK", "Odd parity · cmd OK · data OK")] : q.length >= 13 ? [calc("Register Write", `Not enough bits (${q.length})`)] : CALC_NONE) }, { clear: true },
+        { type: "rffe w 6 1C 38", fast: true, rows: (q) => (q === "rffe w 6 1C 38" ? [calc("0110 010 11100 1 00111000 0", "SA 0x6 · Register Write · 0x1C PM_TRIG ← 0x38 · Active, mask 111, trig 000")] : CALC_NONE) }, { key: "Enter" },
       ],
     },
   ];

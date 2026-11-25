@@ -8,6 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;600;700&family=Noto+Serif+JP:wght@500;600;700&family=Noto+Sans+Mono:wght@400;700&display=swap">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect x='2' y='2' width='60' height='60' rx='14' fill='%23141413'/%3E%3Cg fill='none' stroke='%23D97757' stroke-linecap='round'%3E%3Ccircle cx='27' cy='27' r='12.5' stroke-width='5'/%3E%3Cpath d='M37 37 49.5 49.5' stroke-width='9'/%3E%3C/g%3E%3C/svg%3E">
   <link rel="stylesheet" href="base.css">
   <link rel="stylesheet" href="../demo-src/demo.css">
   <script src="theme.js"></script>
@@ -22,7 +23,7 @@
     <div class="docs-header__inner">
       <div class="docs-header__bar">
         <a class="brand" href="#main">
-          <svg class="brand__mark" viewBox="0 0 64 64" aria-hidden="true"><rect x="2" y="2" width="60" height="60" rx="14" fill="currentColor"/><g fill="none" stroke-width="4.5" stroke-linecap="round" style="stroke: var(--bg)"><rect x="7" y="18" width="50" height="28" rx="14"/><circle cx="21" cy="31" r="6"/><path d="M25.5 35.5 29.5 39.5M35 32h14"/></g></svg>
+          <svg class="brand__mark" viewBox="0 0 64 64" aria-hidden="true"><rect x="2" y="2" width="60" height="60" rx="14" fill="#141413" style="stroke: var(--border)" stroke-width="1.5"/><g fill="none" stroke="#D97757" stroke-linecap="round"><circle cx="27" cy="27" r="12.5" stroke-width="5"/><path d="M37 37 49.5 49.5" stroke-width="9"/></g></svg>
           Hikidashi
         </a>
         <label class="docs-search">
@@ -79,7 +80,10 @@
           <li><a href="#kill">プロセスを終わらせる</a></li>
           <li><a href="#system">Windowsの設定と操作</a></li>
           <li><a href="#calc">計算</a></li>
+          <li><a href="#clip">クリップボードの履歴</a></li>
+          <li><a href="#selection">選択した文字で開く</a></li>
           <li><a href="#command">エイリアス</a></li>
+          <li><a href="#scripts">スクリプトと拡張</a></li>
         </ul>
       </div>
       <div class="nav-group">
@@ -229,10 +233,27 @@ git clone https://github.com/maonthemoon/hikidashi.git</code></pre>
               <tr><td><code>bx </code></td><td>Boxのファイルとフォルダー(Boxはこのときだけ探す)</td><td><code>bx 見積</code></td></tr>
               <tr><td><code>g </code></td><td>Googleで検索する(<kbd>Enter</kbd>で検索)</td><td><code>g 明日の天気</code></td></tr>
               <tr><td><code>c </code></td><td>ChatGPTに聞く長い質問の窓をすぐ開く(<a href="#longq">長い質問</a>)</td><td><code>c </code></td></tr>
+              <tr><td><code>cb </code></td><td>クリップボードの履歴(<a href="#clip">クリップボードの履歴</a>)</td><td><code>cb 見積</code></td></tr>
+              <tr><td><code>= </code></td><td>計算(<a href="#calc">計算</a>)</td><td><code>= 0x1F</code></td></tr>
             </tbody>
           </table>
         </div>
         <p>入力欄が空のときに<kbd>Backspace</kbd>を押すと, 印が消えて全部を探す状態に戻ります. プロセス, WSL, Boxは, 絞ったときだけ出ます. BoxとWSLはファイルが多く, ふだんの検索に混ぜると一覧が埋まるためです. 文字は<a href="#settings">設定</a>の<code>Keys</code>で変えられます.</p>
+
+        <h3 id="filter">ファイルを条件で絞る</h3>
+        <p>ファイルの名前と一緒に, 次の条件を打てます. 条件だけでも探せて, 新しい順に並びます.</p>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>打つもの</th><th>絞り方</th></tr></thead>
+            <tbody>
+              <tr><td><code>ext:pdf</code>, <code>ext:docx,xlsx</code></td><td>拡張子</td></tr>
+              <tr><td><code>in:案件</code></td><td>名前にその語を含むフォルダーの中</td></tr>
+              <tr><td><code>modified:7d</code></td><td>7日以内に更新したもの(<code>h</code>は時間, <code>d</code>は日, <code>w</code>は週)</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <h3 id="recent">最近使ったもの</h3>
+        <p><a href="#settings">設定</a>の<code>Search</code>で<code>Show recent items</code>をオンにすると, 入力欄が空のときに, 最近開いたものが10件まで出ます. 初めはオフです.</p>
 
         <h2 id="keys">キー操作</h2>
         <div class="table-wrap">
@@ -265,8 +286,8 @@ git clone https://github.com/maonthemoon/hikidashi.git</code></pre>
           <table>
             <thead><tr><th>行の種類</th><th>開き方</th></tr></thead>
             <tbody>
-              <tr><td>ファイル</td><td>初めは<code>Open folder</code>(入っているフォルダーをExplorerで開き, そのファイルを選ぶ), <code>Copy path</code>, <code>Copy WSL path</code>(<code>/mnt/c/...</code>の形. WSLが入っているときだけ)</td></tr>
-              <tr><td>フォルダー</td><td>初めは<code>Copy path</code>, <code>Copy WSL path</code></td></tr>
+              <tr><td>ファイル</td><td>初めは<code>Copy file</code>(ファイルそのものをコピー. Explorerやメールに貼れる), <code>Open folder</code>(入っているフォルダーをExplorerで開き, そのファイルを選ぶ), <code>Copy path</code>, <code>Copy WSL path</code>(<code>/mnt/c/...</code>の形. WSLが入っているときだけ)</td></tr>
+              <tr><td>フォルダー</td><td>初めは<code>Copy file</code>, <code>Copy path</code>, <code>Copy WSL path</code></td></tr>
               <tr><td>アプリ</td><td>初めは<code>Open new window</code>(起動中でも新しく起動), <code>Open file location</code>, <code>Copy path</code>, <code>Run as administrator</code></td></tr>
               <tr><td>ブックマーク</td><td><code>Open</code>, <code>Copy URL</code></td></tr>
               <tr><td>プロセス</td><td><code>Kill</code>, <code>Open file location</code>, <code>Copy path</code></td></tr>
@@ -308,7 +329,7 @@ git clone https://github.com/maonthemoon/hikidashi.git</code></pre>
           <li><strong>ブックマーク</strong>: ChromeとEdgeのブックマークを名前で探します(ある方だけ). 2行目の頭に<code>Chrome ·</code>か<code>Edge ·</code>が出て, 開くとそのブラウザーで開きます. ブックマークを足したら, 次に窓を出したときに読み直します.</li>
         </ul>
         <p>どれも, 初めはWindowsの既定のブラウザーで開きます. <a href="#settings">設定</a>の<code>Web</code>で, ChromeかEdgeに決めたり, 新しい窓で開くか新しいタブで開くかを選んだりできます. ChromeとEdgeは, そこで決めたプロフィールで開きます.</p>
-        <p>ChatGPTに自動で送られないときは, <a href="#settings">設定</a>の<code>Web</code>で, ChatGPTを<code>Copy the question and open ChatGPT</code>にします. 打った文字をコピーしてChatGPTを開くので, 貼り付けて送ります.</p>
+        <p>ChatGPTに自動で送られないときは, <a href="#settings">設定</a>の<code>Web</code>で, ChatGPTを<code>Copy, then open</code>にします. 打った文字をコピーしてChatGPTを開くので, 貼り付けて送ります.</p>
 
         <h3 id="longq">長い質問</h3>
         <div class="demo" data-scenes="long"></div>
@@ -387,12 +408,42 @@ git clone https://github.com/maonthemoon/hikidashi.git</code></pre>
               <tr><td><code>10nH 1pF</code></td><td>共振周波数</td></tr>
               <tr><td><code>10nH 2.4G</code></td><td>その周波数で共振する相手の値</td></tr>
               <tr><td><code>50+j50@2G</code></td><td>アドミタンスと等価回路</td></tr>
-              <tr><td><code>rffe 6 1C 38</code></td><td>MIPI RFFEのフレーム(SA, アドレス, データ. ビット列を貼れば逆に読み解く)</td></tr>
+              <tr><td><code>rffe</code></td><td>MIPI RFFE(下の<a href="#calc-rffe">MIPI RFFE</a>)</td></tr>
             </tbody>
           </table>
         </div>
         <p><code>vswr 10 il 2dB</code>は, 部品の出力端から負荷を見たVSWRが10(リターンロス1.74dB)のとき, 損失2dBの部品(ケーブルやフィルターなど)の入力から見た値です. 部品そのものの反射はないとみなします. 反射は行きと帰りで損失を2回通るので, リターンロスが4dB良くなります. <code>rl</code>や<code>gamma</code>でも使えて, <code>dB</code>は省けます.</p>
         <p>結果は有効数字4桁です.</p>
+
+        <h3 id="calc-rffe">MIPI RFFE</h3>
+        <p>計算のモードで, ビット列からモード, スレーブアドレス, アドレス, データを読み解き, 逆に値からビット列を作ります. <code>rffe</code>と打つと, 使えるモードの例が並びます. 例を選んで<kbd>Enter</kbd>を押すと入力欄に入るので, 値を直して使います.</p>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>打つもの</th><th>出るもの</th></tr></thead>
+            <tbody>
+              <tr><td><code>0110010111001001110000</code>(13桁以上のビット列をそのまま. 空白と<code>_</code>は無視)</td><td>モード(<code>Register Write</code>など), SA, アドレス, データ, パリティが合っているか, 区切ったビット列</td></tr>
+              <tr><td><code>rffe w 6 1C 38</code></td><td>Register Writeのビット列(SA, アドレス, データ. 値は16進)</td></tr>
+              <tr><td><code>rffe r 6 1C</code></td><td>Register Read</td></tr>
+              <tr><td><code>rffe ew 6 40 12 34</code>, <code>rffe er 6 40 2</code></td><td>Extended Register Write, Read(Readの最後はバイト数)</td></tr>
+              <tr><td><code>rffe ewl 6 1234 AB</code>, <code>rffe erl 6 1234 2</code></td><td>Extended Register Write Long, Read Long</td></tr>
+              <tr><td><code>rffe w0 6 38</code></td><td>Register 0 Write</td></tr>
+              <tr><td><code>rffe 6 1C 38</code></td><td>モードを書かなければ, 使えるモードを全部</td></tr>
+              <tr><td>Excelの表をコピーして<code>rffe</code></td><td>SCLKの列とデータの列(0と1)を, 列ごとに読み解く</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <h2 id="clip">クリップボードの履歴</h2>
+        <p><code>cb </code>と打つと, コピーした文字とファイルが新しい順に出ます. 続けて打つと絞れます. <kbd>Enter</kbd>で, 前に使っていたアプリに貼り付けます. <kbd>Tab</kbd>では, コピーだけ(<code>Copy</code>)と, 履歴から消す(<code>Delete from history</code>)を選べます.</p>
+        <ul>
+          <li>覚えるのは200件までで, メモリの中だけに置きます. Hikidashiを終了すると消えます. 画像は覚えません.</li>
+          <li>パスワード管理ソフトなどが「記録しないで」と印を付けたものは覚えません.</li>
+          <li>使わないときは, <a href="#settings">設定</a>の<code>Search</code>の<code>Clipboard history</code>をオフにします.</li>
+        </ul>
+
+        <h2 id="selection">選択した文字で開く</h2>
+        <p>ほかのアプリで文字を選び, <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Space</kbd>を押すと, その文字を入れて窓が出ます. 2行以上なら, <a href="#longq">長い質問</a>の窓に入ります. 選んだパスを開く, 分からない語をChatGPTに聞く, といった使い方ができます. キーは<a href="#settings">設定</a>の<code>Keys</code>で変えられます.</p>
+        <p>選んだ文字は, そのアプリに<kbd>Ctrl</kbd>+<kbd>C</kbd>を送って読みます. ターミナルでは<kbd>Ctrl</kbd>+<kbd>C</kbd>が中断になるので, 送らずに空の窓を出します.</p>
 
         <h2 id="command">エイリアス</h2>
         <p><a href="#settings">設定</a>の<code>Aliases</code>で, 短い語を打つとアプリ, Webページ, コマンドが開くようにできます.</p>
@@ -416,6 +467,41 @@ run = 'code "C:\Users\me\project\work\dotfile"'</code></pre>
           <li><strong><code>url</code>のコマンド</strong>: <code>jira ABC-123</code>と打つと, <code>{q}</code>に<code>ABC-123</code>を入れたページを開く行が1位に出ます. 右端は<code>url</code>です.</li>
           <li><strong><code>run</code>のコマンド</strong>: 名前を打つと出て, <kbd>Enter</kbd>でコマンドを実行します(<code>cmd.exe /c</code>で, 窓は出しません). 右端は<code>run</code>です.</li>
         </ul>
+
+        <h2 id="scripts">スクリプトと拡張</h2>
+        <h3 id="script-folder">スクリプト</h3>
+        <p><code>%APPDATA%\Hikidashi\scripts</code>フォルダーに置いた<code>.ps1</code>, <code>.bat</code>, <code>.cmd</code>, <code>.py</code>が一覧に出ます(フォルダーは自分で作ります). <kbd>Enter</kbd>で実行し, 出力が窓に並びます. 行を選んで<kbd>Enter</kbd>でその行を, <kbd>Tab</kbd>で全部をコピーできます. 30秒で打ち切ります.</p>
+        <p>ファイルの先頭30行のコメントに, 次のように書けます(どれも省けます).</p>
+        <div class="codeblock">
+          <button class="copy-btn" type="button">コピー</button>
+          <pre><code># @hikidashi.title  空き容量
+# @hikidashi.keyword  disk
+Get-PSDrive -PSProvider FileSystem | ForEach-Object { "$($_.Name): $([math]::Round($_.Free/1GB)) GB" }</code></pre>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>書くもの</th><th>意味</th></tr></thead>
+            <tbody>
+              <tr><td><code>@hikidashi.title</code></td><td>一覧に出す名前. なければファイル名</td></tr>
+              <tr><td><code>@hikidashi.keyword</code></td><td>打つ語</td></tr>
+              <tr><td><code>@hikidashi.argument</code></td><td>語のあとに打った文字を, 引数として渡す</td></tr>
+              <tr><td><code>@hikidashi.mode list</code></td><td>出力を一覧として覚え, 語と空白のあとに打って絞る(<code>keyword</code>が要る)</td></tr>
+              <tr><td><code>@hikidashi.refresh 30m</code></td><td>一覧を作り直す間隔(<code>30m</code>, <code>2h</code>)</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <h3 id="extensions">JavaScriptの拡張</h3>
+        <p>打つたびに答えを出すものは, JavaScriptで足せます. <code>%APPDATA%\Hikidashi\extensions</code>フォルダーに<code>.js</code>を置くと, 窓を出すたびに読み直します. 書き方の見本は, リポジトリの<code>extensions/rffe.js</code>です.</p>
+        <div class="codeblock">
+          <button class="copy-btn" type="button">コピー</button>
+          <pre><code>export const meta = { title: "文字数", keyword: "len" };
+export function search(query) {
+  return [{ title: String([...query].length), subtitle: "文字", copy: String([...query].length) }];
+}</code></pre>
+        </div>
+        <p>ファイルやネットワークには触れません. 1回0.2秒で打ち切ります. <code>meta</code>に<code>calc: true</code>を書くと計算のモードでも, <code>clipboard: true</code>を書くとクリップボードの文字も使えます.</p>
+        <h3 id="query">ほかのアプリから開く</h3>
+        <p><code>Hikidashi.exe --query "kaigi"</code>を実行すると, その文字を入れて窓が出ます. 動いていなければ起動します.</p>
 
         <h2 id="tray">タスクトレイのメニュー</h2>
         <p>タスクトレイのアイコンをクリックすると, 窓が出ます. 右クリックでメニューが出ます.</p>
@@ -482,7 +568,9 @@ run = 'code "C:\Users\me\project\work\dotfile"'</code></pre>
               <tr><td><code>[chatgpt] hide_marks</code></td><td>長い質問で, カーソルのない行のMarkdownの記号を隠す. <code>false</code>なら薄く見せる</td><td><code>true</code></td></tr>
               <tr><td><code>[tools] terminal</code></td><td><kbd>Alt</kbd>+<kbd>Enter</kbd>で使うターミナル(<code>[[open_with]]</code>の名前). 空ならWezTerm, Windows Terminalの順で入っているもの</td><td><code>""</code></td></tr>
               <tr><td><code>[[open_with]]</code></td><td><kbd>Tab</kbd>の「別のアプリで開く」. <code>name</code>, <code>exe</code>(空なら名前から探す), <code>args</code>(<code>{path}</code>はファイルかフォルダー, <code>{dir}</code>はフォルダー. 空ならいつもの渡し方)</td><td>VS Code, WezTerm, Windows Terminal</td></tr>
-              <tr><td><code>[menu] app</code>, <code>file</code>, <code>folder</code></td><td><kbd>Tab</kbd>のメニューに出すもの. <code>new_window</code>, <code>open_with</code>, <code>reveal</code>, <code>copy_path</code>, <code>copy_wsl_path</code>, <code>admin</code>, <code>explorer</code>から選ぶ</td><td>アプリ4つ, ファイル3つ, フォルダー2つ</td></tr>
+              <tr><td><code>[menu] app</code>, <code>file</code>, <code>folder</code></td><td><kbd>Tab</kbd>のメニューに出すもの. <code>copy_file</code>, <code>new_window</code>, <code>open_with</code>, <code>reveal</code>, <code>copy_path</code>, <code>copy_wsl_path</code>, <code>admin</code>, <code>explorer</code>から選ぶ</td><td>アプリ4つ, ファイル3つ, フォルダー2つ</td></tr>
+              <tr><td><code>[search] recent</code>, <code>clipboard_history</code></td><td>入力欄が空のとき最近使ったものを出すか, クリップボードの履歴を残すか</td><td><code>false</code>, <code>true</code></td></tr>
+              <tr><td><code>[hotkeys] selection</code></td><td>選択した文字で開くホットキー. 空なら使わない</td><td><code>"Ctrl+Alt+Space"</code></td></tr>
               <tr><td><code>[ui] language</code></td><td>設定画面とトレイのメニューの言語(<code>"auto"</code>, <code>"ja"</code>, <code>"en"</code>)</td><td><code>"auto"</code></td></tr>
               <tr><td><code>[ui] theme</code></td><td>ランチャーの窓, 長い質問を書く窓, 設定画面, トレイのメニューの色(<code>"auto"</code>: Windowsの「既定のアプリモード」に合わせる, <code>"light"</code>, <code>"dark"</code>)</td><td><code>"auto"</code></td></tr>
             </tbody>
@@ -525,6 +613,8 @@ run = 'code "C:\Users\me\project\work\dotfile"'</code></pre>
               <tr><td><code>%APPDATA%\Hikidashi\learn.tsv</code></td><td>学習(何を打って何を開いたか)</td></tr>
               <tr><td><code>%APPDATA%\Hikidashi\history.txt</code></td><td>入力の履歴(最大100件)</td></tr>
               <tr><td><code>%APPDATA%\Hikidashi\hikidashi.log</code></td><td>索引の件数と時間, エラーの記録. 512KBを超えたら作り直す</td></tr>
+              <tr><td><code>%APPDATA%\Hikidashi\scripts</code>, <code>extensions</code></td><td><a href="#scripts">スクリプトと拡張</a>(自分で作る)</td></tr>
+              <tr><td><code>%LOCALAPPDATA%\Hikidashi\extensions</code></td><td>同梱の拡張(MIPI RFFE)の写し</td></tr>
               <tr><td><code>%LOCALAPPDATA%\Hikidashi\SKK-JISYO.L</code></td><td>ネットから取ってきた辞書. exeの隣に辞書がないときだけ( <a href="#faq-romaji">ローマ字で日本語の名前が出ない</a>)</td></tr>
             </tbody>
           </table>

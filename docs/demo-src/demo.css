@@ -21,7 +21,7 @@
   --win-faint: var(--gray-200);
   --win-accent: var(--clay);
   --win-accent-text: var(--clay-deep);
-  --desk-h: 420px;
+  --desk-h: 440px;
   --key-fs: 15px;
 }
 @media (prefers-color-scheme: dark) {
@@ -199,7 +199,7 @@
 .demo-caption strong { color: var(--text); }
 
 @media (max-width: 767px) {
-  :root { --desk-h: 400px; --win-input-fs: 17px; --win-name-fs: 14px; --win-pad-x: 14px; }
+  :root { --desk-h: 420px; --win-input-fs: 17px; --win-name-fs: 14px; --win-pad-x: 14px; }
   .compose__band .keys { display: none; }
 }
 
