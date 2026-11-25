@@ -125,7 +125,7 @@
           <li class="card card--subtle"><span class="card__title">展開と起動</span><span class="card__body">好きな場所に展開して, <code>Hikidashi.exe</code>をダブルクリックします.</span></li>
           <li class="card card--subtle"><span class="card__title">ホットキー</span><span class="card__body">使いたいキー(例: <code>Alt+Space</code>)を押して登録します.</span></li>
         </ol>
-        <p>ZIPの中は, <code>Hikidashi.exe</code>, ローマ字で日本語の名前を探すための辞書<code>SKK-JISYO.L</code>とそのライセンス(<code>SKK-JISYO.L-COPYING.txt</code>), <code>LICENSE.txt</code>, <code>THIRD-PARTY-NOTICES.txt</code>, <code>Manual.html</code>(このマニュアル)です. 展開する前に, ZIPを右クリックして「プロパティ」を開き, 「許可する」にチェックを入れて「OK」を押すと, 初めて起動するときの警告が出にくくなります.</p>
+        <p>ZIPの中は, <code>Hikidashi.exe</code>, ローマ字で日本語の名前を探すための辞書<code>SKK-JISYO.L</code>とそのライセンス(<code>SKK-JISYO.L-COPYING.txt</code>), <code>LICENSE.txt</code>, <code>THIRD-PARTY-NOTICES.txt</code>, <code>docs\manual.html</code>(このマニュアル)です. 展開する前に, ZIPを右クリックして「プロパティ」を開き, 「許可する」にチェックを入れて「OK」を押すと, 初めて起動するときの警告が出にくくなります.</p>
         <p>起動した<code>Hikidashi.exe</code>は, 自分を<code>%LOCALAPPDATA%\Hikidashi\Hikidashi.exe</code>に写してから, そちらで動きます. 展開したフォルダーのexeは掴んだままにならないので, 動かしたまま消したり, 新しい版で置き換えたりできます.</p>
         <p>動作環境はWindows 10とWindows 11です. 必要なものはWindowsに入っているものだけで, 追加のインストールは要りません.</p>
 
@@ -414,7 +414,7 @@ run = 'code "C:\Users\me\project\work\dotfile"'</code></pre>
               <tr><td><code>Start with Windows</code></td><td>Windowsと一緒に起動するかを切り替える</td></tr>
               <tr><td><code>Rebuild index</code></td><td>ファイルの索引をすぐ作り直す</td></tr>
               <tr><td><code>Settings</code></td><td><a href="#settings">設定画面</a>を開く</td></tr>
-              <tr><td><code>Manual</code></td><td>このマニュアルをブラウザーで開く</td></tr>
+              <tr><td><code>Manual</code></td><td>このマニュアル(exeと一緒に配られた<code>docs\manual.html</code>)をブラウザーで開く. Webは見にいかない</td></tr>
               <tr><td><code>Quit</code></td><td>Hikidashiを止める</td></tr>
             </tbody>
           </table>
@@ -512,7 +512,7 @@ run = 'code "C:\Users\me\project\work\dotfile"'</code></pre>
               <tr><td><code>%APPDATA%\Hikidashi\history.txt</code></td><td>入力の履歴(最大100件)</td></tr>
               <tr><td><code>%APPDATA%\Hikidashi\hikidashi.log</code></td><td>索引の件数と時間, エラーの記録. 512KBを超えたら作り直す</td></tr>
               <tr><td><code>%LOCALAPPDATA%\Hikidashi\Hikidashi.exe</code></td><td>動いているexe(起動した<code>Hikidashi.exe</code>を写したもの)</td></tr>
-              <tr><td><code>%LOCALAPPDATA%\Hikidashi\manual.html</code></td><td>このマニュアル. トレイの<code>Manual</code>で書き出す</td></tr>
+              <tr><td><code>%LOCALAPPDATA%\Hikidashi\docs\manual.html</code></td><td>このマニュアルの写し. 展開したフォルダーを消したときに, トレイの<code>Manual</code>で開く</td></tr>
               <tr><td><code>%LOCALAPPDATA%\Hikidashi\SKK-JISYO.L</code></td><td>ローマ字で日本語を探す辞書. 起動したときにZIPの辞書を写す(なければネットから取ってくる. <a href="#faq-romaji">ローマ字で日本語の名前が出ない</a>)</td></tr>
             </tbody>
           </table>

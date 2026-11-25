@@ -26,6 +26,7 @@
 - **dupinに寄せる(K40〜K42)のコードをmainにまとめた(2026-11-25)**: 計算はcalcモード(`= `), 絞り込み, 選んだ文字で開く(`Ctrl+Alt+Space`), `Copy file`, 最近のもの, クリップボードの履歴(`cb `), スクリプト, `--query`, JavaScriptの拡張と`rffe `. 確認用のexeも作り直した. **どれもWindowsでは未確認**. RFFEのパリティ(SAを含む12ビット)は規格書で未確認. 残り: SPEC, README, マニュアル, 比較表, 紹介のデモの「計算」の場面(空), 確認のページ, 型番の拡張をユーザーに渡す(リポジトリに入れない. scratchpadの`pn/extensions/pn.js`), `.claude/worktrees/`の片付け.
 - **自宅で試した結果を直した(K43, 2026-11-25)**: 設定画面のスクロール, 「最近のもの」は初めはオフ, 計算のモードの中の`rffe `, 設定画面とトレイのダーク(`dark.rs`), 入力欄の案内の左の欠け(原因は推定. 再現できていない). **Windowsでは未確認**. 計算はユーザーが確認してOK.
 - **設定画面を作り直した(K44, 2026-11-25)**: すぐ反映(K45), 設定プロンプトのコピー(`core/src/prompt.rs`), 部品を自分で描く形(`parts.rs`, GDI+), カード, 8区分, エイリアスに統合, 除外する名前を1つに. 仕様, README, マニュアルも直した. 完成形の絵 https://claude.ai/artifact/BmCtA9CCMgs8FVybjRhDgq (元`dev/docs/view1-src/`). **Windowsでは未確認**(写真をもらって直す).
+- **マニュアルは`docs\manual.html`を開く形にした(K46)**. `build-exe.sh`が`dev/docs/manual.html`にも写す. **Windowsでは未確認**(ZIPと`git pull`の両方でトレイの`Manual`).
 - **自宅のWindowsでも確認する(2026-11-25. ユーザー)**: ActionsのArtifactsのZIPで確かめる.
 - **リポジトリを分けた(K34)**: 公開用の`hikidashi`(新しい履歴. **まだ非公開**)と, 開発用の`hikidashi-dev`(この`dev/`. 古い履歴ごと). 配る準備の1.〜6.は済み(K33, K34). **Windowsでは未確認**: 辞書を写して読む形(K35. `:stats`のDictionaryが約147,000, `kaigi`で会議), ダークモード(K39), マニュアルの場所を変えたこと(トレイの`Manual`), ActionsのZIP. 公開の前に会社PCで確かめる(K39のQ4).
 - **会社PCでやること(ユーザーに伝えた)**: 今のcloneで`git remote set-url origin https://github.com/maonthemoon/hikidashi-dev.git`→`git pull`. 以後も`bin\Hikidashi.exe`で確かめる.
