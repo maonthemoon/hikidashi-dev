@@ -52,14 +52,14 @@
 | `Ctrl+Enter` | 一致があっても, 打った文字をChatGPTに聞く(`?q=`で開いて自動のEnter. 2026-11-24にGoogleから変えた) | K23 |
 | `Ctrl+Alt+Enter` | 打った文字をGoogleで検索する | K23 |
 | 修飾キー+`Enter`の割り当て | ChatGPT, Google, 長い質問, 管理者として実行, ターミナルの5つは, 設定の`[keys]`(設定画面の`Hotkeys`)で`Ctrl+Enter`などの組み合わせを選べる. 「使わない」もできる. 同じ組み合わせを2つに使うと書き間違いにする. 割り当てのない組み合わせは何もしない | K23 |
-| 入力欄の終わりで`→` | 選んでいる候補を入力欄に入れる. `%APPDATA%`の行なら`%APPDATA%\`, フォルダーの中身の行なら打ったフォルダー+名前(フォルダーなら`\`も). 続けて打てる | K23 |
 | `Ctrl+Shift+Enter` | 選んだアプリ・ファイル・設定を管理者として実行する | C2 |
-| `Tab` | 選んだ行の開き方のメニューを出す. もう一度`Tab`か`Esc`で戻る | D7 |
+| `Tab` | 選んだ行を入力欄に入れる(補完). 拡張の候補, `%APPDATA%`とパスの中身, ファイルとフォルダーのパス, アプリなどの名前 | K52 |
+| 入力欄の終わりで`→` | 選んだ行の操作のメニューを出す. `←`か`Esc`で戻る(Flow Launcherと同じ. 前は`Tab`) | D7, K52 |
 | `↑` `↓`, `Ctrl+P` `Ctrl+N` | 行を選ぶ(端で反対側へ回る). 9行目からは一覧がスクロールする | C2 |
 | `PageUp` `PageDown` | 8行ずつ選びを動かす | C2 |
 | マウスのホイール | 一覧をスクロールする | C2 |
 | 行にマウスを乗せる | その行を選ぶ(マウスが動いたときだけ) | 2026-11-24 |
-| 行をクリック | 1回のクリックで開く(`Enter`と同じ). Tabのメニューの行も同じ | 2026-11-24 |
+| 行をクリック | 1回のクリックで開く(`Enter`と同じ). 操作のメニューの行も同じ | 2026-11-24 |
 | 入力欄が空で`↑` | 前に打った文字を呼び出す. 続けて`↑`でさらに前, `↓`で戻る. 最大100件 | J5 |
 | `Ctrl+Backspace` | 1語消す | |
 | `Esc` | 隠す. 入力は残る | A3 |
@@ -86,12 +86,12 @@
 - 入れないもの(K30): スタートアップの中(Windowsの起動時に動くもの), リンク先が説明書・文書(`.chm`, `.pdf`, `.html`, `.txt`など), Webページへのリンク(`.url`で`http`), インストーラー(`setup.exe`, `\Uninstall\`の中), フォルダーへのショートカット, 名前に`ホームページ`などを含むもの. アプリとして出したショートカット(デスクトップのもの)は, ファイルの行には出さない.
 - MSIで入れたOfficeなどのショートカット(リンク先が`C:\Windows\Installer\…`)は, MSIに本当のexeを聞いて, exeの名前(`winword`)でも探せるようにする. ストアで入れたアプリ(ストア版のOfficeなど)は, パッケージのマニフェスト(`AppxManifest.xml`)からexeの名前を取る.
 - `Enter`: 起動中なら, その窓を前に出す. なければ起動する(C3).
-- `Tab`: `Open new window`(起動中でも新しく起動), `Open file location`, `Copy path`, `Run as administrator`. 出すものは設定で選ぶ(6.11).
+- `→`: `Open new window`(起動中でも新しく起動), `Open file location`, `Copy path`, `Run as administrator`. 出すものは設定で選ぶ(6.11).
 
 ### 6.2 ファイルとフォルダー(D1〜D8)
 - `Enter`: 既定のアプリで開く. フォルダーはExplorer. WSLのフォルダーもExplorer(Q6. 2026-11-24に「WezTermで入る」から変更).
 - `Alt+Enter`: ターミナルでそのフォルダーに入る. ファイルならそのフォルダー. WSLのパスならWSLの中のそのフォルダー. ターミナルは設定で選ぶ. 初めはWezTerm, Windows Terminalの順で入っているもの(Q6).
-- `Tab`: 出せるものは, `Open in Explorer`(フォルダー), 「〜で開く」の一覧のうち入っているもの(`Open in VS Code`, `Open in WezTerm`, `Open in Windows Terminal`など. `Alt+Enter`のターミナルには`(Alt+Enter)`を添える), `Open folder`(Explorerでそのファイルを選んだ状態. フォルダーなら`Open parent folder`), `Copy path`(`C:\...`), `Copy WSL path`(`/mnt/c/...`. WSLが入っているときだけ), `Run as administrator`(ファイル)(D7). どれを出すかは設定で種類ごとに選ぶ(6.11). 初めはファイルが`Open folder`, `Copy path`, `Copy WSL path`, フォルダーが`Copy path`, `Copy WSL path`.
+- `→`: 出せるものは, `Open in Explorer`(フォルダー), 「〜で開く」の一覧のうち入っているもの(`Open in VS Code`, `Open in WezTerm`, `Open in Windows Terminal`など. `Alt+Enter`のターミナルには`(Alt+Enter)`を添える), `Open folder`(Explorerでそのファイルを選んだ状態. フォルダーなら`Open parent folder`), `Copy path`(`C:\...`), `Copy WSL path`(`/mnt/c/...`. WSLが入っているときだけ), `Run as administrator`(ファイル)(D7). どれを出すかは設定で種類ごとに選ぶ(6.11). 初めはファイルが`Open folder`, `Copy path`, `Copy WSL path`, フォルダーが`Copy path`, `Copy WSL path`.
 - ファイルを「〜で開く」は使わず, 拡張子ごとの既定のアプリ(`Enter`)に任せる. フォルダーを「〜で開く」は, そのフォルダーに`cd`した状態で開く(VS Codeはそのフォルダーを開き, ターミナルはそのフォルダーから始まる. `Alt+Enter`と同じ).
 - 「〜で開く」(Q5): 設定の`Apps`の`Open in another app`の一覧(名前, exe, 渡し方). 初めはVS Code, WezTerm, Windows Terminalで, exeが空なら名前から探す. 入っていないものはメニューに出ない. 渡し方は, 選んだものを渡す(初め), フォルダーを渡す(`{dir}`), 自分で書く(`{path}`は選んだもの, `{dir}`はそのフォルダー. K44). 選んだものを渡すときは: VS Codeはパス(WSLのパスは`vscode-remote://wsl+<distro>/…`で開く), WezTermは`start --domain local --cwd <dir>`(WSLは`start --domain local -- wsl.exe -d <distro> --cd <dir>`), Windows Terminalは`-d <dir>`(WSLは`wsl.exe -d <distro> --cd <dir>`).
 - WezTermの`--domain local`: WezTermの設定で既定の起動先をWSLにしていると, `start -- wsl.exe`がWSLの中で動いてすぐ終わる(B3). Windowsの側から起こすために付ける.
@@ -103,7 +103,7 @@
 - **パスの補完(K23. 2026-11-24):** Windowsのパスが`\`で終わるか, `\`のあとに打ちかけの名前があるとき, そのフォルダーの中身を1行目(そのパスの行)の下に出す. 打ちかけの名前で絞る(頭が一致 → 途中に含む, それぞれフォルダーが先, 名前の順. 一致した字は太字). 打ちかけの名前がまだないパスなら, 1行目の`Not found`は出さずに候補だけにする. 共有フォルダーとWSL(`\\`で始まる)は待たされるので出さない. 1つのフォルダーで読むのは5,000件まで.
 - **環境変数のフォルダー(K23):** `%APPDATA%`, `%LOCALAPPDATA%`, `%USERPROFILE%`, `%TEMP%`, `%ProgramFiles%`, `%ProgramFiles(x86)%`, `%ProgramData%`, `%PUBLIC%`, `%OneDrive%`, `%WINDIR%`のうちPCにあるものを, フォルダーの行として一覧に入れる(ふだんの検索と`f `). `%app`や`appdata`と打っても出る(2行目は中身のパス).
 - ないパスは2行目に`Not found`. `Enter`でエラーを出す. 共有フォルダーとWSLのパスは, 届かないと待たされるので確かめに行かない.
-- BoxのWebのURL(`https://<会社>.ent.box.com/file/<ID>`, `/folder/<ID>`. 社内のツールで作るリンクもこの形): Box Driveの`sync.db`でIDから手元のパスを引き, 引けたら普通のファイルの行(1行目にファイル名, 2行目にフォルダー)にする. `Enter`で既定のアプリ(Excel, PowerPointなど)で開く. Tabのメニューはファイルと同じものに`Open in browser`, `Copy URL`を足す. 引けなければ2行目`Not found in Box Drive · Open in browser`で, `Enter`でブラウザー(K18).
+- BoxのWebのURL(`https://<会社>.ent.box.com/file/<ID>`, `/folder/<ID>`. 社内のツールで作るリンクもこの形): Box Driveの`sync.db`でIDから手元のパスを引き, 引けたら普通のファイルの行(1行目にファイル名, 2行目にフォルダー)にする. `Enter`で既定のアプリ(Excel, PowerPointなど)で開く. 操作のメニューはファイルと同じものに`Open in browser`, `Copy URL`を足す. 引けなければ2行目`Not found in Box Drive · Open in browser`で, `Enter`でブラウザー(K18).
 - Boxの共有リンク(`https://<会社>.box.com/s/<文字列>`)は, 文字列からIDが分からないので手元には引けない. ブラウザーで開く(K18).
 - そのほかの`http://`, `https://`で始まる1行(空白なし. Boxの共有リンク`https://<会社>.box.com/s/…`など)も, 1行だけ出し(2行目`Open in browser`), `Enter`でブラウザーで開く(B4).
 
@@ -157,8 +157,8 @@
 
 ### 6.12 K40〜K42で足したもの
 - 計算のモード(`= `. 印は`calc`. K42): 計算の行はこのときだけ出す. 空や答えがないときは何も出さない(K50).
-- MIPI RFFE(K41, K49): `extensions/mipi.js`. 計算のモードでは, 13桁以上のビット列(1が3つ以上)をそのまま読み, モード, SA, アドレス, データ, パリティ, 区切ったビット列の行を出す. `mipi`で使い方の行(`Enter`で入力欄に入る). `mipi w|r|ew|er|ewl|erl|w0 …`(16進)でビット列. モードがなければ使えるものを全部. クリップボードの表も読む.
-- クリップボードの履歴(`cb `): 200件, メモリだけ, 文字とファイル. `Enter`で前のアプリに貼る(`Shift+Insert`). `Tab`に`Copy`, `Delete from history`.
+- MIPI RFFE(K41, K52): `extensions/mipi.js`. `mipi `のあとにビット列を打つと, 帯(SSC, SA, CMD, ADDR, BC, P, DATA, MASK, B)とフレームごとの行. 長さは規格どおり(最後のBと, 読みのデータの前のBを含む. 足りない, 余る, Bが1は誤り. 読みは前のBまででもよい). パリティは奇数(コマンドフレームはSAを含む13ビット. ユーザーの資料で確認)で, 合わなければ正しい値も出す. `sa= addr= data= mask= bytes= cmd=`(順番は自由. 値は16進. `bytes`だけ10進)でビット列. `cmd`がなければ使えるものを全部. `mipi`だけなら, クリップボードのビット列か表, なければコマンドの一覧. 候補は`Tab`か`Enter`で入る. Masked Writeのコマンドは持たず, `[ext.mipi] masked_write`(設定プロンプトには入れない)に書いたときだけ使える. ビット列だけの入力(`mipi`なし)は読まない.
+- クリップボードの履歴(`cb `): 200件, メモリだけ, 文字とファイル. `Enter`で前のアプリに貼る(`Shift+Insert`). `→`に`Copy`, `Delete from history`.
 - 選択した文字で開く(`Ctrl+Alt+Space`): 窓が出ているときは, 隠して前のアプリに戻ってから読む(K50). `Ctrl+C`を送って読む. ターミナルには送らない. 2行以上は書く窓.
 - ファイルの絞り込み: `*.pdf`(`*`を含む語. ローマ字は日本語にも広げる. K50, K51), `ext:`, `in:`, `modified:`(`h`, `d`, `w`).
 - 最近使ったもの(初めはオフ. 10件), `Copy file`, スクリプトのフォルダー, JavaScriptの拡張, `--query`.
@@ -167,10 +167,10 @@
 - 画面が止まったときの見張り(K29): 裏のスレッドが0.2秒ごとに窓へ合図を送り, 0.3秒以上返事がなければ, そのとき画面のスレッドがしていたこと(検索, 描画, アイコンを読む, フォルダーの中身を読む, パスを確かめる, 開く, ブックマークを読むなど)を覚え, 返事が来たら`hikidashi.log`に`ui: no response for 1234 ms (doing: …)`と書く. 打った文字は書かない(長さだけ).
 - 入力欄に`:stats`: ファイルの件数, 索引とプロセスのメモリ, 最後のファイル検索の時間, 最後の表示の時間, アプリとブックマークの数. `Enter`で全部コピー.
 
-### 6.11 Tabのメニュー(K24)
-- 設定の`[menu]`(設定画面の`Tab menu`)で, アプリ, ファイル, フォルダーごとに出すものを選ぶ. 項目は`new_window`(アプリ), `open_with`(「〜で開く」), `reveal`(場所を開く), `copy_path`, `copy_wsl_path`(ファイル, フォルダー. WSLが入っているときだけ出る), `admin`(アプリ, ファイル), `explorer`(フォルダー). 並び順は決まっている.
+### 6.11 操作のメニュー(K24)
+- 設定の`[menu]`(設定画面の`Actions`)で, アプリ, ファイル, フォルダーごとに出すものを選ぶ. 項目は`new_window`(アプリ), `open_with`(「〜で開く」), `reveal`(場所を開く), `copy_path`, `copy_wsl_path`(ファイル, フォルダー. WSLが入っているときだけ出る), `admin`(アプリ, ファイル), `explorer`(フォルダー). 並び順は決まっている.
 - 初め: アプリ`Open new window`, `Open file location`, `Copy path`, `Run as administrator`. ファイル`Open folder`, `Copy path`, `Copy WSL path`. フォルダー`Copy path`, `Copy WSL path`.
-- 1つもなければ, その種類では`Tab`を押しても何も起きない. Boxのリンク, ブックマーク, kill, 設定のページなどのメニューは変わらない.
+- 1つもなければ, その種類では`→`を押しても何も起きない. Boxのリンク, ブックマーク, kill, 設定のページなどのメニューは変わらない.
 
 ## 7. 索引(D1〜D6, D8)
 
@@ -191,7 +191,7 @@
 
 | ファイル | 中身 | 書く人 |
 |---|---|---|
-| `config.toml` | キーワード, 別名, 自作コマンド, 足すアプリのフォルダー, 走査するフォルダー, 場所で除くフォルダー(`skip_dirs`), 名前で除くもの(`exclude`), Boxの場所(`box_dir`. 空なら自動)とBox Driveのデータ(`box_db`. 空なら自動. 前の版の`refresh_minutes`は読むだけ), WSL, ブラウザー(既定かChromeかEdge, 窓かタブか, プロフィール. 前の版の`[chrome]`は読んで`[browser]`に移す), ChatGPTの送り方と自動のEnter, 長い質問の記号を隠すか(`hide_marks`), 「〜で開く」の一覧(`[[open_with]]`)と`Alt+Enter`のターミナル(`[tools] terminal`. 次の`[menu]`と`[ui]`もK24で足した: Tabのメニューに出すもの, 設定画面とトレイの言語. 前の版の`[tools] vscode`, `wezterm`は読んで一覧に移す). 初めて起動したときにコメント付きのひな形を作る | 自分(トレイの`Settings`の設定画面. メモ帳でも直せる) |
+| `config.toml` | キーワード, 別名, 自作コマンド, 足すアプリのフォルダー, 走査するフォルダー, 場所で除くフォルダー(`skip_dirs`), 名前で除くもの(`exclude`), Boxの場所(`box_dir`. 空なら自動)とBox Driveのデータ(`box_db`. 空なら自動. 前の版の`refresh_minutes`は読むだけ), WSL, ブラウザー(既定かChromeかEdge, 窓かタブか, プロフィール. 前の版の`[chrome]`は読んで`[browser]`に移す), ChatGPTの送り方と自動のEnter, 長い質問の記号を隠すか(`hide_marks`), 「〜で開く」の一覧(`[[open_with]]`)と`Alt+Enter`のターミナル(`[tools] terminal`. 次の`[menu]`と`[ui]`もK24で足した: 操作のメニューに出すもの, 設定画面とトレイの言語. 前の版の`[tools] vscode`, `wezterm`は読んで一覧に移す). 初めて起動したときにコメント付きのひな形を作る | 自分(トレイの`Settings`の設定画面. メモ帳でも直せる) |
 | `state.txt` | ホットキー, 自動起動を聞いたか | Hikidashi |
 | `learn.tsv` | 学習(B4) | Hikidashi |
 | `history.txt` | 入力の履歴(J5) | Hikidashi |
@@ -202,11 +202,11 @@
 
 ### 設定画面(K16. 2026-11-24)
 - 区分の中身が入りきらないときは, 右にスクロールの帯を出す(ホイール, `Tab`での移動でも動く). 画面が低ければ窓も低くする(K43).
-- トレイの`Settings`で開く. 左に区分(`General`, `Hotkeys`, `Keywords`, `Search`, `Apps`, `Tab menu`, `Web`, `Aliases`), 右に中身, 下に`Open config file`, `Copy setup prompt`, 知らせ, `Close`(Q1, K44, K45). 選んだ区分は, 濃い地, 左の棒, 太字.
-- 見た目(K44): 中身はカードの並び. 名前と説明は左, 操作する部品は右端にそろえる. 入力欄, プルダウン, ボタンは高さ32, 角6. オンとオフはスイッチ(行のどこを押しても変わる). チェックボックスはTabメニューの表だけ. 一覧は枠の中に見出し, 中身, 足す・消すなどのボタンをまとめる. 部品は自分で描き(`parts.rs`), 文字を打つ欄と一覧の中身だけWindows標準. プルダウンは押すとメニューが出る(`↑`と`↓`でも変わる). 角の丸い形はGDI+.
+- トレイの`Settings`で開く. 左に区分(`General`, `Hotkeys`, `Keywords`, `Search`, `Apps`, `Actions`, `Web`, `Aliases`), 右に中身, 下に`Open config file`, `Copy setup prompt`, 知らせ, `Close`(Q1, K44, K45). 選んだ区分は, 濃い地, 左の棒, 太字.
+- 見た目(K44): 中身はカードの並び. 名前と説明は左, 操作する部品は右端にそろえる. 入力欄, プルダウン, ボタンは高さ32, 角6. オンとオフはスイッチ(行のどこを押しても変わる). チェックボックスは操作メニューの表だけ. 一覧は枠の中に見出し, 中身, 足す・消すなどのボタンをまとめる. 部品は自分で描き(`parts.rs`), 文字を打つ欄と一覧の中身だけWindows標準. プルダウンは押すとメニューが出る(`↑`と`↓`でも変わる). 角の丸い形はGDI+.
 - テーマ(K39): `General`の`Theme`で`Same as Windows`(初め), `Light`, `Dark`を選ぶ. ランチャーの窓, 書く窓, 設定画面, トレイのメニューの色が変わる(保存してすぐ. 開いている設定画面も). 「自動」のときは, Windowsの設定の「既定のアプリモード」(`AppsUseLightTheme`)を起動時と`WM_SETTINGCHANGE`(`ImmersiveColorSet`)で読み, 動いている間に切り替えても追いかける. ダークは暖かい黒(窓`#1F1E1D`, 帯`#262624`, 選んだ行`#30302E`, 文字`#FAF9F5`, クレイの文字は`#E8956F`). 設定画面とトレイのメニューも変わる(K43. 標準の部品のダークは, 公開されていない`uxtheme.dll`の番号の関数で入れる. 使えないWindowsでは, 標準の部品だけ一部ライトのまま). 設定ファイルは`[ui] theme`(`auto`, `light`, `dark`).
 - 言語(K24): `General`の`Language`で`Same as Windows`(初め), `日本語`, `English`を選ぶ. 設定画面の文字, 知らせ, トレイのメニューが変わる(保存して次に開いたときから). ランチャーの画面は英語のまま.
-- `Tab menu`(K24): 行が項目, 列がアプリ・ファイル・フォルダーのチェック. 種類に合わない所は「–」.
+- `Actions`(K24): 行が項目, 列がアプリ・ファイル・フォルダーのチェック. 種類に合わない所は「–」.
 - `Aliases`(K44): アプリの呼び名(`[alias]`)と, Webページ・コマンド(`[[command]]`)を1つの一覧にする(語, 種類, 開くもの). `Add`, `Edit`(ダブルクリックでも), `Remove`. 足す窓で種類(`App`, `Web page`, `Command`)を選び, アプリは打った文字を含むものが一覧に出る. 同じ語は2つに使えない. 設定ファイルの形は変えない.
 - 画面に出さないもの(ファイルで直す): `[browser]`の`chrome_exe`, `edge_exe`, `chrome_user_data`, ChatGPTの`url`と`home`, Googleの`url`, WSLの`distro`, Boxの`box_dir`と`box_db`(K26, K44).
 - `Web`: ブラウザー(`Windows default`, `Chrome`, `Edge`), 開き方(`New window`, `New tab`), ChromeとEdgeのプロフィール(`Local State`から名前付きで並べる), ChatGPTの渡し方, 自動のEnter, 待ち, Markdownの記号.

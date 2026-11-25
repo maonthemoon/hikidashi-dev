@@ -269,10 +269,11 @@ git clone https://github.com/maonthemoon/hikidashi.git</code></pre>
               <tr><td><kbd>→</kbd>(入力欄の終わりで)</td><td>選んでいる<code>%APPDATA%</code>やフォルダーの中身を入力欄に入れて, 続きを打てるようにする</td></tr>
               <tr><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Enter</kbd></td><td>選んだアプリ, ファイル, 設定を管理者として実行する</td></tr>
               <tr><td><kbd>Alt</kbd>+<kbd>Enter</kbd></td><td>選んだファイルやフォルダーのフォルダーに, ターミナル(WezTermかWindows Terminal)で入る</td></tr>
-              <tr><td><kbd>Tab</kbd></td><td>選んだ行の開き方を選ぶ(<a href="#tab">開き方を選ぶ</a>)</td></tr>
+              <tr><td><kbd>Tab</kbd></td><td>選んだ行を入力欄に入れて, 続きを打つ(補完). フォルダーなら中身が続けて出る</td></tr>
+              <tr><td><kbd>→</kbd>(入力欄の終わりで)</td><td>選んだ行の開き方を選ぶ(<a href="#tab">開き方を選ぶ</a>). <kbd>←</kbd>で戻る</td></tr>
               <tr><td><kbd>↑</kbd> <kbd>↓</kbd>, <kbd>Ctrl</kbd>+<kbd>P</kbd> <kbd>Ctrl</kbd>+<kbd>N</kbd></td><td>行を選ぶ. 端まで行くと反対の端へ回る</td></tr>
               <tr><td><kbd>PageUp</kbd> <kbd>PageDown</kbd>, ホイール</td><td>9行目からの結果を見る. <kbd>PageUp</kbd> <kbd>PageDown</kbd>は8行ずつ動く</td></tr>
-              <tr><td>行をクリック</td><td>その行を開く(<kbd>Enter</kbd>と同じ). <kbd>Tab</kbd>の一覧の行も同じ. マウスを乗せた行が選ばれる</td></tr>
+              <tr><td>行をクリック</td><td>その行を開く(<kbd>Enter</kbd>と同じ). <kbd>→</kbd>の一覧の行も同じ. マウスを乗せた行が選ばれる</td></tr>
               <tr><td>入力欄が空で<kbd>↑</kbd></td><td>前に打った文字を呼び出す. 続けて<kbd>↑</kbd>でさらに前, <kbd>↓</kbd>で戻る(最大100件)</td></tr>
               <tr><td><kbd>Ctrl</kbd>+<kbd>Backspace</kbd></td><td>1語消す</td></tr>
               <tr><td><kbd>Esc</kbd></td><td>隠す. 入力は残る</td></tr>
@@ -282,7 +283,7 @@ git clone https://github.com/maonthemoon/hikidashi.git</code></pre>
         <p>ほかの窓をクリックしても隠れます. 速く打ってすぐ<kbd>Enter</kbd>を押したときは, 今の入力の結果を最大0.3秒待ってから開くので, 1つ前の入力の結果が開くことはありません.</p>
 
         <h2 id="tab">開き方を選ぶ</h2>
-        <p>行を選んで<kbd>Tab</kbd>を押すと, その行の開き方の一覧に変わります. <kbd>↑</kbd> <kbd>↓</kbd>で選んで<kbd>Enter</kbd>で実行します. もう一度<kbd>Tab</kbd>か<kbd>Esc</kbd>で元の一覧に戻ります.</p>
+        <p>行を選び, 入力欄の終わりで<kbd>→</kbd>を押すと, その行の操作の一覧に変わります. <kbd>↑</kbd> <kbd>↓</kbd>で選んで<kbd>Enter</kbd>で実行します. <kbd>←</kbd>か<kbd>Esc</kbd>で元の一覧に戻ります.</p>
         <div class="table-wrap">
           <table>
             <thead><tr><th>行の種類</th><th>開き方</th></tr></thead>
@@ -300,7 +301,7 @@ git clone https://github.com/maonthemoon/hikidashi.git</code></pre>
 
         <h2 id="paste">パスを貼って開く</h2>
         <div class="demo" data-scenes="path"></div>
-        <p>入力欄にパスを貼ると, 検索せずにそのファイルかフォルダーの1行だけが出ます. <kbd>Enter</kbd>で開き, <kbd>Tab</kbd>で<code>Open folder</code>などを選べます.</p>
+        <p>入力欄にパスを貼ると, 検索せずにそのファイルかフォルダーの1行だけが出ます. <kbd>Enter</kbd>で開き, <kbd>→</kbd>で<code>Open folder</code>などを選べます.</p>
         <div class="table-wrap">
           <table>
             <thead><tr><th>読める形</th><th>例</th></tr></thead>
@@ -417,25 +418,28 @@ git clone https://github.com/maonthemoon/hikidashi.git</code></pre>
         <p>結果は有効数字4桁です.</p>
 
         <h3 id="calc-mipi">MIPI RFFE</h3>
-        <p>計算のモードで, ビット列からモード, スレーブアドレス, アドレス, データを読み解き, 逆に値からビット列を作ります. <code>mipi</code>と打つと, 使えるモードの例が並びます. 例を選んで<kbd>Enter</kbd>を押すと入力欄に入るので, 値を直して使います.</p>
+        <p>計算のモードで<code>mipi</code>と空白のあとに打ちます. ビット列はフレームとビットに分けて見せ, 値からはビット列を作ります. <kbd>Tab</kbd>で候補を入力欄に入れられるので, 名前や順番を覚えなくても打てます.</p>
         <div class="table-wrap">
           <table>
             <thead><tr><th>打つもの</th><th>出るもの</th></tr></thead>
             <tbody>
-              <tr><td><code>0110010111001001110000</code>(13桁以上のビット列をそのまま. 空白と<code>_</code>は無視)</td><td>モード(<code>Register Write</code>など), SA, アドレス, データ, パリティが合っているか, 区切ったビット列</td></tr>
-              <tr><td><code>mipi w 6 1C 38</code></td><td>Register Writeのビット列(SA, アドレス, データ. 値は16進)</td></tr>
-              <tr><td><code>mipi r 6 1C</code></td><td>Register Read</td></tr>
-              <tr><td><code>mipi ew 6 40 12 34</code>, <code>mipi er 6 40 2</code></td><td>Extended Register Write, Read(Readの最後はバイト数)</td></tr>
-              <tr><td><code>mipi ewl 6 1234 AB</code>, <code>mipi erl 6 1234 2</code></td><td>Extended Register Write Long, Read Long</td></tr>
-              <tr><td><code>mipi w0 6 38</code></td><td>Register 0 Write</td></tr>
-              <tr><td><code>mipi 6 1C 38</code></td><td>モードを書かなければ, 使えるモードを全部</td></tr>
-              <tr><td>Excelの表をコピーして<code>mipi</code></td><td>SCLKの列とデータの列(0と1)を, 列ごとに読み解く</td></tr>
+              <tr><td><code>mipi 01100101110010011100000</code>(空白と<code>_</code>は無視)</td><td>上に帯(SA, コマンド, アドレス, データ, パリティP, バスパークB), 下にフレームごとの値</td></tr>
+              <tr><td><code>mipi sa=6 addr=1C data=38</code></td><td>使えるコマンドのビット列を全部. <kbd>Tab</kbd>でコマンドを決める</td></tr>
+              <tr><td><code>mipi cmd=w sa=6 addr=1C data=38</code></td><td>Register Writeのビット列と, その分解</td></tr>
+              <tr><td><code>cmd=</code></td><td><code>w0</code>(Register 0 Write), <code>w</code>, <code>r</code>(Register Write, Read), <code>ew</code>, <code>er</code>(Extended), <code>ewl</code>, <code>erl</code>(Extended Long), <code>mw</code>(Masked Write)</td></tr>
+              <tr><td><code>data=12,34</code>, <code>bytes=2</code>, <code>mask=F0</code></td><td>複数のデータ, 読むバイト数, マスク(0のビットを書き換える)</td></tr>
+              <tr><td><code>mipi</code>だけ</td><td>クリップボードのビット列か, Excelの表(SCLKの列とデータの列)を読む. なければコマンドの一覧</td></tr>
             </tbody>
           </table>
         </div>
+        <ul>
+          <li>ビット列は規格どおりの長さで読みます. SSCは書かず, 最後の<code>B</code>(読みのコマンドはデータの前の<code>B</code>も)まで書きます. 足りない, 余る, <code>B</code>が1のときは赤く出ます. 読みのコマンドは, 前の<code>B</code>まででも読めます.</li>
+          <li>パリティが合わないフレームは赤く囲み, 正しい値を出します.</li>
+          <li>Masked Writeのコマンドの8ビットは公開されていないので入っていません. 設定ファイルの<code>[ext.mipi]</code>に<code>masked_write</code>を書くと使えます. この値は「設定プロンプトをコピー」の文には入りません.</li>
+        </ul>
 
         <h2 id="clip">クリップボードの履歴</h2>
-        <p><code>cb </code>と打つと, コピーした文字とファイルが新しい順に出ます. 続けて打つと絞れます. <kbd>Enter</kbd>で, 前に使っていたアプリに貼り付けます. <kbd>Tab</kbd>では, コピーだけ(<code>Copy</code>)と, 履歴から消す(<code>Delete from history</code>)を選べます.</p>
+        <p><code>cb </code>と打つと, コピーした文字とファイルが新しい順に出ます. 続けて打つと絞れます. <kbd>Enter</kbd>で, 前に使っていたアプリに貼り付けます. <kbd>→</kbd>では, コピーだけ(<code>Copy</code>)と, 履歴から消す(<code>Delete from history</code>)を選べます.</p>
         <ul>
           <li>覚えるのは200件までで, メモリの中だけに置きます. Hikidashiを終了すると消えます. 画像は覚えません.</li>
           <li>パスワード管理ソフトなどが「記録しないで」と印を付けたものは覚えません.</li>
@@ -471,7 +475,7 @@ run = 'code "C:\Users\me\project\work\dotfile"'</code></pre>
 
         <h2 id="scripts">スクリプトと拡張</h2>
         <h3 id="script-folder">スクリプト</h3>
-        <p><code>%APPDATA%\Hikidashi\scripts</code>フォルダーに置いた<code>.ps1</code>, <code>.bat</code>, <code>.cmd</code>, <code>.py</code>が一覧に出ます(フォルダーは自分で作ります). <kbd>Enter</kbd>で実行し, 出力が窓に並びます. 行を選んで<kbd>Enter</kbd>でその行を, <kbd>Tab</kbd>で全部をコピーできます. 30秒で打ち切ります.</p>
+        <p><code>%APPDATA%\Hikidashi\scripts</code>フォルダーに置いた<code>.ps1</code>, <code>.bat</code>, <code>.cmd</code>, <code>.py</code>が一覧に出ます(フォルダーは自分で作ります). <kbd>Enter</kbd>で実行し, 出力が窓に並びます. 行を選んで<kbd>Enter</kbd>でその行を, <kbd>→</kbd>で全部をコピーできます. 30秒で打ち切ります.</p>
         <p>ファイルの先頭30行のコメントに, 次のように書けます(どれも省けます).</p>
         <div class="codeblock">
           <button class="copy-btn" type="button">コピー</button>
@@ -532,8 +536,8 @@ export function search(query) {
               <tr><td><code>Hotkeys</code></td><td>ホットキー(<code>Change</code>), 修飾キーを足した<kbd>Enter</kbd>で何をするか</td></tr>
               <tr><td><code>Keywords</code></td><td>種類を絞るキーワード. 空にすると使わない(キーワード). 空にするとその種類を使わない</td></tr>
               <tr><td><code>Search</code></td><td>最近使ったものを出すか, クリップボードの履歴, 検索するフォルダー, 除外するフォルダー(中も全部), 除外する名前(<code>node_modules</code>など. どこにあっても, WSLの中でも除外される. <code>*.tmp</code>のように<code>*</code>も使える). 除外する名前は<code>Restore defaults</code>で初めの一覧に戻る. BoxとWSLのホームは自動で見つける</td></tr>
-              <tr><td><code>Apps</code></td><td>中のexeをアプリとして出すフォルダー, <kbd>Tab</kbd>の「別のアプリで開く」の一覧(名前, exe, 渡し方. exeが空ならVS Code, WezTerm, Windows Terminalを名前から探す), <kbd>Alt</kbd>+<kbd>Enter</kbd>で使うターミナル</td></tr>
-              <tr><td><code>Tab menu</code></td><td><kbd>Tab</kbd>のメニューに出すもの. 行が項目, 列がアプリ・ファイル・フォルダーのチェック</td></tr>
+              <tr><td><code>Apps</code></td><td>中のexeをアプリとして出すフォルダー, <kbd>→</kbd>の「別のアプリで開く」の一覧(名前, exe, 渡し方. exeが空ならVS Code, WezTerm, Windows Terminalを名前から探す), <kbd>Alt</kbd>+<kbd>Enter</kbd>で使うターミナル</td></tr>
+              <tr><td><code>Actions</code></td><td><kbd>→</kbd>の操作の一覧に出すもの. 行が項目, 列がアプリ・ファイル・フォルダーのチェック</td></tr>
               <tr><td><code>Web</code></td><td>開くブラウザー(既定のブラウザー, Chrome, Edge), 新しいウィンドウか新しいタブか, ChromeとEdgeのプロフィール, ChatGPTへの渡し方</td></tr>
               <tr><td><code>Aliases</code></td><td>短い語で開くもの. アプリ(<code>ppt</code>でPowerPointなど), Webページ(<code>jira ABC-123</code>など), コマンド. <code>Add</code>, <code>Edit</code>(行のダブルクリックでも), <code>Remove</code></td></tr>
             </tbody>
@@ -568,8 +572,8 @@ export function search(query) {
               <tr><td><code>[chatgpt] send_enter</code>, <code>send_delay_ms</code></td><td>開いたあとChatGPTの窓が前にあれば<kbd>Enter</kbd>を押すか, 押すまで待つ時間(ミリ秒)</td><td><code>true</code>, <code>5000</code></td></tr>
               <tr><td><code>[chatgpt] hide_marks</code></td><td>長い質問で, カーソルのない行のMarkdownの記号を隠す. <code>false</code>なら薄く見せる</td><td><code>true</code></td></tr>
               <tr><td><code>[tools] terminal</code></td><td><kbd>Alt</kbd>+<kbd>Enter</kbd>で使うターミナル(<code>[[open_with]]</code>の名前). 空ならWezTerm, Windows Terminalの順で入っているもの</td><td><code>""</code></td></tr>
-              <tr><td><code>[[open_with]]</code></td><td><kbd>Tab</kbd>の「別のアプリで開く」. <code>name</code>, <code>exe</code>(空なら名前から探す), <code>args</code>(<code>{path}</code>はファイルかフォルダー, <code>{dir}</code>はフォルダー. 空ならいつもの渡し方)</td><td>VS Code, WezTerm, Windows Terminal</td></tr>
-              <tr><td><code>[menu] app</code>, <code>file</code>, <code>folder</code></td><td><kbd>Tab</kbd>のメニューに出すもの. <code>copy_file</code>, <code>new_window</code>, <code>open_with</code>, <code>reveal</code>, <code>copy_path</code>, <code>copy_wsl_path</code>, <code>admin</code>, <code>explorer</code>から選ぶ</td><td>アプリ4つ, ファイル3つ, フォルダー2つ</td></tr>
+              <tr><td><code>[[open_with]]</code></td><td><kbd>→</kbd>の「別のアプリで開く」. <code>name</code>, <code>exe</code>(空なら名前から探す), <code>args</code>(<code>{path}</code>はファイルかフォルダー, <code>{dir}</code>はフォルダー. 空ならいつもの渡し方)</td><td>VS Code, WezTerm, Windows Terminal</td></tr>
+              <tr><td><code>[menu] app</code>, <code>file</code>, <code>folder</code></td><td><kbd>→</kbd>の操作の一覧に出すもの. <code>copy_file</code>, <code>new_window</code>, <code>open_with</code>, <code>reveal</code>, <code>copy_path</code>, <code>copy_wsl_path</code>, <code>admin</code>, <code>explorer</code>から選ぶ</td><td>アプリ4つ, ファイル3つ, フォルダー2つ</td></tr>
               <tr><td><code>[search] recent</code>, <code>clipboard_history</code></td><td>入力欄が空のとき最近使ったものを出すか, クリップボードの履歴を残すか</td><td><code>false</code>, <code>true</code></td></tr>
               <tr><td><code>[hotkeys] selection</code></td><td>選択した文字で開くホットキー. 空なら使わない</td><td><code>"Ctrl+Alt+Space"</code></td></tr>
               <tr><td><code>[ui] language</code></td><td>設定画面とトレイのメニューの言語(<code>"auto"</code>, <code>"ja"</code>, <code>"en"</code>)</td><td><code>"auto"</code></td></tr>

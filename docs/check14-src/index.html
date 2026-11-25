@@ -57,8 +57,8 @@
 
   <main class="container" style="padding-block: var(--space-48) var(--space-32)">
     <header class="stack read" style="--stack: var(--space-16)">
-      <p class="eyebrow">確認14 · 2026年11月26日の3つめの版 · 自宅のPC</p>
-      <h1>確認13で直したところ</h1>
+      <p class="eyebrow">確認14 · 2026年11月26日の4つめの版 · 自宅のPC</p>
+      <h1>確認13の直しと, MIPIの作り直し</h1>
       <p class="lead"><strong>書いてあるとおりなら, 何も押さずに次へ進んでください.</strong> 違ったときだけ「NG」, 動くけれど引っかかるときは「気になる」を押すと, メモの欄が出ます. 最後に「結果をコピー」の中身をチャットに貼ってください.</p>
       <ul class="prep">
         <li>押さなかったものはOKとして数えます. 見なかった区分は, 見出しの横の「この区分は見ていない」を押してください.</li>
@@ -69,7 +69,7 @@
         <p style="margin:0"><strong>始める前に</strong></p>
         <ol class="prep">
           <li>前の版が動いていれば, トレイのアイコンを右クリック →「終了」.</li>
-          <li><a href="https://github.com/maonthemoon/hikidashi/actions/runs/45687387417" target="_blank" rel="noopener">新しいZIP</a>を落として展開し, フォルダーごと好きな場所に置いて起動します.</li>
+          <li><a href="https://github.com/maonthemoon/hikidashi/actions/runs/45691309724" target="_blank" rel="noopener">新しいZIP</a>を落として展開し, フォルダーごと好きな場所に置いて起動します.</li>
         </ol>
       </div>
     </header>
@@ -94,15 +94,25 @@
 
       // [番号, やること, こうなればOK]
       var AREAS = [
-        ["計算とMIPI", "前に落ちたところです. 1つずつコピーし, 窓を出して貼ってください. <b>落ちたらNGを押し</b>, 起動し直して次へ進んでください.", [
-          ["E1", c("= 0110010111001001110000"), "落ちない. <b>Register Write</b> / <b>SA 0x6</b> / <b>Address 0x1C PM_TRIG</b> / <b>Data 0x38</b> / <b>Parity OK</b> / 区切ったビット列が並ぶ"],
-          ["E2", c("= mipi"), "打ち方の例が並ぶ(ビット列, <code>w 6 1C 38</code>, <code>r 6 1C</code>など)"],
-          ["E3", "E2の<code>w 6 1C 38</code>の行を選んで<code>Enter</code>", "窓は閉じず, 入力欄が<code>mipi w 6 1C 38</code>になり, <b>0110 010 11100 1 00111000 0</b>が出る"],
-          ["E4", c("= mipi ew 6 40 12 34") + "を貼って<code>Enter</code>し, メモ帳に貼る", "メモ帳に<code class=\"bits\">" + EW + "</code>"],
-          ["E5", "E4のビット列を戻す: " + cp("= " + EW, "= とビット列をコピー"), "<b>Extended Register Write</b> / <b>SA 0x6</b> / <b>Address 0x40</b> / <b>Data 0 0x12</b> / <b>Data 1 0x34</b> / <b>Parity OK</b>"],
-          ["E6", c("= mipi 6 1C 38") + "(種類なし)", "Register Write, Extended Register Write, Extended Register Write Longの3行が出る"],
-          ["E7", c("= 0110010111001001110001") + "(最後のパリティを変えたもの)", "<b>Parity NG</b>の行が出て, 2行目に<code>data NG</code>"],
-          ["E8", "<code>= </code>, <code>f </code>, <code>cb </code>をそれぞれ打つ", "薄い案内が, <b>Calculate: …</b>, <b>Search files and folders</b>, <b>Search clipboard history</b>と変わる"]
+        ["MIPI", "前に落ちたところです. 相談の回答で作り直しました. 1つずつコピーし, 窓を出して貼ってください. <b>落ちたらNGを押し</b>, 起動し直して次へ進んでください.", [
+          ["E1", c("= mipi 01100101110010011100000"), "落ちない. 上に色分けした帯(<b>SSC / SA 0110 / CMD 010 / ADDR 11100 / P 1 / DATA 00111000 / P 0 / B 0</b>), 下に<b>Register Write</b>, Command frame, Data frame"],
+          ["E2", c("= mipi 0110010111001001110000") + "(最後のBがない)", "赤で<b>1 more bit (the last B)</b>"],
+          ["E3", c("= mipi 01100101110010011100010") + "(パリティが違う)", "Dataのフレームが赤く囲まれ, <b>parity NG · P should be 0</b>"],
+          ["E4", c("= mipi sa=6 addr=1C data=38"), "Register Write, Extended Register Write, Extended Register Write Longの3行"],
+          ["E5", "E4のまま, 1行目で<code>Tab</code>", "入力欄が<code>mipi cmd=w sa=6 addr=1C data=38</code>になり, 帯と分解が出る"],
+          ["E6", "E5のまま, 帯の行で<code>Enter</code>し, メモ帳に貼る", "<code class=\"bits\">01100101110010011100000</code>"],
+          ["E7", c("= mipi cmd=ew sa=6 addr=40 data=12,34"), "帯に<b>CMD 0000 / BC 0001 / ADDRESS / DATA / DATA / B</b>. 字が欠けない, はみ出さない"],
+          ["E8", c("= mipi cmd=r sa=6 addr=1C data=38"), "帯で, コマンドのPの後ろと最後の<b>2か所にB</b>がある"],
+          ["E9", "メモ帳で<code>あ</code>をコピーしてから, <code>= </code>のあとに<code>mi</code>と打って<code>Tab</code>. 続けて, 出た行を選んで<code>Tab</code>をくり返し, 値だけを打つ", "<code>mipi</code>, <code>cmd=w</code>, <code>sa=</code>, <code>addr=</code>, <code>data=</code>と, <b>名前を覚えなくても最後まで行ける</b>. <code>addr=</code>のあとには<code>1C PM_TRIG</code>なども出る"],
+          ["E10", cp("0110 0101 1100 1001 1100 000", "ビット列だけをコピー") + "し, <code>= mipi</code>と打つ", "貼らなくても, クリップボードのビット列の分解が出る(<b>From the clipboard</b>)"],
+          ["E11", "<code>= </code>, <code>f </code>, <code>cb </code>をそれぞれ打つ", "薄い案内が, <b>Calculate: …</b>, <b>Search files and folders</b>, <b>Search clipboard history</b>と変わる"]
+        ]],
+        ["Tabと→", "<code>Tab</code>は補完, <code>→</code>は操作のメニューに入れ替えました.", [
+          ["T1", "アプリかファイルを探し, 行を選んで<code>→</code>. 見たら<code>←</code>", "操作のメニュー(Copy file, Open folderなど)が出て, <code>←</code>で一覧に戻る"],
+          ["T2", "入力欄の途中にカーソルを動かして<code>→</code>", "メニューは出ず, カーソルが右へ動く"],
+          ["T3", "フォルダーを探し, 行を選んで<code>Tab</code>. 続けてもう一度<code>Tab</code>", "そのフォルダーのパスになり, <b>中身が並ぶ</b>. 次の<code>Tab</code>でさらに中へ進める"],
+          ["T4", "アプリの名前の一部を打って<code>Tab</code>", "入力欄がそのアプリの名前になる"],
+          ["T5", "設定の「キーワード」と「操作メニュー」を開く", "キーワードの横が<b>説明</b>(スタートメニューのアプリ など)になり, 切れていない. 「Tabメニュー」が<b>操作メニュー</b>になっている"]
         ]],
         ["選択した文字で開く", "下の文字を使います. 前は, 成功と失敗が交互になっていました.<span class=\"sample\" style=\"display:block\">C:\\Windows</span>", [
           ["N1", "上の文字を選んで<code>Ctrl+Alt+Space</code>, 見たら<code>Esc</code>. これを<b>続けて5回</b>くり返す(毎回選び直す)", "<b>5回とも</b><code>C:\\Windows</code>が入り, フォルダーの行が出る"],
@@ -134,7 +144,7 @@
         ]]
       ];
       var V = { ng: "NG", hm: "気になる", skip: "試せない" };
-      var KEY = "hikidashi-check14-v1", state = {};
+      var KEY = "hikidashi-check14-v2", state = {};
       try { var saved = JSON.parse(localStorage.getItem(KEY) || "null"); if (saved && typeof saved === "object") state = saved; } catch (e) {}
       function save() { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {} }
 
