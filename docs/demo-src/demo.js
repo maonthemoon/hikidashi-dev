@@ -64,13 +64,13 @@
       id: "chat",
       tab: "ChatGPTに聞く",
       caption: "<strong>見つからなければ, そのままChatGPTへ.</strong> 一致がなければ, 打った文を送ります. Googleは<kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Enter</kbd>.",
-      steps: [{ key: "半角/全角" }, { ime: [["ぱわーあんぷの", "パワーアンプの"], ["P1dB", "P1dB"], ["とは", "とは"]], rows: (q) => (q.length < 3 ? [] : [chatRow(q)]) }, { key: "Enter" }, { open: { kind: "chat", q: "パワーアンプのP1dBとは" } }],
+      steps: [{ key: "半角/全角" }, { ime: [["Dohertyと", "Dohertyと"], ["ETの", "ETの"], ["ちがいは", "違いは"]], rows: (q) => (q.length < 3 ? [] : [chatRow(q)]) }, { key: "Enter" }, { open: { kind: "chat", q: "DohertyとETの違いは" } }],
     },
     {
       id: "long",
       tab: "長い質問",
       caption: "<strong>続きの長い質問は, 整えて見ながら書く.</strong> <code>c </code>か<kbd>Shift</kbd>+<kbd>Enter</kbd>で書く窓. Markdownの印は, 書き終えた行から隠れて整います.",
-      steps: [{ type: "c", rows: () => [] }, { key: "Space" }, { compose: ["## PAの出力の決め方", "**OP1dBが30dBm**のPAで, OFDMの信号を送ります.", "- PAPRは`8dB`", "- 平均は何dBmまで上げられますか"] }, { key: "Enter" }, { open: { kind: "chat", long: true } }],
+      steps: [{ type: "c", rows: () => [] }, { key: "Space" }, { compose: ["## PAの方式の選び方", "**端末用**のPAで, 平均出力の効率を上げたいです.", "- バックオフは`8dB`", "- DohertyとET, どちらが向いていますか?"] }, { key: "Enter" }, { open: { kind: "chat", long: true } }],
     },
     {
       id: "app",
@@ -176,14 +176,14 @@
     }
     // ChatGPT(ブラウザー)
     // アドレス欄は, ブラウザーと同じく日本語や空白をそのまま見せる(長い質問も?q=で開く. K22)
-    const q = o.long ? "## PAの出力の決め方 **OP1dBが30dBm**のPAで, OFDMの信号を送ります. - PAPRは`8dB` - 平均は何dBmまで上げられますか" : o.q;
+    const q = o.long ? "## PAの方式の選び方 **端末用**のPAで, 平均出力の効率を上げたいです. - バックオフは`8dB` - DohertyとET, どちらが向いていますか?" : o.q;
     const url = "chatgpt.com/?q=" + q;
     const user = o.long
-      ? `<div class="ap-user"><div class="h">PAの出力の決め方</div><strong>OP1dBが30dBm</strong>のPAで, OFDMの信号を送ります.<ul><li>PAPRは<code>8dB</code></li><li>平均は何dBmまで上げられますか</li></ul></div>`
+      ? `<div class="ap-user"><div class="h">PAの方式の選び方</div><strong>端末用</strong>のPAで, 平均出力の効率を上げたいです.<ul><li>バックオフは<code>8dB</code></li><li>DohertyとET, どちらが向いていますか?</li></ul></div>`
       : `<div class="ap-user">${esc(o.q)}</div>`;
     const bot = o.long
-      ? `<div class="ap-bot"><p>ピークをOP1dBに収めるなら, PAPRの分だけ下げます. 目安は30 − 8 = <strong>22dBm</strong>です.</p><p>ここから, ひずみを測りながら詰めます.</p><div class="ap-dots"><i></i><i></i><i></i></div></div>`
-      : `<div class="ap-bot"><p>P1dB(1dB利得圧縮点)は, パワーアンプの利得が, 小信号のときより1dB下がる点です.</p><p>そのときの出力がOP1dB, 入力がIP1dBで, <code>OP1dB = IP1dB + 利得 − 1dB</code>の関係です.</p></div>`;
+      ? `<div class="ap-bot"><p>低い出力まで効率を上げたいなら<strong>ET</strong>, 電源側を簡単にしたいなら<strong>Doherty</strong>が候補です.</p><p>ETは信号の帯域が広いほど, 電源側の効率が課題になります.</p><div class="ap-dots"><i></i><i></i><i></i></div></div>`
+      : `<div class="ap-bot"><p>Dohertyは負荷変調で, ETは電源電圧を包絡線に合わせて, バックオフの効率を上げます.</p></div>`;
     return `<div class="ap-btabs"><div class="ap-btab"><i></i>ChatGPT</div><div class="ap-bplus">+</div><span style="flex:1"></span>${CTL.replace("ap-title__ctl", "ap-title__ctl")}</div>` +
       `<div class="ap-addr"><span>&#x2190;</span><span>&#x2192;</span><span>&#x21BB;</span><div class="ap-addr__box"><b>${esc(url.split("/?")[0])}</b>${esc("/?" + url.split("/?")[1])}</div></div>` +
       `<div class="ap-chat"><div class="ap-chat__flow">${user}${bot}</div><div class="ap-ask">Ask anything</div></div>`;
