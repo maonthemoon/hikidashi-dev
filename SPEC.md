@@ -215,18 +215,18 @@
 - **初めての起動:** ホットキーを聞く(押したキーをそのまま登録. 修飾キーなしの普通のキーは不可). 登録できたら, Windowsと一緒に起動するかを聞く(A1, A6).
 - **ホットキーが使われているとき:** 「Alt+Space is used by another app」と出して, ほかのキーを聞く. 会社PCではPowerToysのランチャーを止めてから`Alt+Space`を引き継ぐ(A1).
 - **常駐:** タスクトレイ. 左クリックで窓を出す. 右クリックのメニューは`Show Hikidashi`, `Change hotkey…`, `Start with Windows`, `Rebuild index`, `Settings`, `Manual`, `Quit`(A6, K1, K14).
-- **マニュアル:** トレイの`Manual`は, 必ずexeと一緒に配る`docs\manual.html`を既定のブラウザーで開く. Webは見にいかない(書体も埋め込む. K46. wakudoriのH9と同じ. exeへの埋め込み(K14)はやめた). exeは写して動くので, 写す前の場所を`%LOCALAPPDATA%\Hikidashi\source.txt`に覚え, そこのexeの隣の`docs`(ZIP), 1つ上の`docs`(リポジトリの`bin`), 写した`%LOCALAPPDATA%\Hikidashi\docs`の順に探す. 写しは起動して置き換えるたびに作る(展開したフォルダーを消しても開けるように). どれもなければ知らせを出す.
-- **自動起動:** HKCUのRunキーに登録(管理者権限は不要).
-- **2つ目の起動:** 起動せず, 動いている方の窓を出す.
-- **動かす場所と更新:** `bin\Hikidashi.exe`を起動すると, `%LOCALAPPDATA%\Hikidashi\Hikidashi.exe`に写してそちらを動かす. 動いているものがあれば終わらせてから置き換える. なので「`git pull`して`bin\Hikidashi.exe`をもう一度起動」が更新になる. 写した場所で動かせなければ, 元の場所で動く(K10).
-- **辞書:** ローマ字で日本語を探す辞書(SKK-JISYO.L, GPL)はexeに入れず, 別のファイルとして公開リポジトリの`bin/`に置き, ZIPにも入れる(GPLの本文`SKK-JISYO.L-COPYING.txt`を添える. `tools/update-dict.sh`で取ってくる. K35, K36). exeを`%LOCALAPPDATA%\Hikidashi`に写すとき, exeの隣の辞書も写す(大きさが同じなら写さない). 起動後に裏で`%LOCALAPPDATA%\Hikidashi\SKK-JISYO.L`, exeの隣の順に読み, どちらもなければ`https://raw.githubusercontent.com/skk-dev/dict/master/SKK-JISYO.L`から取ってきて保存する(EUC-JPのまま. 手で置いたUTF-8も読める). 取ってくる間は窓の一番下に`Downloading the dictionary for Japanese names…`. 取れなければ`Couldn't download the dictionary, so romaji finds kana only. See Manual`と出し, ローマ字はひらがな・カタカナだけに広げる. 次の起動でまた試す(K5, K33, K35).
+- **マニュアル:** トレイの`Manual`は, 必ずexeと一緒に配る`docs\manual.html`を既定のブラウザーで開く. Webは見にいかない(書体も埋め込む. K46. wakudoriのH9と同じ. exeへの埋め込み(K14)はやめた). exeの隣の`docs`(ZIP), 1つ上の`docs`(リポジトリの`bin`)の順に探し, なければ知らせを出す.
+- **自動起動:** HKCUのRunキーに登録(管理者権限は不要). 登録していて登録先が別の場所なら, 起動したときに今のexeに直す(K47).
+- **2つ目の起動:** 同じexeなら起動せず, 動いている方の窓を出す. 別の場所のexeなら, 動いている方に終わってもらって入れ替わる(窓の一番下に`Hikidashi was updated`. K47).
+- **動かす場所と更新:** 置いた場所のexeがそのまま動く(K47. wakudoriと同じ. 前は`%LOCALAPPDATA%\Hikidashi`に写して動いていた(K10)). 更新は`Quit`→`git pull`(かZIPを置き換え)→起動. 前の版が写したexe, マニュアル, 辞書(exeの隣に同じ大きさのものがあるときだけ)は, 起動したときに消す. `%LOCALAPPDATA%\Hikidashi`には, 同梱の拡張の写しと, ネットから取ってきた辞書だけを置く.
+- **辞書:** ローマ字で日本語を探す辞書(SKK-JISYO.L, GPL)はexeに入れず, 別のファイルとして公開リポジトリの`bin/`に置き, ZIPにも入れる(GPLの本文`SKK-JISYO.L-COPYING.txt`を添える. `tools/update-dict.sh`で取ってくる. K35, K36). 起動後に裏でexeの隣, `%LOCALAPPDATA%\Hikidashi\SKK-JISYO.L`(前に取ってきたもの)の順に読み, どちらもなければ`https://raw.githubusercontent.com/skk-dev/dict/master/SKK-JISYO.L`から取ってきて保存する(EUC-JPのまま. 手で置いたUTF-8も読める). 取ってくる間は窓の一番下に`Downloading the dictionary for Japanese names…`. 取れなければ`Couldn't download the dictionary, so romaji finds kana only. See Manual`と出し, ローマ字はひらがな・カタカナだけに広げる. 次の起動でまた試す(K5, K33, K35).
 
 ## 10. 決まっていないこと, PoC待ち
 
 - `sync.db`の`box_item`表の列名と, 親がどの列を指すか(K18. 実行時に選んでログに書くので, 会社PCのログで確かめる). Box Driveがまだ開いていないフォルダーの中身が`sync.db`に入っているか.
 - `chatgpt.com/?q=`が会社のアカウントで自動送信されるか(F2).
 - 性能目標が守れるか(I6. `:stats`で測る).
-- 会社PCで, トークンでcloneできるか(I3), `%LOCALAPPDATA%`からexeを動かせるか.
+- 会社PCで, トークンでcloneできるか(I3).
 
 ## 11. 次の版の候補
 
