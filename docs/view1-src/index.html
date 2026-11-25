@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Hikidashi設定画面の完成形</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;600;700&family=Noto+Serif+JP:wght@500;600;700&display=swap">
+  <link rel="stylesheet" href="base.css">
+  <script src="theme.js"></script>
+  <style>
+    /* 配置: 上に窓全体(区分を押せる), 下に8区分の中身を全部並べる. 部品の位置はsettings.rsの値と同じ計算 */
+    .bar { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 5; display: flex; gap: var(--space-12); align-items: center; padding-block: 10px; background: var(--bg); }
+    .seg { display: inline-flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+    .seg button { font: inherit; font-size: var(--fs-caption); padding: 8px 16px; border: 0; background: transparent; color: var(--text-secondary); cursor: pointer; }
+    .seg button[aria-pressed="true"] { background: var(--text); color: var(--bg); }
+    .seg button:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+    section { margin-top: var(--space-32); }
+    section h2 { font-size: 20px; font-family: var(--font-sans); margin: 0 0 var(--space-12); }
+    .shots { display: grid; gap: var(--space-24); grid-template-columns: repeat(auto-fill, minmax(min(100%, 520px), 1fr)); align-items: start; }
+    .fit { overflow: hidden; border-radius: 8px; border: 1px solid var(--border); min-width: 0; }
+    .hk { --b: #FAF9F5; --sub: #F0EEE6; --t: #141413; --t2: #3D3D3A; --t3: #5E5D59; --bd: #D1CFC5; --fa: #E8E6DC; --ac: #D97757; --act: #A9472A; --field: #FFFFFF; --card: #FFFFFF; --on: #B85A39; --off: #87867F; --sel: #DCD8CA; --btn: #FFFFFF; }
+    .dark .hk { --b: #1F1E1D; --sub: #262624; --t: #FAF9F5; --t2: #D1CFC5; --t3: #9C9A92; --bd: #3D3D3A; --fa: #30302E; --act: #E8956F; --field: #2B2A28; --card: #262624; --off: #8A8880; --sel: #3D3D3A; --btn: #30302E; }
+    .hk, .hk * { box-sizing: border-box; letter-spacing: 0; }
+    .hk { position: relative; transform-origin: 0 0; background: var(--b); color: var(--t); font: 14px/20px "Noto Sans JP", "Yu Gothic UI", sans-serif; overflow: hidden; }
+    .hk > div, .hk .pane > div { position: absolute; white-space: nowrap; overflow: hidden; }
+    .hk .tx { display: flex; align-items: center; }
+    .c { justify-content: center; text-align: center; }
+    .hint { font-size: 13px; color: var(--t3); }
+    .cardbg { background: var(--card); border: 1px solid var(--fa); border-radius: 8px; }
+    .ln { background: var(--fa); }
+    .fl, .drop { background: var(--field); border: 1px solid var(--bd); border-radius: 6px; display: flex; align-items: center; padding: 0 10px; }
+    .drop { padding-right: 30px; }
+    .drop svg { position: absolute; right: 10px; top: 10px; }
+    .cap { background: var(--sub); border: 1px solid var(--bd); border-radius: 6px; }
+    .bt { background: var(--btn); border: 1px solid var(--bd); border-radius: 6px; display: flex; align-items: center; justify-content: center; }
+    .bt.pri { background: var(--on); border-color: var(--on); color: #fff; }
+    .ck { border: 1.5px solid var(--off); border-radius: 4px; background: var(--field); }
+    .ck.on { background: var(--on); border-color: var(--on); }
+    .ck.on::after { content: ""; position: absolute; left: 5.5px; top: 1.5px; width: 5px; height: 10px; border: solid #fff; border-width: 0 2px 2px 0; transform: rotate(45deg); }
+    .lst { border: 1px solid var(--bd); border-radius: 8px; background: var(--field); }
+    .stripe { background: var(--sub); }
+    .it { display: flex; align-items: center; border-radius: 6px; padding: 0 8px; }
+    .it.on { background: var(--sel); }
+    .it span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: none; }
+    .it span:last-child { flex: 1; }
+    .side { background: var(--sub); }
+    .nv { display: flex; align-items: center; padding-left: 12px; border-radius: 6px; color: var(--t2); cursor: pointer; border: 0; background: none; font: inherit; text-align: left; position: absolute; }
+    .hk button.nv[aria-current="true"] { background: var(--sel); color: var(--t); font-weight: 600; }
+    .nv[aria-current="true"]::before { content: ""; position: absolute; left: 4px; top: 8px; bottom: 8px; width: 4px; border-radius: 2px; background: var(--ac); }
+    .nv:focus-visible { outline: 2px solid #2C84DB; }
+    .pane { position: absolute; overflow: auto; }
+    .hk > .pane { overflow: auto; }
+  </style>
+</head>
+<body>
+  <header class="site-header">
+    <div class="container site-header__inner">
+      <span class="brand">Hikidashi</span>
+      <nav class="site-nav"><button class="theme-toggle" type="button" data-theme-toggle aria-label="テーマを切り替える">☾</button></nav>
+    </div>
+  </header>
+  <main class="container" style="padding-block: var(--space-32) var(--space-96)">
+    <header class="stack" style="--stack: var(--space-12)">
+      <h1>設定画面の完成形</h1>
+      <p>実装した位置, 幅, 色, 文言を写した絵です(Windowsで撮った画面ではありません). 文字の形や太さは実物と少し違います.</p>
+    </header>
+    <div class="bar"><span class="seg"><button type="button" data-mode="">ライト</button><button type="button" data-mode="dark">ダーク</button></span></div>
+    <div id="all">
+      <section><h2>窓全体</h2><p>左の区分を押せます.</p><div class="fit" id="win"></div></section>
+      <section><h2>区分の中身(全部)</h2><div class="shots" id="pages"></div></section>
+      <section><h2>「追加」「編集」の小さな窓</h2><div class="shots" id="eds"></div></section>
+    </div>
+  </main>
+  <script>
+    (function () {
+      var BW = 552, PAD = 24, CH = 32, CW = 220, IH = 30;
+      function esc(t) { return String(t).replace(/&/g, "&amp;").replace(/</g, "&lt;"); }
+      function bw(t, min) { var n = 0; Array.from(t).forEach(function (c) { n += c.charCodeAt(0) < 128 ? 8 : 14; }); return Math.max(n + 30, min); }
+      function Page(x, y, w) { this.x = x; this.y = y; this.w = w; this.o = []; this.top = null; }
+      Page.prototype = {
+        d: function (c, x, y, w, h, t, st) { this.o.push('<div class="' + c + '" style="left:' + x + "px;top:" + y + "px;width:" + w + "px;height:" + h + "px;" + (st || "") + '">' + (t || "") + "</div>"); },
+        title: function (t) { this.d("tx", this.x, this.y, this.w, 30, esc(t), "font-size:20px;font-weight:600"); this.y += 40; },
+        group: function (t, h) { if (t) { this.d("tx", this.x, this.y, this.w, 22, esc(t), "font-weight:600"); this.y += 24; } if (h) { this.d("hint", this.x, this.y, this.w, 20, esc(h)); this.y += 22; } this.y += 4; },
+        card: function () { this.top = this.y; this.ci = this.o.length; },
+        end: function () { var k = this.o; this.o = []; this.d("cardbg", this.x, this.top, this.w, this.y - this.top); k.splice(this.ci, 0, this.o[0]); this.o = k; this.top = null; this.y += 20; },
+        row: function (h) { var y = this.y; if (this.top !== null && y > this.top) this.d("ln", this.x + 1, y, this.w - 2, 1); this.y += h; return y; },
+        named: function (l, hint, cw) { var h = hint ? 58 : 50, y = this.row(h), w = this.w - 48 - cw; this.d("tx", this.x + 16, hint ? y + 8 : y + 14, w, 22, esc(l)); if (hint) this.d("hint", this.x + 16, y + 30, w, 20, esc(hint)); return y + h / 2; },
+        right: function () { return this.x + this.w - 16; },
+        check: function (l, hint, on) { var h = hint ? 58 : 50, y = this.row(h), m = y + 3 + (h - 6) / 2; if (hint) { this.d("tx", this.x + 16, m - 20, 470, 20, esc(l)); this.d("hint", this.x + 16, m + 1, 470, 20, esc(hint)); } else this.d("tx", this.x + 16, y + 14, 470, 22, esc(l)); this.d("ck" + (on ? " on" : ""), this.right() - 20, m - 10, 20, 20); },
+        drop: function (x, y, w, t) { this.d("drop", x, y, w, CH, esc(t) + '<svg width="12" height="12" fill="none" stroke="#87867F" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M2 4l4 4 4-4"/></svg>'); },
+        select: function (l, hint, t) { var c = this.named(l, hint, CW); this.drop(this.right() - CW, c - 16, CW, t); },
+        num: function (l, hint, t) { var c = this.named(l, hint, 80); this.d("fl c", this.right() - 80, c - 16, 80, CH, t); },
+        bt: function (x, y, w, h, t, c) { this.d("bt " + (c || ""), x, y, w, h, esc(t)); },
+        hot: function (l, hint, v, clr) { var b1 = bw("変更", 72), b2 = bw("解除", 64), cap = 150, c = this.named(l, hint, cap + b1 + b2 + 16), x = this.right() - b2 - b1 - cap - 16, y = c - 16; this.d("cap tx c", x, y, cap, CH, v); this.bt(x + cap + 8, y, b1, CH, "変更"); if (clr) this.bt(this.right() - b2, y, b2, CH, "解除"); },
+        list: function (items, cols, heads, rows, bar) {
+          var x = this.x, y = this.y, w = this.w, hd = heads.length ? 28 : 0, body = rows * IH + 8, bh = bar.length ? 44 : 0, self = this;
+          this.d("lst", x, y, w, hd + body + bh);
+          if (hd) { this.d("stripe", x + 1, y + 1, w - 2, hd - 1, "", "border-radius:7px 7px 0 0"); var cx = x + 14; heads.forEach(function (t, i) { self.d("tx hint", cx, y + 4, (cols[i] || x + w - 14 - cx) - 8, 22, esc(t)); cx += cols[i] || 0; }); }
+          if (bh) this.d("stripe", x + 1, y + hd + body, w - 2, bh - 1, "", "border-radius:0 0 7px 7px;border-top:1px solid var(--fa)");
+          if (!items.length) this.d("tx hint", x + 14, y + hd + 4, 300, IH, "まだありません");
+          items.slice(0, rows).forEach(function (t, i) { self.d("it" + (i === 0 ? " on" : ""), x + 6, y + hd + 5 + i * IH, w - 12, 28, t.split("\t").map(function (c, k) { return '<span style="' + (cols[k] ? "width:" + cols[k] + "px" : "") + '">' + esc(c) + "</span>"; }).join("")); });
+          var by = y + hd + body + 8, bx = x + 8, fixed = bar.reduce(function (a, b) { return a + (b ? bw(b, 64) + 8 : 0); }, 0);
+          bar.forEach(function (b) { if (b) { self.bt(bx, by, bw(b, 64), 28, b); bx += bw(b, 64) + 8; } else { var e = Math.min(w - 16 - fixed, 200); self.d("fl", bx, by, e, 28); bx += e + 8; } });
+          this.y = y + hd + body + bh + 20;
+        },
+        form: function (l) { var y = this.y; this.d("tx", this.x, y + 5, 102, 22, esc(l)); this.y += 40; return [this.x + 110, y]; },
+        fedit: function (l, t, w) { var p = this.form(l); this.d("fl", p[0], p[1], w, CH, esc(t)); },
+        fhint: function (t) { this.d("hint", this.x + 110, this.y - 4, this.w - 110, 20, esc(t)); this.y += 22; },
+        html: function () { return this.o.join(""); }
+      };
+      var MENU = [["ファイルをコピー","-11"],["新しく起動","1--"],["別のアプリで開く","-00"],["場所を開く","110"],["パスをコピー","111"],["WSLのパスをコピー","-11"],["管理者として実行","10-"],["Explorerで開く","--0"]];
+      var P = [
+        ["全般", function (p) { p.group("起動", ""); p.card(); p.check("Windowsの起動時に開始", "", true); p.end(); p.group("表示", ""); p.card(); p.select("言語 (Language)", "", "Windowsに合わせる"); p.select("テーマ", "", "Windowsに合わせる"); p.end(); }],
+        ["キー", function (p) { p.group("ホットキー", ""); p.card(); p.hot("Hikidashiを開く", "どのアプリからでも開きます", "Alt+Space"); p.hot("選択した文字で開く", "選択中の文字を入れて開きます", "Ctrl+Alt+Space", 1); p.end(); p.group("Enterの組み合わせ", ""); p.card(); [["ChatGPTに聞く", "Ctrl + Enter"], ["Googleで検索", "Ctrl + Alt + Enter"], ["長い質問を書く", "Shift + Enter"], ["管理者として実行", "Ctrl + Shift + Enter"], ["ターミナルで開く", "Alt + Enter"]].forEach(function (x) { p.select(x[0], "", x[1]); }); p.end(); }],
+        ["キーワード", function (p) { p.group("", "キーワードと空白に続けて打つと, その種類だけを検索します. 空にすると使いません."); p.card(); [["アプリ", "a", "power"], ["ファイル", "f", "報告書"], ["ブックマーク", "b", "ニュース"], ["プロセスを終了", "k", "excel"], ["WSL", "w", "報告書"], ["Box", "bx", "設計"], ["Google", "g", "天気"], ["ChatGPT", "c", "質問"], ["クリップボードの履歴", "cb", "メモ"], ["計算", "=", "12*3"]].forEach(function (k) { var y = p.row(44); p.d("tx", PAD + 16, y + 11, 210, 22, k[0]); p.d("tx hint", PAD + 236, y + 11, 200, 22, k[1] + " " + k[2]); p.d("fl c", p.right() - 80, y + 6, 80, CH, k[1]); }); p.end(); }],
+        ["検索", function (p) { p.card(); p.check("最近使ったものを表示", "入力欄が空のときに出します", false); p.check("クリップボードの履歴", "コピーした文字とファイルを, メモリの中だけに残します", true); p.end(); p.group("検索するフォルダー", "BoxとWSLのホームは自動で見つけ, キーワードを打ったときだけ検索します."); p.list(["%USERPROFILE%", "D:\\projects"], [], [], 3, ["追加", "削除"]); p.group("除外するフォルダー", "中のフォルダーとファイルも除外します."); p.list([], [], [], 3, ["追加", "削除"]); p.group("除外する名前", "どこにあっても, この名前のものを除外します. WSLにも効き, *も使えます."); p.list(["AppData", "node_modules", ".git", ".svn", ".hg", "__pycache__"], [], [], 6, ["", "追加", "削除", "初期値に戻す"]); }],
+        ["アプリ", function (p) { p.group("アプリを探すフォルダー", "ここにある.exeをアプリとして出します."); p.list(["D:\\tools"], [], [], 3, ["追加", "削除"]); p.group("別のアプリで開く", "Tabメニューの「Open in …」に出ます. 入っていないアプリは出ません."); p.list(["VS Code\t(自動)", "WezTerm\t(自動)", "Windows Terminal\t(自動)", "nvim\tC:\\WezTerm\\wezterm-gui.exe"], [180], ["名前", "アプリ"], 4, ["追加", "編集", "削除"]); p.group("ターミナル", ""); p.card(); p.select("使うターミナル", "「ターミナルで開く」で使います", "自動"); p.end(); }],
+        ["Tabメニュー", function (p) { p.group("", "Tabを押したときに出すものを選びます."); p.card(); var W = 88, cx = function (k) { return PAD + BW - 12 - W * (3 - k); }, y = p.row(36); ["アプリ", "ファイル", "フォルダー"].forEach(function (t, k) { p.d("tx c hint", cx(k), y + 7, W, 22, t); }); MENU.forEach(function (m) { var y = p.row(42); p.d("tx", PAD + 16, y + 10, BW - 40 - W * 3, 22, m[0]); [0, 1, 2].forEach(function (k) { var v = m[1][k]; if (v === "-") p.d("tx c hint", cx(k), y + 10, W, 22, "–"); else p.d("ck" + (v === "1" ? " on" : ""), cx(k) + W / 2 - 10, y + 11, 20, 20); }); }); p.end(); }],
+        ["Web", function (p) { p.group("ブラウザー", "ブックマークは両方のブラウザーから, ここで選んだプロフィールのものを読みます."); p.card(); p.select("ブラウザー", "", "Windowsの既定"); p.select("ページの開き方", "", "新しいウィンドウ"); p.select("Chromeのプロフィール", "", "個人 (Default)"); p.select("Edgeのプロフィール", "", "Default"); p.end(); p.group("ChatGPT", ""); p.card(); p.select("質問の渡し方", "送れないときは「コピーして開く」", "URLで開いて送る"); p.check("自動でEnterを押す", "ChatGPTが前にあるときだけ", true); p.num("Enterまでの待ち", "ミリ秒", "5000"); p.check("Markdownの記号を隠す", "長い質問で, 書いている行のほか", true); p.end(); }],
+        ["エイリアス", function (p) { p.group("", "短い語で, アプリ, Webページ, コマンドを開きます."); p.list(["ppt\tアプリ\tPowerPoint", "ps\tアプリ\tWindows PowerShell", "jira\tWebページ\tOpen Jira issue · https://jira.example.com/browse/{q}", "dot\tコマンド\tcode C:\\Users\\me\\dotfile"], [110, 110], ["語", "種類", "開くもの"], 12, ["追加", "編集", "削除"]); }]
+      ];
+      function build(i) { var p = new Page(PAD, 16, BW); p.title(P[i][0]); P[i][1](p); return p; }
+      function editor(title, f) { var p = new Page(20, 20, 480); f(p); var b = p.y; p.bt(292, b + 6, 100, 32, "キャンセル"); p.bt(400, b + 6, 100, 32, "OK", "pri"); return [title, p.html(), b + 58]; }
+      var ED = [
+        editor("エイリアスを追加(種類: アプリ)", function (p) { p.fedit("語", "ppt", 160); p.fhint("打つ文字です(例: ppt)"); var d = p.form("種類"); p.drop(d[0], d[1], CW, "アプリ"); p.fedit("アプリ", "power", 370); var y = p.y; p.d("lst", 130, y, 370, 162); ["PowerPoint", "Power BI Desktop", "PowerToys", "Windows PowerShell"].forEach(function (t, i) { p.d("it", 135, y + 5 + i * 30, 360, 28, "<span>" + t + "</span>"); }); p.y += 174; }),
+        editor("エイリアスを追加(種類: Webページ)", function (p) { p.fedit("語", "jira", 160); p.fhint("打つ文字です(例: ppt)"); var d = p.form("種類"); p.drop(d[0], d[1], CW, "Webページ"); var y0 = p.y; p.fedit("アドレス", "https://jira.example.com/browse/{q}", 370); p.fhint("{q}は, 語のあとに打った文字に置き換わります."); p.fedit("表示名", "Open Jira issue", 370); p.fhint("なくてもよい(例: Open Jira issue)"); p.y = Math.max(p.y, y0 + 40 + 174); }),
+        editor("別のアプリで開く: アプリを編集(渡し方: 自分で書く)", function (p) { p.fedit("名前", "nvim", 370); p.fhint("「Open in <名前>」と出ます"); var b = bw("参照", 72); p.fedit("アプリ (.exe)", "C:\\WezTerm\\wezterm-gui.exe", 370 - b - 8); p.bt(500 - b, p.y - 40, b, 32, "参照"); p.fhint("空なら, VS CodeやWezTermなどは名前から探します."); var d = p.form("渡し方"); p.drop(d[0], d[1], CW, "自分で書く"); p.fedit("引数", "start -- nvim {path}", 370); p.fhint("{path}は選んだもの, {dir}はそのフォルダー"); })
+      ];
+      var cur = 1;
+      function drawWin() {
+        var side = P.map(function (s, i) { return '<button type="button" class="nv" data-i="' + i + '" aria-current="' + (i === cur) + '" style="left:8px;top:' + (17 + i * 36) + 'px;width:152px;height:34px">' + s[0] + "</button>"; }).join("");
+        var p = build(cur), old = document.querySelector("#win .hk"), z = old ? old.style.transform : "";
+        document.getElementById("win").innerHTML = '<div class="hk" data-w="780" data-h="660" style="width:780px;height:660px;transform:' + z + '"><div class="side" style="left:0;top:0;width:168px;height:600px"></div>' + side + '<div class="pane" style="left:168px;top:0;width:612px;height:600px">' + p.html() + '<div style="top:' + p.y + 'px;height:4px;width:1px"></div></div><div class="ln" style="left:0;top:600px;width:780px;height:1px"></div><div class="tx" style="left:192px;top:616px;width:150px;height:28px;color:var(--act)">設定ファイルを開く</div><div class="bt" style="left:536px;top:614px;width:100px;height:32px">キャンセル</div><div class="bt pri" style="left:644px;top:614px;width:100px;height:32px">保存</div></div>';
+      }
+      document.getElementById("pages").innerHTML = P.map(function (s, i) { var p = build(i), h = p.y; return '<div class="fit"><div class="hk" data-w="600" data-h="' + h + '" style="width:600px;height:' + h + 'px">' + p.html() + "</div></div>"; }).join("");
+      document.getElementById("eds").innerHTML = ED.map(function (e) { return '<div><p style="margin:0 0 8px;font-size:var(--fs-caption)">' + e[0] + '</p><div class="fit"><div class="hk" data-w="520" data-h="' + e[2] + '" style="width:520px;height:' + e[2] + 'px">' + e[1] + "</div></div></div>"; }).join("");
+      function fit() { document.querySelectorAll(".fit").forEach(function (f) { var h = f.firstElementChild, z = Math.min(1, f.clientWidth / +h.dataset.w); h.style.transform = "scale(" + z + ")"; f.style.height = Math.ceil(h.dataset.h * z) + 2 + "px"; f.style.maxWidth = +h.dataset.w + 2 + "px"; }); }
+      function mode(m) { document.getElementById("all").className = m; document.querySelectorAll("[data-mode]").forEach(function (b) { b.setAttribute("aria-pressed", String(b.dataset.mode === m)); }); }
+      document.addEventListener("click", function (e) { var n = e.target.closest(".nv"), m = e.target.closest("[data-mode]"); if (n) { cur = +n.dataset.i; drawWin(); fit(); } if (m) mode(m.dataset.mode); });
+      addEventListener("resize", fit);
+      drawWin(); mode(""); fit();
+    })();
+  </script>
+</body>
+</html>
