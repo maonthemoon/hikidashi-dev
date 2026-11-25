@@ -1,0 +1,204 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>HikidashiのMIPI計算の相談</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;600;700&family=Noto+Serif+JP:wght@500;600;700&family=Noto+Sans+Mono:wght@400;700&display=swap">
+  <link rel="stylesheet" href="base.css">
+  <script src="theme.js"></script>
+  <style>
+    /* 配置: 左に質問, 右に打って試せる窓(選ぶとその場で変わる). 狭い幅では窓が上 */
+    .read { max-width: var(--reading-max); }
+    .stage { display: grid; gap: var(--space-32); margin-top: var(--space-32); }
+    .stage > * { min-width: 0; }
+    @media (min-width: 1100px) { .stage { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; } .demo { position: sticky; top: 88px; order: 2; } }
+    .q { display: grid; gap: var(--space-12); padding-bottom: var(--space-24); margin-bottom: var(--space-24); border-bottom: 1px solid var(--border-faint); }
+    .q h2, .q p { margin: 0; }
+    .q h2 { font-family: var(--font-sans); font-size: var(--fs-body); font-weight: 700; }
+    .q > p { font-size: var(--fs-body-sm); color: var(--text-secondary); }
+    .opts { display: grid; gap: var(--space-8); }
+    .opt { font: inherit; text-align: left; display: grid; gap: var(--space-4); padding: var(--space-12) var(--space-16); border-radius: var(--radius-sm); background: var(--bg); color: var(--text); border: 1px solid var(--border); cursor: pointer; }
+    .opt[aria-pressed="true"] { border-color: var(--text); background: var(--bg-muted); }
+    .opt:focus-visible, .ex:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+    .opt span { font-size: var(--fs-body-sm); }
+    .opt small { font-size: var(--fs-caption); color: var(--text-secondary); line-height: var(--lh-ui); }
+    .rec { font-size: var(--fs-caption); color: var(--accent-text); margin-left: 0.5em; }
+    .exs { display: flex; flex-wrap: wrap; gap: var(--space-8); margin-block: var(--space-12); }
+    .ex { font: inherit; font-size: var(--fs-caption); padding: 0.3em 0.8em; border: 1px solid var(--border); border-radius: var(--radius-xs); background: var(--bg); color: var(--text); cursor: pointer; }
+    .hk { border: 1px solid var(--border); border-radius: var(--radius-sm); overflow: hidden; background: var(--surface); }
+    .hk__in { display: flex; gap: var(--space-8); align-items: center; padding: var(--space-12) var(--space-16); border-bottom: 1px solid var(--border-faint); }
+    .hk__chip { font-size: var(--fs-caption); padding: 0.15em 0.6em; border-radius: var(--radius-xs); background: var(--bg-muted); }
+    .hk__in input { flex: 1; min-width: 0; font: inherit; border: 0; outline: 0; background: transparent; color: var(--text); }
+    .band { display: flex; gap: 2px; padding: var(--space-12) var(--space-16) 0; overflow-x: auto; }
+    .fr { flex: 1 0 auto; text-align: center; padding: var(--space-8); border-radius: var(--radius-xs); background: var(--bg-muted); font-size: var(--fs-caption); line-height: var(--lh-ui); }
+    .fr code { display: block; background: none; border: 0; padding: 0; white-space: nowrap; font-size: var(--fs-caption); }
+    .fr.addr { background: color-mix(in srgb, var(--accent) 22%, var(--bg)); }
+    .fr.data { background: color-mix(in srgb, var(--sky, var(--focus)) 24%, var(--bg)); }
+    .fr.edge { background: transparent; border: 1px dashed var(--border); }
+    .fr.bad { outline: 2px solid var(--danger); }
+    .rows { padding: var(--space-8); }
+    .row2 { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 var(--space-12); padding: var(--space-8) var(--space-12); border-radius: var(--radius-xs); line-height: var(--lh-ui); }
+    .row2:first-child { background: var(--bg-muted); }
+    .row2 b { font-weight: 500; }
+    .row2 small { grid-column: 1; color: var(--text-secondary); font-size: var(--fs-caption); }
+    .row2 em { grid-column: 2; grid-row: 1 / 3; align-self: center; font-style: normal; font-size: var(--fs-caption); color: var(--text-tertiary); }
+    .row2.ng b { color: var(--danger); }
+    .kw { display: grid; grid-template-columns: 8em minmax(0, 1fr) 3.5em; gap: var(--space-8); align-items: center; padding: var(--space-8) var(--space-16); border-bottom: 1px solid var(--border-faint); font-size: var(--fs-body-sm); }
+    .kw span + span { color: var(--text-tertiary); }
+    .kw i { font-style: normal; text-align: center; border: 1px solid var(--border); border-radius: var(--radius-xs); }
+    #out { white-space: pre-wrap; margin: 0; }
+    .hd { font-family: var(--font-sans); font-size: var(--fs-body-sm); font-weight: 700; margin: var(--space-24) 0 var(--space-8); }
+  </style>
+</head>
+<body>
+  <header class="site-header">
+    <div class="container site-header__inner"><span class="brand">Hikidashi</span>
+      <nav class="site-nav"><button class="theme-toggle" type="button" data-theme-toggle aria-label="テーマを切り替える">☾</button></nav></div>
+  </header>
+  <main class="container" style="padding-block: var(--space-48) var(--space-64)">
+    <header class="stack read" style="--stack: var(--space-12)">
+      <h1>MIPIの計算をどう打ち, どう見せるか</h1>
+      <p class="lead">選ぶと, 試せる窓がその場で変わります. 窓には自分で打てます. おすすめのままでよければ何も押さず, 違うところだけ選んでください. 最後に「回答をコピー」でチャットに貼ってください.</p>
+    </header>
+    <div class="stage">
+      <section class="demo" aria-label="試せる窓">
+        <div class="hk">
+          <div class="hk__in"><span class="hk__chip">calc</span><input id="in" type="text" value="mipi 0110010111001001110000" aria-label="計算のモードの入力" autocomplete="off" spellcheck="false"></div>
+          <div id="band" class="band" hidden></div>
+          <div id="rows" class="rows"></div>
+        </div>
+        <div class="exs" id="exs"></div>
+        <h2 class="hd">設定の「キーワード」(問8)</h2>
+        <div class="hk" id="kws"></div>
+      </section>
+      <div>
+        <div id="qs"></div>
+        <section class="stack" style="--stack: var(--space-12)">
+          <h2 style="margin:0">回答</h2>
+          <pre id="out"></pre>
+          <div class="cluster"><button class="btn btn--accent" type="button" id="copy">回答をコピー</button><span id="st" class="caption" aria-live="polite"></span></div>
+        </section>
+      </div>
+    </div>
+  </main>
+  <script src="mipi.js"></script>
+  <script>
+    (function () {
+      var Q = [
+        ["start", "問1 入り方", "計算のモード(<code>= </code>)に入ったあと.", [["A", "<code>mipi</code>と空白を打ったときだけ読む", "始め方が1つで迷わない"], ["B", "Aに加え, 13桁以上のビット列だけでも読む", "今の動き. 打つ字は少ない"]], "A"],
+        ["view", "問2 分解の見せ方", "ビット列を読んだとき. 図のように, フレームの並びで見せます.", [["A", "色分けした帯 + フレームごとの行", "上の帯で並びが分かり, 下の行で値が分かる"], ["B", "フレームごとの行だけ", "Command, Address, Dataが1行ずつ"], ["C", "項目ごとの行", "今の動き. SA, アドレス, データ, パリティが1行ずつ"]], "A"],
+        ["edge", "問3 SSCとB(バスパーク)", "ビット列に0と1として入っているか.", [["A", "読むときは最後のBがあってもなくても読む. 作るときは含めない", "SSCとBは帯にだけ出す"], ["B", "読むときも作るときも含める", "Bを0として最後に付ける. 読みのコマンドは途中にも付く"], ["C", "どちらも含めない", "余ったビットは誤りとして出す"]], "A"],
+        ["enc", "問4 値から作るときの打ち方", "値は16進です.", [["A", "順番で打つ: <code>mipi w 6 1C 38</code>", "種類, SA, アドレス, データの順. 今の動き"], ["B", "種類を省いてもよい: <code>mipi 6 1C 38</code>", "Aに加え, 使える種類を全部出して選ぶ"], ["C", "名前を付ける: <code>mipi sa=6 addr=1C data=38</code>", "順番を覚えなくてよい. 打つ字は多い"]], "B"],
+        ["copy", "問5 Enterでコピーするもの", "ビット列の行を選んだとき.", [["A", "つなげたビット列", "<code>0110010111001001110000</code>"], ["B", "区切ったビット列", "<code>0110 010 11100 1 00111000 0</code>"], ["C", "表(1ビット1行)", "Excelに貼る形"]], "A"],
+        ["par", "問6 パリティが合わないとき", "", [["A", "赤で, 合わないフレームと正しい値を出す", "帯のフレームも囲む"], ["B", "OKかNGだけ", "今の動き"]], "A"],
+        ["empty", "問7 mipiだけを打ったとき", "", [["A", "何も出さない", ""], ["B", "コマンドの名前と打ち方だけを並べる", "Enterで入力欄に入る"], ["C", "クリップボードにビット列か表があれば読み, なければB", ""]], "C"],
+        ["kw", "問8 設定のキーワードの例", "今の<code>a power</code>のような例が分かりにくい件. 左の窓の下(広い画面では右の列)で見比べられます.", [["A", "何を探すかの説明にする", "アプリ, ファイル名 など"], ["B", "例をなくし, 名前と欄だけにする", ""], ["C", "キーの形で見せる", "<code>a + Space</code>"]], "A"],
+        ["mask", "問9 Masked Write", "コマンドの値(8ビット)を, 公開されている資料では確かめられませんでした. 社外秘の資料にある値は, 公開するソフトには入れない方が安全です.", [["A", "今は入れない", ""], ["B", "自分のPCの設定ファイルにだけ値を書く形にする", "公開する方には値を入れない"], ["C", "公開してよい値だと確かめてから入れる", ""]], "B"],
+        ["p12", "問10 コマンドのパリティの範囲", "今は, SA(4ビット)とコマンド(8ビット)の12ビットに奇数パリティをかけています. 公開の資料では確かめられていません.", [["A", "合っている", ""], ["B", "違う(メモに書いてください)", ""], ["C", "分からない", ""]], ""]
+      ];
+      var EX = [["Register Write", "mipi 0110010111001001110000"], ["Register Read", "mipi 0110011111000"], ["Extended Write(2バイト)", "mipi 0110000000010010000000000100101001101000"], ["パリティが違う", "mipi 0110010111001001110001"], ["値から", "mipi w 6 1C 38"], ["種類を省く", "mipi 6 1C 38"], ["名前を付ける", "mipi sa=6 addr=1C data=38"], ["mipiだけ", "mipi"]];
+      var KEY = "hikidashi-ask15-v1", S = { a: {}, m: {}, memo: "" };
+      try { var sv = JSON.parse(localStorage.getItem(KEY) || "null"); if (sv && sv.a) S = sv; } catch (e) {}
+      function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} }
+      function pick(k) { var q = Q.filter(function (x) { return x[0] === k; })[0]; return S.a[k] || q[4]; }
+      function esc(t) { return String(t).replace(/&/g, "&amp;").replace(/</g, "&lt;"); }
+      function row(t, sub, tag, ng) { return '<div class="row2' + (ng ? " ng" : "") + '"><b>' + esc(t) + "</b><small>" + esc(sub || "") + "</small><em>" + (tag === undefined ? "copy" : tag) + "</em></div>"; }
+
+      // フレーム(パリティで終わるかたまり)に分ける
+      function frames(r) {
+        var out = [], cur = [];
+        r.fields.forEach(function (f) { cur.push(f); if (f.name === "P") { out.push(cur); cur = []; } });
+        if (cur.length) out.push(cur);
+        return out.map(function (fs, i) {
+          var names = fs.map(function (f) { return f.name; }).join(" ");
+          return { kind: i === 0 ? "cmd" : /ADDR/.test(names) ? "addr" : "data", fs: fs, par: r.parities[i] };
+        });
+      }
+      function frameBits(f) { return f.fs.map(function (x) { return x.bits; }).join(" "); }
+      function readBits(bits) {
+        var r = M.decode(bits), i = r.info, fs = frames(r), isRead = /Read/.test(i.mode), band = "", rows = [];
+        var v = pick("view"), e = pick("edge");
+        if (v === "C") return { band: "", rows: M.search(bits, { clipboard: "" }).map(function (x) { return row(x.title, x.subtitle); }) };
+        var n = 0, firstData = true;
+        var label = { cmd: "Command", addr: "Address", data: isRead ? "Read Data" : "Data" };
+        band += '<div class="fr edge">SSC<code>&nbsp;</code></div>';
+        rows.push(row(i.mode || "Unknown command", (r.error ? r.error + " · " : "") + "SA " + i.sa + (i.addr ? " · " + i.addr : "") + (i.data.length ? (isRead ? " → " : " ← ") + i.data.map(function (d) { return M.hex(d.v, 2); }).join(" ") : ""), "copy"));
+        fs.forEach(function (f) {
+          if (f.kind === "data" && isRead && firstData) { band += '<div class="fr edge">B<code>&nbsp;</code></div>'; firstData = false; }
+          var bad = f.par && !f.par.ok;
+          band += '<div class="fr ' + f.kind + (bad ? " bad" : "") + '">' + label[f.kind] + "<code>" + frameBits(f) + "</code></div>";
+          var val = "", sub = "";
+          if (f.kind === "cmd") { val = "SA " + i.sa + " · " + i.mode + (f.fs.some(function (x) { return x.name === "ADDR"; }) ? " · " + i.addr : "") + (i.bytes ? " · " + i.bytes + " byte" + (i.bytes > 1 ? "s" : "") : ""); }
+          else if (f.kind === "addr") val = i.addr;
+          else { var d = i.data[n]; n++; val = d ? M.hex(d.v, 2) : ""; sub = d && d.note ? d.note : ""; }
+          var p = f.par ? (f.par.ok ? "parity OK" : pick("par") === "A" ? "parity NG · should be " + (f.fs[f.fs.length - 1].bits === "1" ? "0" : "1") : "parity NG") : "";
+          rows.push(row(label[f.kind] + " frame   " + val, frameBits(f) + (sub ? " · " + sub : "") + (p ? " · " + p : ""), "copy", bad && pick("par") === "A"));
+        });
+        band += '<div class="fr edge">B<code>&nbsp;</code></div>';
+        var extra = bits.length - r.used, okB = extra === 0 || (extra === 1 && bits.slice(-1) === "0");
+        if (!r.error && (e === "C" ? extra !== 0 : !okB)) rows.push(row(extra + " extra bit" + (extra > 1 ? "s" : ""), "", "", true));
+        return { band: v === "A" ? band : "", rows: rows };
+      }
+      function shape(x) {
+        var c = pick("copy"), bits = x.copy + (pick("edge") === "B" ? "0" : "");
+        var d = c === "A" ? bits : c === "B" ? x.title + (pick("edge") === "B" ? " 0" : "") : "表 " + bits.length + "行";
+        return row(x.title + (pick("edge") === "B" ? " 0" : ""), x.subtitle + " · Enter: " + d);
+      }
+      function run() {
+        var t = document.getElementById("in").value.trim(), band = "", rows = [];
+        var m = /^mipi(\s+|$)(.*)$/i.exec(t), q = m ? m[2].trim() : "";
+        var bitsOnly = /^[01_\s]+$/.test(m ? q : t), n = (m ? q : t).replace(/[^01]/g, "").length;
+        if (bitsOnly && n >= 13 && (m || pick("start") === "B")) {
+          var r = readBits((m ? q : t).replace(/[^01]/g, "")); band = r.band; rows = r.rows;
+        } else if (m && !q) {
+          if (pick("empty") !== "A") rows = M.search("", { clipboard: "" }).slice(1).map(function (x) { return row(x.title, x.subtitle, "try"); });
+        } else if (m) {
+          var kv = /=/.test(q), g = {}, w = q.split(/\s+/);
+          if (kv) {
+            w.forEach(function (p) { var a = p.split("="); g[a[0].toLowerCase()] = a[1] || ""; });
+            q = pick("enc") === "C" && g.sa && g.addr ? g.sa + " " + g.addr + (g.data ? " " + g.data : "") : "";
+            if (!q) rows = [row(pick("enc") === "C" ? "Type sa=, addr=, data=" : "名前を付ける打ち方は問4のCを選ぶと試せます", "", "")];
+          } else if (pick("enc") === "A" && /^[0-9a-f]+$/i.test(w[0]) && w.length > 1) {
+            q = ""; rows = [row("種類(w, r, ew, er, ewl, erl, w0)を打ってください", "例: mipi w 6 1C 38", "")];
+          }
+          if (q) rows = M.search(q, { clipboard: "" }).map(function (x) { return x.copy && /^[01]+$/.test(x.copy) ? shape(x) : row(x.title, x.subtitle, x.fill ? "try" : ""); });
+        }
+        var b = document.getElementById("band"); b.innerHTML = band; b.hidden = !band;
+        document.getElementById("rows").innerHTML = rows.join("");
+      }
+      function kws() {
+        var K = [["アプリ", "a", "スタートメニューのアプリ", "power"], ["ファイル", "f", "ファイルとフォルダーの名前", "report"], ["ブックマーク", "b", "ChromeとEdgeのブックマーク", "news"], ["プロセスを終了", "k", "動いているアプリ", "excel"], ["クリップボードの履歴", "cb", "コピーした文字とファイル", "memo"], ["計算", "=", "式, 進数, RF, MIPI", "12*3"]], p = pick("kw");
+        document.getElementById("kws").innerHTML = K.map(function (k) { return '<div class="kw"><span>' + k[0] + "</span><span>" + (p === "A" ? k[2] : p === "C" ? k[1] + " + Space" : "") + "</span><i>" + k[1] + "</i></div>"; }).join("");
+      }
+      function text() {
+        return "【MIPIの相談】\n" + Q.map(function (q) { var v = pick(q[0]); return q[1].split(" ")[0] + " " + (v || "未回答") + (S.a[q[0]] && S.a[q[0]] !== q[4] && q[4] ? "(変更)" : "") + (S.m[q[0]] ? " " + S.m[q[0]] : ""); }).join("\n");
+      }
+      function render() {
+        Q.forEach(function (q) { document.querySelectorAll('[data-q="' + q[0] + '"]').forEach(function (b) { b.setAttribute("aria-pressed", String(pick(q[0]) === b.dataset.v)); }); });
+        run(); kws(); document.getElementById("out").textContent = text();
+      }
+      document.getElementById("qs").innerHTML = Q.map(function (q) {
+        return '<section class="q"><h2>' + q[1] + "</h2>" + (q[2] ? "<p>" + q[2] + "</p>" : "") + '<div class="opts">' + q[3].map(function (o) {
+          return '<button type="button" class="opt" data-q="' + q[0] + '" data-v="' + o[0] + '" aria-pressed="false"><span><strong>' + o[0] + "</strong> " + o[1] + (q[4] === o[0] ? '<span class="rec">おすすめ</span>' : "") + "</span>" + (o[2] ? "<small>" + o[2] + "</small>" : "") + "</button>";
+        }).join("") + '</div><input class="input" type="text" id="m-' + q[0] + '" placeholder="メモ(あれば)" aria-label="' + q[1] + 'のメモ"></section>';
+      }).join("");
+      document.getElementById("exs").innerHTML = EX.map(function (x) { return '<button type="button" class="ex" data-ex="' + x[1] + '">' + x[0] + "</button>"; }).join("");
+      Q.forEach(function (q) { var i = document.getElementById("m-" + q[0]); i.value = S.m[q[0]] || ""; i.addEventListener("input", function () { S.m[q[0]] = i.value; save(); document.getElementById("out").textContent = text(); }); });
+      document.addEventListener("click", function (e) {
+        var b = e.target.closest("[data-q]"); if (b) { S.a[b.dataset.q] = b.dataset.v; save(); render(); return; }
+        b = e.target.closest("[data-ex]"); if (b) { document.getElementById("in").value = b.dataset.ex; run(); }
+      });
+      document.getElementById("in").addEventListener("input", run);
+      document.getElementById("copy").addEventListener("click", function () {
+        var st = document.getElementById("st");
+        function fb() { var r = document.createRange(); r.selectNodeContents(document.getElementById("out")); var s = getSelection(); s.removeAllRanges(); s.addRange(r); st.textContent = "選択しました. コピーしてください"; }
+        try { navigator.clipboard.writeText(text()).then(function () { st.textContent = "コピーしました"; }, fb); } catch (e) { fb(); }
+      });
+      render();
+    })();
+  </script>
+</body>
+</html>

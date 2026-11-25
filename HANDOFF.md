@@ -29,7 +29,8 @@
 - **置いた場所のexeがそのまま動く(K47), マニュアルは`docs\manual.html`を開く(K46)**. 更新は`Quit`→`git pull`→起動. `build-exe.sh`が`dev/docs/manual.html`にも写す. **Windowsでは未確認**(前の版が動いたまま新しい版を起動→入れ替わり, 写しが消えるか, トレイの`Manual`, 自動起動の登録先).
 - **動くデモをマニュアルとREADMEにも入れた(K48)**. 元は`dev/docs/demo-src/`. 変えたら`./tools/build-manual.sh`と`uv run tools/make-demo.py`.
 - **自宅での確認の直し(K49)**: テーマの切り替え, アイコン, 書く窓の点, rffe. **書く窓のダークがおかしい件は写真待ち**.
-- **確認12(自宅のPC)の結果待ち(2026-11-26)**: https://claude.ai/artifact/GtMLn1A47eK2v4ihKs3QY8 (元`docs/check12-src/`. 43件. 押さなければOK, 区分ごとに「見ていない」). 入れていないもの: スクリプト, 自作の拡張, `--query`, WSL, Box, 前の版からの入れ替わり.
+- **確認12(自宅)の結果を直した(K50, 2026-11-26)**: 43件中OK 31. 貼り付けで落ちる件(**推定. 再現していない**. 落ちたら`hikidashi.log`に`crash:`の行), 書く窓のダークとスクロールと点, 印の引き継ぎ, `*.pdf`, ZIPの中身, `rffe`→`mipi`. **Windowsでは未確認**. E1〜E8はまだ試せていない. N4(選択した文字で開く)は原因未特定で, `selection hotkey:`の行のログを頼んだ. 入れていないもの: スクリプト, 自作の拡張, `--query`, WSL, Box.
+- **MIPIの相談(Q15)の回答待ち**: https://claude.ai/artifact/3YGs9s4ebYhoa4CfEdDo6W (元`docs/ask15-src/`. 問8はキーワードの例). 回答が来たら`extensions/mipi.js`と窓の帯を作り, 読みのコマンドの途中のB(今は読めない)も入れ, READMEの動く画像(まだ`rffe`のまま)を`uv run tools/make-demo.py`で撮り直す. Masked Writeの値とコマンドのパリティの範囲は公開資料で確かめられていない. 社外秘の資料の値は入れない.
 - **自宅のWindowsでも確認する(2026-11-25. ユーザー)**: ActionsのArtifactsのZIPで確かめる.
 - **リポジトリを分けた(K34)**: 公開用の`hikidashi`(新しい履歴. **まだ非公開**)と, 開発用の`hikidashi-dev`(この`dev/`. 古い履歴ごと). 配る準備の1.〜6.は済み(K33, K34). **Windowsでは未確認**: 辞書を写して読む形(K35. `:stats`のDictionaryが約147,000, `kaigi`で会議), ダークモード(K39), マニュアルの場所を変えたこと(トレイの`Manual`), ActionsのZIP. 公開の前に会社PCで確かめる(K39のQ4).
 - **会社PCでやること(ユーザーに伝えた)**: 今のcloneで`git remote set-url origin https://github.com/maonthemoon/hikidashi-dev.git`→`git pull`. 以後も`bin\Hikidashi.exe`で確かめる.
