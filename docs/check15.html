@@ -911,7 +911,7 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 
   <main class="container" style="padding-block: var(--space-48) var(--space-32)">
     <header class="stack read" style="--stack: var(--space-16)">
-      <p class="eyebrow">確認15 · 公開前の最後の確認 · 自宅のPC</p>
+      <p class="eyebrow">確認15 · 公開前の最後の確認 · 自宅か会社のPC</p>
       <h1>配るZIPで, 起動から更新まで</h1>
       <p class="lead"><strong>書いてあるとおりなら, 何も押さずに次へ進んでください.</strong> 違ったときだけ「NG」, 動くけれど引っかかるときは「気になる」を押すと, メモの欄が出ます. 最後に「結果をコピー」の中身をチャットに貼ってください.</p>
       <ul class="prep">
@@ -1009,7 +1009,7 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
       }
       function summary() {
         var r = tally();
-        var out = ["【確認15 自宅のPC】OK " + r.ok + " / NG " + r.ng + " / 気になる " + r.hm + " / 試せない " + r.skip + " / 見ていない " + r.unseen + "(全" + r.total + "件)"];
+        var out = ["【確認15】OK " + r.ok + " / NG " + r.ng + " / 気になる " + r.hm + " / 試せない " + r.skip + " / 見ていない " + r.unseen + "(全" + r.total + "件)"];
         if (r.areas.length) out.push("見ていない: " + r.areas.join(", "));
         return out.concat(r.lines).join("\n");
       }
