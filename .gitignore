@@ -10,3 +10,5 @@ desktop.ini
 !/bin/Hikidashi.exe
 !/bin/SKK-JISYO.L
 __pycache__/
+/bin/
+/docs/manual.html

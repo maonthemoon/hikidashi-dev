@@ -6,9 +6,9 @@ Windows向けの, 自分用に作り込みつつ人にも配るランチャー(�
 - ルート(`hikidashi/`)は公開リポジトリ`hikidashi`. 配るソフト(ソース, ビルド, 道具)と説明(README, マニュアル, LICENSE, `THIRD-PARTY-NOTICES.txt`)だけを入れる.
 - `dev/`は非公開リポジトリ`hikidashi-dev`(入れ子. 公開リポジトリからは`.gitignore`で外している). 開発用の文書(`HANDOFF.md`, `SPEC.md`, `AGENTS.md`, `dev/docs/handoff/`, 検討メモ, 確認のページ), `dev/probe/`, `dev/dict/`, 確認用のexe(`dev/bin/Hikidashi.exe`)はここにある. 2026-11-24までの履歴(ソースを含む)もここに残っている.
 - ルートの`HANDOFF.md`, `SPEC.md`, `AGENTS.md`は`dev/`へのリンク, `CLAUDE.md`は`AGENTS.md`へのリンク(どれもignore).
-- 開発用の文書と確認用のexeを変えたら, `dev/`の中でcommit, pushする(`git -C dev ...`). ソースを変えたら, ルートでcommit, pushする. 開発用の文書を公開リポジトリに入れない(`git add -f`しない).
-- `./tools/build-exe.sh`は確認用のexeを`dev/bin/Hikidashi.exe`に出す(`dev/`がなければ`out/`). 公開側の`bin/Hikidashi.exe`はリリースの版だけで, `v`のタグのあとActionsが差し替えるcommitを`main`に積む. 次に作業を始める前に`git pull`する.
-- 会社PCは`hikidashi-dev`をcloneして, その`bin\Hikidashi.exe`で確かめる(前と同じ場所).
+- 開発用の文書を変えたら, `dev/`の中でcommit, pushする(`git -C dev ...`). ソースを変えたら, ルートでcommit, pushする. 開発用の文書を公開リポジトリに入れない(`git add -f`しない).
+- `./tools/build-exe.sh`はexeを`out/Hikidashi.exe`に出す(Raspberry Piでの確かめ用. commitしない). 公開側の`bin/Hikidashi.exe`はリリースの版だけで, `v`のタグのあとActionsが差し替えるcommitを`main`に積む. 次に作業を始める前に`git pull`する.
+- 会社PCは公開の`hikidashi`だけをcloneし, その`bin\Hikidashi.exe`で確かめる(K61. 2026-11-26から. `hikidashi-dev`はpullしない). Windowsで確かめたい直しは, 版(`Cargo.toml`の`version`)を上げて`v`のタグでリリースし, 会社PCで`git pull`してもらう(wakudoriと同じ). 確認のページは, 確かめる版の番号を書く.
 
 - セッションを始めたら, まず`HANDOFF.md`だけを読む(今の状態と次にやること. 短く保つ). 決定の経緯, 確認の記録, 会話の記録は`dev/docs/handoff/`にあるので, 必要なときに番号や語で`grep`して部分だけ読む(全部は読まない. context節約のため).
 - 決定があるたびに`dev/docs/handoff/決定事項.md`の表に1行足し, `HANDOFF.md`の「今の状態と次にやること」を直す. 済んだことは`dev/docs/handoff/確認の記録.md`に移し, `HANDOFF.md`は6KBほどに収める.

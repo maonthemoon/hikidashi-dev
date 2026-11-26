@@ -19,7 +19,7 @@
 - セッションの終わりに`dev/docs/handoff/会話の記録.md`に1行足す.
 
 ## 作り方(Raspberry Pi)
-- テスト, マニュアル, exe: ルートで`./tools/build-exe.sh`(`cargo test`→`docs/index.html`→`x86_64-pc-windows-gnu`でビルド→`dev/bin/Hikidashi.exe`). ソースはルートで, 確認用のexeと文書は`dev/`でcommitしてpushする(K10, K34).
+- テスト, マニュアル, exe: ルートで`./tools/build-exe.sh`(`cargo test`→`docs/index.html`→`x86_64-pc-windows-gnu`でビルド→`out/Hikidashi.exe`. commitしない). ソースはルートで, 文書は`dev/`でcommitしてpushする(K10, K34).
 - 確認のページ: 元`dev/docs/checkN-src/index.html`を`uv run ~/.claude/skills/anthropic-html/scripts/build_html.py`で1ファイルにし, CSSのコメントの他社名を消して(`tools/build-manual.sh`と同じ処理), `Artifact`で出す(出し直すときは同じファイル. 新しいセッションでは先に`read`). 試す文はコピーボタンで渡し, PCの切り替えは付けない.
 - クレートは`windows`, `serde`, `toml`, `serde_json`, `rusqlite`(bundled), `rquickjs`(K41)だけ. `windows`の機能を足すのはよい.
 
@@ -40,7 +40,7 @@
 - **強みを整理し, 紹介のページ, マニュアル, READMEを書き直した(K53, 2026-11-26)**: ユーザーが了承(2026-11-26). 公開のときに, GitHubの説明文をREADMEの1行に合わせる. 出す前に`:stats`(検索, 表示, メモリ)を測り直し, 紹介のページの「待たせない」の数字を直す. 会社PCはWindows 11(2026-11-26にユーザーが回答). `:stats`はユーザーの返事待ち. 見出しと比べ方は決まり, 直した(K54). デモのChatGPTの2場面はPAの短い質問→長い質問でつなげるが, P1dBは却下. ユーザーが選んだ「DohertyとETの違いは」→「PAの方式の選び方」にした(答えの例文は調べて書いたもの. ChatGPTの実際の答えではない).
 - **自宅のWindowsでも確認する(2026-11-25. ユーザー)**: ActionsのArtifactsのZIPで確かめる.
 - **リポジトリを分けた(K34)**: 公開用の`hikidashi`(新しい履歴. 2026-11-26に公開)と, 開発用の`hikidashi-dev`(この`dev/`. 古い履歴ごと). 配る準備の1.〜6.は済み(K33, K34). **Windowsでは未確認**: 辞書を写して読む形(K35. `:stats`のDictionaryが約147,000, `kaigi`で会議), ダークモード(K39), マニュアルの場所を変えたこと(トレイの`Manual`), ActionsのZIP. 公開の前に会社PCで確かめる(K39のQ4).
-- **会社PCでやること(ユーザーに伝えた)**: 今のcloneで`git remote set-url origin https://github.com/maonthemoon/hikidashi-dev.git`→`git pull`. 以後も`bin\Hikidashi.exe`で確かめる.
+- **会社PCは公開の`hikidashi`だけをpullする(K61, 2026-11-26. ユーザー)**: Windowsで確かめる直しは, 版を上げて`v`のタグでリリースする. 会社PCでは`hikidashi`を新しくcloneし, `hikidashi-dev`のフォルダーは使わない(ユーザーに伝えた).
 - **紹介はdupinと同じ形にした(K38)**: GitHub Pagesのトップに動くデモのページ(元`dev/docs/site-src/index.html`, `./tools/build-manual.sh`で作る), マニュアルは`docs/manual.html`. READMEは静止画とリンク. ユーザーに見てもらっている(Pagesは公開してから有効にする).
 - **次は確認11(会社PC)**: 指示は`dev/docs/handoff/確認11の指示.md`(項目, 準備のコマンド, 作り方, 結果が来たら). ユーザーは別のセッションで作らせる予定.
 - **次は7.(公開. ユーザーの了承を得てから)**: 公開用のリポジトリで会社の情報がないかを最後に確かめ, 公開にし, GitHub Pagesでマニュアル(`docs/index.html`)を出し, `v0.1.0`のタグでリリース. その前に会社PCでK35を確かめるかはユーザーに聞く.
