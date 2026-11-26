@@ -136,7 +136,7 @@
               <tr><td>先週の議事録を開く</td><td><code>gijiroku</code>と打って選ぶ. 同じ文字で次に打つと, 選んだものが1位に出る</td></tr>
               <tr><td>チャットで届いたファイルを開く</td><td>パスを貼って<kbd>Enter</kbd>. 入っているフォルダーを開くなら<kbd>→</kbd></td></tr>
               <tr><td>エラーの意味を調べる</td><td>エラーの文を貼って<kbd>Enter</kbd>. 一致がなければChatGPTに送る</td></tr>
-              <tr><td>今週直した見積を探す</td><td><code>見積 ext:xlsx modified:7d</code>と打つ(<a href="#filter">ファイルを条件で絞る</a>)</td></tr>
+              <tr><td>過去7日以内に直した見積を探す</td><td><code>見積 &amp; ext:xlsx &amp; modified:7d</code>と打つ(<a href="#filter">ファイルを条件で絞る</a>)</td></tr>
               <tr><td>VSWRからリターンロスを出す</td><td><code>=</code>と空白のあとに<code>vswr 1.5</code>. <kbd>Enter</kbd>でコピー</td></tr>
             </tbody>
           </table>
@@ -276,7 +276,7 @@ git clone https://github.com/maonthemoon/hikidashi.git</code></pre>
         <p>入力欄が空のときに<kbd>Backspace</kbd>を押すと, 印が消えて全部を探す状態に戻ります. プロセス, WSL, Boxは, 絞ったときだけ出ます. BoxとWSLはファイルが多く, ふだんの検索に混ぜると一覧が埋まるためです. 文字は<a href="#settings">設定</a>の<code>Keywords</code>で変えられます.</p>
 
         <h3 id="filter">ファイルを条件で絞る</h3>
-        <p>ファイルの名前と一緒に, 次の条件を打てます. 条件だけでも探せて, 新しい順に並びます.</p>
+        <p>条件だけで探すと, 新しい順に並びます. 名前と条件を組み合わせるときは, <code>見積 &amp; *.pdf</code>のように<code>&amp;</code>でつなぎます.</p>
         <div class="table-wrap">
           <table>
             <thead><tr><th>打つもの</th><th>絞り方</th></tr></thead>
@@ -285,9 +285,14 @@ git clone https://github.com/maonthemoon/hikidashi.git</code></pre>
               <tr><td><code>ext:pdf</code>, <code>ext:docx,xlsx</code></td><td>拡張子</td></tr>
               <tr><td><code>in:案件</code></td><td>名前にその語を含むフォルダーの中</td></tr>
               <tr><td><code>modified:7d</code></td><td>7日以内に更新したもの(<code>h</code>は時間, <code>d</code>は日, <code>w</code>は週)</td></tr>
+              <tr><td><code>*.pdf &amp; in:案件</code></td><td>両方の条件に合うもの</td></tr>
+              <tr><td><code>*.pdf | *.pptx</code></td><td>どちらかの条件に合うもの</td></tr>
+              <tr><td><code>*.pdf &amp; !in:アーカイブ</code></td><td>アーカイブフォルダー内を除いたPDF</td></tr>
             </tbody>
           </table>
         </div>
+        <p><code>(*.pdf | *.pptx) &amp; modified:7d</code>のように, <code>&amp;</code>と<code>|</code>の前後を空けて打ちます. 括弧で条件をまとめられます. 優先順位は<code>!</code>, <code>&amp;</code>, <code>|</code>の順です. 空白を含む名前や値は<code>"Project Alpha"</code>や<code>in:"Project Alpha"</code>のように引用符で囲みます.</p>
+        <p><code>modified:</code>の対象は, 検索用の一覧に更新日時がある項目です.</p>
         <h3 id="recent">最近使ったもの</h3>
         <p><a href="#settings">設定</a>の<code>Search</code>で<code>Show recent items</code>をオンにすると, 入力欄が空のときに, 最近開いたものが10件まで出ます. 初めはオフです.</p>
 
