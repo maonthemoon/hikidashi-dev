@@ -82,6 +82,8 @@
           <li><a href="#system">Windowsの設定と操作</a></li>
           <li><a href="#calc">計算</a></li>
           <li><a href="#clip">クリップボードの履歴</a></li>
+          <li><a href="#snap">結果を保存する</a></li>
+          <li><a href="#cal">Outlookの予定</a></li>
           <li><a href="#selection">選択した文字で開く</a></li>
           <li><a href="#command">エイリアス</a></li>
           <li><a href="#scripts">スクリプトと拡張</a></li>
@@ -270,9 +272,12 @@ git clone https://github.com/maonthemoon/hikidashi.git</code></pre>
               <tr><td><code>c </code></td><td>ChatGPTに聞く長い質問のウィンドウをすぐ開く(<a href="#longq">長い質問</a>)</td><td><code>c </code></td></tr>
               <tr><td><code>cb </code></td><td>クリップボードの履歴(<a href="#clip">クリップボードの履歴</a>)</td><td><code>cb 見積</code></td></tr>
               <tr><td><code>= </code></td><td>計算(<a href="#calc">計算</a>)</td><td><code>= 0x1F</code></td></tr>
+              <tr><td><code>snap </code></td><td><kbd>Ctrl</kbd>+<kbd>S</kbd>で保存した結果(<a href="#snap">結果を保存する</a>)</td><td><code>snap vswr</code></td></tr>
+              <tr><td><code>cal </code></td><td>Outlookの予定(<a href="#cal">Outlookの予定</a>)</td><td><code>cal 定例</code></td></tr>
             </tbody>
           </table>
         </div>
+        <p><code>?</code>だけを打つと, 使えるキーワード(自作のコマンド, 拡張, スクリプトを含む)の一覧が出ます. 選んで<kbd>Enter</kbd>か<kbd>Tab</kbd>を押すと, そのキーワードに入ります.</p>
         <p>入力欄が空のときに<kbd>Backspace</kbd>を押すと, 印が消えて全部を探す状態に戻ります. プロセス, WSL, Boxは, 絞ったときだけ出ます. BoxとWSLはファイルが多く, ふだんの検索に混ぜると一覧が埋まるためです. 文字は<a href="#settings">設定</a>の<code>Keywords</code>で変えられます.</p>
 
         <h3 id="filter">ファイルを条件で絞る</h3>
@@ -283,6 +288,7 @@ git clone https://github.com/maonthemoon/hikidashi.git</code></pre>
             <tbody>
               <tr><td><code>*.pdf</code>, <code>見積*</code></td><td>名前の形(<code>*</code>は何文字にでも合う. <code>benkyo*</code>のようなローマ字は日本語の名前にも合う)</td></tr>
               <tr><td><code>ext:pdf</code>, <code>ext:docx,xlsx</code></td><td>拡張子</td></tr>
+              <tr><td><code>kind:excel</code>, <code>kind:word,pdf</code></td><td>種類. <code>excel</code>(<code>.xlsx</code>, <code>.xls</code>, <code>.xlsm</code>, <code>.csv</code>など), <code>word</code>, <code>ppt</code>, <code>pdf</code>, <code>image</code>, <code>video</code>, <code>audio</code>, <code>zip</code>, <code>text</code>, <code>code</code>, <code>folder</code>(フォルダーだけ)</td></tr>
               <tr><td><code>in:案件</code></td><td>名前にその語を含むフォルダーの中</td></tr>
               <tr><td><code>modified:7d</code></td><td>7日以内に更新したもの(<code>h</code>は時間, <code>d</code>は日, <code>w</code>は週)</td></tr>
               <tr><td><code>*.pdf &amp; in:案件</code></td><td>両方の条件に合うもの</td></tr>
@@ -327,7 +333,7 @@ git clone https://github.com/maonthemoon/hikidashi.git</code></pre>
           <table>
             <thead><tr><th>行の種類</th><th>開き方</th></tr></thead>
             <tbody>
-              <tr><td>ファイル</td><td>初めは<code>Copy file</code>(ファイルそのものをコピー. Explorerやメールに貼れる), <code>Open folder</code>(入っているフォルダーをExplorerで開き, そのファイルを選ぶ), <code>Copy path</code>, <code>Copy WSL path</code>(<code>/mnt/c/...</code>の形. WSLが入っているときだけ)</td></tr>
+              <tr><td>ファイル</td><td>初めは<code>Copy file</code>(ファイルそのものをコピー. Explorerやメールに貼れる), <code>Open with…</code>(そのファイルを開けるアプリの一覧に変わる. 選んで<kbd>Enter</kbd>でそのアプリで開く. 最後の<code>Choose another app…</code>でWindowsの選ぶ画面), <code>Open folder</code>(入っているフォルダーをExplorerで開き, そのファイルを選ぶ), <code>Copy path</code>, <code>Copy WSL path</code>(<code>/mnt/c/...</code>の形. WSLが入っているときだけ), <code>Share…</code>(Windowsの共有), <code>Attach to new mail</code>(Outlookの新しいメールに付ける. Outlookがあるときだけ)</td></tr>
               <tr><td>フォルダー</td><td>初めは<code>Copy file</code>, <code>Copy path</code>, <code>Copy WSL path</code></td></tr>
               <tr><td>アプリ</td><td>初めは<code>Open new window</code>(起動中でも新しく起動), <code>Open file location</code>, <code>Copy path</code>, <code>Run as administrator</code></td></tr>
               <tr><td>ブックマーク</td><td><code>Open</code>, <code>Copy URL</code></td></tr>
@@ -355,6 +361,7 @@ git clone https://github.com/maonthemoon/hikidashi.git</code></pre>
         </div>
         <ul>
           <li>前後の空白, 引用符(<code>"</code> <code>'</code> <code>「」</code>など), <code>&lt;&gt;</code>, 末尾の句読点は取ってから読みます. 複数行を貼ったときは1行目を使います.</li>
+          <li><code>C:\Users\me\</code>のように<code>\</code>で終わるパスでは, そのフォルダーの中身も出ます. フォルダーの行で<kbd>Tab</kbd>を押すと中に入り, <code>\</code>の後ろで<kbd>Backspace</kbd>を押すと1つ上のフォルダーに戻ります.</li>
           <li>ないパスは2行目に<code>Not found</code>と出ます. 共有フォルダーとWSLのパスは, 届かないと待たされるので, あるかどうかを確かめずに出します.</li>
           <li>WSLのフォルダーも, <kbd>Enter</kbd>ではExplorerで開きます. ターミナルでそのフォルダーに入るときは<kbd>Alt</kbd>+<kbd>Enter</kbd>です(WSLの中のそのフォルダーに入ります).</li>
           <li>BoxのWebのURL(<code>https://….box.com/file/...</code>. 社内のツールで作ったリンクもこの形)を貼ると, Box Driveの手元のファイルに引いて, ファイルの行を出します. <kbd>Enter</kbd>でExcelやPowerPointなど, いつものアプリで開きます. Box Driveにないときは, 2行目が<code>Not found in Box Drive · Open in browser</code>になり, ブラウザーで開きます.</li>
@@ -385,10 +392,12 @@ git clone https://github.com/maonthemoon/hikidashi.git</code></pre>
               <tr><td><kbd>Ctrl</kbd>+<kbd>B</kbd>, <kbd>Ctrl</kbd>+<kbd>I</kbd></td><td>選んだ文字を太字(<code>**</code>), 斜体(<code>*</code>)にする</td></tr>
               <tr><td><kbd>Ctrl</kbd>+<kbd>↑</kbd>, <kbd>Ctrl</kbd>+<kbd>↓</kbd></td><td>前に送った文を新しい順に呼び出す(20件まで). 書くウィンドウが空のときは<kbd>↑</kbd>だけでも呼び出せます</td></tr>
               <tr><td><kbd>Esc</kbd></td><td>検索に戻る. 書きかけは残り, 入力欄が空のときに<kbd>Shift</kbd>+<kbd>Enter</kbd>で続きを開けます</td></tr>
+              <tr><td><kbd>Ctrl</kbd>+<kbd>V</kbd></td><td>クリップボードが画像(文字がないとき)か, エクスプローラーでコピーした画像のファイルなら, 添付にする(4枚まで). 下の帯に<code>Image 1280×720</code>のように出ます</td></tr>
+              <tr><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Backspace</kbd></td><td>最後に添付した画像を外す</td></tr>
             </tbody>
           </table>
         </div>
-        <p>どの閉じ方でも書きかけは残り, 次にウィンドウを出すと検索から始まります. <kbd>Shift</kbd>+<kbd>Enter</kbd>で続きを書けます. 表は記号のまま並び, 画像, 数式, 図は出ません. ChatGPTには書いた文字(記号つき)をそのまま送ります. 貼り付けで入れたときは, 送ったあとクリップボードを元の中身に戻します. 記号を隠さず薄く見せたいときは, <a href="#settings">設定</a>の<code>Web</code>で<code>Hide Markdown marks</code>をオフにします.</p>
+        <p>どの閉じ方でも書きかけは残り, 次にウィンドウを出すと検索から始まります. <kbd>Shift</kbd>+<kbd>Enter</kbd>で続きを書けます. 表は記号のまま並び, 画像, 数式, 図は出ません. ChatGPTには書いた文字(記号つき)をそのまま送ります. 画像を添付したときは, 文字を入れたChatGPTの入力欄に画像を1枚ずつ貼り, 1枚あたり3秒待ってから<kbd>Enter</kbd>を押します(待つ時間は<a href="#settings">設定</a>の<code>Web</code>の<code>Wait per image</code>). ChatGPTが前に出ていなかったときは貼らず, 最後の画像をクリップボードに残します. 貼り付けで入れたときは, 送ったあとクリップボードを元の中身に戻します. 記号を隠さず薄く見せたいときは, <a href="#settings">設定</a>の<code>Web</code>で<code>Hide Markdown marks</code>をオフにします.</p>
 
         <h2 id="wsl">WSLのファイルを探す</h2>
         <p><code>w </code>に続けて名前の一部を打つと, WSLのホームのファイルとフォルダーが出ます. 開き方はふだんのファイルと同じです. WSLの一覧は, 初めて<code>w </code>を打ったときと, 前に読んでから5分たっていたときに読み直します. 読んでいる間は一番下に<code>Reading WSL…</code>と出て, 前の一覧で探せます. WSLを使わない日はWSLを起こしません.</p>
@@ -413,6 +422,9 @@ git clone https://github.com/maonthemoon/hikidashi.git</code></pre>
               <tr><td><code>Sleep</code></td><td>スリープする</td></tr>
               <tr><td><code>Empty Recycle Bin</code></td><td>ごみ箱を空にする</td></tr>
               <tr><td><code>Restart</code>, <code>Shut down</code>, <code>Sign out</code></td><td><kbd>Enter</kbd>を2回押したときだけ実行する</td></tr>
+              <tr><td><code>Toggle dark mode</code></td><td>Windowsのアプリのモードのライトとダークを切り替える(タスクバーなどの色は変えない)</td></tr>
+              <tr><td><code>Turn off display</code></td><td>画面だけ消す</td></tr>
+              <tr><td><code>Restart Hikidashi</code></td><td>Hikidashiを終えて起動し直す</td></tr>
             </tbody>
           </table>
         </div>
@@ -484,6 +496,14 @@ git clone https://github.com/maonthemoon/hikidashi.git</code></pre>
           <li>パスワード管理ソフトなどが「記録しないで」と印を付けたものは覚えません.</li>
           <li>使わないときは, <a href="#settings">設定</a>の<code>Search</code>の<code>Clipboard history</code>をオフにします.</li>
         </ul>
+
+        <h2 id="snap">結果を保存する</h2>
+        <p>計算, 拡張(<code>mipi</code>など), スクリプトの結果が出ているときに<kbd>Ctrl</kbd>+<kbd>S</kbd>を押すと, 打った文字と結果の行をまとめて保存します. 下の帯に<code>Saved: = vswr 1.5</code>のように出ます. 同じ文字をもう一度保存すると, 新しい方に置き換わります(100件まで).</p>
+        <p><code>snap </code>と打つと, 保存したものが新しい順に出ます. 続けて打つと絞れます. <kbd>Enter</kbd>で保存したときの結果をそのまま出し, その中で<kbd>Enter</kbd>を押すとその行をコピーします. 入力欄が空のときの<kbd>Backspace</kbd>で一覧に戻ります. <kbd>→</kbd>では<code>Copy all</code>(全部の行をコピー)と<code>Delete</code>(消す)を選べます.</p>
+
+        <h2 id="cal">Outlookの予定</h2>
+        <p><code>cal </code>と打つと, Outlookの予定表から今日から7日間の予定(終わったものを除く)が出ます. 語を打つと, 件名と場所にその語を含む予定を30日前から90日後まで探します. <kbd>Enter</kbd>でOutlookでその予定を開き, <kbd>→</kbd>の<code>Copy</code>で<code>11/27 (Fri) 10:00-11:00 定例 @ 会議室A</code>の形の1行をコピーします.</p>
+        <p>予定は5分ごとに読み直します. 読めないときは<code>Outlook is not available</code>と理由が出ます. 詳しくは<code>hikidashi.log</code>の<code>calendar:</code>の行を見てください.</p>
 
         <h2 id="selection">選択した文字で開く</h2>
         <p>ほかのアプリで文字を選び, <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Space</kbd>を押すと, その文字を入れてウィンドウが出ます. 2行以上なら, <a href="#longq">長い質問</a>のウィンドウに入ります. 選んだパスを開く, 分からない語をChatGPTに聞く, といった使い方ができます. キーは<a href="#settings">設定</a>の<code>Hotkeys</code>で変えられます.</p>
@@ -583,7 +603,7 @@ export function search(query) {
               <tr><td><code>Search</code></td><td>最近使ったものを出すか, クリップボードの履歴, 検索するフォルダー, 除外するフォルダー(中も全部), 除外する名前(<code>node_modules</code>など. どこにあっても, WSLの中でも除外される. <code>*.tmp</code>のように<code>*</code>も使える). 除外する名前は<code>Restore defaults</code>で初めの一覧に戻る. BoxとWSLのホームは自動で見つける</td></tr>
               <tr><td><code>Apps</code></td><td>中のexeをアプリとして出すフォルダー, <kbd>→</kbd>の「別のアプリで開く」の一覧(名前, exe, 渡し方. exeが空ならVS Code, WezTerm, Windows Terminalを名前から探す), <kbd>Alt</kbd>+<kbd>Enter</kbd>で使うターミナル</td></tr>
               <tr><td><code>Actions</code></td><td><kbd>→</kbd>の操作の一覧に出すもの. 行が項目, 列がアプリ・ファイル・フォルダーのチェック</td></tr>
-              <tr><td><code>Web</code></td><td>開くブラウザー(既定のブラウザー, Chrome, Edge), 新しいウィンドウか新しいタブか, ChromeとEdgeのプロフィール, ChatGPTへの渡し方</td></tr>
+              <tr><td><code>Web</code></td><td>開くブラウザー(既定のブラウザー, Chrome, Edge), 新しいウィンドウか新しいタブか, ChromeとEdgeのプロフィール, ChatGPTへの渡し方, 画像1枚ごとの待ち(<code>Wait per image</code>)</td></tr>
               <tr><td><code>Aliases</code></td><td>短い語で開くもの. アプリ(<code>ppt</code>でPowerPointなど), Webページ(<code>jira ABC-123</code>など), コマンド. <code>Add</code>, <code>Edit</code>(行のダブルクリックでも), <code>Remove</code></td></tr>
             </tbody>
           </table>
@@ -663,6 +683,7 @@ export function search(query) {
               <tr><td><code>%APPDATA%\Hikidashi\learn.tsv</code></td><td>学習(何を打って何を開いたか)</td></tr>
               <tr><td><code>%APPDATA%\Hikidashi\history.txt</code></td><td>入力の履歴(最大100件)</td></tr>
               <tr><td><code>%APPDATA%\Hikidashi\compose.json</code></td><td>長い質問の書きかけと, 送った文(20件まで)</td></tr>
+              <tr><td><code>%APPDATA%\Hikidashi\snapshots.json</code></td><td><kbd>Ctrl</kbd>+<kbd>S</kbd>で保存した結果(100件まで)</td></tr>
               <tr><td><code>%APPDATA%\Hikidashi\apps.txt</code></td><td>見つけたアプリの一覧</td></tr>
               <tr><td><code>%APPDATA%\Hikidashi\hikidashi.log</code></td><td>索引の件数と時間, エラーの記録. 512KBを超えたら作り直す</td></tr>
               <tr><td><code>%APPDATA%\Hikidashi\scripts</code>, <code>extensions</code></td><td><a href="#scripts">スクリプトと拡張</a>(自分で作る)</td></tr>
@@ -744,6 +765,8 @@ export function search(query) {
           <li class="toc__sub"><a href="#calc-rf">RF</a></li>
           <li class="toc__sub"><a href="#calc-mipi">MIPI RFFE</a></li>
           <li><a href="#clip">クリップボードの履歴</a></li>
+          <li><a href="#snap">結果を保存する</a></li>
+          <li><a href="#cal">Outlookの予定</a></li>
           <li><a href="#selection">選択した文字で開く</a></li>
           <li><a href="#command">エイリアス</a></li>
           <li><a href="#scripts">スクリプトと拡張</a></li>
