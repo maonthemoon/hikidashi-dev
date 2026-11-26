@@ -57,7 +57,7 @@
 
   <main class="container" style="padding-block: var(--space-48) var(--space-32)">
     <header class="stack read" style="--stack: var(--space-16)">
-      <p class="eyebrow">確認16 · v0.2.0 · 会社PC</p>
+      <p class="eyebrow">確認16 · v0.2.1 · 会社PC</p>
       <h1>dupinとの差から足したもの</h1>
       <p class="lead"><strong>書いてあるとおりなら, 何も押さずに次へ進んでください.</strong> 違ったときだけ「NG」, 動くけれど引っかかるときは「気になる」を押すと, メモの欄が出ます. 最後に「結果をコピー」の中身をチャットに貼ってください.</p>
       <ul class="prep">
@@ -125,6 +125,8 @@
           ["I1", "<code>Win+Shift+S</code>で画面の一部を切り取り, " + c("c ") + "と打って<code>Ctrl+V</code>", "本文には何も入らず, 下の帯の左に<code>Image 幅×高さ</code>と<code>Ctrl+Shift+Backspace to remove</code>"],
           ["I2", "エクスプローラーで画像ファイル(<code>.png</code>か<code>.jpg</code>)を<code>Ctrl+C</code>し, 書くウィンドウで<code>Ctrl+V</code>", "下の帯が<code>2 images</code>になる"],
           ["I3", "<code>Ctrl+Shift+Backspace</code>", "<code>Image 幅×高さ</code>に戻る(1枚)"],
+          ["I3b", "エクスプローラーをクリックし, 画像ファイルを書くウィンドウにドラッグして落とす", "エクスプローラーをクリックしても書くウィンドウは消えない. 落とすと<code>2 images</code>になり, 書くウィンドウが前に戻る"],
+          ["I3c", "<code>Ctrl+Shift+Backspace</code>で1枚に戻し, エクスプローラーをクリックしてから, ブラウザーなどほかのアプリをクリック", "ほかのアプリをクリックしたところで書くウィンドウが隠れる"],
           ["I4", "この文を" + cp("戻るかの確認", "コピー") + "してから, 書くウィンドウに" + c("この画像に何が写っていますか") + "と書いて<code>Enter</code>", "ChatGPTが開き, 文と画像が入り, 数秒後に送られる. 答えが画像の中身に触れている"],
           ["I5", "メモ帳で<code>Ctrl+V</code>", "<code>戻るかの確認</code>が貼れる(クリップボードが戻っている)"]
         ]],
@@ -167,7 +169,7 @@
       }
       function summary() {
         var r = tally();
-        var out = ["【確認16 v0.2.0】OK " + r.ok + " / NG " + r.ng + " / 気になる " + r.hm + " / 試せない " + r.skip + " / 見ていない " + r.unseen + "(全" + r.total + "件)"];
+        var out = ["【確認16 v0.2.1】OK " + r.ok + " / NG " + r.ng + " / 気になる " + r.hm + " / 試せない " + r.skip + " / 見ていない " + r.unseen + "(全" + r.total + "件)"];
         if (r.areas.length) out.push("見ていない: " + r.areas.join(", "));
         return out.concat(r.lines).join("\n");
       }
