@@ -467,6 +467,7 @@ git clone https://github.com/maonthemoon/hikidashi.git</code></pre>
           </table>
         </div>
         <p><code>vswr 10 il 2dB</code>は, 部品の出力端から負荷を見たVSWRが10(リターンロス1.74dB)のとき, 損失2dBの部品(ケーブルやフィルターなど)の入力から見た値です. 部品そのものの反射はないとみなします. 反射は行きと帰りで損失を2回通るので, リターンロスが4dB良くなります. <code>rl</code>や<code>gamma</code>でも使えて, <code>dB</code>は省けます.</p>
+        <p>端の値はPythonのRFのライブラリscikit-rfと同じ式で出します. |Γ|が0のときはリターンロスが∞, 1のとき(開放, 短絡)はVSWRとミスマッチロスが∞です. 開放のインピーダンスは<code>Z = ∞ (open)</code>, 短絡のアドミタンスは<code>Y = ∞ (short)</code>と出ます. |Γ|が1より大きいとき(反射が入射より大きい)は, VSWRとリターンロスが負になり, 2行目に<code>|Γ| &gt; 1 (reflection gain)</code>と出ます. このときミスマッチロスは出しません.</p>
         <p>結果は有効数字4桁です.</p>
 
         <h3 id="calc-mipi">MIPI RFFE</h3>
