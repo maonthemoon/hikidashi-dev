@@ -504,12 +504,18 @@ url = "https://jira.example.com/browse/{q}"
 [[command]]
 name = "dot"
 title = "Open dotfile in VS Code"
-run = 'code "C:\Users\me\project\work\dotfile"'</code></pre>
+run = 'code "C:\Users\me\project\work\dotfile"'
+
+[[command]]
+name = "kaigi"
+title = "会議のフォルダー"
+run = 'C:\Users\me\Documents\会議'</code></pre>
         </div>
         <ul>
           <li><strong>アプリ</strong>: <code>ppt</code>と打つとPowerPointが出ます. 2行目に何で一致したかが出ます. アプリはexeの名前(<code>winword</code>など)でも探せます.</li>
           <li><strong><code>url</code>のコマンド</strong>: <code>jira ABC-123</code>と打つと, <code>{q}</code>に<code>ABC-123</code>を入れたページを開く行が1位に出ます. 右端は<code>url</code>です.</li>
           <li><strong><code>run</code>のコマンド</strong>: 名前を打つと出て, <kbd>Enter</kbd>でコマンドを実行します(<code>cmd.exe /c</code>で, ウィンドウは出しません). 右端は<code>run</code>です.</li>
+          <li><strong>ファイルやフォルダー</strong>: <code>run</code>にパスだけを書くと, 検索の結果と同じように直接開きます(<code>cmd.exe</code>を通さないので速い). <code>%USERPROFILE%</code>なども使えます. <code>explorer "…"</code>や<code>start "" "…"</code>と書いたものも, 同じように直接開きます.</li>
         </ul>
 
         <h2 id="scripts">スクリプトと拡張</h2>

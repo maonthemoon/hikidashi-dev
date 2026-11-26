@@ -208,7 +208,7 @@
 - テーマ(K39): `General`の`Theme`で`Same as Windows`(初め), `Light`, `Dark`を選ぶ. ランチャーの窓, 書く窓, 設定画面, トレイのメニューの色が変わる(保存してすぐ. 開いている設定画面も). 「自動」のときは, Windowsの設定の「既定のアプリモード」(`AppsUseLightTheme`)を起動時と`WM_SETTINGCHANGE`(`ImmersiveColorSet`)で読み, 動いている間に切り替えても追いかける. ダークは暖かい黒(窓`#1F1E1D`, 帯`#262624`, 選んだ行`#30302E`, 文字`#FAF9F5`, クレイの文字は`#E8956F`). 設定画面とトレイのメニューも変わる(K43. 標準の部品のダークは, 公開されていない`uxtheme.dll`の番号の関数で入れる. 使えないWindowsでは, 標準の部品だけ一部ライトのまま). 設定ファイルは`[ui] theme`(`auto`, `light`, `dark`).
 - 言語(K24): `General`の`Language`で`Same as Windows`(初め), `日本語`, `English`を選ぶ. 設定画面の文字, 知らせ, トレイのメニューが変わる(保存して次に開いたときから). ランチャーの画面は英語のまま.
 - `Actions`(K24): 行が項目, 列がアプリ・ファイル・フォルダーのチェック. 種類に合わない所は「–」.
-- `Aliases`(K44): アプリの呼び名(`[alias]`)と, Webページ・コマンド(`[[command]]`)を1つの一覧にする(語, 種類, 開くもの). `Add`, `Edit`(ダブルクリックでも), `Remove`. 足す窓で種類(`App`, `Web page`, `Command`)を選び, アプリは打った文字を含むものが一覧に出る. 同じ語は2つに使えない. 設定ファイルの形は変えない.
+- `Aliases`(K44): アプリの呼び名(`[alias]`)と, Webページ・コマンド(`[[command]]`)を1つの一覧にする(語, 種類, 開くもの). `Add`, `Edit`(ダブルクリックでも), `Remove`. 足す窓で種類(`App`, `Web page`, `Command`)を選び, `Command`にパスだけ(または`explorer "…"`, `start "" "…"`)を書いたものは, `cmd.exe`を通さず直接開く(K60. 速い. 環境変数も使える. ないパスは`cmd.exe`に任せる), アプリは打った文字を含むものが一覧に出る. 同じ語は2つに使えない. 設定ファイルの形は変えない.
 - 画面に出さないもの(ファイルで直す): `[browser]`の`chrome_exe`, `edge_exe`, `chrome_user_data`, ChatGPTの`url`と`home`, Googleの`url`, WSLの`distro`, Boxの`box_dir`と`box_db`(K26, K44).
 - `Web`: ブラウザー(`Windows default`, `Chrome`, `Edge`), 開き方(`New window`, `New tab`), ChromeとEdgeのプロフィール(`Local State`から名前付きで並べる), ChatGPTの渡し方, 自動のEnter, 待ち, Markdownの記号.
 - 入力欄に`settings`か`hikidashi`と打つと`Hikidashi settings`の行が出て, 開くと設定画面が出る(G1).
