@@ -1,0 +1,12 @@
+# check_rf.py用: 入力を1行ずつ読み, hikidashi-coreのcalc::evaluateの結果をJSONで1行ずつ出す
+[package]
+name = "rfdump"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+hikidashi-core = { path = "../../../../crates/core" }
+serde_json = "1"
+
+[workspace]
