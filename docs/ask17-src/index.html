@@ -1,0 +1,364 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>dupinとの差の相談</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;600;700&family=Noto+Serif+JP:wght@500;600;700&family=Noto+Sans+Mono:wght@400;700&display=swap">
+  <link rel="stylesheet" href="base.css">
+  <script src="theme.js"></script>
+  <style>
+    /* 上: 前回の整理になかったもの → 前回見送ったもの → Windowsでは形が変わるもの → 回答のコピー */
+    /* 試作はHikidashiの実際の色(theme.rsのLIGHTとDARK). ページのテーマに合わせて切り替える */
+    :root {
+      --hk-bg: #FAF9F5; --hk-subtle: #F0EEE6; --hk-muted: #E8E6DC; --hk-text: #141413;
+      --hk-text2: #3D3D3A; --hk-text3: #5E5D59; --hk-border: #D1CFC5; --hk-faint: #E8E6DC;
+      --hk-accent: #D97757; --hk-accent-text: #A9472A; --hk-sel: #E8E6DC; --hk-danger: #B53333;
+      --hk-code: #F0EEE6; --hk-mail: #FFFFFF; --hk-mark: #CCE0F5;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root:not([data-theme="light"]) {
+        --hk-bg: #1F1E1D; --hk-subtle: #262624; --hk-muted: #30302E; --hk-text: #FAF9F5;
+        --hk-text2: #D1CFC5; --hk-text3: #9C9A92; --hk-border: #3D3D3A; --hk-faint: #30302E;
+        --hk-accent-text: #E8956F; --hk-sel: #3D3D3A; --hk-danger: #E07A70;
+        --hk-code: #262624; --hk-mail: #2B2A28; --hk-mark: #2F4A66;
+      }
+    }
+    :root[data-theme="dark"] {
+      --hk-bg: #1F1E1D; --hk-subtle: #262624; --hk-muted: #30302E; --hk-text: #FAF9F5;
+      --hk-text2: #D1CFC5; --hk-text3: #9C9A92; --hk-border: #3D3D3A; --hk-faint: #30302E;
+      --hk-accent-text: #E8956F; --hk-sel: #3D3D3A; --hk-danger: #E07A70;
+      --hk-code: #262624; --hk-mail: #2B2A28; --hk-mark: #2F4A66;
+    }
+    .read { max-width: var(--reading-max); }
+    .part { margin-top: var(--section-sm); display: grid; gap: var(--space-12); }
+    .part h2, .part > p { margin: 0; }
+    .note { padding: var(--space-16) var(--space-24); border-radius: var(--radius-md); background: var(--bg-muted); }
+    .note p, .note ul { margin: 0; }
+    .note ul { padding-left: 1.2em; display: grid; gap: var(--space-4); }
+
+    /* 機能のカード */
+    .feats { display: grid; gap: var(--space-16); grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); align-items: start; margin-top: var(--space-8); }
+    .feat { display: grid; gap: var(--space-12); padding: var(--space-16); border-radius: var(--radius-md); background: var(--surface); border: 2px solid var(--border-faint); min-width: 0; }
+    .feat.on { border-color: var(--accent); }
+    .feat__head { display: flex; gap: var(--space-12); align-items: baseline; cursor: pointer; flex-wrap: wrap; }
+    .feat__head input { width: 1.15em; height: 1.15em; accent-color: var(--accent); flex: none; transform: translateY(0.15em); }
+    .feat__head input:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+    .feat__title { font-weight: 700; }
+    .feat__id { color: var(--text-tertiary); font-size: var(--fs-caption); margin-left: var(--space-4); }
+    .feat__tags { margin-left: auto; display: flex; gap: 6px; }
+    .feat__desc { margin: 0; font-size: var(--fs-body-sm); color: var(--text-secondary); line-height: var(--lh-ui); }
+    .feat__now { margin: 0; font-size: var(--fs-caption); color: var(--text-tertiary); line-height: var(--lh-ui); }
+    .feat__desc code, .feat__now code { font-size: 0.95em; }
+    .tag { font-size: var(--fs-caption); padding: 1px 8px; border-radius: 999px; background: var(--bg-muted); color: var(--text-secondary); white-space: nowrap; }
+    .tag--rec { color: var(--accent-text, var(--accent)); }
+
+    /* Hikidashiのウィンドウの試作 */
+    .hk { background: var(--hk-bg); color: var(--hk-text); border: 1px solid var(--hk-border); border-radius: var(--radius-md); overflow: hidden; font-family: var(--font-sans); letter-spacing: 0; min-width: 0; }
+    .hk__in { display: flex; align-items: center; gap: var(--space-8); padding: 0 var(--space-12); height: 44px; border-bottom: 1px solid var(--hk-faint); font-size: 16px; white-space: nowrap; overflow: hidden; }
+    .hk__chip { background: var(--hk-muted); color: var(--hk-text); border-radius: 6px; padding: 1px 7px; font-size: 13px; }
+    .hk__caret { display: inline-block; width: 1px; height: 1.1em; background: var(--hk-text); vertical-align: middle; margin-left: 1px; }
+    .hk__ph { color: var(--hk-text3); }
+    .hk__pre { font-size: 12px; color: var(--hk-text3); padding: 6px 12px 2px; }
+    .hk__rows { padding: 4px; }
+    .hk__row { display: grid; grid-template-columns: 24px minmax(0, 1fr) auto; gap: var(--space-8); align-items: center; padding: 5px 8px; border-radius: 8px; }
+    .hk__row.sel { background: var(--hk-sel); }
+    .hk__ico { width: 24px; height: 24px; border-radius: 6px; background: var(--hk-subtle); border: 1px solid var(--hk-faint); display: grid; place-items: center; font-size: 12px; color: var(--hk-text2); }
+    .hk__name { font-size: 14px; line-height: 1.3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .hk__name b { font-weight: 700; }
+    .hk__name.warn { color: var(--hk-accent-text); font-weight: 600; }
+    .hk__sub { font-size: 12px; color: var(--hk-text3); line-height: 1.3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .hk__tag { font-size: 12px; color: var(--hk-text3); white-space: nowrap; }
+    .hk__tag.acc { color: var(--hk-accent-text); }
+    .hk__foot { font-size: 12px; color: var(--hk-text3); padding: 4px 12px 6px; border-top: 1px solid var(--hk-faint); }
+    .hk__foot.acc { color: var(--hk-accent-text); }
+    .hk__code { margin: 0; padding: 10px 12px; background: var(--hk-code); color: var(--hk-text2); border: 1px solid var(--hk-faint); border-radius: var(--radius-md); font-family: var(--font-mono); font-size: 12px; line-height: 1.6; white-space: pre; overflow-x: auto; }
+    .hk__mail { background: var(--hk-mail); color: var(--hk-text); border: 1px solid var(--hk-border); border-radius: var(--radius-md); padding: 8px 12px; font-size: 13px; line-height: 1.6; }
+    .hk__set { padding: 8px 12px; display: grid; gap: 8px; }
+    .hk__set > div { display: grid; grid-template-columns: 7.5em minmax(0, 1fr); gap: 8px; align-items: center; font-size: 13px; }
+    .hk__seg { display: flex; flex-wrap: wrap; gap: 4px; }
+    .hk__seg span { padding: 2px 8px; border-radius: 6px; border: 1px solid var(--hk-border); font-size: 12px; color: var(--hk-text2); }
+    .hk__seg span.on { background: var(--hk-text); color: var(--hk-bg); border-color: var(--hk-text); }
+    .flow { display: grid; gap: var(--space-8); min-width: 0; }
+    .flow__arrow { font-size: var(--fs-caption); color: var(--text-tertiary); }
+    .flow__arrow kbd { font-family: var(--font-mono); font-size: 0.95em; }
+
+    .summary { margin-top: var(--section-sm); display: grid; gap: var(--space-16); padding: var(--space-24); border-radius: var(--radius-md); background: var(--bg-muted); }
+    .summary h2 { margin: 0; }
+    .summary pre { margin: 0; white-space: pre-wrap; max-height: 360px; overflow: auto; }
+    .row { display: flex; flex-wrap: wrap; gap: var(--space-12); align-items: center; }
+    .progress { color: var(--text-secondary); font-size: var(--fs-body-sm); }
+    .memo { width: 100%; }
+  </style>
+</head>
+<body>
+  <header class="site-header">
+    <div class="container site-header__inner">
+      <span class="brand">Hikidashi</span>
+      <nav class="site-nav"><button class="theme-toggle" type="button" data-theme-toggle aria-label="テーマを切り替える">☾</button></nav>
+    </div>
+  </header>
+
+  <main class="container" style="padding-block: var(--space-64) var(--space-96)">
+    <header class="stack read" style="--stack: var(--space-16)">
+      <p class="eyebrow">相談 · 2026年11月26日 · dupinのドキュメント(2026-11-21のNightly)との比較から</p>
+      <h1>dupinにあって, Hikidashiにないもの</h1>
+      <p class="lead">dupinにあってHikidashiにない機能を, 打ったときのウィンドウの試作と並べました. 作りたいものにチェックを入れ, 最後に「回答をコピー」の中身をチャットに貼ってください. おすすめは初めからチェックしてあります.</p>
+    </header>
+
+    <section class="part" aria-labelledby="p0">
+      <h2 id="p0">前提</h2>
+      <div class="note read">
+        <ul>
+          <li>dupinはmacOS専用です. Windowsにない仕組み(Finder, 共有シート, 辞書アプリ)を使う機能は, 3章に分けました.</li>
+          <li>試作はHikidashiの今の見た目に当てはめた案です. キーや名前は仮で, 作るときに決めます.</li>
+          <li>前回(K40, 2026-11-24)見送ったものは2章に分けました. 初めはチェックしていません.</li>
+        </ul>
+      </div>
+    </section>
+
+    <section class="part" aria-labelledby="p1">
+      <h2 id="p1">1. 前回の整理になかったもの</h2>
+      <p class="read">前回の比較のあとでdupinのドキュメントに見つかったもの, または前回は比べなかったものです.</p>
+      <div class="feats" id="s1"></div>
+    </section>
+
+    <section class="part" aria-labelledby="p2">
+      <h2 id="p2">2. 前回見送ったもの(今もdupinにある)</h2>
+      <p class="read">考えが変わったものがあればチェックしてください.</p>
+      <div class="feats" id="s2"></div>
+    </section>
+
+    <section class="part" aria-labelledby="p3">
+      <h2 id="p3">3. Windowsでは形が変わるもの</h2>
+      <p class="read">dupinはmacOSの仕組みを使っています. Windowsで作るなら, こういう形になります.</p>
+      <div class="feats" id="s3"></div>
+    </section>
+
+    <section class="part" aria-labelledby="pm">
+      <h2 id="pm">メモ</h2>
+      <input class="memo" type="text" id="memo" placeholder="全体へのメモ(任意)" aria-label="全体へのメモ">
+    </section>
+
+    <section class="summary" aria-labelledby="hs">
+      <h2 id="hs">回答</h2>
+      <pre id="out"></pre>
+      <div class="row"><button class="btn btn--accent" type="button" id="copy">回答をコピー</button><span id="copied" class="progress" aria-live="polite"></span></div>
+    </section>
+  </main>
+
+  <script>
+    (function () {
+      // ウィンドウの試作. rows: [アイコン, 名前, 2行目, 右端, 選ぶ(true/false. 省くと1行目), 右端をクレイ色, 名前の形(warn)]
+      function mk(chip, input, rows, o) {
+        o = o || {};
+        var h = '<div class="hk" role="img" aria-label="Hikidashiのウィンドウの試作">';
+        h += '<div class="hk__in">' + (chip ? '<span class="hk__chip">' + chip + "</span>" : "") +
+          (input ? "<span>" + input + '</span><span class="hk__caret"></span>' : '<span class="hk__caret"></span><span class="hk__ph">Search apps, files, bookmarks, or paste a path</span>') + "</div>";
+        if (o.pre) h += '<div class="hk__pre">' + o.pre + "</div>";
+        h += rowsHtml(rows);
+        if (o.foot) h += '<div class="hk__foot' + (o.footAcc ? " acc" : "") + '">' + o.foot + "</div>";
+        return h + "</div>";
+      }
+      function rowsHtml(rows) {
+        var h = '<div class="hk__rows">';
+        rows.forEach(function (r, i) {
+          var sel = r[4] === undefined ? i === 0 : r[4];
+          h += '<div class="hk__row' + (sel ? " sel" : "") + '"><span class="hk__ico">' + r[0] + '</span><span style="min-width:0"><div class="hk__name' + (r[6] ? " " + r[6] : "") + '">' + r[1] + "</div>" +
+            (r[2] ? '<div class="hk__sub">' + r[2] + "</div>" : "") + '</span><span class="hk__tag' + (r[5] ? " acc" : "") + '">' + (r[3] || "") + "</span></div>";
+        });
+        return h + "</div>";
+      }
+      // 操作のメニュー(→で出る)
+      function menu(title, rows, o) {
+        o = o || {};
+        return '<div class="hk" role="img" aria-label="操作のメニューの試作"><div class="hk__pre">→ ' + title + "</div>" + rowsHtml(rows) +
+          (o.foot ? '<div class="hk__foot' + (o.footAcc ? " acc" : "") + '">' + o.foot + "</div>" : "") + "</div>";
+      }
+      function flow() {
+        var a = Array.prototype.slice.call(arguments), h = '<div class="flow">';
+        a.forEach(function (x, i) { h += i % 2 ? '<div class="flow__arrow">' + x + "</div>" : x; });
+        return h + "</div>";
+      }
+      function code(t) { return '<pre class="hk__code">' + t + "</pre>"; }
+      function settings(title, items) {
+        var h = '<div class="hk" role="img" aria-label="設定画面の試作"><div class="hk__pre">' + title + '</div><div class="hk__set">';
+        items.forEach(function (it) {
+          h += "<div><span>" + it[0] + '</span><span class="hk__seg">' + it[1].map(function (v, i) { return '<span class="' + (i === it[2] ? "on" : "") + '">' + v + "</span>"; }).join("") + "</span></div>";
+        });
+        return h + "</div></div>";
+      }
+      var K = function (k) { return "<kbd>" + k + "</kbd>"; };
+
+      // カード: [鍵, 章, 名前, おすすめ, 作る量, 説明, 今のHikidashi, 試作]
+      var CARDS = [
+        // 1章
+        ["openwith", 1, "「プログラムから開く」を一覧から選ぶ", true, "小",
+          "ファイルの<code>→</code>のメニューに<code>Open with…</code>を足す. 押すと, その拡張子に関連付いたアプリの一覧が出て(既定のアプリが一番上), 選んで<code>Enter</code>で開く. Explorerの右クリックの「プログラムから開く」と同じ一覧. CSVをメモ帳で開く, PDFをEdgeでなくAcrobatで開く, などに使う.",
+          "今: <code>Enter</code>は既定のアプリ. 「〜で開く」は設定に書いたアプリ(VS Code, WezTermなど)だけ.",
+          flow(menu("data_0412.csv", [["⌂", "Open folder", "", "", false], ["⧉", "Copy file", "", "", false], ["⎘", "Copy path", "", "", false], ["↗", "Open with…", "", "", true]]),
+            K("Enter"),
+            mk("open with", "", [["X", "Excel", "既定のアプリ", ""], ["N", "メモ帳", "", "", false], ["V", "Visual Studio Code", "", "", false], ["…", "Choose another app…", "Windowsの選ぶ画面", "", false]], { pre: "data_0412.csv" }))],
+        ["copyto", 1, "フォルダーを探してコピー, 移動", true, "中",
+          "ファイルやフォルダーの<code>→</code>のメニューに<code>Copy to…</code>と<code>Move to…</code>を足す. 押すと行き先のフォルダーを探す画面になり, フォルダーの名前を打って(ローマ字も効く)<code>Enter</code>でコピー, 移動する. 同じ名前があれば上書きせず, コピーは「 - コピー」を付ける. 移動は止めて知らせる. ダウンロードしたファイルをBoxの案件のフォルダーへ入れる, などに使う.",
+          "今: Explorerを2つ開いてドラッグする.",
+          flow(menu("見積_2026.xlsx", [["⌂", "Open folder", "", "", false], ["⎘", "Copy path", "", "", false], ["⇢", "Copy to…", "", "", true], ["⇥", "Move to…", "", "", false]]),
+            K("Enter") + " のあと, 行き先を打つ",
+            mk("copy to", "anken", [["F", "<b>案件</b>", "Box\\営業\\2026", "folder"], ["F", "<b>案件</b>_終わったもの", "Box\\営業\\2026", "folder", false]], { pre: "見積_2026.xlsx を", foot: "Enter でコピー. 同じ名前があれば「見積_2026 - コピー.xlsx」" }))],
+        ["dupzip", 1, "その場で複製, ZIPにする", false, "小",
+          "ファイルやフォルダーの<code>→</code>のメニューに<code>Duplicate</code>(同じフォルダーに「 - コピー」を作る)と<code>Compress to ZIP</code>(同じフォルダーに<code>.zip</code>を作る)を足す. 終わったら下の帯に知らせる. メールに付けるためにフォルダーをZIPにする, などに使う.",
+          "今: Explorerの右クリック.",
+          menu("報告書_v3", [["⎘", "Copy path", "", "", false], ["⧉", "Duplicate", "", "", false], ["▣", "Compress to ZIP", "", "", true]], { foot: "Created 報告書_v3.zip (2.4 MB)" })],
+        ["help", 1, "<code>?</code>でキーワードの一覧", true, "小",
+          "入力欄に<code>?</code>だけを打つと, 使えるキーワード(<code>a </code>, <code>f </code>, <code>cb </code>, <code>= </code>, 拡張, 自作コマンド, スクリプト)の一覧を出す. 選んで<code>Enter</code>でそのキーワードに入る(左の印になる). 人に配ったとき, マニュアルを開かずに思い出せる.",
+          "今: マニュアルを見る.",
+          mk("", "?", [["a", "Apps", "a  アプリだけを探す", "keyword"], ["f", "Files and folders", "f  ファイルとフォルダーだけを探す", "keyword", false], ["cb", "Clipboard history", "cb  クリップボードの履歴", "keyword", false], ["=", "Calc", "=  計算(進数, RF, 四則演算)", "keyword", false], ["c", "Write to ChatGPT", "c  長い質問を書く", "keyword", false], ["JS", "MIPI RFFE", "mipi  ビット列を読み解く(拡張)", "keyword", false]]))],
+        ["kind", 1, "種類で絞る<code>kind:</code>", true, "小",
+          "ファイルの絞り込みに<code>kind:</code>を足す. <code>kind:excel</code>(<code>.xlsx</code>, <code>.xls</code>, <code>.xlsm</code>, <code>.csv</code>), <code>kind:word</code>, <code>kind:ppt</code>, <code>kind:pdf</code>, <code>kind:image</code>, <code>kind:zip</code>, <code>kind:folder</code>. <code>ext:</code>を拡張子ごとに並べなくて済む.",
+          "今: <code>ext:xlsx | ext:xls</code>のように書く.",
+          mk("file", "見積 & kind:excel", [["X", "<b>見積</b>_2026.xlsx", "Box\\営業\\2026\\案件 · 2日前", "file"], ["X", "<b>見積</b>書_ひな形.xls", "Documents\\ひな形", "file", false], ["X", "<b>見積</b>_集計.xlsm", "Documents\\集計", "file", false]]))],
+        ["parent", 1, "パスの<code>\\</code>の後ろで<code>Backspace</code>を押すと親のフォルダーへ", true, "小",
+          "フォルダーの中身を出しているとき(パスが<code>\\</code>で終わる), <code>Backspace</code>で1つ上のフォルダーまで一度に戻る. フォルダーで<code>Tab</code>を押して中に入り, <code>Backspace</code>で戻る, を繰り返して辿れる. <code>.</code>から打つと隠しファイルも出す.",
+          "今: パスの補完はあるが, <code>Backspace</code>は1文字ずつ消す.",
+          flow(mk("", "C:\\Users\\me\\Documents\\案件\\", [["F", "A社", "", "folder"], ["F", "B社", "", "folder", false], ["X", "一覧.xlsx", "", "file", false]]),
+            K("Backspace"),
+            mk("", "C:\\Users\\me\\Documents\\", [["F", "案件", "", "folder"], ["F", "ひな形", "", "folder", false], ["F", "集計", "", "folder", false]]))],
+        ["system", 1, "Windowsの操作を足す", true, "小",
+          "今の<code>Lock</code>, <code>Sleep</code>などに3つ足す. <code>Toggle dark mode</code>(Windowsのアプリのモードのダークとライトを切り替える. Hikidashiも追いかけて変わる), <code>Turn off display</code>(画面だけ消す. 席を離れるとき), <code>Restart Hikidashi</code>(調子が悪いとき).",
+          "今: <code>Lock</code>, <code>Sleep</code>, <code>Empty Recycle Bin</code>, <code>Restart</code>, <code>Shut down</code>, <code>Sign out</code>.",
+          mk("", "dark", [["◐", "Toggle <b>dark</b> mode", "Windowsのアプリのモード(今: ライト)", "system"]]]))],
+        ["fallback", 1, "一致がないときに出す行を選ぶ", false, "小",
+          "一致がないときに出す行を設定で選ぶ. 初めは今と同じChatGPTだけ. Googleや, 自作コマンドの検索(社内Wikiなど)を足して, 2行目以降に並べられる.",
+          "今: ChatGPTの1行だけ. Googleは<code>Ctrl+Alt+Enter</code>.",
+          mk("", "rffe パリティ 規格", [["AI", "rffe パリティ 規格", "Ask ChatGPT", "ChatGPT", true, true], ["G", "rffe パリティ 規格", "Search Google", "Google", false], ["W", "rffe パリティ 規格", "wiki で検索(自作コマンド)", "run", false]]))],
+        ["snap", 1, "結果を保存して, あとで見返す", false, "中",
+          "計算や拡張の結果が出ているときに<code>Ctrl+S</code>で, 入力と結果の行をまとめて保存する. <code>snap </code>で一覧を出し, <code>Enter</code>で保存したときの結果をそのまま出す(打ち直さない). <code>→</code>で全部コピー, 削除. RFの計算やRFFEの読み解きを, 比べたり報告に貼ったりするときに使う.",
+          "今: 結果は<code>Enter</code>で1行ずつコピーするだけ.",
+          flow(mk("calc", "vswr 1.5", [["=", "RL <b>13.98 dB</b>", "VSWR 1.5", "copy"], ["=", "|Γ| <b>0.2</b>", "反射電力 4 %", "copy", false], ["=", "ミスマッチロス <b>0.177 dB</b>", "", "copy", false]], { foot: "Saved: vswr 1.5", footAcc: true }),
+            K("snap ") + " で一覧",
+            mk("snap", "", [["▤", "vswr 1.5", "calc · 今日 14:02 · 3行", ""], ["▤", "rffe 6 1C 38", "rffe · 昨日 10:15 · 5行", "", false], ["▤", "10nH 1pF", "calc · 11/24 · 1行", "", false]]))],
+        ["look", 1, "見た目と出る場所を選ぶ", false, "中",
+          "設定画面の<code>General</code>に足す. 幅(狭い, ふつう, 広い), 行の高さ(詰める, ふつう), 字の大きさ, 出る場所(マウスのある画面, メインの画面, 前にあるウィンドウの画面), 高さ(中央, 上寄り). 今の値はそのまま初めの値にする.",
+          "今: 幅680px, 行52px, 字20px. マウスのある画面の上から22%.",
+          settings("Settings › General", [["Width", ["Narrow", "Regular", "Wide"], 1], ["Rows", ["Compact", "Regular"], 1], ["Font size", ["16", "18", "20", "22"], 2], ["Display", ["Mouse", "Main", "Active window"], 0], ["Position", ["Center", "Upper"], 1]]))],
+        ["custom", 1, "メニューに自分の操作を足す", false, "中",
+          "設定に書くと, 種類(ファイル, フォルダー, アプリ)と拡張子ごとに<code>→</code>のメニューへ自分の操作を足せる. <code>{path}</code>, <code>{dir}</code>, <code>{name}</code>を渡す. 「〜で開く」(K44)を広げたもの.",
+          "今: 「〜で開く」はファイルには出さず, フォルダーだけ.",
+          flow(code('[[menu.custom]]\nkind  = "file"\next   = ["zip", "7z"]\ntitle = "7-Zipで展開"\nrun   = \'"C:\\Program Files\\7-Zip\\7zG.exe" x "{path}" -o"{dir}"\''),
+            "設定すると",
+            menu("資料一式.zip", [["⌂", "Open folder", "", "", false], ["⎘", "Copy path", "", "", false], ["7z", "7-Zipで展開", "", "custom", true]]))],
+
+        // 2章
+        ["snippet", 2, "定型文", false, "小",
+          "<code>snip </code>のあとに打って, 設定に書いた文を探す. <code>Enter</code>で前のアプリに貼る. <code>{date}</code>, <code>{time}</code>, <code>{clipboard}</code>を差し込める.",
+          "前回: 見送り(K40).",
+          mk("snip", "mtg", [["T", "<b>mtg</b>: 打ち合わせのお礼", "本日はお時間をいただきありがとうございました. {date}の…", "paste"], ["T", "<b>m</b>y-address", "〒000-0000 …", "paste", false]]))],
+        ["units", 2, "単位と通貨の換算", false, "中",
+          "計算のモードで<code>5 km to mi</code>, <code>100 f to c</code>, <code>1 GiB in MB</code>. 通貨(<code>100 USD to JPY</code>)は為替を1日に1回ネットから取ってくる(会社のプロキシの扱いが要る).",
+          "前回: 見送り(K40. RFの計算で足りる).",
+          mk("calc", "5 km to mi", [["=", "<b>3.107 mi</b>", "5 km", "copy"]]))],
+        ["window", 2, "ウィンドウの整列", false, "中",
+          "<code>left</code>と打って<code>Left half</code>などを選ぶと, 直前に前にあったウィンドウを左半分に寄せる. 3分割, 最大化, 次の画面へ.",
+          "前回: 見送り(<code>Win+←</code>で足りる).",
+          mk("", "left", [["▌", "<b>Left</b> half", "前のウィンドウ: 見積_2026.xlsx - Excel", "window"], ["▍", "<b>Left</b> third", "", "window", false]]))],
+        ["emoji", 2, "絵文字と記号", false, "小",
+          "<code>emoji </code>のあとに日本語の名前(ローマ字も効く)や英語の名前で探し, <code>Enter</code>でコピー.",
+          "前回: 見送り(<code>Win+.</code>で足りる).",
+          mk("emoji", "nikkori", [["😊", "にっこり", "smiling face with smiling eyes · U+1F60A", "copy"], ["🙂", "少しにっこり", "slightly smiling face", "copy", false]]))],
+        ["content", 2, "ファイルの中身の検索", false, "大",
+          "<code>in </code>のあとに打った語を含むファイルを, Windows Searchの索引から探す. 2行目に一致した文の一部を出す.",
+          "前回: 見送り(会社PCの索引の範囲が分からない, 遅くなりやすい).",
+          mk("in", "単価 改定", [["W", "価格表の見直し.docx", "…4月から<b>単価</b>を<b>改定</b>し…", "file"], ["X", "見積_2026.xlsx", "…<b>単価</b>(<b>改定</b>後)…", "file", false]]))],
+        ["rename", 2, "名前の変更, ごみ箱へ", false, "小",
+          "<code>→</code>のメニューに<code>Rename…</code>と<code>Move to Recycle Bin</code>. ごみ箱は<code>Shut down</code>と同じく<code>Enter</code>を2回押したときだけ.",
+          "前回: 見送り(間違えて消す怖さのわりに, Explorerを開けば済む).",
+          menu("見積_古い.xlsx", [["✎", "Rename…", "", "", false], ["🗑", "Press Enter again to delete", "", "", true, false, "warn"]]))],
+        ["bind", 2, "アプリやモードを別のホットキーに", false, "中",
+          "設定に書いたキーで, Hikidashiを経ずにアプリを起動する, スクリプトを動かす, またはHikidashiを特定のモードで出す(例: <code>Ctrl+Shift+V</code>でいきなり<code>cb </code>). dupinの<code>[bindings]</code>と同じ.",
+          "前回: 見送り(AutoHotkeyやPowerToysで足りる). モードを直接出すのは前回はなかった.",
+          flow(code('[bindings]\n"Ctrl+Shift+V" = { mode = "cb" }\n"Ctrl+Alt+T"   = { app = "WezTerm" }\n"Ctrl+Alt+R"   = { script = "週報.ps1" }'),
+            K("Ctrl+Shift+V"),
+            mk("cb", "", [["T", "資料はこちらに置きました.", "テキスト · 1分前", "paste"], ["F", "見積_2026.xlsx", "ファイル · 10分前", "paste", false]]))],
+        ["clipimg", 2, "クリップボードの画像, 再起動しても残す", false, "中",
+          "履歴に画像も残す(Snipping Toolで切り取った絵など). 履歴をファイルに書き, 再起動しても残す(暗号化する). 何日で消すかを選ぶ.",
+          "前回: 見送り(K40のQ12. 画像は<code>Win+V</code>に任せ, メモリだけ).",
+          mk("cb", "", [["▧", "画像 1280×720", "Snipping Tool · 2分前", "paste"], ["T", "資料はこちらに置きました.", "昨日 · 再起動の前", "paste", false]]))],
+        ["infra", 2, "同期, 自動更新, MCP, 背景のアニメーション", false, "大",
+          "dupinにはあるが, 前回の軸の話で入れないと決めたもの. 同期(使うPCが1台), 自動更新(会社PCは<code>git pull</code>), MCP(使う場面が見えない), 背景のアニメーション(J2. 速さとメモリ).",
+          "前回: 見送り(K40の(4), (7), (3), J2).", ""],
+
+        // 3章
+        ["cal", 3, "今日の予定(Outlook)", false, "大",
+          "<code>cal </code>でOutlookの予定を出す. 空なら今日から7日分, 語を打てば件名と場所で絞る. <code>Enter</code>でOutlookでその予定を開く. dupinはmacOSのカレンダーを読む. WindowsではOutlookから読むことになり, 会社のOutlookの設定で読めない場合がある(未確認).",
+          "今: なし.",
+          mk("cal", "", [["10", "10:00 定例", "今日 · 会議室A · 60分", "Outlook"], ["13", "13:30 A社 打ち合わせ", "今日 · Teams", "Outlook", false], ["9", "9:00 設計レビュー", "明日 · 会議室B", "Outlook", false]], { pre: "今日と7日分" }))],
+        ["dict", 3, "辞書と地図", false, "小",
+          "dupinはmacOSの辞書アプリと地図アプリを使う. Windowsには同じものがないので, 自作コマンドのURL(英辞郎, Googleマップなど)で同じことができる. 本体に入れず, マニュアルに設定の例を足すだけにする案.",
+          "今: 自作コマンドのURLで作れる.",
+          flow(code('[commands.d]\nurl = "https://eow.alc.co.jp/search?q={q}"\n[commands.map]\nurl = "https://www.google.com/maps/search/{q}"'),
+            "設定すると",
+            mk("", "d serendipity", [["d", "d <b>serendipity</b>", "eow.alc.co.jp で開く", "run"]]))],
+        ["share", 3, "共有, メールに添付", false, "中",
+          "dupinの<code>Send to…</code>(共有シート, AirDrop, メールに添付). Windowsでは<code>→</code>のメニューに<code>Share…</code>(Windowsの共有のウィンドウ)と<code>Attach to new mail</code>(Outlookの新しいメールに付ける)を足す形.",
+          "今: <code>Copy file</code>でクリップボードに入れて, TeamsやOutlookに貼る(K40).",
+          menu("見積_2026.xlsx", [["⧉", "Copy file", "", "", false], ["⇪", "Share…", "", "", false], ["✉", "Attach to new mail", "Outlook", "", true]]))]
+      ];
+
+      var KEY = "hikidashi-ask17-v1";
+      var state = { f: {}, memo: "" };
+      try { var saved = JSON.parse(localStorage.getItem(KEY) || "null"); if (saved && saved.f) state = saved; } catch (e) {}
+      function save() { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {} }
+      CARDS.forEach(function (c) { if (state.f[c[0]] === undefined) state.f[c[0]] = c[3]; });
+
+      var n = { 1: 0, 2: 0, 3: 0 }, ids = {};
+      var html = { 1: "", 2: "", 3: "" };
+      CARDS.forEach(function (c) {
+        n[c[1]]++;
+        var id = ["", "N", "S", "W"][c[1]] + n[c[1]];
+        ids[c[0]] = id;
+        html[c[1]] += '<div class="feat" data-card="' + c[0] + '"><label class="feat__head"><input type="checkbox" id="f-' + c[0] + '" data-f="' + c[0] + '"><span><span class="feat__title">' + c[2] + '</span><span class="feat__id">' + id + "</span></span>" +
+          '<span class="feat__tags">' + (c[3] ? '<span class="tag tag--rec">おすすめ</span>' : "") + '<span class="tag">作る量: ' + c[4] + "</span></span></label>" +
+          '<p class="feat__desc">' + c[5] + '</p><p class="feat__now">' + c[6] + "</p>" + (c[7] || "") + "</div>";
+      });
+      [1, 2, 3].forEach(function (s) { document.getElementById("s" + s).innerHTML = html[s]; });
+      document.getElementById("memo").value = state.memo || "";
+
+      function plain(s) { return s.replace(/<[^>]+>/g, ""); }
+      function label(c) { return ids[c[0]] + " " + plain(c[2]); }
+      function summary() {
+        var on = [], diff = [];
+        CARDS.forEach(function (c) {
+          if (state.f[c[0]]) on.push(label(c));
+          if (!!state.f[c[0]] !== c[3]) diff.push(label(c) + (state.f[c[0]] ? "を作る" : "を見送る"));
+        });
+        var lines = ["Q17(dupinとの差)", "作る: " + (on.join(", ") || "なし"), diff.length ? "おすすめから変更: " + diff.join(", ") : "おすすめのまま"];
+        if (state.memo) lines.push("メモ: " + state.memo);
+        return lines.join("\n");
+      }
+      function render() {
+        document.querySelectorAll(".feat input").forEach(function (c) { c.checked = !!state.f[c.dataset.f]; c.closest(".feat").classList.toggle("on", c.checked); });
+        document.getElementById("out").textContent = summary();
+      }
+      document.addEventListener("change", function (e) {
+        if (e.target.matches(".feat input")) { state.f[e.target.dataset.f] = e.target.checked; save(); render(); }
+      });
+      document.getElementById("memo").addEventListener("input", function (e) {
+        state.memo = e.target.value; save();
+        document.getElementById("out").textContent = summary();
+      });
+      document.getElementById("copy").addEventListener("click", function () {
+        var t = summary(), msg = document.getElementById("copied");
+        function fallback() {
+          var rg = document.createRange(); rg.selectNodeContents(document.getElementById("out"));
+          var sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(rg);
+          msg.textContent = "選択しました. コピーしてください";
+        }
+        try { navigator.clipboard.writeText(t).then(function () { msg.textContent = "コピーしました"; }, fallback); } catch (err) { fallback(); }
+      });
+      render();
+    })();
+  </script>
+</body>
+</html>
