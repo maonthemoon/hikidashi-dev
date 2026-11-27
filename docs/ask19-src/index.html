@@ -1,0 +1,314 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>?の一覧のアイコンと印の相談</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;600;700&family=Noto+Serif+JP:wght@500;600;700&family=Noto+Sans+Mono:wght@400;700&display=swap">
+  <link rel="stylesheet" href="base.css">
+  <script src="theme.js"></script>
+  <style>
+    /* 上: 前提 → 問い(A/B. 試作を並べる) → 回答のコピー */
+    /* 試作はHikidashiの実際の色(theme.rsのLIGHTとDARK). ページのテーマに合わせて切り替える */
+    :root {
+      --hk-bg: #FAF9F5; --hk-subtle: #F0EEE6; --hk-muted: #E8E6DC; --hk-text: #141413;
+      --hk-text2: #3D3D3A; --hk-text3: #5E5D59; --hk-border: #D1CFC5; --hk-faint: #E8E6DC;
+      --hk-accent: #D97757; --hk-accent-text: #A9472A; --hk-sel: #E8E6DC;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root:not([data-theme="light"]) {
+        --hk-bg: #1F1E1D; --hk-subtle: #262624; --hk-muted: #30302E; --hk-text: #FAF9F5;
+        --hk-text2: #D1CFC5; --hk-text3: #9C9A92; --hk-border: #3D3D3A; --hk-faint: #30302E;
+        --hk-accent-text: #E8956F; --hk-sel: #3D3D3A;
+      }
+    }
+    :root[data-theme="dark"] {
+      --hk-bg: #1F1E1D; --hk-subtle: #262624; --hk-muted: #30302E; --hk-text: #FAF9F5;
+      --hk-text2: #D1CFC5; --hk-text3: #9C9A92; --hk-border: #3D3D3A; --hk-faint: #30302E;
+      --hk-accent-text: #E8956F; --hk-sel: #3D3D3A;
+    }
+    .read { max-width: var(--reading-max); }
+    .part { margin-top: var(--section-sm); display: grid; gap: var(--space-12); }
+    .part h2, .part > p { margin: 0; }
+    .note { padding: var(--space-16) var(--space-24); border-radius: var(--radius-md); background: var(--bg-muted); }
+    .note p, .note ul { margin: 0; }
+    .note ul { padding-left: 1.2em; display: grid; gap: var(--space-4); }
+
+    /* 入れるもののカード */
+    .feats { display: grid; gap: var(--space-16); grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); align-items: start; margin-top: var(--space-8); }
+    .feat { display: grid; gap: var(--space-12); padding: var(--space-16); border-radius: var(--radius-md); background: var(--surface); border: 2px solid var(--border-faint); min-width: 0; }
+    .feat.on { border-color: var(--accent); }
+    .feat__head { display: flex; gap: var(--space-12); align-items: baseline; cursor: pointer; flex-wrap: wrap; }
+    .feat__head input { width: 1.15em; height: 1.15em; accent-color: var(--accent); flex: none; transform: translateY(0.15em); }
+    .feat__head input:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+    .feat__title { font-weight: 700; }
+    .feat__id { color: var(--text-tertiary); font-size: var(--fs-caption); margin-left: var(--space-4); }
+    .feat__tags { margin-left: auto; display: flex; gap: 6px; }
+    .feat__desc { margin: 0; font-size: var(--fs-body-sm); color: var(--text-secondary); line-height: var(--lh-ui); }
+    .feat__now { margin: 0; font-size: var(--fs-caption); color: var(--text-tertiary); line-height: var(--lh-ui); }
+    .feat__desc code, .feat__now code, .q__desc code, .opt__desc code { font-size: 0.95em; }
+    .tag { font-size: var(--fs-caption); padding: 1px 8px; border-radius: 999px; background: var(--bg-muted); color: var(--text-secondary); white-space: nowrap; }
+    .tag--rec { color: var(--accent-text, var(--accent)); }
+
+    /* A/Bの問い */
+    .qs { display: grid; gap: var(--space-24); margin-top: var(--space-8); }
+    .q { display: grid; gap: var(--space-12); min-width: 0; }
+    .q__title { margin: 0; font-weight: 700; }
+    .q__title .feat__id { font-weight: 400; }
+    .q__desc { margin: 0; font-size: var(--fs-body-sm); color: var(--text-secondary); line-height: var(--lh-ui); }
+    .opts { display: grid; gap: var(--space-16); grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); align-items: start; }
+    .opt { font: inherit; text-align: left; display: grid; gap: var(--space-12); padding: var(--space-16); border-radius: var(--radius-md); background: var(--surface); color: var(--text); border: 2px solid var(--border-faint); cursor: pointer; min-width: 0; }
+    .opt[aria-pressed="true"] { border-color: var(--accent); }
+    .opt:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+    .opt__head { display: flex; gap: var(--space-8); align-items: baseline; flex-wrap: wrap; }
+    .opt__name { font-weight: 700; }
+    .opt__desc { margin: 0; font-size: var(--fs-body-sm); color: var(--text-secondary); line-height: var(--lh-ui); }
+
+    /* Hikidashiのウィンドウの試作 */
+    .hk { background: var(--hk-bg); color: var(--hk-text); border: 1px solid var(--hk-border); border-radius: var(--radius-md); overflow: hidden; font-family: var(--font-sans); letter-spacing: 0; min-width: 0; }
+    .hk__in { display: flex; align-items: center; gap: var(--space-8); padding: 0 var(--space-12); height: 44px; border-bottom: 1px solid var(--hk-faint); font-size: 16px; white-space: nowrap; overflow: hidden; }
+    .hk__chip { background: var(--hk-muted); color: var(--hk-text); border-radius: 6px; padding: 1px 7px; font-size: 13px; }
+    .hk__caret { display: inline-block; width: 1px; height: 1.1em; background: var(--hk-text); vertical-align: middle; margin-left: 1px; }
+    .hk__rows { padding: 4px; }
+    .hk__row { display: grid; grid-template-columns: 24px minmax(0, 1fr) auto; gap: var(--space-8); align-items: center; padding: 5px 8px; border-radius: 8px; }
+    .hk__row.sel { background: var(--hk-sel); }
+    .hk__ico { width: 24px; height: 24px; border-radius: 6px; background: var(--hk-subtle); border: 1px solid var(--hk-faint); display: grid; place-items: center; font-size: 12px; color: var(--hk-text2); }
+    .hk__name { font-size: 14px; line-height: 1.3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .hk__name b { font-weight: 700; }
+    .hk__sub { font-size: 12px; color: var(--hk-text3); line-height: 1.3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .hk__tag { font-size: 12px; color: var(--hk-text3); white-space: nowrap; }
+    .hk__sec { font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--hk-text3); padding: 8px 8px 2px; }
+    .hk__foot { font-size: 12px; color: var(--hk-text3); padding: 4px 12px 6px; border-top: 1px solid var(--hk-faint); }
+    .hk__page { background: var(--hk-bg); color: var(--hk-text); border: 1px solid var(--hk-border); border-radius: var(--radius-md); padding: 10px 14px; font-size: 13px; line-height: 1.6; }
+    .hk__page b { font-family: var(--font-serif); font-size: 15px; }
+    .hk__page .url { font-family: var(--font-mono); font-size: 11px; color: var(--hk-text3); }
+    .flow { display: grid; gap: var(--space-8); min-width: 0; }
+    .flow__arrow { font-size: var(--fs-caption); color: var(--text-tertiary); }
+    .flow__arrow kbd { font-family: var(--font-mono); font-size: 0.95em; }
+
+    .summary { margin-top: var(--section-sm); display: grid; gap: var(--space-16); padding: var(--space-24); border-radius: var(--radius-md); background: var(--bg-muted); }
+    .summary h2 { margin: 0; }
+    .summary pre { margin: 0; white-space: pre-wrap; max-height: 360px; overflow: auto; }
+    .row { display: flex; flex-wrap: wrap; gap: var(--space-12); align-items: center; }
+    .progress { color: var(--text-secondary); font-size: var(--fs-body-sm); }
+    .memo { width: 100%; }
+
+    .hk__ico svg { width: 16px; height: 16px; stroke: currentColor; fill: none; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+    .hk__ico.line { background: transparent; border: 0; color: var(--hk-text); }
+    .hk__ico.emoji { background: transparent; border: 0; font-size: 17px; font-family: "Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", sans-serif; }
+    .hk__ico.plain { background: transparent; border: 0; color: var(--hk-text2); font-size: 13px; }
+    .hk__kws { display: flex; gap: 4px; justify-content: flex-end; flex-wrap: wrap; }
+    .hk__kw { font-size: 12px; font-family: var(--font-mono); color: var(--hk-accent-text); background: var(--hk-subtle); border: 1px solid var(--hk-faint); border-radius: 6px; padding: 0 6px; white-space: nowrap; }
+    .hk__kw i { font-style: normal; opacity: 0.6; }
+    .hk__type { font-size: 12px; color: var(--hk-text3); white-space: nowrap; }
+    .hk__in .sel { background: color-mix(in srgb, var(--hk-accent) 30%, transparent); }
+    .opts--3 { grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); }
+  </style>
+</head>
+<body>
+  <header class="site-header">
+    <div class="container site-header__inner">
+      <span class="brand">Hikidashi</span>
+      <nav class="site-nav"><button class="theme-toggle" type="button" data-theme-toggle aria-label="テーマを切り替える">☾</button></nav>
+    </div>
+  </header>
+  <main class="container" style="padding-block: var(--space-64) var(--space-96)">
+    <header class="stack read" style="--stack: var(--space-16)">
+      <p class="eyebrow">相談 · 2026年11月28日 · v0.2.7のあと</p>
+      <h1><code>?</code>の一覧のアイコンとタグ, 印の戻し方</h1>
+      <p class="lead">問いごとにAかBを選び, 最後に「回答をコピー」の中身をチャットに貼ってください. おすすめは初めから選んであります.</p>
+    </header>
+
+    <section class="part" aria-labelledby="p0">
+      <h2 id="p0">前提</h2>
+      <div class="note read">
+        <ul>
+          <li>決まったこと: <code>?</code>の一覧の行ごとに, 機能に合ったアイコンを付ける. キーワードの行の右端は, 種類(<code>keyword</code>)の代わりに打つキーワードのタグ(<code>cal ␣</code>など)にする. <code>␣</code>は空白を打つという印(dupinと同じ).</li>
+          <li>dupinの<code>?</code>の一覧は, 絵文字ではなく1色の線のアイコンでした(Emoji &amp; Symbolsの行だけ顔の形).</li>
+          <li>試作の色はHikidashiの実際の色です. 絵文字はブラウザーの絵文字で描いているので, Windowsの絵文字(Segoe UI Emoji)とは形が少し違います.</li>
+        </ul>
+      </div>
+    </section>
+
+    <section class="part" aria-labelledby="p1">
+      <h2 id="p1">問い</h2>
+      <div class="qs" id="qs"></div>
+    </section>
+
+    <section class="part" aria-labelledby="pm">
+      <h2 id="pm">メモ</h2>
+      <input class="memo" type="text" id="memo" placeholder="全体へのメモ(任意)" aria-label="全体へのメモ">
+    </section>
+
+    <section class="summary" aria-labelledby="hs">
+      <h2 id="hs">回答</h2>
+      <pre id="out"></pre>
+      <div class="row"><button class="btn btn--accent" type="button" id="copy">回答をコピー</button><span id="copied" class="progress" aria-live="polite"></span></div>
+    </section>
+  </main>
+  <script>
+    (function () {
+      // 線のアイコン(Segoe Fluent Iconsに近い形をSVGで描いた試作)
+      var P = {
+        apps: '<rect x="2" y="2" width="5" height="5" rx="1"/><rect x="9" y="2" width="5" height="5" rx="1"/><rect x="2" y="9" width="5" height="5" rx="1"/><rect x="9" y="9" width="5" height="5" rx="1"/>',
+        folder: '<path d="M1.5 4.5v8h13v-7h-6l-1.5-1.5h-5.5z"/>',
+        star: '<path d="M8 1.8l1.9 3.9 4.3.6-3.1 3 .7 4.3L8 11.6l-3.8 2 .7-4.3-3.1-3 4.3-.6z"/>',
+        kill: '<circle cx="8" cy="8" r="6"/><path d="M5.5 5.5l5 5M10.5 5.5l-5 5"/>',
+        term: '<rect x="1.5" y="2.5" width="13" height="11" rx="1.5"/><path d="M4 6l2.5 2L4 10M8 10.5h4"/>',
+        box: '<path d="M2 5l6-3 6 3v6l-6 3-6-3z"/><path d="M2 5l6 3 6-3M8 8v6"/>',
+        globe: '<circle cx="8" cy="8" r="6.2"/><path d="M1.8 8h12.4M8 1.8c2 2 2 10.4 0 12.4M8 1.8c-2 2-2 10.4 0 12.4"/>',
+        chat: '<path d="M2 3h12v8H7l-3.5 2.5V11H2z"/>',
+        clip: '<rect x="3" y="2.5" width="10" height="12" rx="1.5"/><path d="M6 2.5h4v2H6z"/>',
+        calc: '<rect x="3" y="1.5" width="10" height="13" rx="1.5"/><path d="M5.5 4.5h5M5.5 8h1M9.5 8h1M5.5 11h1M9.5 11h1"/>',
+        save: '<path d="M2.5 2.5h9l2 2v9h-11z"/><path d="M5 2.5v3.5h5V2.5M5 13.5v-4h6v4"/>',
+        cal: '<rect x="2" y="3" width="12" height="11" rx="1.5"/><path d="M2 6.5h12M5 1.5v3M11 1.5v3"/>',
+        lock: '<rect x="3" y="7" width="10" height="7" rx="1.5"/><path d="M5 7V5a3 3 0 0 1 6 0v2"/>',
+        moon: '<path d="M12.5 10.5A5.5 5.5 0 0 1 5.5 3.5a5.5 5.5 0 1 0 7 7z"/>',
+        trash: '<path d="M2.5 4h11M6 4V2.5h4V4M4 4l.8 10h6.4L12 4"/>',
+        power: '<path d="M8 1.5v6M4.5 4a5.5 5.5 0 1 0 7 0"/>',
+        gear: '<circle cx="8" cy="8" r="2.2"/><path d="M8 1.5v2M8 12.5v2M1.5 8h2M12.5 8h2M3.4 3.4l1.4 1.4M11.2 11.2l1.4 1.4M3.4 12.6l1.4-1.4M11.2 4.8l1.4-1.4"/>',
+        monitor: '<rect x="1.5" y="2.5" width="13" height="8.5" rx="1"/><path d="M6 14h4M8 11v3"/>',
+        refresh: '<path d="M13 4.5V2M13 4.5h-2.5M13 4.5A5.5 5.5 0 1 0 13.5 8"/>',
+        search: '<circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5l3.5 3.5"/>',
+        key: '<rect x="1.5" y="4" width="13" height="8" rx="1.5"/><path d="M4 6.5h1M7 6.5h1M10 6.5h2M4 9.5h8"/>'
+      };
+      function line(k) { return '<span class="hk__ico line"><svg viewBox="0 0 16 16" aria-hidden="true">' + P[k] + "</svg></span>"; }
+      function emo(e) { return '<span class="hk__ico emoji" aria-hidden="true">' + e + "</span>"; }
+      function plain(t) { return '<span class="hk__ico plain">' + t + "</span>"; }
+      function kws(list) { return '<span class="hk__kws">' + list.map(function (k) { return '<span class="hk__kw">' + k.replace(/ $/, ' <i>␣</i>') + "</span>"; }).join("") + "</span>"; }
+      function type(t) { return '<span class="hk__type">' + t + "</span>"; }
+      // ウィンドウの試作. rows: [アイコンのHTML, 名前, 2行目, 右端のHTML]. 1行目を選んだ形
+      function mk(chip, input, rows, o) {
+        o = o || {};
+        var h = '<div class="hk" role="img" aria-label="Hikidashiのウィンドウの試作">';
+        h += '<div class="hk__in">' + (chip ? '<span class="hk__chip">' + chip + "</span>" : "") + "<span>" + input + "</span>" + (o.nocaret ? "" : '<span class="hk__caret"></span>') + "</div>";
+        h += '<div class="hk__rows">';
+        rows.forEach(function (r, i) {
+          h += '<div class="hk__row' + (i === 0 && !o.nosel ? " sel" : "") + '">' + r[0] + '<span style="min-width:0"><div class="hk__name">' + r[1] + "</div>" +
+            (r[2] ? '<div class="hk__sub">' + r[2] + "</div>" : "") + "</span>" + (r[3] || "<span></span>") + "</div>";
+        });
+        h += "</div>";
+        if (o.foot) h += '<div class="hk__foot">' + o.foot + "</div>";
+        return h + "</div>";
+      }
+      function flow() {
+        var a = Array.prototype.slice.call(arguments), h = '<div class="flow">';
+        a.forEach(function (x, i) { h += i % 2 ? '<div class="flow__arrow">' + x + "</div>" : x; });
+        return h + "</div>";
+      }
+      var K = function (k) { return "<kbd>" + k + "</kbd>"; };
+      // 一覧の行: [線, 絵文字, 名前, 2行目, キーワード(配列)か種類]
+      var ROWS = [
+        ["apps", "🚀", "Apps", "Search only apps", ["a "]],
+        ["folder", "📁", "Files and folders", "Search only files and folders", ["f "]],
+        ["star", "🔖", "Bookmarks", "Search Chrome and Edge bookmarks", ["b "]],
+        ["kill", "⛔", "End a process", "Choose a running app to end", ["k "]],
+        ["term", "🐧", "WSL", "Search files in your WSL home", ["w "]],
+        ["box", "📦", "Box", "Search files in Box Drive", ["bx "]],
+        ["globe", "🌐", "Google", "Search on Google", ["g "]],
+        ["chat", "💬", "ChatGPT", "Write a long question to ChatGPT", ["c "]],
+        ["clip", "📋", "Clipboard history", "Text and files you copied", ["cb "]],
+        ["calc", "🧮", "Calculator", "Numbers, formulas, RF", ["= "]],
+        ["save", "💾", "Saved results", "Results saved with Ctrl+S", ["snap "]],
+        ["cal", "📅", "Calendar", "Outlook appointments", ["cal "]]
+      ];
+      var SYS = [
+        ["lock", "🔒", "Lock", "Lock the screen", "system"],
+        ["moon", "🌙", "Sleep", "Put the PC to sleep", "system"],
+        ["trash", "🗑️", "Empty Recycle Bin", "Delete everything in the Recycle Bin", "system"],
+        ["power", "🔌", "Shut down", "Press Enter twice", "system"],
+        ["monitor", "🖥️", "Turn off display", "Turn off the screen now", "system"],
+        ["refresh", "🔁", "Restart Hikidashi", "Quit and start Hikidashi again", "system"]
+      ];
+      var MORE = [
+        ["calc", "🧮", "vswr 1.5", "VSWR to return loss, |Γ| and mismatch loss", "calc"],
+        ["search", "🔍", "kind:pdf", "Only PDF files", "syntax"],
+        ["key", "⌨️", "Ctrl+Alt+Space", "Search the text selected in any app", "key"]
+      ];
+      function list(style, right) {
+        function ico(r) { return style === "line" ? line(r[0]) : emo(r[1]); }
+        return ROWS.slice(0, 4).concat([ROWS[9], ROWS[11]]).map(function (r) { return [ico(r), r[2], r[3], kws(r[4])]; })
+          .concat(SYS.slice(0, 2).map(function (r) { return [ico(r), r[2], r[3], right === "type" ? type(r[4]) : ""]; }))
+          .concat(MORE.map(function (r) { return [ico(r), r[2], r[3], right === "type" ? type(r[4]) : ""]; }));
+      }
+      // 問い: [鍵, 問い, 説明, A, B]. A, Bは[名前, 説明, 試作]. Aがおすすめ
+      var QS = [
+        ["icon", "行のアイコン", "<code>?</code>だけを打ったときの一覧です(実際は60行ほど. ここでは一部).",
+          ["1色の線のアイコン", "Windowsのアイコンの文字(Segoe Fluent Icons)で描く. 今のブックマークや設定の行のアイコンと同じ描き方で, 文字と同じ色. ダークでも同じように見える. dupinに近い.",
+            mk("", "?", list("line", "type"))],
+          ["絵文字(カラー)", "一目で見分けやすい. ただし今の描き方(GDI)では絵文字が1色の輪郭になるので, カラーで出すには描き方を足す必要がある(GPUは使わない). Windows 10と11で絵の形が違う. ファイルやアプリの行の本物のアイコンと並ぶと, 絵の調子がそろわない.",
+            mk("", "?", list("emoji", "type"))]],
+        ["right", "キーワードでない行の右端", "Windowsの操作, 計算の例, 検索の書き方, キー操作の行には打つキーワードがありません. キーワードの行はどちらもタグです.",
+          ["今のまま種類を薄く出す", "<code>system</code>, <code>calc</code>, <code>syntax</code>, <code>key</code>を薄い字で出す. <code>? system</code>のように種類で絞れることが分かる.",
+            mk("", "?", [[line("calc"), "Calculator", "Numbers, formulas, RF", kws(["= "])], [line("lock"), "Lock", "Lock the screen", type("system")], [line("calc"), "vswr 1.5", "VSWR to return loss, |Γ| and mismatch loss", type("calc")], [line("key"), "Ctrl+Alt+Space", "Search the text selected in any app", type("key")]])],
+          ["何も出さない", "右端はキーワードのタグだけになり, すっきりする. 種類で絞る<code>? system</code>はそのまま使えるが, 見ても分からない.",
+            mk("", "?", [[line("calc"), "Calculator", "Numbers, formulas, RF", kws(["= "])], [line("lock"), "Lock", "Lock the screen", ""], [line("calc"), "vswr 1.5", "VSWR to return loss, |Γ| and mismatch loss", ""], [line("key"), "Ctrl+Alt+Space", "Search the text selected in any app", ""]])]],
+        ["mode", "印(<code>calc</code>など)を付けたまま隠して, もう一度出したとき", "例: <code>= </code>で<code>calc</code>の印を付けて<code>vswr 1.5</code>と打ち, <code>Esc</code>(かほかのウィンドウをクリック)で隠す → ホットキーでもう一度出す. 今は印が外れ, <code>vswr 1.5</code>が選ばれた形で出るので, 打ち直すとふつうの検索になります.",
+          ["印を付けたまま出す. <code>Backspace</code>1回で印も文字も消す", "印と選ばれた<code>vswr 1.5</code>で出る. そのまま<code>10dBm</code>と打てば計算のまま. <code>Backspace</code>を1回押すと文字と印が両方消え, 空のふつうの入力欄に戻る.",
+            flow(mk("calc", '<span class="sel">vswr 1.5</span>', [[plain("="), "13.98 dB", "Return loss", type("copy")]], { nocaret: true }), "打つ " + K("1") + K("0") + K("d") + K("B") + K("m"),
+              mk("calc", "10dBm", [[plain("="), "10 mW", "Power", type("copy")]]), "最初の形から " + K("Backspace") + " を1回",
+              mk("", "", [], { foot: "Search apps, files, bookmarks, or paste a path" }))],
+          ["印を付けたまま出す. <code>Backspace</code>は文字を消し, もう1回で印を消す", "打てば計算のままなのはAと同じ. <code>Backspace</code>1回目で選んだ文字だけが消え(印は残る), 空の入力欄でもう1回押すと印が消える(今の空の<code>Backspace</code>と同じ). 印を残して別の式を最初から打ちたいときに使える.",
+            flow(mk("calc", '<span class="sel">vswr 1.5</span>', [[plain("="), "13.98 dB", "Return loss", type("copy")]], { nocaret: true }), K("Backspace") + " 1回目",
+              mk("calc", "", []), K("Backspace") + " 2回目",
+              mk("", "", [], { foot: "Search apps, files, bookmarks, or paste a path" }))]]
+      ];
+      var KEY = "hikidashi-ask19-v1";
+      var state = { q: {}, memo: "" };
+      try { var saved = JSON.parse(localStorage.getItem(KEY) || "null"); if (saved && saved.q) state = saved; } catch (e) {}
+      function save() { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {} }
+      QS.forEach(function (q) { if (!state.q[q[0]]) state.q[q[0]] = "A"; });
+      var ids = {}, html = "";
+      QS.forEach(function (q, i) {
+        var id = "Q" + (i + 1);
+        ids[q[0]] = id;
+        html += '<div class="q"><p class="q__title">' + q[1] + ' <span class="feat__id">' + id + "</span></p>" + (q[2] ? '<p class="q__desc">' + q[2] + "</p>" : "") + '<div class="opts">';
+        ["A", "B"].forEach(function (v, j) {
+          var o = q[3 + j];
+          html += '<button class="opt" type="button" data-q="' + q[0] + '" data-v="' + v + '" aria-pressed="false"><span class="opt__head"><span class="opt__name">' + v + ". " + o[0] + "</span>" +
+            (v === "A" ? '<span class="tag tag--rec">おすすめ</span>' : "") + '</span><p class="opt__desc">' + o[1] + "</p>" + o[2] + "</button>";
+        });
+        html += "</div></div>";
+      });
+      document.getElementById("qs").innerHTML = html;
+      document.getElementById("memo").value = state.memo || "";
+      function txt(s) { return s.replace(/<[^>]+>/g, "").replace(/&amp;/g, "&"); }
+      function summary() {
+        var lines = ["Q19(?のアイコンとタグ, 印)"], diff = [];
+        QS.forEach(function (q) {
+          var v = state.q[q[0]], o = q[v === "A" ? 3 : 4];
+          lines.push(ids[q[0]] + " " + txt(q[1]) + ": " + v + ". " + txt(o[0]));
+          if (v !== "A") diff.push(ids[q[0]] + "をB");
+        });
+        lines.push(diff.length ? "おすすめから変更: " + diff.join(", ") : "おすすめのまま");
+        if (state.memo) lines.push("メモ: " + state.memo);
+        return lines.join("\n");
+      }
+      function render() {
+        document.querySelectorAll(".opt").forEach(function (b) { b.setAttribute("aria-pressed", String(state.q[b.dataset.q] === b.dataset.v)); });
+        document.getElementById("out").textContent = summary();
+      }
+      document.addEventListener("click", function (e) {
+        var b = e.target.closest(".opt");
+        if (b) { state.q[b.dataset.q] = b.dataset.v; save(); render(); }
+      });
+      document.getElementById("memo").addEventListener("input", function (e) {
+        state.memo = e.target.value; save();
+        document.getElementById("out").textContent = summary();
+      });
+      document.getElementById("copy").addEventListener("click", function () {
+        var t = summary(), msg = document.getElementById("copied");
+        function fallback() {
+          var rg = document.createRange(); rg.selectNodeContents(document.getElementById("out"));
+          var sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(rg);
+          msg.textContent = "選択しました. コピーしてください";
+        }
+        try { navigator.clipboard.writeText(t).then(function () { msg.textContent = "コピーしました"; }, fallback); } catch (err) { fallback(); }
+      });
+      render();
+    })();
+  </script>
+</body>
+</html>
