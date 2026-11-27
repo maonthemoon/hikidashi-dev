@@ -120,6 +120,34 @@ try {
         [E2E]::Press(0x23) # End
         Start-Sleep -Milliseconds 800
         Save-Screen "4 Aliases" | Out-Null
+        # K71: Add → 種類をFileにして, 語とパスを入れてOK
+        [E2E]::Click($w.X + 234, $w.Y + 525, $false)
+        $ed = Wait-Until { [bool](Get-AppWindows | Where-Object { $_.Title -like "Add alias*" -or $_.Title -like "エイリアスを追加*" }) } 4000
+        Check "4 エイリアスを足すウィンドウが出る" $ed
+        if ($ed) {
+            Start-Sleep -Milliseconds 500
+            Save-Screen "4 Add alias(App)" | Out-Null
+            [E2E]::Type("mitsumori")
+            [E2E]::Press($VK.Tab)
+            foreach ($i in 1..3) { [E2E]::Press($VK.Down); Start-Sleep -Milliseconds 150 }
+            Start-Sleep -Milliseconds 500
+            Save-Screen "4 Add alias(File)" | Out-Null
+            [E2E]::Press($VK.Tab)
+            [E2E]::Type("C:\Windows\win.ini")
+            Start-Sleep -Milliseconds 300
+            Save-Screen "4 Add alias(Fileにパス)" | Out-Null
+            [E2E]::Press($VK.Enter)
+            if (-not (Wait-Until { -not (Get-AppWindows | Where-Object { $_.Title -like "Add alias*" }) } 1500)) {
+                $e = Get-AppWindows | Where-Object { $_.Title -like "Add alias*" } | Select-Object -First 1
+                Write-Host ("  足すウィンドウ: " + $e.ToString())
+                [E2E]::Click($e.X + $e.Width - 75, $e.Y + $e.Height - 35, $false)
+            }
+            Check "4 足すウィンドウが閉じる" (Wait-Until { -not (Get-AppWindows | Where-Object { $_.Title -like "Add alias*" }) } 3000)
+            Start-Sleep -Milliseconds 800
+            Save-Screen "4 Aliasesに足した" | Out-Null
+            $cfg = Join-Path $cfgDir "config.toml"
+            Check "4 設定ファイルにfile = が書かれる" (Wait-Until { (Test-Path $cfg) -and ((Get-Content $cfg -Raw) -match "file = 'C:\\Windows\\win.ini'") } 3000)
+        }
         # Searchの区分(4つ目): Homeのあと下へ3つ
         [E2E]::Press(0x24) # Home
         foreach ($i in 1..3) { [E2E]::Press($VK.Down); Start-Sleep -Milliseconds 150 }
@@ -127,6 +155,20 @@ try {
         Save-Screen "4 Search(実際のパス)" | Out-Null
         [E2E]::Press($VK.F4, $VK.Alt)
         Start-Sleep -Milliseconds 500
+    } $reset
+
+    # K71: ファイルのエイリアスの行と, →のメニュー(画像で見る)
+    Invoke-Case "5 ファイルのエイリアス" {
+        $opened = Open-Launcher
+        Check "5 窓が開く" $opened
+        if (-not $opened) { return }
+        Clear-Input
+        [E2E]::Type("mitsumori")
+        Start-Sleep -Milliseconds 800
+        Save-Screen "5 mitsumori" | Out-Null
+        [E2E]::Press($VK.Right)
+        Start-Sleep -Milliseconds 600
+        Save-Screen "5 →のメニュー" | Out-Null
     } $reset
 }
 catch {
