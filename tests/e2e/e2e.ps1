@@ -1,0 +1,136 @@
+# Hikidashi.exeを本物のWindows(GitHub Actionsのwindows-latest)で動かし, 操作の結果を確かめる.
+#   pwsh -File tests\e2e\e2e.ps1 -Exe out\Hikidashi.exe
+# %APPDATA%\Hikidashiを消して書き換え, キーとマウスを動かすので, 自分のPCでは動かさない.
+param([string]$Exe = "out\Hikidashi.exe")
+
+. (Join-Path $PSScriptRoot "e2e-lib.ps1")
+Assert-E2EEnvironment
+
+# --- 準備: 前の状態を消し, ホットキーと「自動起動を聞いた」を書いておく(初めての起動の質問を出さない)
+$cfgDir = Join-Path $env:APPDATA "Hikidashi"
+Remove-Item $cfgDir -Recurse -Force -ErrorAction SilentlyContinue
+New-Item -ItemType Directory -Force -Path $cfgDir | Out-Null
+"hotkey = Ctrl+F12`nautostart_asked = true`n" | Set-Content -Encoding utf8NoBOM (Join-Path $cfgDir "state.txt")
+$log = Join-Path $cfgDir "hikidashi.log"
+function Get-Log { if (Test-Path $log) { Get-Content $log -Raw } else { "" } }
+
+# ランチャーの窓(見えているもの). 設定画面などはタイトルで分ける
+function Get-Launcher { Get-AppWindows | Where-Object { $_.Width -ge 300 -and $_.Title -notlike "*settings*" -and $_.Title -notlike "*設定*" } | Select-Object -First 1 }
+function Open-Launcher {
+    for ($i = 0; $i -lt 3; $i++) {
+        [E2E]::Press($VK.F12, $VK.Ctrl)
+        if (Wait-Until { [bool](Get-Launcher) } 3000) { return $true }
+    }
+    return $false
+}
+# 入力欄を空にする(全選択して消す)
+function Clear-Input { [E2E]::Press($VK.A, $VK.Ctrl); [E2E]::Press($VK.Back); Start-Sleep -Milliseconds 200 }
+$reset = { for ($i = 0; $i -lt 3 -and (Get-AppWindows).Count -gt 0; $i++) { [E2E]::Press($VK.Esc); Start-Sleep -Milliseconds 300 } }
+
+try {
+    Get-Process Hikidashi -ErrorAction SilentlyContinue | Stop-Process -Force
+    Start-App $Exe -ReadyWhen { (Get-Log) -match "hotkey 1 registered" } | Out-Null
+    Check "0 起動して落ちない" (-not $script:E2EProc.HasExited)
+
+    # 確認17のV2: 起動した直後の1回目のrestartで, 起動し直す
+    Invoke-Case "1 起動直後のrestart" {
+        $opened = Open-Launcher
+        Check "1 窓が開く" $opened
+        if (-not $opened) { return }
+        $old = $script:E2EProc
+        [E2E]::Type("restart hikidashi")
+        Start-Sleep -Milliseconds 500
+        [E2E]::Press($VK.Enter)
+        $quit = Wait-Until { $old.HasExited } 8000
+        Check "1 前のものが終わる" $quit
+        $new = $null
+        $started = Wait-Until { $script:n = Get-Process Hikidashi -ErrorAction SilentlyContinue | Where-Object { $_.Id -ne $old.Id } | Select-Object -First 1; [bool]$script:n } 8000
+        Check "1 新しいものが動いている" $started
+        if (-not $started) { return }
+        $script:E2EProc = $script:n
+        Check "1 ログに quit after" (Wait-Until { (Get-Log) -match "restart: previous Hikidashi quit after" } 8000)
+        Check "1 ログに did not quit がない" (-not ((Get-Log) -match "did not quit"))
+        Check "1 Hikidashiは1つだけ" (@(Get-Process Hikidashi -ErrorAction SilentlyContinue).Count -eq 1)
+        Wait-Until { (Get-Log) -match "(?s)restart: previous Hikidashi quit.*hotkey 1 registered" } 8000 | Out-Null
+        Save-Screen "1 起動し直したあと" | Out-Null
+    } $reset
+
+    # K74: ?の一覧のアイコンとキーワードのタグ(画像で見る)
+    Invoke-Case "2 ?の一覧" {
+        $opened = Open-Launcher
+        Check "2 窓が開く" $opened
+        if (-not $opened) { return }
+        Clear-Input
+        [E2E]::Type("?")
+        Start-Sleep -Milliseconds 800
+        Save-Screen "2 ?の一覧" | Out-Null
+        Clear-Input
+        [E2E]::Type("? system")
+        Start-Sleep -Milliseconds 800
+        Save-Screen "2 ? system" | Out-Null
+        Clear-Input
+        [E2E]::Type("? key")
+        Start-Sleep -Milliseconds 800
+        Save-Screen "2 ? key" | Out-Null
+        Check "2 落ちない" (-not $script:E2EProc.HasExited)
+    } $reset
+
+    # K74: 印を付けたまま隠して出し直すと印が残り, Backspace 1回で文字と印が消える(画像で見る)
+    Invoke-Case "3 出し直したときの印" {
+        $opened = Open-Launcher
+        Check "3 窓が開く" $opened
+        if (-not $opened) { return }
+        Clear-Input
+        [E2E]::Type("= ")
+        Start-Sleep -Milliseconds 300
+        [E2E]::Type("vswr 1.5")
+        Start-Sleep -Milliseconds 800
+        Save-Screen "3 calcで打った" | Out-Null
+        [E2E]::Press($VK.Esc)
+        Check "3 Escで隠れる" (Wait-Until { -not (Get-Launcher) } 3000)
+        $opened = Open-Launcher
+        Check "3 出し直せる" $opened
+        if (-not $opened) { return }
+        Start-Sleep -Milliseconds 600
+        Save-Screen "3 出し直した(calcの印と全選択)" | Out-Null
+        [E2E]::Press($VK.Back)
+        Start-Sleep -Milliseconds 600
+        Save-Screen "3 Backspace 1回(空のふつうの入力欄)" | Out-Null
+    } $reset
+
+    # 設定画面(K71の足すウィンドウを見るための下調べ. 画像で位置を見る)
+    Invoke-Case "4 設定画面" {
+        $opened = Open-Launcher
+        Check "4 窓が開く" $opened
+        if (-not $opened) { return }
+        Clear-Input
+        [E2E]::Type("hikidashi settings")
+        Start-Sleep -Milliseconds 800
+        [E2E]::Press($VK.Enter)
+        $shown = Wait-Until { [bool](Get-AppWindows | Where-Object { $_.Width -ge 500 -and $_.Height -ge 400 }) } 6000
+        Check "4 設定画面が出る" $shown
+        if (-not $shown) { return }
+        $w = Get-AppWindows | Where-Object { $_.Width -ge 500 -and $_.Height -ge 400 } | Select-Object -First 1
+        Write-Host ("  設定画面: " + $w.ToString())
+        Start-Sleep -Milliseconds 800
+        Save-Screen "4 設定画面" | Out-Null
+        # 左の区分の1つ目(General)をクリックしてからEndで最後(Aliases)へ
+        [E2E]::Click($w.X + 60, $w.Y + 70, $false)
+        Start-Sleep -Milliseconds 300
+        [E2E]::Press(0x23) # End
+        Start-Sleep -Milliseconds 800
+        Save-Screen "4 Aliases" | Out-Null
+        # Searchの区分(4つ目): Homeのあと下へ3つ
+        [E2E]::Press(0x24) # Home
+        foreach ($i in 1..3) { [E2E]::Press($VK.Down); Start-Sleep -Milliseconds 150 }
+        Start-Sleep -Milliseconds 800
+        Save-Screen "4 Search(実際のパス)" | Out-Null
+        [E2E]::Press($VK.F4, $VK.Alt)
+        Start-Sleep -Milliseconds 500
+    } $reset
+}
+catch {
+    Check "例外: $_" $false
+}
+
+Complete-E2E -Logs @($log, (Join-Path $cfgDir "config.toml"))

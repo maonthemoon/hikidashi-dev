@@ -1,0 +1,67 @@
+# 公開リポジトリ(maonthemoon/hikidashi)のソースからexeを作り, windows-latestで動かして確かめる(windows-e2eスキル).
+# 手で動かす: gh workflow run e2e.yml -R maonthemoon/hikidashi-dev [-f ref=main]
+# 画面の画像は非公開のこのリポジトリのartifactに残る.
+name: e2e
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: 公開リポジトリのブランチかタグ
+        default: main
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          repository: maonthemoon/hikidashi
+          ref: ${{ inputs.ref }}
+          path: app
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-gnu
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: app
+      - name: Install mingw-w64
+        run: sudo apt-get update && sudo apt-get install -y gcc-mingw-w64-x86-64
+      - name: Build Hikidashi.exe
+        working-directory: app
+        run: cargo build --release --locked --target x86_64-pc-windows-gnu -p hikidashi
+      - name: Collect
+        run: |
+          mkdir -p out/docs
+          cp app/target/x86_64-pc-windows-gnu/release/hikidashi.exe out/Hikidashi.exe
+          cp app/bin/SKK-JISYO.L out/
+          cp app/docs/manual.html out/docs/
+      - uses: actions/upload-artifact@v7
+        with:
+          name: exe
+          path: out
+
+  e2e:
+    runs-on: windows-latest
+    needs: build
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: exe
+          path: out
+      - name: Run e2e
+        shell: pwsh
+        env:
+          E2E_SCREENS: ${{ runner.temp }}\e2e-screens
+        run: ./tests/e2e/e2e.ps1 -Exe out/Hikidashi.exe
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: e2e-screens
+          path: ${{ runner.temp }}\e2e-screens
+          retention-days: 7
