@@ -1,6 +1,6 @@
 # HANDOFF: Hikidashi(Windows向けランチャー)
 
-最終更新: 2026-11-27
+最終更新: 2026-11-28
 
 新しいセッションでは, まずこのファイルだけを読む(短く保つ). 詳しい記録は`dev/docs/handoff/`にあり, 必要なときに番号や語で`grep`して, その部分だけ読む.
 
@@ -25,7 +25,7 @@
 
 ## 今の状態と次にやること(2026-11-27)
 - **確認16の結果(2026-11-27)**: OK 26 / NG 2 / 気になる 2. Q6(再起動)を直し(K67), O5の`Share…`を消し, I4は画像のあとChatGPTを前に戻してEnterを押すようにした(K68). v0.2.5でリリース. Windowsでは未確認(Q6, I4を試してもらう).
-- **`?`の一覧にHikidashiの機能を入れた(K69), 空白でつないだ条件を「かつ」にした(K70). v0.2.6(2026-11-27)**: codex-loopで作り(ブランチ`codex-loop/help-list`. mainにmerge済み), `SPEC.md`の6.12, 6.14, README, マニュアルも直した. **Windowsでは未確認**(`?`の一覧, `? rf`などの絞り込み, キー操作の行の`Enter`でマニュアルのその場所が開くか, `kind:pdf 見積`). 次の確認のページに入れる.
+- **`?`の一覧にHikidashiの機能を入れた(K69), 空白でつないだ条件を「かつ」にした(K70). v0.2.6(2026-11-27)**: codex-loopで作り(ブランチ`codex-loop/help-list`. mainにmerge済み), `SPEC.md`の6.12, 6.14, README, マニュアルも直した. **Windowsでは未確認**(`?`の一覧, `? rf`などの絞り込み, キー操作の行の`Enter`でマニュアルのその場所が開くか, `kind:pdf 見積`). **次は確認17(会社PC. v0.2.6)**: https://claude.ai/artifact/HXyKfgvLZ7TyCtkNoguv7H (元`dev/docs/check17-src/`. 22項目. 確認16のQ6, I4, O5, K65, K66も入れた).
 - **RFの計算の端の値をscikit-rfに合わせた(K64, 2026-11-27)**: ∞, 開放と短絡, |Γ|>1の負のVSWRとリターンロス. `cargo test`とscikit-rfとの突き合わせ(`dev/tools/check-rf/run.sh`. 419項目)で確かめた. v0.2.2でリリースした. v0.2.3でトレイのツールチップに版を出した(K65. Windowsでは未確認). Windowsの操作の`Toggle dark mode`を消した(K66. v0.2.4. 確認16のQ5は飛ばしてもらう).
 - **v0.2.0をリリースした(K62, 2026-11-27)**: dupinとの差から選んでもらったもの(`?`の一覧, `kind:`, パスの`Backspace`で親, Windowsの操作3つ, `Ctrl+S`と`snap `, `Open with…`, `Share…`, `Attach to new mail`, `cal `のOutlookの予定)と, 書く窓での画像の添付. 4つはサブエージェントで作りmainにまとめた. Raspberry PiのWineで動くところまで確かめた. **次は確認16(会社PC)**: https://claude.ai/artifact/N4FtE8UXa34mSmUzbfDV8h (元`dev/docs/check16-src/`). Windowsでしか分からないもの: Open withの一覧, 共有のウィンドウが残るか, Outlookの予定(和暦の設定), ChatGPTへの画像の貼り付け. v0.2.1で, 書く窓のまま前面がエクスプローラーに移ったときは隠さず, 画像を落とせるようにした(K63. Windowsでは未確認).
 - **Raspberry Piで画面を確かめられる(K57, 2026-11-26)**: Hangover(Wine) 11.16, Xvfb, xdotool, xclip(Codexが入れた). Wineの環境に日本語フォント(Noto Sans CJK JP)を入れ, 置き換え(`Yu Gothic UI`など)をregeditで登録すれば日本語も出る. ウィンドウマネージャーがないので, フォーカスと表示がずれることがある(N3が不安定, 途中で入力が効かなくなった). 日本語入力, アイコンの字, 書く窓の見た目はWindowsと違う. 確認14は34件中24件OK. 残り(N3, M2, D1の点滅, D2, D4, F2)はWindowsで見る.
