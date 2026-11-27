@@ -1,0 +1,317 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>?の一覧の相談</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;600;700&family=Noto+Serif+JP:wght@500;600;700&family=Noto+Sans+Mono:wght@400;700&display=swap">
+  <link rel="stylesheet" href="base.css">
+  <script src="theme.js"></script>
+  <style>
+    /* 上: 前提 → 1. 一覧に入れるもの(チェック) → 2. 見た目と動き(A/B) → 回答のコピー */
+    /* 試作はHikidashiの実際の色(theme.rsのLIGHTとDARK). ページのテーマに合わせて切り替える */
+    :root {
+      --hk-bg: #FAF9F5; --hk-subtle: #F0EEE6; --hk-muted: #E8E6DC; --hk-text: #141413;
+      --hk-text2: #3D3D3A; --hk-text3: #5E5D59; --hk-border: #D1CFC5; --hk-faint: #E8E6DC;
+      --hk-accent: #D97757; --hk-accent-text: #A9472A; --hk-sel: #E8E6DC;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root:not([data-theme="light"]) {
+        --hk-bg: #1F1E1D; --hk-subtle: #262624; --hk-muted: #30302E; --hk-text: #FAF9F5;
+        --hk-text2: #D1CFC5; --hk-text3: #9C9A92; --hk-border: #3D3D3A; --hk-faint: #30302E;
+        --hk-accent-text: #E8956F; --hk-sel: #3D3D3A;
+      }
+    }
+    :root[data-theme="dark"] {
+      --hk-bg: #1F1E1D; --hk-subtle: #262624; --hk-muted: #30302E; --hk-text: #FAF9F5;
+      --hk-text2: #D1CFC5; --hk-text3: #9C9A92; --hk-border: #3D3D3A; --hk-faint: #30302E;
+      --hk-accent-text: #E8956F; --hk-sel: #3D3D3A;
+    }
+    .read { max-width: var(--reading-max); }
+    .part { margin-top: var(--section-sm); display: grid; gap: var(--space-12); }
+    .part h2, .part > p { margin: 0; }
+    .note { padding: var(--space-16) var(--space-24); border-radius: var(--radius-md); background: var(--bg-muted); }
+    .note p, .note ul { margin: 0; }
+    .note ul { padding-left: 1.2em; display: grid; gap: var(--space-4); }
+
+    /* 入れるもののカード */
+    .feats { display: grid; gap: var(--space-16); grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); align-items: start; margin-top: var(--space-8); }
+    .feat { display: grid; gap: var(--space-12); padding: var(--space-16); border-radius: var(--radius-md); background: var(--surface); border: 2px solid var(--border-faint); min-width: 0; }
+    .feat.on { border-color: var(--accent); }
+    .feat__head { display: flex; gap: var(--space-12); align-items: baseline; cursor: pointer; flex-wrap: wrap; }
+    .feat__head input { width: 1.15em; height: 1.15em; accent-color: var(--accent); flex: none; transform: translateY(0.15em); }
+    .feat__head input:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+    .feat__title { font-weight: 700; }
+    .feat__id { color: var(--text-tertiary); font-size: var(--fs-caption); margin-left: var(--space-4); }
+    .feat__tags { margin-left: auto; display: flex; gap: 6px; }
+    .feat__desc { margin: 0; font-size: var(--fs-body-sm); color: var(--text-secondary); line-height: var(--lh-ui); }
+    .feat__now { margin: 0; font-size: var(--fs-caption); color: var(--text-tertiary); line-height: var(--lh-ui); }
+    .feat__desc code, .feat__now code, .q__desc code, .opt__desc code { font-size: 0.95em; }
+    .tag { font-size: var(--fs-caption); padding: 1px 8px; border-radius: 999px; background: var(--bg-muted); color: var(--text-secondary); white-space: nowrap; }
+    .tag--rec { color: var(--accent-text, var(--accent)); }
+
+    /* A/Bの問い */
+    .qs { display: grid; gap: var(--space-24); margin-top: var(--space-8); }
+    .q { display: grid; gap: var(--space-12); min-width: 0; }
+    .q__title { margin: 0; font-weight: 700; }
+    .q__title .feat__id { font-weight: 400; }
+    .q__desc { margin: 0; font-size: var(--fs-body-sm); color: var(--text-secondary); line-height: var(--lh-ui); }
+    .opts { display: grid; gap: var(--space-16); grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); align-items: start; }
+    .opt { font: inherit; text-align: left; display: grid; gap: var(--space-12); padding: var(--space-16); border-radius: var(--radius-md); background: var(--surface); color: var(--text); border: 2px solid var(--border-faint); cursor: pointer; min-width: 0; }
+    .opt[aria-pressed="true"] { border-color: var(--accent); }
+    .opt:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+    .opt__head { display: flex; gap: var(--space-8); align-items: baseline; flex-wrap: wrap; }
+    .opt__name { font-weight: 700; }
+    .opt__desc { margin: 0; font-size: var(--fs-body-sm); color: var(--text-secondary); line-height: var(--lh-ui); }
+
+    /* Hikidashiのウィンドウの試作 */
+    .hk { background: var(--hk-bg); color: var(--hk-text); border: 1px solid var(--hk-border); border-radius: var(--radius-md); overflow: hidden; font-family: var(--font-sans); letter-spacing: 0; min-width: 0; }
+    .hk__in { display: flex; align-items: center; gap: var(--space-8); padding: 0 var(--space-12); height: 44px; border-bottom: 1px solid var(--hk-faint); font-size: 16px; white-space: nowrap; overflow: hidden; }
+    .hk__chip { background: var(--hk-muted); color: var(--hk-text); border-radius: 6px; padding: 1px 7px; font-size: 13px; }
+    .hk__caret { display: inline-block; width: 1px; height: 1.1em; background: var(--hk-text); vertical-align: middle; margin-left: 1px; }
+    .hk__rows { padding: 4px; }
+    .hk__row { display: grid; grid-template-columns: 24px minmax(0, 1fr) auto; gap: var(--space-8); align-items: center; padding: 5px 8px; border-radius: 8px; }
+    .hk__row.sel { background: var(--hk-sel); }
+    .hk__ico { width: 24px; height: 24px; border-radius: 6px; background: var(--hk-subtle); border: 1px solid var(--hk-faint); display: grid; place-items: center; font-size: 12px; color: var(--hk-text2); }
+    .hk__name { font-size: 14px; line-height: 1.3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .hk__name b { font-weight: 700; }
+    .hk__sub { font-size: 12px; color: var(--hk-text3); line-height: 1.3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .hk__tag { font-size: 12px; color: var(--hk-text3); white-space: nowrap; }
+    .hk__sec { font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--hk-text3); padding: 8px 8px 2px; }
+    .hk__foot { font-size: 12px; color: var(--hk-text3); padding: 4px 12px 6px; border-top: 1px solid var(--hk-faint); }
+    .hk__page { background: var(--hk-bg); color: var(--hk-text); border: 1px solid var(--hk-border); border-radius: var(--radius-md); padding: 10px 14px; font-size: 13px; line-height: 1.6; }
+    .hk__page b { font-family: var(--font-serif); font-size: 15px; }
+    .hk__page .url { font-family: var(--font-mono); font-size: 11px; color: var(--hk-text3); }
+    .flow { display: grid; gap: var(--space-8); min-width: 0; }
+    .flow__arrow { font-size: var(--fs-caption); color: var(--text-tertiary); }
+    .flow__arrow kbd { font-family: var(--font-mono); font-size: 0.95em; }
+
+    .summary { margin-top: var(--section-sm); display: grid; gap: var(--space-16); padding: var(--space-24); border-radius: var(--radius-md); background: var(--bg-muted); }
+    .summary h2 { margin: 0; }
+    .summary pre { margin: 0; white-space: pre-wrap; max-height: 360px; overflow: auto; }
+    .row { display: flex; flex-wrap: wrap; gap: var(--space-12); align-items: center; }
+    .progress { color: var(--text-secondary); font-size: var(--fs-body-sm); }
+    .memo { width: 100%; }
+  </style>
+</head>
+<body>
+  <header class="site-header">
+    <div class="container site-header__inner">
+      <span class="brand">Hikidashi</span>
+      <nav class="site-nav"><button class="theme-toggle" type="button" data-theme-toggle aria-label="テーマを切り替える">☾</button></nav>
+    </div>
+  </header>
+
+  <main class="container" style="padding-block: var(--space-64) var(--space-96)">
+    <header class="stack read" style="--stack: var(--space-16)">
+      <p class="eyebrow">相談 · 2026年11月27日 · v0.2.3のあと</p>
+      <h1><code>?</code>の一覧で, Hikidashiでできることを調べる</h1>
+      <p class="lead">今の<code>?</code>はキーワードの一覧だけです. ここにHikidashiの機能も入れ, 打った語で絞って調べられるようにします. 入れるものにチェックを入れ, 2章の問いでAかBを選んで, 最後に「回答をコピー」の中身をチャットに貼ってください. おすすめは初めから選んであります.</p>
+    </header>
+
+    <section class="part" aria-labelledby="p0">
+      <h2 id="p0">前提</h2>
+      <div class="note read">
+        <ul>
+          <li>今の<code>?</code>: キーワード(<code>a </code>, <code>f </code>, <code>= </code>, <code>cb </code>など), 自作コマンド, 拡張, スクリプトの一覧. <code>Enter</code>でそのキーワードに入ります. これはそのまま残します.</li>
+          <li><code>?</code>のあとに語を打つと絞り込みます. 名前, 2行目, 右端の種類, 日本語の別名で探します. 例: <code>? rf</code>, <code>? 計算</code>, <code>? kind</code>, <code>? ロック</code>.</li>
+          <li>ランチャーの画面は英語のままです. 試作の行の名前と2行目は仮の文で, 作るときに決めます.</li>
+          <li>キーの行は, 設定の<code>Hotkeys</code>で変えたキーをそのまま出します.</li>
+        </ul>
+      </div>
+    </section>
+
+    <section class="part" aria-labelledby="p1">
+      <h2 id="p1">1. 一覧に入れるもの</h2>
+      <p class="read">試作は, <code>?</code>のあとに語を打って, その種類だけに絞ったときのウィンドウです.</p>
+      <div class="feats" id="s1"></div>
+    </section>
+
+    <section class="part" aria-labelledby="p2">
+      <h2 id="p2">2. 見た目と動き</h2>
+      <div class="qs" id="s2"></div>
+    </section>
+
+    <section class="part" aria-labelledby="pm">
+      <h2 id="pm">メモ</h2>
+      <input class="memo" type="text" id="memo" placeholder="全体へのメモ(任意)" aria-label="全体へのメモ">
+    </section>
+
+    <section class="summary" aria-labelledby="hs">
+      <h2 id="hs">回答</h2>
+      <pre id="out"></pre>
+      <div class="row"><button class="btn btn--accent" type="button" id="copy">回答をコピー</button><span id="copied" class="progress" aria-live="polite"></span></div>
+    </section>
+  </main>
+
+  <script>
+    (function () {
+      // ウィンドウの試作. rows: [アイコン, 名前, 2行目, 右端, 選ぶ(省くと1行目)]. 文字の行は見出し(Q1のB)
+      function mk(chip, input, rows, o) {
+        o = o || {};
+        var h = '<div class="hk" role="img" aria-label="Hikidashiのウィンドウの試作">';
+        h += '<div class="hk__in">' + (chip ? '<span class="hk__chip">' + chip + "</span>" : "") + "<span>" + input + '</span><span class="hk__caret"></span></div>';
+        h += '<div class="hk__rows">';
+        var first = true;
+        rows.forEach(function (r) {
+          if (typeof r === "string") { h += '<div class="hk__sec">' + r + "</div>"; return; }
+          var sel = r[4] === undefined ? first : r[4];
+          first = false;
+          h += '<div class="hk__row' + (sel ? " sel" : "") + '"><span class="hk__ico">' + r[0] + '</span><span style="min-width:0"><div class="hk__name">' + r[1] + "</div>" +
+            (r[2] ? '<div class="hk__sub">' + r[2] + "</div>" : "") + '</span><span class="hk__tag">' + (r[3] || "") + "</span></div>";
+        });
+        h += "</div>";
+        if (o.foot) h += '<div class="hk__foot">' + o.foot + "</div>";
+        return h + "</div>";
+      }
+      function flow() {
+        var a = Array.prototype.slice.call(arguments), h = '<div class="flow">';
+        a.forEach(function (x, i) { h += i % 2 ? '<div class="flow__arrow">' + x + "</div>" : x; });
+        return h + "</div>";
+      }
+      function page(title, body, url) {
+        return '<div class="hk__page" role="img" aria-label="ブラウザーで開いたマニュアルの試作"><div class="url">' + url + "</div><b>" + title + "</b><div>" + body + "</div></div>";
+      }
+      var K = function (k) { return "<kbd>" + k + "</kbd>"; };
+
+      // 1章のカード: [鍵, 名前, おすすめ, 説明, Enterで起きること, 試作]
+      var CARDS = [
+        ["system", "Windowsの操作", true,
+          "<code>Lock</code>, <code>Sleep</code>, <code>Empty Recycle Bin</code>, <code>Restart</code>, <code>Shut down</code>, <code>Sign out</code>, <code>Hikidashi settings</code>, <code>Turn off display</code>, <code>Restart Hikidashi</code>の9件. 今も名前を打てば出ますが, 一覧で見る方法がありません.",
+          "<code>Enter</code>: 2章のQ4で選ぶ.",
+          mk("", "? system", [["🔒", "Lock", "Lock the screen", "system"], ["☾", "Sleep", "Put the PC to sleep", "system", false], ["🗑", "Empty Recycle Bin", "Delete everything in the Recycle Bin", "system", false], ["⏻", "Shut down", "Press Enter twice", "system", false], ["▭", "Turn off display", "Turn off the screen now", "system", false], ["↻", "Restart Hikidashi", "Quit and start Hikidashi again", "system", false]])],
+        ["calc", "計算の例", true,
+          "<code>= </code>のあとに打てる形を, 例の文で並べる. 進数(<code>0x1F</code>), dBm(<code>10dBm</code>), dB(<code>3dB</code>, <code>x2</code>), 反射(<code>vswr 1.5</code>, <code>vswr 10 il 2dB</code>, <code>gamma 0.2+j0.4</code>), インピーダンス(<code>50+j50@2G</code>, <code>100||7.958nH@2G</code>), リアクタンスと共振(<code>10nH@2.4G</code>, <code>10nH 1pF</code>), 四則演算. 拡張の<code>mipi</code>も入れる.",
+          "<code>Enter</code>: 例の文を入力欄に入れ, すぐ結果を出す. 数を打ち直せばそのまま計算できる.",
+          flow(mk("", "? rf", [["=", "vswr 1.5", "VSWR to return loss, |Γ| and mismatch loss", "calc"], ["=", "vswr 10 il 2dB", "VSWR seen through a 2 dB loss", "calc", false], ["=", "gamma 0.2+j0.4", "Γ to impedance and VSWR", "calc", false], ["=", "50+j50@2G", "Impedance to Γ and equivalent circuits", "calc", false], ["=", "10dBm", "dBm to W and voltage", "calc", false]]),
+            K("Enter"),
+            mk("calc", "vswr 1.5", [["=", "13.98 dB", "Return loss", "copy"], ["=", "0.200", "|Γ| reflection coefficient", "copy", false], ["=", "4.00 %", "Reflected power", "copy", false], ["=", "0.1773 dB", "Mismatch loss", "copy", false]]))],
+        ["syntax", "検索の書き方", true,
+          "ファイルの絞り込み(<code>kind:pdf</code>, <code>*.pdf</code>, <code>ext:xlsx</code>, <code>in:案件</code>, <code>modified:3d</code>), 条件(<code>&amp;</code>, <code>|</code>, <code>!</code>, 括弧), <code>%APPDATA%</code>などのフォルダー, <code>:stats</code>. <code>kind:</code>は種類ごとに1行(<code>excel</code>, <code>word</code>, <code>ppt</code>, <code>pdf</code>, <code>image</code>など11件).",
+          "<code>Enter</code>: その書き方を入力欄に入れる(例: <code>kind:pdf </code>). 続けて名前を打てばそのまま探せる.",
+          flow(mk("", "? kind", [["⌕", "kind:pdf", "Only PDF files", "syntax"], ["⌕", "kind:excel", "Only .xlsx .xls .xlsm .xlsb .csv", "syntax", false], ["⌕", "kind:word", "Only .docx .doc", "syntax", false], ["⌕", "kind:folder", "Only folders", "syntax", false], ["⌕", "kind:word,pdf", "Two or more kinds", "syntax", false]]),
+            K("Enter"),
+            mk("", "kind:pdf 見積", [["P", "<b>見積</b>_2026.pdf", "Box\\営業\\2026\\案件 · 2 days ago", "file"], ["P", "<b>見積</b>書_A社.pdf", "Downloads", "file", false]]))],
+        ["keys", "キー操作", true,
+          "知らないと使えないキーを並べる. <code>Ctrl+Alt+Space</code>(選択した文字で開く), <code>Shift+Enter</code>(長い質問), <code>Ctrl+Enter</code>(ChatGPT), <code>Ctrl+Alt+Enter</code>(Google), <code>Ctrl+Shift+Enter</code>(管理者として実行), <code>Tab</code>(補完), <code>→</code>(操作のメニュー), <code>Ctrl+S</code>(結果の保存), 空で<code>↑</code>(前に打った文字), パスの<code>\</code>の後ろで<code>Backspace</code>(親のフォルダー).",
+          "<code>Enter</code>: 2章のQ3で選ぶ.",
+          mk("", "? key", [["⌨", "Ctrl+Alt+Space", "Search the text selected in any app", "key"], ["⌨", "Shift+Enter", "Write a long question to ChatGPT", "key", false], ["⌨", "Ctrl+Enter", "Ask ChatGPT even if something matches", "key", false], ["⌨", "→", "Actions for the selected row", "key", false], ["⌨", "Ctrl+S", "Save the calc result (see snap)", "key", false]])],
+        ["menu", "<code>→</code>のメニューの操作", false,
+          "ファイルやアプリで<code>→</code>を押すと出る操作を, 説明の行として並べる. <code>Open with…</code>, <code>Share…</code>, <code>Attach to new mail</code>, <code>Copy file</code>, <code>Copy WSL path</code>, <code>Run as administrator</code>など. どのファイルに使うかが決まっていないので, ここからは実行できない.",
+          "おすすめしない理由: <code>→</code>を押せばいつでも見られる. 一覧が長くなる.",
+          mk("", "? share", [["⇪", "Share…", "Press → on a file", "menu"], ["✉", "Attach to new mail", "Press → on a file (Outlook)", "menu", false]])],
+        ["settings", "Windowsの設定のページ", false,
+          "<code>display</code>, <code>環境変数</code>などの約60件. 今も名前を打てば出る.",
+          "おすすめしない理由: 一覧が長くなる. 探すものの名前が分かっていれば, ふつうの検索で足りる.",
+          mk("", "? setting", [["⚙", "Display", "ms-settings:display · ディスプレイ", "setting"], ["⚙", "Environment variables", "環境変数", "setting", false]])]
+      ];
+
+      // 2章の問い: [鍵, 問い, 説明, A, B]. A, Bは[名前, 説明, 試作]. Aがおすすめ
+      var QS = [
+        ["order", "<code>?</code>だけを打ったときの並べ方", "1章のおすすめを全部入れると, 60行ほどになります(見えるのは8行).",
+          ["1つの一覧. 右端に種類を出す", "キーワードを先頭に, そのあとWindowsの操作, 計算の例, 検索の書き方, キー操作の順. 今の見た目のまま. 種類で絞るときは<code>? calc</code>のように打つ.",
+            mk("", "?", [["a", "Apps", "a  Search only apps", "keyword"], ["=", "Calculator", "=  Numbers, formulas, RF", "keyword", false], ["cb", "Clipboard history", "cb  Text and files you copied", "keyword", false], ["🔒", "Lock", "Lock the screen", "system", false], ["=", "vswr 1.5", "VSWR to return loss, |Γ| and mismatch loss", "calc", false], ["⌕", "kind:pdf", "Only PDF files", "syntax", false]])],
+          ["種類ごとに見出しの行で区切る", "<code>Keywords</code>, <code>Windows</code>, <code>Calc</code>などの見出しの行を挟む. 見出しは選べない行で, <code>↑</code> <code>↓</code>は飛ばす. 見える行が見出しの分だけ減る.",
+            mk("", "?", ["Keywords", ["a", "Apps", "a  Search only apps", "keyword"], ["=", "Calculator", "=  Numbers, formulas, RF", "keyword", false], "Windows", ["🔒", "Lock", "Lock the screen", "system", false], "Calc", ["=", "vswr 1.5", "VSWR to return loss, |Γ| and mismatch loss", "calc", false]])]],
+        ["mix", "ふつうに打ったときにも出すか", "計算の例, 検索の書き方, キー操作の行のことです. Windowsの操作は今と同じく, ふつうに打っても出ます.",
+          ["<code>?</code>のときだけ出す", "ふつうの検索は今のまま. 調べたいときだけ<code>?</code>を打つ.",
+            mk("", "pdf", [["P", "仕様書.<b>pdf</b>", "Documents\\資料", "file"], ["P", "見積_2026.<b>pdf</b>", "Downloads", "file", false], ["P", "manual.<b>pdf</b>", "Box\\共有", "file", false]])],
+          ["ふつうに打ったときも, 一覧の下の方に出す", "<code>pdf</code>と打つと, ファイルの下に<code>kind:pdf</code>の行が出る. 知らなかった機能に気づけるが, ファイルの一覧に混ざる.",
+            mk("", "pdf", [["P", "仕様書.<b>pdf</b>", "Documents\\資料", "file"], ["P", "見積_2026.<b>pdf</b>", "Downloads", "file", false], ["⌕", "kind:<b>pdf</b>", "Only PDF files", "syntax", false]])]],
+        ["keyenter", "キー操作の行で<code>Enter</code>を押したとき", "",
+          ["マニュアルのその場所を開く", "同梱の<code>docs\\manual.html</code>を, そのキーの説明のところでブラウザーで開く. 詳しい使い方まで読める.",
+            flow(mk("", "? key", [["⌨", "Ctrl+Alt+Space", "Search the text selected in any app", "key"]]), K("Enter"),
+              page("選択した文字で開く", "ほかのアプリで文字を選んで<code>Ctrl+Alt+Space</code>を押すと, その文字でHikidashiを開きます…", "docs/manual.html#selection"))],
+          ["何もしない(見るだけ)", "2行目の説明を読むだけ. Hikidashiのウィンドウは閉じない.",
+            mk("", "? key", [["⌨", "Ctrl+Alt+Space", "Search the text selected in any app", "key"]], { foot: "Ctrl+Alt+Space works in any app" })]],
+        ["sysenter", "Windowsの操作の行で<code>Enter</code>を押したとき", "",
+          ["ふつうと同じく実行する", "<code>Lock</code>ならすぐロック. <code>Restart</code>, <code>Shut down</code>, <code>Sign out</code>は今と同じく<code>Enter</code>を2回押したときだけ.",
+            flow(mk("", "? system", [["⏻", "Shut down", "Press Enter twice", "system"]]), K("Enter"),
+              mk("", "? system", [["⏻", "Press Enter again to shut down", "", "system"]]))],
+          ["名前を入力欄に入れるだけ", "<code>Lock</code>と入るので, もう一度<code>Enter</code>で実行する. 名前を覚えるのに使う.",
+            flow(mk("", "? system", [["🔒", "Lock", "Lock the screen", "system"]]), K("Enter"),
+              mk("", "Lock", [["🔒", "<b>Lock</b>", "Lock the screen", "system"]]))]]
+      ];
+
+      var KEY = "hikidashi-ask18-v1";
+      var state = { f: {}, q: {}, memo: "" };
+      try { var saved = JSON.parse(localStorage.getItem(KEY) || "null"); if (saved && saved.f && saved.q) state = saved; } catch (e) {}
+      function save() { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {} }
+      CARDS.forEach(function (c) { if (state.f[c[0]] === undefined) state.f[c[0]] = c[2]; });
+      QS.forEach(function (q) { if (!state.q[q[0]]) state.q[q[0]] = "A"; });
+
+      var ids = {}, html = "";
+      CARDS.forEach(function (c, i) {
+        var id = "N" + (i + 1);
+        ids[c[0]] = id;
+        html += '<div class="feat" data-card="' + c[0] + '"><label class="feat__head"><input type="checkbox" id="f-' + c[0] + '" data-f="' + c[0] + '"><span><span class="feat__title">' + c[1] + '</span><span class="feat__id">' + id + "</span></span>" +
+          '<span class="feat__tags">' + (c[2] ? '<span class="tag tag--rec">おすすめ</span>' : "") + "</span></label>" +
+          '<p class="feat__desc">' + c[3] + '</p><p class="feat__now">' + c[4] + "</p>" + c[5] + "</div>";
+      });
+      document.getElementById("s1").innerHTML = html;
+
+      html = "";
+      QS.forEach(function (q, i) {
+        var id = "Q" + (i + 1);
+        ids[q[0]] = id;
+        html += '<div class="q"><p class="q__title">' + q[1] + ' <span class="feat__id">' + id + "</span></p>" + (q[2] ? '<p class="q__desc">' + q[2] + "</p>" : "") + '<div class="opts">';
+        ["A", "B"].forEach(function (v, j) {
+          var o = q[3 + j];
+          html += '<button class="opt" type="button" data-q="' + q[0] + '" data-v="' + v + '" aria-pressed="false"><span class="opt__head"><span class="opt__name">' + v + ". " + o[0] + "</span>" +
+            (v === "A" ? '<span class="tag tag--rec">おすすめ</span>' : "") + '</span><p class="opt__desc">' + o[1] + "</p>" + o[2] + "</button>";
+        });
+        html += "</div></div>";
+      });
+      document.getElementById("s2").innerHTML = html;
+      document.getElementById("memo").value = state.memo || "";
+
+      function plain(s) { return s.replace(/<[^>]+>/g, "").replace(/&amp;/g, "&"); }
+      function summary() {
+        var on = [], diff = [];
+        CARDS.forEach(function (c) {
+          var l = ids[c[0]] + " " + plain(c[1]);
+          if (state.f[c[0]]) on.push(l);
+          if (!!state.f[c[0]] !== c[2]) diff.push(l + (state.f[c[0]] ? "を入れる" : "を入れない"));
+        });
+        var lines = ["Q18(?の一覧)", "入れる: " + (on.join(", ") || "なし")];
+        QS.forEach(function (q) {
+          var v = state.q[q[0]], o = q[v === "A" ? 3 : 4];
+          lines.push(ids[q[0]] + " " + plain(q[1]) + ": " + v + ". " + plain(o[0]));
+          if (v !== "A") diff.push(ids[q[0]] + "をB");
+        });
+        lines.push(diff.length ? "おすすめから変更: " + diff.join(", ") : "おすすめのまま");
+        if (state.memo) lines.push("メモ: " + state.memo);
+        return lines.join("\n");
+      }
+      function render() {
+        document.querySelectorAll(".feat input").forEach(function (c) { c.checked = !!state.f[c.dataset.f]; c.closest(".feat").classList.toggle("on", c.checked); });
+        document.querySelectorAll(".opt").forEach(function (b) { b.setAttribute("aria-pressed", String(state.q[b.dataset.q] === b.dataset.v)); });
+        document.getElementById("out").textContent = summary();
+      }
+      document.addEventListener("change", function (e) {
+        if (e.target.matches(".feat input")) { state.f[e.target.dataset.f] = e.target.checked; save(); render(); }
+      });
+      document.addEventListener("click", function (e) {
+        var b = e.target.closest(".opt");
+        if (b) { state.q[b.dataset.q] = b.dataset.v; save(); render(); }
+      });
+      document.getElementById("memo").addEventListener("input", function (e) {
+        state.memo = e.target.value; save();
+        document.getElementById("out").textContent = summary();
+      });
+      document.getElementById("copy").addEventListener("click", function () {
+        var t = summary(), msg = document.getElementById("copied");
+        function fallback() {
+          var rg = document.createRange(); rg.selectNodeContents(document.getElementById("out"));
+          var sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(rg);
+          msg.textContent = "選択しました. コピーしてください";
+        }
+        try { navigator.clipboard.writeText(t).then(function () { msg.textContent = "コピーしました"; }, fallback); } catch (err) { fallback(); }
+      });
+      render();
+    })();
+  </script>
+</body>
+</html>
