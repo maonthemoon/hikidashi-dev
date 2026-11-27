@@ -333,7 +333,7 @@ git clone https://github.com/maonthemoon/hikidashi.git</code></pre>
           <table>
             <thead><tr><th>行の種類</th><th>開き方</th></tr></thead>
             <tbody>
-              <tr><td>ファイル</td><td>初めは<code>Copy file</code>(ファイルそのものをコピー. Explorerやメールに貼れる), <code>Open with…</code>(そのファイルを開けるアプリの一覧に変わる. 選んで<kbd>Enter</kbd>でそのアプリで開く. 最後の<code>Choose another app…</code>でWindowsの選ぶ画面), <code>Open folder</code>(入っているフォルダーをExplorerで開き, そのファイルを選ぶ), <code>Copy path</code>, <code>Copy WSL path</code>(<code>/mnt/c/...</code>の形. WSLが入っているときだけ), <code>Share…</code>(Windowsの共有), <code>Attach to new mail</code>(Outlookの新しいメールに付ける. Outlookがあるときだけ)</td></tr>
+              <tr><td>ファイル</td><td>初めは<code>Copy file</code>(ファイルそのものをコピー. Explorerやメールに貼れる), <code>Open with…</code>(そのファイルを開けるアプリの一覧に変わる. 選んで<kbd>Enter</kbd>でそのアプリで開く. 最後の<code>Choose another app…</code>でWindowsの選ぶ画面), <code>Open folder</code>(入っているフォルダーをExplorerで開き, そのファイルを選ぶ), <code>Copy path</code>, <code>Copy WSL path</code>(<code>/mnt/c/...</code>の形. WSLが入っているときだけ), <code>Attach to new mail</code>(Outlookの新しいメールに付ける. Outlookがあるときだけ)</td></tr>
               <tr><td>フォルダー</td><td>初めは<code>Copy file</code>, <code>Copy path</code>, <code>Copy WSL path</code></td></tr>
               <tr><td>アプリ</td><td>初めは<code>Open new window</code>(起動中でも新しく起動), <code>Open file location</code>, <code>Copy path</code>, <code>Run as administrator</code></td></tr>
               <tr><td>ブックマーク</td><td><code>Open</code>, <code>Copy URL</code></td></tr>
@@ -398,7 +398,7 @@ git clone https://github.com/maonthemoon/hikidashi.git</code></pre>
             </tbody>
           </table>
         </div>
-        <p>どの閉じ方でも書きかけは残り, 次にウィンドウを出すと検索から始まります. <kbd>Shift</kbd>+<kbd>Enter</kbd>で続きを書けます. 表は記号のまま並び, 画像, 数式, 図は出ません. ChatGPTには書いた文字(記号つき)をそのまま送ります. 画像を添付したときは, 文字を入れたChatGPTの入力欄に画像を1枚ずつ貼り, 1枚あたり3秒待ってから<kbd>Enter</kbd>を押します(待つ時間は<a href="#settings">設定</a>の<code>Web</code>の<code>Wait per image</code>). ChatGPTが前に出ていなかったときは貼らず, 最後の画像をクリップボードに残します. 貼り付けで入れたときは, 送ったあとクリップボードを元の中身に戻します. 記号を隠さず薄く見せたいときは, <a href="#settings">設定</a>の<code>Web</code>で<code>Hide Markdown marks</code>をオフにします.</p>
+        <p>どの閉じ方でも書きかけは残り, 次にウィンドウを出すと検索から始まります. <kbd>Shift</kbd>+<kbd>Enter</kbd>で続きを書けます. 表は記号のまま並び, 画像, 数式, 図は出ません. ChatGPTには書いた文字(記号つき)をそのまま送ります. 画像を添付したときは, 文字を入れたChatGPTの入力欄に画像を1枚ずつ貼り, 1枚あたり3秒待ってから<kbd>Enter</kbd>を押します(待つ時間は<a href="#settings">設定</a>の<code>Web</code>の<code>Wait per image</code>). 待つ間はほかのアプリを使っていて構いません. 待ち終わったとき, キーボードとマウスが1.5秒止まるのを待ってからChatGPTのウィンドウを前に戻し, <kbd>Enter</kbd>を押します. ChatGPTが前に出ていなかったときは貼らず, 最後の画像をクリップボードに残します. 貼り付けで入れたときは, 送ったあとクリップボードを元の中身に戻します. 記号を隠さず薄く見せたいときは, <a href="#settings">設定</a>の<code>Web</code>で<code>Hide Markdown marks</code>をオフにします.</p>
 
         <h2 id="wsl">WSLのファイルを探す</h2>
         <p><code>w </code>に続けて名前の一部を打つと, WSLのホームのファイルとフォルダーが出ます. 開き方はふだんのファイルと同じです. WSLの一覧は, 初めて<code>w </code>を打ったときと, 前に読んでから5分たっていたときに読み直します. 読んでいる間は一番下に<code>Reading WSL…</code>と出て, 前の一覧で探せます. WSLを使わない日はWSLを起こしません.</p>

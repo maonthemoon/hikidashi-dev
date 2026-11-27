@@ -24,7 +24,7 @@
 - クレートは`windows`, `serde`, `toml`, `serde_json`, `rusqlite`(bundled), `rquickjs`(K41)だけ. `windows`の機能を足すのはよい.
 
 ## 今の状態と次にやること(2026-11-27)
-- **確認16の結果(2026-11-27)**: OK 26 / NG 2 / 気になる 2. Q6(再起動)とI4(Enter)を直した(K67. 未リリース). O5(`Share…`)は`Windows.ModernShare`がエクスプローラー以外から動かないので, 共有のAPIで作り直すか消すかをユーザーに聞いている.
+- **確認16の結果(2026-11-27)**: OK 26 / NG 2 / 気になる 2. Q6(再起動)を直し(K67), O5の`Share…`を消し, I4は画像のあとChatGPTを前に戻してEnterを押すようにした(K68). どちらも未リリース, Windowsでは未確認.
 - **`?`の一覧に機能を入れる相談(Q18, 2026-11-27)**: https://claude.ai/artifact/VZYcXBhbbTRPv2PrqzGZRe (元`dev/docs/ask18-src/`). Windowsの操作, 計算の例, 検索の書き方, キー操作を`?`に入れ, `? 語`で絞る案. 回答待ち. `kind:system`はやめた(`kind:`はファイルの種類のため).
 - **RFの計算の端の値をscikit-rfに合わせた(K64, 2026-11-27)**: ∞, 開放と短絡, |Γ|>1の負のVSWRとリターンロス. `cargo test`とscikit-rfとの突き合わせ(`dev/tools/check-rf/run.sh`. 419項目)で確かめた. v0.2.2でリリースした. v0.2.3でトレイのツールチップに版を出した(K65. Windowsでは未確認). Windowsの操作の`Toggle dark mode`を消した(K66. v0.2.4. 確認16のQ5は飛ばしてもらう).
 - **v0.2.0をリリースした(K62, 2026-11-27)**: dupinとの差から選んでもらったもの(`?`の一覧, `kind:`, パスの`Backspace`で親, Windowsの操作3つ, `Ctrl+S`と`snap `, `Open with…`, `Share…`, `Attach to new mail`, `cal `のOutlookの予定)と, 書く窓での画像の添付. 4つはサブエージェントで作りmainにまとめた. Raspberry PiのWineで動くところまで確かめた. **次は確認16(会社PC)**: https://claude.ai/artifact/N4FtE8UXa34mSmUzbfDV8h (元`dev/docs/check16-src/`). Windowsでしか分からないもの: Open withの一覧, 共有のウィンドウが残るか, Outlookの予定(和暦の設定), ChatGPTへの画像の貼り付け. v0.2.1で, 書く窓のまま前面がエクスプローラーに移ったときは隠さず, 画像を落とせるようにした(K63. Windowsでは未確認).
