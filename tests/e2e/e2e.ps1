@@ -173,6 +173,46 @@ try {
         Save-Screen "5 →のメニュー" | Out-Null
     } $reset
 
+    # 確認18のA6: Ctrl+Vで貼るとウィンドウが消えた. 設定画面を「閉じる」で閉じた直後と, 開かないときの両方で貼る
+    Invoke-Case "7 Ctrl+Vで貼る" {
+        Set-Clipboard -Value "mitsumori"
+        $opened = Open-Launcher
+        Check "7a 窓が開く" $opened
+        if (-not $opened) { return }
+        Clear-Input
+        [E2E]::Press($VK.V, $VK.Ctrl)
+        Start-Sleep -Milliseconds 1200
+        Check "7a 貼っても窓が残る" ([bool](Get-Launcher))
+        Save-Screen "7a 貼った" | Out-Null
+        [E2E]::Press($VK.Esc)
+        Start-Sleep -Milliseconds 500
+        # 設定画面を開き, 下の「Close」で閉じてすぐ出して貼る
+        $opened = Open-Launcher
+        if (-not $opened) { Check "7b 窓が開く" $false; return }
+        Clear-Input
+        [E2E]::Type("hikidashi settings")
+        Start-Sleep -Milliseconds 800
+        [E2E]::Press($VK.Enter)
+        $shown = Wait-Until { [bool](Get-AppWindows | Where-Object { $_.Width -ge 500 -and $_.Height -ge 400 }) } 6000
+        Check "7b 設定画面が出る" $shown
+        if (-not $shown) { return }
+        $w = Get-AppWindows | Where-Object { $_.Width -ge 500 -and $_.Height -ge 400 } | Select-Object -First 1
+        Start-Sleep -Milliseconds 800
+        [E2E]::Click($w.X + $w.Width - 87, $w.Y + $w.Height - 18 - 22, $false)
+        Check "7b 設定画面が閉じる" (Wait-Until { -not (Get-AppWindows | Where-Object { $_.Width -ge 500 -and $_.Height -ge 400 }) } 3000)
+        Set-Clipboard -Value "mitsumori"
+        $opened = Open-Launcher
+        Check "7b 窓が開く" $opened
+        if (-not $opened) { return }
+        Clear-Input
+        [E2E]::Press($VK.V, $VK.Ctrl)
+        foreach ($t in 1..6) { Start-Sleep -Milliseconds 500; if (-not (Get-Launcher)) { break } }
+        $left = [bool](Get-Launcher)
+        Check "7b 貼っても窓が残る" $left
+        Write-Host ("  前の窓: " + ((Get-AppWindows | ForEach-Object { $_.ToString() }) -join " / "))
+        Save-Screen "7b 設定のあと貼った" | Out-Null
+    } $reset
+
     # K76: 画像つきの質問. ChatGPTを開いてから入力欄をUI Automationで選び, 文と画像を貼る(Enterは押さない設定)
     Invoke-Case "6 ChatGPTに画像" {
         # Edgeの初回の案内を出さない(Actionsの使い捨ての環境だけ)
