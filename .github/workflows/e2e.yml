@@ -1,5 +1,8 @@
-# 公開リポジトリ(maonthemoon/hikidashi)のソースからexeを作り, windows-latestで動かして確かめる(windows-e2eスキル).
-# 手で動かす: gh workflow run e2e.yml -R maonthemoon/hikidashi-dev [-f ref=main]
+# exeを作り, windows-latestで動かして確かめる(windows-e2eスキル).
+# 作業ブランチは wip/<内容> の名前でこの非公開リポジトリにだけ送り(公開リポジトリには送らない), 手で動かす:
+#   git push dev <ブランチ>:wip/<内容>
+#   gh workflow run e2e.yml -R maonthemoon/hikidashi-dev -f ref=wip/<内容>
+# ref が wip/ で始まればこのリポジトリから, それ以外(main, タグ)は公開リポジトリから取る.
 # 画面の画像は非公開のこのリポジトリのartifactに残る.
 name: e2e
 
@@ -7,7 +10,7 @@ on:
   workflow_dispatch:
     inputs:
       ref:
-        description: 公開リポジトリのブランチかタグ
+        description: wip/<内容>(このリポジトリ)か, 公開リポジトリのブランチかタグ
         default: main
 
 permissions:
@@ -19,7 +22,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          repository: maonthemoon/hikidashi
+          repository: ${{ startsWith(inputs.ref, 'wip/') && github.repository || 'maonthemoon/hikidashi' }}
           ref: ${{ inputs.ref }}
           path: app
       - uses: dtolnay/rust-toolchain@stable
