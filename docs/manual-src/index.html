@@ -309,7 +309,7 @@ git clone https://github.com/maonthemoon/hikidashi.git</code></pre>
           <table>
             <thead><tr><th>キー</th><th>起きること</th></tr></thead>
             <tbody>
-              <tr><td>ホットキー</td><td>ウィンドウを出す. 出ていれば隠す</td></tr>
+              <tr><td>ホットキー</td><td>ウィンドウを出す. 出ていれば隠す. 長い質問を書くウィンドウが出ていて, ほかのウィンドウを使っているときは, 隠さずに前に出す</td></tr>
               <tr><td><kbd>Enter</kbd></td><td>選んだ行を開く. 一致がなければChatGPTに聞く</td></tr>
               <tr><td><kbd>Shift</kbd>+<kbd>Enter</kbd></td><td>改行して, 長い質問を書くウィンドウにする. 続けて<kbd>Enter</kbd>でChatGPTに送る(<a href="#longq">長い質問</a>)</td></tr>
               <tr><td><kbd>Ctrl</kbd>+<kbd>Enter</kbd></td><td>一致があっても, 打った文字をChatGPTに聞く</td></tr>
@@ -383,7 +383,7 @@ git clone https://github.com/maonthemoon/hikidashi.git</code></pre>
 
         <h3 id="longq">長い質問</h3>
         <div class="demo" data-scenes="long"></div>
-        <p>入力欄で<kbd>Shift</kbd>+<kbd>Enter</kbd>を押すと改行され, ウィンドウが下に伸びて何行も書けるようになります. 2行以上の文を貼ったときと, <code>c </code>を打ったときも同じです. ウィンドウの上の帯に<code>ChatGPT</code>の印が出るので, ChatGPTに送るウィンドウだと分かります. 見出しや太字などのMarkdownは, Obsidianのように整えて見せます. カーソルのある行だけ<code>**</code>や<code>#</code>などの記号が見え, ほかの行では隠れます. 箇条書きは<code>- </code>を打った時点で「•」になり, 引用には縦線, チェックボックスには□が出ます.</p>
+        <p>入力欄で<kbd>Shift</kbd>+<kbd>Enter</kbd>を押すと改行され, ウィンドウが下に伸びて何行も書けるようになります. 2行以上の文を貼ったときと, <code>c </code>を打ったときも同じです. 入力欄で画像を貼ったとき(<kbd>Ctrl</kbd>+<kbd>V</kbd>)は, 画像を付けた書くウィンドウになり, 打ってあった文字はそのまま書くウィンドウに移ります. ウィンドウの上の帯に<code>ChatGPT</code>の印が出るので, ChatGPTに送るウィンドウだと分かります. 見出しや太字などのMarkdownは, Obsidianのように整えて見せます. カーソルのある行だけ<code>**</code>や<code>#</code>などの記号が見え, ほかの行では隠れます. 箇条書きは<code>- </code>を打った時点で「•」になり, 引用には縦線, チェックボックスには□が出ます.</p>
         <div class="table-wrap">
           <table>
             <thead><tr><th>キー</th><th>起きること</th></tr></thead>
@@ -393,14 +393,16 @@ git clone https://github.com/maonthemoon/hikidashi.git</code></pre>
               <tr><td><kbd>Tab</kbd>, <kbd>Shift</kbd>+<kbd>Tab</kbd></td><td>箇条書きの行を字下げする, 戻す</td></tr>
               <tr><td><kbd>Ctrl</kbd>+<kbd>B</kbd>, <kbd>Ctrl</kbd>+<kbd>I</kbd></td><td>選んだ文字を太字(<code>**</code>), 斜体(<code>*</code>)にする</td></tr>
               <tr><td><kbd>Ctrl</kbd>+<kbd>↑</kbd>, <kbd>Ctrl</kbd>+<kbd>↓</kbd></td><td>前に送った文を新しい順に呼び出す(20件まで). 書くウィンドウが空のときは<kbd>↑</kbd>だけでも呼び出せます</td></tr>
-              <tr><td><kbd>Esc</kbd></td><td>検索に戻る. 書きかけは残り, 入力欄が空のときに<kbd>Shift</kbd>+<kbd>Enter</kbd>で続きを開けます</td></tr>
+              <tr><td><kbd>Esc</kbd></td><td>ウィンドウを閉じる. 書きかけの文と画像は残ります(次に出したときは下を参照)</td></tr>
               <tr><td><kbd>Ctrl</kbd>+<kbd>V</kbd></td><td>クリップボードが画像(文字がないとき)か, エクスプローラーでコピーした画像のファイルなら, 添付にする(4枚まで). 下の帯に<code>Image 1280×720</code>のように出ます</td></tr>
               <tr><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Backspace</kbd></td><td>最後に添付した画像を外す</td></tr>
-              <tr><td>画像ファイルを落とす</td><td>エクスプローラーから書くウィンドウに落とすと添付にする. 書くウィンドウはエクスプローラーに切り替えても隠れません(ほかのアプリに切り替えると隠れます)</td></tr>
+              <tr><td>画像ファイルを落とす</td><td>エクスプローラーから書くウィンドウに落とすと添付にする</td></tr>
+              <tr><td>ほかのウィンドウをクリック</td><td>書くウィンドウは閉じず, 一番手前に出たままです. 書くウィンドウをクリックするか, ホットキーを押すと, 続きを書けます</td></tr>
             </tbody>
           </table>
         </div>
-        <p>どの閉じ方でも書きかけは残り, 次にウィンドウを出すと検索から始まります. <kbd>Shift</kbd>+<kbd>Enter</kbd>で続きを書けます. 表は記号のまま並び, 画像, 数式, 図は出ません. ChatGPTには書いた文字(記号つき)をそのまま送ります. 画像を添付したときは, ChatGPTを開いてから入力欄に文字と画像を1枚ずつ貼り, 1枚あたり3秒待ってから<kbd>Enter</kbd>を押します(待つ時間は<a href="#settings">設定</a>の<code>Web</code>の<code>Wait per image</code>). 待つ間はほかのアプリを使っていて構いません. 待ち終わったとき, キーボードとマウスが1.5秒止まるのを待ってからChatGPTのウィンドウを前に戻し, <kbd>Enter</kbd>を押します. ChatGPTが前に出ていなかったときは貼らず, 最後の画像をクリップボードに残します. 貼り付けで入れたときは, 送ったあとクリップボードを元の中身に戻します. 記号を隠さず薄く見せたいときは, <a href="#settings">設定</a>の<code>Web</code>で<code>Hide Markdown marks</code>をオフにします.</p>
+        <p><kbd>Esc</kbd>(またはホットキー)で閉じて次に出すと, 書きかけの文と画像を全部選んだ形の書くウィンドウで出ます. 下の帯の画像の印も, 選んだ文字と同じ色になります. そのまま打つか貼ると, 前の文と画像は消えて新しく書き始めます(前の文は<kbd>Ctrl</kbd>+<kbd>↑</kbd>で呼び出せます). <kbd>→</kbd>, <kbd>←</kbd>やクリックで選ぶのをやめると, 文と画像はそのままで続きを書けます. <kbd>Enter</kbd>はそのまま送り, <kbd>Backspace</kbd>は文と画像を消して検索に戻ります. 送ったあとや, 文も画像もないときは, 次に出すと検索から始まります.</p>
+        <p>表は記号のまま並び, 画像, 数式, 図は出ません. ChatGPTには書いた文字(記号つき)をそのまま送ります. 画像を添付したときは, ChatGPTが前に出たらすぐ入力欄に文字と画像を1枚ずつ貼り, 送信ボタンが押せるようになったら<kbd>Enter</kbd>を押します. 送信ボタンが見つからないときは, 1枚あたり3秒待ってから押します(待つ時間は<a href="#settings">設定</a>の<code>Web</code>の<code>Wait per image</code>). 待つ間はほかのアプリを使っていて構いません. 待ち終わったとき, キーボードとマウスが1.5秒止まるのを待ってからChatGPTのウィンドウを前に戻し, <kbd>Enter</kbd>を押します. ChatGPTが前に出ていなかったときは貼らず, 最後の画像をクリップボードに残します. 貼り付けで入れたときは, 送ったあとクリップボードを元の中身に戻します. 記号を隠さず薄く見せたいときは, <a href="#settings">設定</a>の<code>Web</code>で<code>Hide Markdown marks</code>をオフにします.</p>
 
         <h2 id="wsl">WSLのファイルを探す</h2>
         <p><code>w </code>に続けて名前の一部を打つと, WSLのホームのファイルとフォルダーが出ます. 開き方はふだんのファイルと同じです. WSLの一覧は, 初めて<code>w </code>を打ったときと, 前に読んでから5分たっていたときに読み直します. 読んでいる間は一番下に<code>Reading WSL…</code>と出て, 前の一覧で探せます. WSLを使わない日はWSLを起こしません.</p>
@@ -642,7 +644,7 @@ export function search(query) {
               <tr><td><code>[browser] chrome_profile</code>, <code>edge_profile</code>, <code>chrome_exe</code>, <code>edge_exe</code></td><td>ChromeとEdgeのプロフィールと場所(場所は空なら自動で探す). 前の版の<code>[chrome]</code>は読んでここに移す</td><td><code>"Default"</code>, <code>""</code></td></tr>
               <tr><td><code>[chatgpt] mode</code></td><td><code>"url"</code>は自動で送る. <code>"clipboard"</code>はコピーして開く</td><td><code>"url"</code></td></tr>
               <tr><td><code>[chatgpt] url</code>, <code>home</code>, <code>[google] url</code></td><td>開くページ. <code>{q}</code>は打った文字に置き換わる. <code>home</code>はコピーして開くときのページ</td><td>ChatGPTとGoogle検索</td></tr>
-              <tr><td><code>[chatgpt] send_enter</code>, <code>send_delay_ms</code></td><td>開いたあとChatGPTのウィンドウが前にあれば<kbd>Enter</kbd>を押すか, 押すまで待つ時間(ミリ秒)</td><td><code>true</code>, <code>5000</code></td></tr>
+              <tr><td><code>[chatgpt] send_enter</code>, <code>send_delay_ms</code></td><td>開いたあとChatGPTのウィンドウが前にあれば<kbd>Enter</kbd>を押すか. ふだんは送信ボタンが押せるようになったらすぐ押し, <code>send_delay_ms</code>は送信ボタンが見つからないときに, ChatGPTが前に出てから押すまで待つ時間(ミリ秒)</td><td><code>true</code>, <code>5000</code></td></tr>
               <tr><td><code>[chatgpt] hide_marks</code></td><td>長い質問で, カーソルのない行のMarkdownの記号を隠す. <code>false</code>なら薄く見せる</td><td><code>true</code></td></tr>
               <tr><td><code>[tools] terminal</code></td><td><kbd>Alt</kbd>+<kbd>Enter</kbd>で使うターミナル(<code>[[open_with]]</code>の名前). 空ならWezTerm, Windows Terminalの順で入っているもの</td><td><code>""</code></td></tr>
               <tr><td><code>[[open_with]]</code></td><td><kbd>→</kbd>の「別のアプリで開く」. <code>name</code>, <code>exe</code>(空なら名前から探す), <code>args</code>(<code>{path}</code>はファイルかフォルダー, <code>{dir}</code>はフォルダー. 空ならいつもの渡し方)</td><td>VS Code, WezTerm, Windows Terminal</td></tr>
