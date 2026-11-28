@@ -170,7 +170,7 @@
 - `?`だけを打つ: 使えるキーワード(空にしたものは出さない), 自作コマンド, 拡張, スクリプトのキーワードの一覧. 2行目は説明, 右端は打つキーワードのタグ(`cal ␣`. `␣`は空白を打つ印を線で描く. K74). `Enter`か`Tab`でそのキーワードに入る(左の印になる). Hikidashiの機能も入れる(6.14. K69).
 - `kind:`の絞り込み: `kind:excel`(`.xlsx .xls .xlsm .xlsb .csv`), `word`, `ppt`, `pdf`, `image`, `video`, `audio`, `zip`, `text`, `code`, `folder`(フォルダーだけ). `kind:word,pdf`のように並べられる. 知らない種類はただの名前として探す.
 - パスが`\`で終わっているとき`Backspace`: 1つ上のフォルダーまで一度に戻る(`C:\Users\me\Documents\`→`C:\Users\me\`). ドライブ, `%APPDATA%\`, 共有フォルダーの根より上には戻らず, ふつうに1文字消す.
-- Windowsの操作に2つ: `Turn off display`(0.7秒後に画面だけ消す), `Restart Hikidashi`(`--restart`で起動し直す. 新しい方は前のものが終わるのを待つ. 終わるときの片付けが3秒を超えたら, 保存を済ませたうえでプロセスごと終える. K73). `Toggle dark mode`も足したが, 使わないので消した(K66).
+- Windowsの操作に2つ: `Turn off display`(0.7秒後に画面だけ消す), `Restart Hikidashi`(`--restart`で起動し直す. 新しい方は前のものが終わるのを待つ. 終わるときの片付けが3秒を超えたら, 保存を済ませたうえでプロセスごと終える. K73. 待つ間に開いたmutexのハンドルは閉じる. K75). `Toggle dark mode`も足したが, 使わないので消した(K66).
 - 結果の保存(`snap `): 計算, 拡張, スクリプトの結果が出ているときに`Ctrl+S`で, 入力と行(名前, 2行目, コピーする文字)を`%APPDATA%\Hikidashi\snapshots.json`に保存する. 下の帯に`Saved: = vswr 1.5`. 同じ入力は上書きして一番上へ. 最大100件. `snap `で新しい順の一覧(2行目は`calc · Today 14:02 · 4 rows`. 打った語で絞る). `Enter`で保存した行をそのまま出す(打ち直さない). その中で`Enter`はその行をコピー. 空で`Backspace`か文字を打つと一覧に戻る. `→`: 一覧では`Open`, `Copy all`, `Delete`. 見返しでは`Copy`, `Copy all`(`名前<TAB>2行目`を行ごと).
 - ファイルの`→`のメニューに2つ(設定の`[menu]`の`choose_app`, `mail`. ファイルだけ. 初めはオン. 前から`[menu] file`を書いている設定ファイルには足さない):
   - `Open with…`: メニューがその拡張子に関連付いたアプリの一覧に変わる(Explorerの「プログラムから開く」と同じ. 既定のアプリが先頭, 最後に`Choose another app…`でWindowsの選ぶ画面). `Enter`でそのアプリで開く.

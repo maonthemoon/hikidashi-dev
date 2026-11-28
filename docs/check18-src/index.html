@@ -57,7 +57,7 @@
 
   <main class="container" style="padding-block: var(--space-48) var(--space-32)">
     <header class="stack read" style="--stack: var(--space-16)">
-      <p class="eyebrow">確認18 · v0.2.8</p>
+      <p class="eyebrow">確認18 · v0.2.9</p>
       <h1>再起動と画像の直し, ファイルのエイリアス, <code>?</code>のアイコン</h1>
       <p class="lead"><strong>書いてあるとおりなら, 何も押さずに次へ進んでください.</strong> 違ったときだけ「NG」, 動くけれど引っかかるときは「気になる」を押すと, メモの欄が出ます. 最後に「結果をコピー」の中身をチャットに貼ってください.</p>
       <ul class="prep">
@@ -69,7 +69,7 @@
         <p style="margin:0"><strong>始める前に</strong></p>
         <ol class="prep">
           <li>トレイのアイコンを右クリック →「終了」(<code>Quit</code>)で, 今のHikidashiを終えます.</li>
-          <li>v0.2.8に入れ替えて(gitなら<code>git pull</code>, ZIPならv0.2.8のZIPで置き換え), <code>Hikidashi.exe</code>を起動します. 起動したら, ほかのことはせずにV1から始めてください.</li>
+          <li>v0.2.9に入れ替えて(gitなら<code>git pull</code>, ZIPならv0.2.9のZIPで置き換え), <code>Hikidashi.exe</code>を起動します. 起動したら, ほかのことはせずにV1から始めてください.</li>
           <li>メモ帳を開いておきます(貼り付けの確認で使います).</li>
         </ol>
       </div>
@@ -91,8 +91,8 @@
       function c(t) { return "<code>" + esc(t) + "</code>" + cp(t); }
       // [番号, やること, こうなればOK]
       var AREAS = [
-        ["版と再起動", "確認17では, 起動した直後の1回目で起動し直しませんでした.", [
-          ["V1", "トレイのHikidashiのアイコンにポインターを置く", "<code>Hikidashi 0.2.8</code>と出る"],
+        ["版と再起動", "確認17では, 起動した直後の1回目で起動し直しませんでした. 原因が分かって直し, ActionsのWindowsでは起動し直すことを確かめました.", [
+          ["V1", "トレイのHikidashiのアイコンにポインターを置く", "<code>Hikidashi 0.2.9</code>と出る"],
           ["V2", "起動したら, ほかのことはせずに" + c("restart hikidashi") + "と打って<code>Enter</code>", "ウィンドウが消えたあと, 少しして出直す. トレイのアイコンは1つだけ"],
           ["V3", "もう一度" + c("restart hikidashi") + "と打って<code>Enter</code>", "同じく出直す. トレイのアイコンは1つだけ"]
         ]],
@@ -168,7 +168,7 @@
       }
       function summary() {
         var r = tally();
-        var out = ["【確認18 v0.2.8】OK " + r.ok + " / NG " + r.ng + " / 気になる " + r.hm + " / 試せない " + r.skip + " / 見ていない " + r.unseen + "(全" + r.total + "件)"];
+        var out = ["【確認18 v0.2.9】OK " + r.ok + " / NG " + r.ng + " / 気になる " + r.hm + " / 試せない " + r.skip + " / 見ていない " + r.unseen + "(全" + r.total + "件)"];
         if (r.areas.length) out.push("見ていない: " + r.areas.join(", "));
         return out.concat(r.lines).join("\n");
       }

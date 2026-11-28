@@ -21,3 +21,10 @@ Windows向けの, 自分用に作り込みつつ人にも配るランチャー(�
 - 仕様の確認では, 抽象的な機能名ではなく「何を押すと何が起きるか」の具体例で聞く.
 - 画面のデザインはwakudori(`~/project/work/wakudori`)と同じ`anthropic-html`のライトテーマ. wakudori(C#)のコード(ホットキー登録, 常駐, 自動起動, `Theme.cs`など)は, 考え方や色の値を流用してよい(同じ作者, MIT).
 - READMEと紹介のページの動く画像は, 必ず`uv run tools/make-demo.py`で作る(一時フォルダーの写しを使わない). ロック待ちがあるので, バックグラウンドで動かす(4枚で約6分).
+
+## 画面と操作を変えるときの進め方(2026-11-28. wakudoriと同じ)
+- 画面や操作を足す・変えるときは, 先にスキル`ui-mock`で動くモックを作り, 見た目と操作感を軸ごとのA/B/Cで選んでもらってから実装する. 選んだ案とモックのリンクは決定事項に書く.
+- 実装は, 2つ以上の作業に分かれる大きさならcodex-loopを使うかを一言で提案する(モックと選んだ案を計画に入れる). 小さな直しは自分で行う.
+- 作業ブランチは`wip/<内容>`の名前で, 非公開の`hikidashi-dev`(公開リポジトリのリモート`dev`)にだけ送る(`git push dev <ブランチ>:wip/<内容>`). 公開リポジトリ(`origin`)には`wip/`も作業ブランチも送らない. `dev`にタグは送らない. 済んだら`git push dev --delete wip/<内容>`.
+- e2e(スキル`windows-e2e`): `dev/tests/e2e/e2e.ps1`と`dev/.github/workflows/e2e.yml`. `gh workflow run e2e.yml -R maonthemoon/hikidashi-dev -f ref=wip/<内容>`で動かす(`wip/`はこのリポジトリから, それ以外は公開リポジトリから取ってビルドする). キーや画面の動きを変えたら`e2e.ps1`に確認を足す. 結果は`FAIL`の行と画像(`gh run download <id> -R maonthemoon/hikidashi-dev -n e2e-screens`)だけを見る. Windowsの無料の枠を使うので, 何度も回すときはユーザーに伝える. e2eで確かめたことと実機でしか確かめられないこと(日本語入力, ChatGPTやOutlookとの連携, 会社PCの制限)は分けて報告する.
+- 実機(会社PC)での確認は, e2eが通ってから版を上げてリリースし, 確認のページで行う.
