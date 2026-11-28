@@ -11,6 +11,8 @@ $cfgDir = Join-Path $env:APPDATA "Hikidashi"
 Remove-Item $cfgDir -Recurse -Force -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force -Path $cfgDir | Out-Null
 "hotkey = Ctrl+F12`nautostart_asked = true`n" | Set-Content -Encoding utf8NoBOM (Join-Path $cfgDir "state.txt")
+# ChatGPTには送らない(ログインしていない. 貼るところまでを見る)
+"[chatgpt]`nsend_enter = false`n" | Set-Content -Encoding utf8NoBOM (Join-Path $cfgDir "config.toml")
 $log = Join-Path $cfgDir "hikidashi.log"
 function Get-Log { if (Test-Path $log) { Get-Content $log -Raw } else { "" } }
 
@@ -169,6 +171,31 @@ try {
         [E2E]::Press($VK.Right)
         Start-Sleep -Milliseconds 600
         Save-Screen "5 →のメニュー" | Out-Null
+    } $reset
+
+    # K76: 画像つきの質問. ChatGPTを開いてから入力欄をUI Automationで選び, 文と画像を貼る(Enterは押さない設定)
+    Invoke-Case "6 ChatGPTに画像" {
+        # クリップボードに画像を入れる(STAが要るのでWindows PowerShellで)
+        powershell.exe -NoProfile -STA -Command "Add-Type -AssemblyName System.Windows.Forms, System.Drawing; `$b = New-Object System.Drawing.Bitmap 320, 200; `$g = [System.Drawing.Graphics]::FromImage(`$b); `$g.Clear([System.Drawing.Color]::FromArgb(217, 119, 87)); [System.Windows.Forms.Clipboard]::SetImage(`$b)" | Out-Null
+        $opened = Open-Launcher
+        Check "6 窓が開く" $opened
+        if (-not $opened) { return }
+        Clear-Input
+        [E2E]::Type("c ")
+        Start-Sleep -Milliseconds 800
+        [E2E]::Press($VK.V, $VK.Ctrl)
+        Check "6 画像が付く" (Wait-Until { (Get-Log) -match "compose: attached an image" } 3000)
+        [E2E]::Type("e2e test")
+        Start-Sleep -Milliseconds 300
+        Save-Screen "6 書く窓に画像" | Out-Null
+        [E2E]::Press($VK.Enter)
+        $done = Wait-Until { (Get-Log) -match "chatgpt: (pasted \d+ image|images not pasted)" } 90000
+        Check "6 画像を貼るところまで進む" $done
+        Write-Host ("  " + (((Get-Log) -split "`n") | Where-Object { $_ -match "chatgpt:" }) -join " / ")
+        Check "6 入力欄を選べた" ((Get-Log) -match "chatgpt: focused the input box")
+        Check "6 画像を貼った" ((Get-Log) -match "chatgpt: pasted 1 image")
+        Start-Sleep -Milliseconds 4000
+        Save-Screen "6 ChatGPT" | Out-Null
     } $reset
 }
 catch {
