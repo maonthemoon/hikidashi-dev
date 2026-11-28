@@ -213,6 +213,63 @@ try {
         Save-Screen "7b 設定のあと貼った" | Out-Null
     } $reset
 
+    # K77: 検索の入力欄に画像を貼ると書く窓. 書く窓はほかの窓が前に出ても閉じず, Escで閉じ, 出し直すと文と画像を全部選んだ形
+    Invoke-Case "8 書く窓はEscまで閉じない" {
+        powershell.exe -NoProfile -STA -Command "Add-Type -AssemblyName System.Windows.Forms, System.Drawing; `$b = New-Object System.Drawing.Bitmap 320, 200; `$g = [System.Drawing.Graphics]::FromImage(`$b); `$g.Clear([System.Drawing.Color]::FromArgb(106, 155, 204)); [System.Windows.Forms.Clipboard]::SetImage(`$b)" | Out-Null
+        $opened = Open-Launcher
+        Check "8a 窓が開く" $opened
+        if (-not $opened) { return }
+        Clear-Input
+        [E2E]::Type("what is this")
+        Start-Sleep -Milliseconds 300
+        [E2E]::Press($VK.V, $VK.Ctrl)
+        $composed = Wait-Until { (Get-Log) -match "compose: image pasted in the search box" } 3000
+        Check "8a 検索の入力欄で画像を貼ると書く窓になる" $composed
+        if (-not $composed) { return }
+        Start-Sleep -Milliseconds 500
+        Save-Screen "8a 検索に画像を貼った(文を引き継いだ書く窓)" | Out-Null
+        # ほかの窓(メモ帳)を前に出しても, 書く窓は見えたまま
+        $np = Start-Process notepad -PassThru
+        Wait-Until { -not (Get-Launcher).Foreground } 5000 | Out-Null
+        Start-Sleep -Milliseconds 1000
+        Check "8b ほかの窓が前に出ても書く窓は閉じない" ([bool](Get-Launcher))
+        Save-Screen "8b メモ帳が前(書く窓は一番手前のまま)" | Out-Null
+        # 前にないときのホットキーは, 隠さずに前に出す
+        [E2E]::Press($VK.F12, $VK.Ctrl)
+        Check "8c ホットキーで書く窓が前に出る" (Wait-Until { $l = Get-Launcher; $l -and $l.Foreground } 3000)
+        Get-Process -Id $np.Id -ErrorAction SilentlyContinue | Stop-Process -Force
+        Get-Process notepad -ErrorAction SilentlyContinue | Stop-Process -Force
+        if (-not (Get-Launcher)) { return }
+        [E2E]::Press($VK.Esc)
+        Check "8d Escで書く窓が閉じる" (Wait-Until { -not (Get-Launcher) } 3000)
+        # 出し直すと, 文と画像を全部選んだ書く窓
+        $opened = Open-Launcher
+        Check "8e 出し直せる" $opened
+        if (-not $opened) { return }
+        Start-Sleep -Milliseconds 600
+        Save-Screen "8e 出し直した(文と画像を全部選んだ形)" | Out-Null
+        [E2E]::Press($VK.Right)
+        Start-Sleep -Milliseconds 400
+        Save-Screen "8f →で選ぶのをやめた(画像は付いたまま)" | Out-Null
+        [E2E]::Press($VK.Esc)
+        Wait-Until { -not (Get-Launcher) } 3000 | Out-Null
+        $opened = Open-Launcher
+        if (-not $opened) { Check "8g 出し直せる" $false; return }
+        Start-Sleep -Milliseconds 600
+        [E2E]::Type("new question")
+        Start-Sleep -Milliseconds 400
+        Save-Screen "8g 全部選んだ形で打った(前の文と画像が消える)" | Out-Null
+        [E2E]::Press($VK.Esc)
+        Wait-Until { -not (Get-Launcher) } 3000 | Out-Null
+        $opened = Open-Launcher
+        if (-not $opened) { Check "8h 出し直せる" $false; return }
+        Start-Sleep -Milliseconds 600
+        [E2E]::Press($VK.Back)
+        Start-Sleep -Milliseconds 400
+        Save-Screen "8h 全部選んだ形でBackspace(検索に戻る)" | Out-Null
+        Check "8 落ちない" (-not $script:E2EProc.HasExited)
+    } $reset
+
     # K76: 画像つきの質問. ChatGPTを開いてから入力欄をUI Automationで選び, 文と画像を貼る(Enterは押さない設定)
     Invoke-Case "6 ChatGPTに画像" {
         # Edgeの初回の案内を出さない(Actionsの使い捨ての環境だけ)
