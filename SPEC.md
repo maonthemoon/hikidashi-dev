@@ -257,7 +257,7 @@
 - **自動起動:** HKCUのRunキーに登録(管理者権限は不要). 登録していて登録先が別の場所なら, 起動したときに今のexeに直す(K47).
 - **2つ目の起動:** 同じexeなら起動せず, 動いている方の窓を出す. 別の場所のexeなら, 動いている方に終わってもらって入れ替わる(窓の一番下に`Hikidashi was updated`. K47).
 - **動かす場所と更新:** 置いた場所のexeがそのまま動く(K47. wakudoriと同じ. 前は`%LOCALAPPDATA%\Hikidashi`に写して動いていた(K10)). 更新は`Quit`→`git pull`(かZIPを置き換え)→起動. 前の版が写したexe, マニュアル, 辞書(exeの隣に同じ大きさのものがあるときだけ)は, 起動したときに消す. `%LOCALAPPDATA%\Hikidashi`には, 同梱の拡張の写しと, ネットから取ってきた辞書だけを置く.
-- **辞書:** ローマ字で日本語を探す辞書(SKK-JISYO.L, GPL)はexeに入れず, 別のファイルとして公開リポジトリの`bin/`に置き, ZIPの`data`にも入れる(GPLの本文`SKK-JISYO.L-COPYING.txt`を添える. `tools/update-dict.sh`で取ってくる. K35, K36). 起動後に裏でexeの隣, `%LOCALAPPDATA%\Hikidashi\SKK-JISYO.L`(前に取ってきたもの)の順に読み, どちらもなければ`https://raw.githubusercontent.com/skk-dev/dict/master/SKK-JISYO.L`から取ってきて保存する(EUC-JPのまま. 手で置いたUTF-8も読める). 取ってくる間は窓の一番下に`Downloading the dictionary for Japanese names…`. 取れなければ`Couldn't download the dictionary, so romaji finds kana only. See Manual`と出し, ローマ字はひらがな・カタカナだけに広げる. 次の起動でまた試す(K5, K33, K35).
+- **辞書:** ローマ字で日本語を探す辞書(SKK-JISYO.L, GPL)はexeに入れず, 別のファイルとして公開リポジトリの`bin/`に置き, ZIPでも同じ`bin/`に入れる(ZIPの中はリポジトリと同じ置き方. K81)(GPLの本文`SKK-JISYO.L-COPYING.txt`を添える. `tools/update-dict.sh`で取ってくる. K35, K36). 起動後に裏でexeの隣, `%LOCALAPPDATA%\Hikidashi\SKK-JISYO.L`(前に取ってきたもの)の順に読み, どちらもなければ`https://raw.githubusercontent.com/skk-dev/dict/master/SKK-JISYO.L`から取ってきて保存する(EUC-JPのまま. 手で置いたUTF-8も読める). 取ってくる間は窓の一番下に`Downloading the dictionary for Japanese names…`. 取れなければ`Couldn't download the dictionary, so romaji finds kana only. See Manual`と出し, ローマ字はひらがな・カタカナだけに広げる. 次の起動でまた試す(K5, K33, K35).
 
 ## 10. 決まっていないこと, PoC待ち
 
