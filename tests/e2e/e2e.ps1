@@ -175,6 +175,10 @@ try {
 
     # K76: 画像つきの質問. ChatGPTを開いてから入力欄をUI Automationで選び, 文と画像を貼る(Enterは押さない設定)
     Invoke-Case "6 ChatGPTに画像" {
+        # Edgeの初回の案内を出さない(Actionsの使い捨ての環境だけ)
+        $edge = "HKLM:\SOFTWARE\Policies\Microsoft\Edge"
+        New-Item -Path $edge -Force | Out-Null
+        foreach ($n in "HideFirstRunExperience", "BrowserSignin") { New-ItemProperty -Path $edge -Name $n -Value $(if ($n -eq "BrowserSignin") { 0 } else { 1 }) -PropertyType DWord -Force | Out-Null }
         # クリップボードに画像を入れる(STAが要るのでWindows PowerShellで)
         powershell.exe -NoProfile -STA -Command "Add-Type -AssemblyName System.Windows.Forms, System.Drawing; `$b = New-Object System.Drawing.Bitmap 320, 200; `$g = [System.Drawing.Graphics]::FromImage(`$b); `$g.Clear([System.Drawing.Color]::FromArgb(217, 119, 87)); [System.Windows.Forms.Clipboard]::SetImage(`$b)" | Out-Null
         $opened = Open-Launcher
