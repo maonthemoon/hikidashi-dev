@@ -57,7 +57,7 @@
 
   <main class="container" style="padding-block: var(--space-48) var(--space-32)">
     <header class="stack read" style="--stack: var(--space-16)">
-      <p class="eyebrow">確認19 · v0.2.10</p>
+      <p class="eyebrow">確認19 · v0.2.11</p>
       <h1>画像つきの質問と, 確認18の残り</h1>
       <p class="lead"><strong>書いてあるとおりなら, 何も押さずに次へ進んでください.</strong> 違ったときだけ「NG」, 動くけれど引っかかるときは「気になる」を押すと, メモの欄が出ます. 最後に「結果をコピー」の中身をチャットに貼ってください.</p>
       <ul class="prep">
@@ -69,7 +69,7 @@
         <p style="margin:0"><strong>始める前に</strong></p>
         <ol class="prep">
           <li>トレイのアイコンを右クリック →「終了」(<code>Quit</code>)で, 今のHikidashiを終えます.</li>
-          <li>v0.2.10に入れ替えて(gitなら<code>git pull</code>, ZIPならv0.2.10のZIPで置き換え), <code>Hikidashi.exe</code>を起動します. 起動したら, ほかのことはせずにV1から始めてください.</li>
+          <li>v0.2.11に入れ替えて(gitなら<code>git pull</code>, ZIPならv0.2.11のZIPで置き換え), <code>Hikidashi.exe</code>を起動します. 起動したら, ほかのことはせずにV1から始めてください.</li>
           <li>メモ帳を開いておきます(貼り付けの確認で使います).</li>
         </ol>
       </div>
@@ -92,7 +92,7 @@
       // [番号, やること, こうなればOK]
       var AREAS = [
         ["版", "", [
-          ["V1", "トレイのHikidashiのアイコンにポインターを置く", "<code>Hikidashi 0.2.10</code>と出る"]
+          ["V1", "トレイのHikidashiのアイコンにポインターを置く", "<code>Hikidashi 0.2.11</code>と出る"]
         ]],
         ["ChatGPTに画像を付ける", "ChatGPTにログインしたブラウザーで試してください.", [
           ["I1", "<code>Win+Shift+S</code>で画面の一部を切り取り, " + c("c ") + "と打って<code>Ctrl+V</code>", "下の帯の左に<code>Image 幅×高さ</code>"],
@@ -102,7 +102,7 @@
         ]],
         ["確認18の残り", "", [
           ["H2", c("?") + "と打ち, 下へ送って<code>mitsumori</code>と<code>dl</code>の行を見る", "<code>dl</code>(フォルダー)の行のアイコンも, ほかの行と同じ1色の線のフォルダー(色付きではない)"],
-          ["A6", "Hikidashiを出して" + c("mitsumori") + "を<code>Ctrl+V</code>で貼る", "<code>mitsumori</code>の行が出る. <b>違ったら, 何が起きたか(ウィンドウが消えた, トレイのアイコンが消えた, エラーが出たなど)をメモに書いてください</b>"]
+          ["A6", "Hikidashiを出して" + c("mitsumori") + "を<code>Ctrl+V</code>で貼る", "<code>mitsumori</code>の行が出る. <b>違ったら, 何が起きたか(ウィンドウが消えた, トレイのアイコンが消えた, エラーが出たなど)をメモに書いてください</b>. ログ(G2)に<code>hide:</code>の行があれば, それもメモに貼ってください"]
         ]],
         ["全体とログ", "", [
           ["G1", "ここまで使ってみて", "止まる, 落ちる, 遅い, 気になることがなかった"],
@@ -143,7 +143,7 @@
       }
       function summary() {
         var r = tally();
-        var out = ["【確認19 v0.2.10】OK " + r.ok + " / NG " + r.ng + " / 気になる " + r.hm + " / 試せない " + r.skip + " / 見ていない " + r.unseen + "(全" + r.total + "件)"];
+        var out = ["【確認19 v0.2.11】OK " + r.ok + " / NG " + r.ng + " / 気になる " + r.hm + " / 試せない " + r.skip + " / 見ていない " + r.unseen + "(全" + r.total + "件)"];
         if (r.areas.length) out.push("見ていない: " + r.areas.join(", "));
         return out.concat(r.lines).join("\n");
       }
