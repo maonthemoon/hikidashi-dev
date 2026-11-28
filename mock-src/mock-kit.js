@@ -1,0 +1,156 @@
+// モックの部品(動き. ui-mockスキルのひな形). 見本ページで, 案A/B/Cを選びながら, 場面を1つずつ進めて見比べる.
+//   const k = WkMock.page({ root, W, H, groups, steps, render, notes });
+// groups: [{ key, title, options: [{ value, label, note }] }]   … 案の選択. 選んだ値は render(S, choice) に渡る
+// steps:  [{ caption, apply(S) }]                                … 場面. apply で状態Sを変える(最初の場面から順に当てる)
+// render(S, choice, ctx): 画面を描く. ctx.layer(名前)で層の要素, ctx.flash(名前)で一度だけの動きの印
+(() => {
+  const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+  const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const store = {
+    get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } },
+    set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* 保存できなくても動く */ } },
+  };
+
+  // 画面: 決まった大きさ(W×H)で描き, 置き場所の幅に合わせて縮める
+  function screen(el, W, H) {
+    el.classList.add("mk-screen");
+    el.innerHTML = `<div class="mk-stage" style="width:${W}px;height:${H}px"></div>`;
+    const stage = el.firstChild;
+    const fit = () => {
+      const k = el.clientWidth / W;
+      el.style.height = Math.round(H * k) + "px";
+      stage.style.transform = `scale(${k})`;
+    };
+    new ResizeObserver(fit).observe(el);
+    fit();
+    return stage;
+  }
+
+  // 案の選択
+  function options(el, groups, choice, onChange) {
+    el.classList.add("mk-options");
+    el.innerHTML = groups.map((g) =>
+      `<section class="mk-opt" data-key="${g.key}"><h2>${esc(g.title)}</h2><div class="mk-seg" role="group" aria-label="${esc(g.title)}">` +
+      g.options.map((o) => `<button type="button" id="opt-${g.key}-${o.value}" data-value="${o.value}">${esc(o.label)}</button>`).join("") +
+      `</div><p></p></section>`).join("");
+    const sync = () => groups.forEach((g) => {
+      const sec = el.querySelector(`[data-key="${g.key}"]`);
+      sec.querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.value === choice[g.key])));
+      const o = g.options.find((x) => x.value === choice[g.key]);
+      sec.querySelector("p").textContent = o ? o.note : "";
+    });
+    el.addEventListener("click", (e) => {
+      const b = e.target.closest("button[data-value]");
+      if (!b) return;
+      choice[b.closest(".mk-opt").dataset.key] = b.dataset.value;
+      sync(); onChange();
+    });
+    sync();
+  }
+
+  // ページ全体: 画面, 再生の操作, 案の選択
+  function page(cfg) {
+    const { root, W, H, groups, steps, render } = cfg;
+    root.classList.add("mk-root");
+    const saveKey = "mk-choice-" + (cfg.id || "page");
+    // 最初は各軸の1つ目. cfg.defaults(決まった案など)があればそれ. このブラウザーで選んだものがあればそれ
+    const choice = Object.assign({}, ...groups.map((g) => ({ [g.key]: g.options[0].value })), cfg.defaults || {}, store.get(saveKey) || {});
+    root.innerHTML = `<div class="mk-screen-host"></div>` +
+      `<div class="mk-player"><div class="mk-bar">` +
+      `<button type="button" class="mk-btn is-primary" id="mk-play">再生</button>` +
+      `<button type="button" class="mk-btn" id="mk-prev" aria-label="前の場面">←</button>` +
+      `<button type="button" class="mk-btn" id="mk-next" aria-label="次の場面">→</button>` +
+      `<div class="mk-dots"></div></div><p class="mk-caption" aria-live="polite"></p></div>` +
+      `<div class="mk-options-host"></div>` +
+      `<section class="mk-answer"><h2>回答</h2><label for="mk-note">ひとこと(任意. 直してほしいところなど)</label>` +
+      `<textarea id="mk-note" rows="2"></textarea><pre class="mk-answer__text"></pre>` +
+      `<div class="mk-bar"><button type="button" class="mk-btn is-primary" id="mk-copy">回答をコピー</button><span class="mk-copied" aria-live="polite"></span></div></section>`;
+    const stage = screen(root.querySelector(".mk-screen-host"), W, H);
+    const layers = {};
+    const ctx = {
+      stage,
+      layer(name) {
+        if (!layers[name]) { const d = document.createElement("div"); d.className = "mk-layer mk-layer--" + name; stage.append(d); layers[name] = d; }
+        return layers[name];
+      },
+      flash: {}, // この場面で一度だけ動かすもの(前の場面からの変化)
+      choice,
+    };
+    const dots = root.querySelector(".mk-dots"), caption = root.querySelector(".mk-caption"), play = root.querySelector("#mk-play");
+    dots.innerHTML = steps.map((s, i) => `<button type="button" class="mk-dot" data-i="${i}" aria-label="場面${i + 1}">${i + 1}</button>`).join("");
+    let cur = 0, timer = null;
+
+    function stateAt(i) {
+      const S = cfg.initial ? cfg.initial() : {};
+      for (let k = 0; k <= i; k++) steps[k].apply(S, choice);
+      return S;
+    }
+    function show(i, animate) {
+      cur = Math.max(0, Math.min(steps.length - 1, i));
+      const prev = cur > 0 ? stateAt(cur - 1) : null, S = stateAt(cur);
+      ctx.flash = animate && prev ? (cfg.diff ? cfg.diff(prev, S) : {}) : {};
+      render(S, choice, ctx);
+      caption.innerHTML = steps[cur].caption;
+      dots.querySelectorAll(".mk-dot").forEach((d, k) => { d.classList.toggle("is-cur", k === cur); d.classList.toggle("is-done", k < cur); });
+      if (cfg.after) cfg.after(S, choice, ctx);
+    }
+    function stop() { clearTimeout(timer); timer = null; play.textContent = "再生"; }
+    function tick() {
+      if (cur >= steps.length - 1) { stop(); return; }
+      show(cur + 1, true);
+      timer = setTimeout(tick, reduce ? 4000 : (steps[cur].ms || 2600));
+    }
+    play.addEventListener("click", () => {
+      if (timer) { stop(); return; }
+      play.textContent = "止める";
+      if (cur >= steps.length - 1) show(0, false);
+      timer = setTimeout(tick, steps[cur].ms || 2000);
+    });
+    root.querySelector("#mk-prev").addEventListener("click", () => { stop(); show(cur - 1, false); });
+    root.querySelector("#mk-next").addEventListener("click", () => { stop(); show(cur + 1, true); });
+    dots.addEventListener("click", (e) => { const d = e.target.closest(".mk-dot"); if (d) { stop(); show(+d.dataset.i, true); } });
+    // 回答: 選んだ案とひとことを, 会話に貼れる文にする(選んだ内容はこのブラウザーにしか残らず, 作った人には届かないため)
+    const note = root.querySelector("#mk-note"), answer = root.querySelector(".mk-answer__text"), copied = root.querySelector(".mk-copied");
+    note.value = store.get(saveKey + "-note") || "";
+    const answerText = () => [`${cfg.title || document.title}の回答`]
+      .concat(groups.map((g) => { const o = g.options.find((x) => x.value === choice[g.key]); return `${g.title}: ${o ? o.label : ""}`; }))
+      .concat(note.value.trim() ? ["ひとこと: " + note.value.trim()] : []).join("\n");
+    const syncAnswer = () => { answer.textContent = answerText(); copied.textContent = ""; };
+    note.addEventListener("input", () => { store.set(saveKey + "-note", note.value); syncAnswer(); });
+    root.querySelector("#mk-copy").addEventListener("click", () => {
+      const text = answerText();
+      const fallback = () => {
+        const r = document.createRange(); r.selectNodeContents(answer);
+        const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r);
+        copied.textContent = "選択しました. Ctrl+C(スマホは長押し)でコピーしてください.";
+      };
+      try {
+        navigator.clipboard.writeText(text).then(() => { copied.textContent = "コピーしました. 会話に貼り付けてください."; }, fallback);
+      } catch (e) { fallback(); }
+    });
+    options(root.querySelector(".mk-options-host"), groups, choice, () => { store.set(saveKey, choice); syncAnswer(); show(cur, false); });
+    syncAnswer();
+    show(0, false);
+    return { show, choice, ctx };
+  }
+
+  // 部品のHTML. アプリ固有の部品(窓, ダイアログ, 通知など)はプロジェクトのkitでここに足す
+  const parts = {
+    keycap(label) { return `<div class="mk-keycap"${label ? "" : " hidden"}>${esc(label || "")}</div>`; },
+  };
+
+  // できたもの(画像, ファイル, 出力)の一覧
+  function strip(el, title, empty) {
+    el.classList.add("mk-strip");
+    el.innerHTML = `<h2>${esc(title)}</h2><div class="mk-strip__list"></div>`;
+    const list = el.querySelector(".mk-strip__list");
+    return (shots, newest) => {
+      list.innerHTML = shots.length
+        ? shots.map((s, i) => `<figure class="mk-shot${i === shots.length - 1 && newest ? " is-new" : ""}" style="margin:0">${s.svg}<figcaption>${esc(s.name)}</figcaption></figure>`).join("")
+        : `<p class="mk-strip__empty">${esc(empty)}</p>`;
+      list.scrollLeft = list.scrollWidth;
+    };
+  }
+
+  window.Mock = { page, screen, options, strip, parts, esc, reduce };
+})();

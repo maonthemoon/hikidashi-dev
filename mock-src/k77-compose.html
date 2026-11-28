@@ -1,0 +1,187 @@
+<title>ChatGPTの書く窓のモック(K77)</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700&family=Noto+Serif+JP:wght@700&display=swap">
+<link rel="stylesheet" href="mock-kit.css">
+<style>
+  /* 画面の中: 架空のデスクトップとHikidashiの窓(大きさはtheme.rsの値) */
+  .mk-layer--over { z-index: 10; }
+  .desk { position: absolute; inset: 0; background: var(--sc-wall); }
+  .bar { position: absolute; left: 0; right: 0; bottom: 0; height: 40px; background: #f3efe7; border-top: 1px solid #dcd8ce; display: flex; align-items: center; gap: 10px; padding-left: 420px; }
+  .bar i { width: 24px; height: 24px; border-radius: 5px; background: #6a9bcc; display: block; }
+  .bar i.is-on { box-shadow: 0 3px 0 -1px #6a9bcc; }
+  .win { position: absolute; background: #fbfaf7; border: 1px solid #c9c4b8; border-radius: 8px; overflow: hidden; box-shadow: 0 6px 20px rgba(0,0,0,.12); }
+  .win__t { height: 32px; background: #efede7; display: flex; align-items: center; padding: 0 12px; font-size: 13px; color: #55534e; }
+  .win.is-active .win__t { color: #1f1e1d; font-weight: 500; }
+  .sheet { display: grid; grid-template-columns: 40px repeat(5, 1fr); font-size: 12px; color: #55534e; }
+  .sheet span { border-right: 1px solid #e3dfd5; border-bottom: 1px solid #e3dfd5; height: 26px; line-height: 26px; padding: 0 6px; }
+  .sheet span.h { background: #efede7; text-align: center; }
+  .chat { padding: 20px 24px; display: grid; justify-items: end; gap: 8px; font-size: 14px; }
+  .chat .bub { background: #efede7; border-radius: 14px; padding: 10px 14px; max-width: 380px; color: #1f1e1d; }
+  .chat .ans { justify-self: start; color: #8b887f; font-size: 13px; }
+
+  .hk { position: absolute; width: 680px; background: var(--app-bg); border: 1px solid var(--app-border); border-radius: 10px; overflow: hidden; color: var(--app-text);
+        box-shadow: 0 12px 32px rgba(20,20,19,.22); }
+  .hk.is-inactive { box-shadow: 0 6px 18px rgba(20,20,19,.14); }
+  .hk__input { height: 60px; display: flex; align-items: center; padding: 0 20px; font-size: 20px; }
+  .caret { display: inline-block; width: 1.5px; height: 24px; background: var(--app-text); vertical-align: -5px; margin-left: 1px; }
+  .hk.is-inactive .caret { visibility: hidden; }
+  .hk__band { height: 38px; background: var(--app-subtle); border-bottom: 1px solid var(--app-border-faint); display: flex; align-items: center; padding: 0 20px; gap: 12px; }
+  .tag { height: 24px; padding: 0 8px; border-radius: 6px; background: var(--app-muted); font-size: 13px; display: grid; place-items: center; }
+  .keys { margin-left: auto; font-size: 13px; color: var(--app-text3); white-space: pre; }
+  .hk__body { padding: 14px 20px 12px; min-height: 96px; font-size: 20px; line-height: 30px; }
+  .sel { background: var(--win-sel); color: var(--win-sel-text); }
+  .hk.is-inactive .sel { background: #cfcfcf; color: var(--app-text); }
+  .thumbs { display: flex; gap: 8px; margin-bottom: 10px; }
+  .thumb { width: 96px; height: 60px; border-radius: 6px; border: 1px solid var(--app-border); overflow: hidden; position: relative; background: #fff; }
+  .thumb svg { display: block; width: 100%; height: 100%; }
+  .thumb.is-sel { outline: 3px solid var(--win-sel); outline-offset: 1px; }
+  .thumb.is-sel::after { content: ""; position: absolute; inset: 0; background: rgba(0,120,215,.28); }
+  .hk.is-inactive .thumb.is-sel { outline-color: #b5b5b5; }
+  .hk.is-inactive .thumb.is-sel::after { background: rgba(0,0,0,.12); }
+  .hk__status { height: 30px; background: var(--app-subtle); display: flex; align-items: center; padding: 0 20px; gap: 10px; font-size: 13px; color: var(--app-text3); }
+  .chip { height: 20px; padding: 0 7px; border-radius: 6px; background: var(--app-muted); color: var(--app-text); display: grid; place-items: center; }
+  .chip.is-sel { background: var(--win-sel); color: var(--win-sel-text); }
+  .hk.is-inactive .chip.is-sel { background: #cfcfcf; color: var(--app-text); }
+  .hint { flex: 1; white-space: pre; overflow: hidden; text-overflow: ellipsis; }
+  .hint.is-strong { color: var(--app-accent-text); font-weight: 500; }
+  .count { white-space: nowrap; }
+  .ptr { position: absolute; width: 22px; height: 22px; }
+  .clip { position: absolute; right: 16px; top: 14px; background: rgba(255,255,255,.85); border: 1px solid #c9c4b8; border-radius: 8px; padding: 6px 10px; font-size: 12px; color: #55534e; display: flex; gap: 8px; align-items: center; }
+  .clip svg { width: 48px; height: 30px; border: 1px solid #d1cfc5; }
+  .fixed { margin: 0; padding-left: 1.2em; color: var(--pg-text2); }
+  .fixed li { margin: 4px 0; }
+  .note { color: var(--pg-text3); font-size: 14px; margin: 0; }
+  section.box { background: var(--pg-surface); border: 1px solid var(--pg-line); border-radius: 10px; padding: 14px 18px; }
+  section.box h2 { margin: 0 0 6px; font-size: 16px; }
+</style>
+
+<main class="mk-page">
+  <header class="mk-head">
+    <h1>ChatGPTの書く窓のモック(K77)</h1>
+    <p>決めたいことは下の4つです. 案を選んでから再生するか, 場面の番号を押して見比べてください. 決めたら「回答をコピー」で貼り付けてください. 画面の中の表や文は架空です.</p>
+  </header>
+  <section class="box">
+    <h2>決まっていること(このモックの前提)</h2>
+    <ul class="fixed">
+      <li>速さ: 決め打ちの待ちをやめ, ChatGPTの入力欄が見つかったらすぐ貼る. 画像は送信ボタンが押せる状態になったら<code>Enter</code>(読めなければ今の待ち方). 見込みは5〜8秒(今は15〜17秒).</li>
+      <li>検索の入力欄で画像を<code>Ctrl+V</code>すると, 画像を付けた書く窓になる.</li>
+      <li>書く窓の間は, <code>Esc</code>を押すまで閉じない(ほかの窓をクリックしても).</li>
+      <li><code>Esc</code>で閉じて出し直すと, 文と画像を全部選んだ形の書く窓で出す. 打つか貼ると前の文と画像は消えて新しく書く. <code>→</code>, <code>←</code>, クリックで選ぶのをやめると続きを書ける.</li>
+    </ul>
+  </section>
+  <div id="mock"></div>
+</main>
+
+<script src="mock-kit.js"></script>
+<script>
+(() => {
+  const { parts, esc } = Mock;
+  const groups = [
+    { key: "click", title: "1. 書く窓のまま, ほかの窓をクリックしたとき(場面4)", options: [
+      { value: "top", label: "A 一番手前に出したまま", note: "書く窓が見えたままなので, 表を見ながら書ける. その分, クリックした窓の一部が隠れる." },
+      { value: "back", label: "B 後ろに回るが閉じない", note: "クリックした窓がふつうに使える. 書く窓に戻るにはホットキー(書きかけと画像はそのまま)." },
+    ] },
+    { key: "bs", title: "2. 全部選んだ形で Backspace(場面10)", options: [
+      { value: "empty", label: "A 空の書く窓", note: "文と画像を消して, 書く窓のまま新しく書く. 検索したいときはもう一度 Backspace." },
+      { value: "search", label: "B 検索に戻る", note: "文と画像を消して検索の入力欄に戻る. ?の一覧の印を Backspace で外すとき(K74)と同じ動き." },
+    ] },
+    { key: "look", title: "3. 画像も選ばれていることの見せ方(場面7)", options: [
+      { value: "chip", label: "A 下の帯の印を選択の色に", note: "今の下の帯の「Image 1280×720」を, 選んだ文字と同じ青にする. 小さな直しで済む." },
+      { value: "thumb", label: "B 文の上に小さな画像", note: "書く窓の中に画像の縮小を出し, 選ばれている間は青い枠. 何を付けたか一目で分かるが, 書く窓が縦に伸びる." },
+      { value: "hint", label: "C 案内の文だけ", note: "見た目は今のまま, 下の帯に「打つと新しく書く」の案内を出す. 一番小さいが見落としやすい." },
+    ] },
+    { key: "after", title: "4. 送ったあとに出し直したとき(場面13)", options: [
+      { value: "search", label: "A 今どおり検索から", note: "送ったら終わり. 次はふつうの検索から始まる." },
+      { value: "sent", label: "B 送った文を全部選んだ書く窓", note: "送った文を直して送り直しやすい. 打てば消えるが, 検索するには先に Backspace(2がBなら検索に戻る)." },
+    ] },
+  ];
+
+  const Q1 = "この表の3行目の合計が合わない理由は?";
+  const Q1b = Q1 + " 列Cの式も見て";
+  const Q2 = "Pythonで日付に3日足す書き方";
+  const initial = () => ({ mode: "search", text: "", images: 0, all: false, other: false, key: "", ptr: null, clip: true, chat: null, sentText: "", sentImages: 0 });
+  const steps = [
+    { caption: "<strong>ホットキーで出す.</strong> クリップボードには, 表の一部を切り抜いた画像が入っている.",
+      apply(S) { S.key = "ホットキー"; } },
+    { caption: "<strong>検索の入力欄で <kbd>Ctrl</kbd>+<kbd>V</kbd>.</strong> 画像を付けた書く窓に変わる(決まり).",
+      apply(S) { S.mode = "compose"; S.images = 1; S.key = "Ctrl+V"; } },
+    { caption: "<strong>質問を打つ.</strong>",
+      apply(S) { S.text = Q1; S.key = ""; } },
+    { caption: "<strong>表の窓をクリックする.</strong> 書く窓は閉じない. 見え方は1の案で変わる.",
+      apply(S) { S.other = true; S.ptr = [200, 400]; } },
+    { caption: "<strong>ホットキーで書く窓に戻る.</strong> 書きかけと画像はそのまま(Aなら書く窓をクリックしても戻る).",
+      apply(S) { S.other = false; S.ptr = null; S.key = "ホットキー"; } },
+    { caption: "<strong><kbd>Esc</kbd> で閉じる.</strong> 書きかけと画像は残る.",
+      apply(S) { S.mode = "hidden"; S.key = "Esc"; } },
+    { caption: "<strong>ホットキーで出し直す.</strong> 文と画像を全部選んだ形の書く窓で出る. 画像も選ばれていることの見せ方は3の案.",
+      apply(S) { S.mode = "compose"; S.all = true; S.key = "ホットキー"; } },
+    { caption: "<strong><kbd>→</kbd> で選ぶのをやめ, 続きを打つ.</strong> 前の文と画像に書き足せる.",
+      apply(S) { S.all = false; S.text = Q1b; S.key = "→"; } },
+    { caption: "<strong><kbd>Esc</kbd> で閉じて, ホットキーで出し直す.</strong> また全部選んだ形.",
+      apply(S) { S.all = true; S.key = "Esc → ホットキー"; } },
+    { caption: "<strong>全部選んだ形で <kbd>Backspace</kbd>.</strong> 文と画像が消える. どこに行くかは2の案.",
+      apply(S, c) { S.text = ""; S.images = 0; S.all = false; S.key = "Backspace"; if (c.bs === "search") S.mode = "search"; } },
+    { caption: "<strong>(場面9の形から, Backspace の代わりに)文字を打つと</strong>, 前の文と画像は消え, 新しく書く.",
+      apply(S) { S.mode = "compose"; S.text = Q2; S.images = 0; S.all = false; S.key = ""; } },
+    { caption: "<strong><kbd>Enter</kbd> で送る.</strong> ChatGPTの入力欄が見つかったらすぐ貼って送る(決まり).",
+      apply(S) { S.mode = "hidden"; S.chat = Q2; S.sentText = Q2; S.key = "Enter"; S.clip = false; } },
+    { caption: "<strong>ホットキーで出し直す.</strong> 何から始まるかは4の案.",
+      apply(S, c) { S.key = "ホットキー"; if (c.after === "sent") { S.mode = "compose"; S.text = S.sentText; S.all = true; } else { S.mode = "search"; S.text = ""; } } },
+  ];
+
+  const tableSvg = `<svg viewBox="0 0 96 60" preserveAspectRatio="none"><rect width="96" height="60" fill="#fff"/><rect width="96" height="12" fill="#efede7"/>` +
+    [24, 48, 72].map((x) => `<line x1="${x}" y1="0" x2="${x}" y2="60" stroke="#d6d2c8"/>`).join("") +
+    [12, 24, 36, 48].map((y) => `<line x1="0" y1="${y}" x2="96" y2="${y}" stroke="#d6d2c8"/>`).join("") +
+    `<rect x="48" y="36" width="48" height="12" fill="#f6d9cc"/></svg>`;
+  const ptrSvg = `<svg viewBox="0 0 22 22"><path d="M3 2 L3 18 L7.5 13.8 L10.5 20 L13 19 L10 12.8 L16 12.8 Z" fill="#fff" stroke="#1f1e1d" stroke-width="1.3" stroke-linejoin="round"/></svg>`;
+
+  function sheetHtml() {
+    const cells = ["", "A", "B", "C", "D", "E"].map((h) => `<span class="h">${h}</span>`).join("");
+    const rows = [["品名", "4月", "5月", "6月", "計"], ["ノート", "120", "98", "143", "361"], ["ペン", "80", "75", "91", "246"], ["消しゴム", "40", "38", "52", "140"], ["定規", "22", "19", "25", "66"], ["のり", "31", "30", "29", "90"], ["", "", "", "", ""], ["", "", "", "", ""], ["", "", "", "", ""], ["", "", "", "", ""]];
+    return cells + rows.map((r, i) => `<span class="h">${i + 1}</span>` + r.map((v) => `<span>${esc(v)}</span>`).join("")).join("");
+  }
+
+  function launcher(S, c, inactive, z) {
+    const cls = "hk" + (inactive ? " is-inactive" : "");
+    const st = `left:160px;top:60px;z-index:${z}`;
+    if (S.mode === "search") {
+      return `<div class="${cls}" style="${st}"><div class="hk__input"><span class="caret"></span></div></div>`;
+    }
+    const sel = S.all;
+    const showThumb = c.look === "thumb" && S.images > 0;
+    const thumbs = showThumb ? `<div class="thumbs"><div class="thumb${sel ? " is-sel" : ""}">${tableSvg}</div></div>` : "";
+    const text = S.text ? (sel ? `<span class="sel">${esc(S.text)}</span>` : esc(S.text) + `<span class="caret"></span>`) : `<span class="caret"></span>`;
+    const chip = S.images > 0 ? `<span class="chip${sel && c.look === "chip" ? " is-sel" : ""}">Image 1280×720</span>` : "";
+    let hint = S.images > 0 ? "Ctrl+Shift+Backspace to remove" : "Ctrl+↑  Earlier questions";
+    let strong = false;
+    if (sel) { hint = "Type to start over     →  Continue"; strong = c.look === "hint"; }
+    return `<div class="${cls}" style="${st}">` +
+      `<div class="hk__band"><span class="tag">ChatGPT</span><span class="keys">Enter  Send     Shift+Enter  New line     Esc  Back</span></div>` +
+      `<div class="hk__body">${thumbs}<div>${text}</div></div>` +
+      `<div class="hk__status">${chip}<span class="hint${strong ? " is-strong" : ""}">${esc(hint)}</span><span class="count">${S.text.length} chars</span></div></div>`;
+  }
+
+  Mock.page({
+    id: "hikidashi-k77", title: "K77 書く窓のモック", root: document.getElementById("mock"), W: 1000, H: 580, groups, steps, initial,
+    render(S, c, ctx) {
+      const otherActive = S.other;
+      const chatShown = !!S.chat;
+      let html = `<div class="desk"></div>`;
+      html += `<div class="win${otherActive ? " is-active" : ""}" style="left:30px;top:215px;width:500px;height:300px;z-index:${otherActive ? 2 : 1}"><div class="win__t">売上の表 - 表計算</div><div class="sheet">${sheetHtml()}</div></div>`;
+      if (chatShown) {
+        html += `<div class="win is-active" style="left:330px;top:40px;width:620px;height:440px;z-index:4"><div class="win__t">ChatGPT - ブラウザー</div><div class="chat"><div class="bub">${esc(S.chat)}</div><div class="ans">(答えを書いている…)</div></div></div>`;
+      }
+      if (S.mode !== "hidden") {
+        const behind = S.other && c.click === "back";
+        html += launcher(S, c, S.other, behind ? 1 : 3);
+      }
+      html += `<div class="bar"><i class="${otherActive ? "is-on" : ""}"></i><i style="background:#788c5d"></i><i style="background:#a39ab8" class="${chatShown && S.mode === "hidden" ? "is-on" : ""}"></i></div>`;
+      if (S.clip && S.mode !== "compose") html += `<div class="clip">クリップボード ${tableSvg}</div>`;
+      ctx.layer("app").innerHTML = html;
+      ctx.layer("over").innerHTML = parts.keycap(S.key) + (S.ptr ? `<div class="ptr" style="left:${S.ptr[0]}px;top:${S.ptr[1]}px">${ptrSvg}</div>` : "");
+    },
+  });
+})();
+</script>
