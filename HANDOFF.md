@@ -24,7 +24,7 @@
 - クレートは`windows`, `serde`, `toml`, `serde_json`, `rusqlite`(bundled), `rquickjs`(K41)だけ. `windows`の機能を足すのはよい.
 
 ## 今の状態と次にやること(2026-11-28)
-- **次は確認21(v0.2.16)**: https://claude.ai/artifact/KUEryRM9bEdBMJyNsuKQha (元`dev/docs/check21-src/`. 12項目). 置き方(K81, K82: `bin`, `data`, `docs`, トレイの`Manual`, `kaigi`, ログの`dictionary:`)と, ログインしたChatGPTでの送信(K78, K79: 文と画像, 画像だけ, `Ctrl+Enter`, 長い文, `send button ready`の行). 結果と一緒に`chatgpt:`の行をもらい, 送信ボタンの探し方と待ち(2.5秒)を詰める. 済んだら`git push dev --delete wip/compose-stay`と`.codex-loop/worktrees/compose-stay`の片付け.
+- **確認21(v0.2.16)はOK 11 / 気になる 1(2026-11-28)**: https://claude.ai/artifact/KUEryRM9bEdBMJyNsuKQha . S2(文と画像)が送られるまで約10秒. **次は`chatgpt:`のログ(頼んだ)で内訳を見て縮める**(開いて前に出るまで, 前に出てからの2.5秒, 文を貼ったあとの0.8秒, 画像を貼ってから送信ボタンが押せるまで). 済んだら`git push dev --delete wip/compose-stay`と`.codex-loop/worktrees/compose-stay`の片付け.
 - **K77を作った(2026-11-28. リリース前)**: ChatGPTの書く窓(決め打ちの待ちをやめる, `Esc`まで閉じない, 出し直したら全部選んだ形, 検索に画像を貼ったら書く窓). codex-loop(計画`compose-stay`)で3作業を作り, 作業ブランチ`wip/compose-stay`(`hikidashi-dev`にだけ送った. mainにはまだmergeしていない)でe2eが全部通った(ケース8を足した. 画像を貼り終わるまで約4.8秒). README, マニュアル, SPEC, 設定画面の説明も直した. mainに入れてv0.2.12でリリースした. 確認20(v0.2.12)はOK 17 / NG 1(P2: 入力欄が空で送られない). K78で直してv0.2.13, 送信ボタンの名前(K79)を足してv0.2.14. 確認20は個人のPC(ログインしていないEdge)で見た.
 - **確認17の結果(2026-11-28)**: OK 20 / NG 1 / 気になる 1. V2(再起動), I2(画像のあとの文が先に送られる)を直し(K73), 要望のエイリアスのファイルとフォルダー(K71), 設定画面と設定ファイルのフォルダーを実際のパスで書く(K72)を作った. v0.2.7でリリース. 確認18(v0.2.9)はOK 23 / NG 1(I2) / 気になる 2(A6, H2). K76で直してv0.2.10. 確認19(v0.2.11)はOK 9/9.
 - **Windowsで確かめていないもの(v0.2.7)**: K71, K72, K73. 確認17より前の版で入れたもののうち確認16, 17で通っていないもの(K40〜K57の多く: 計算のモード, クリップボードの履歴, 選択した文字, 拡張, 設定画面の作り直し, ファイルの検索条件など)は, `dev/docs/handoff/確認の記録.md`の「HANDOFFから移した項目(2026-11-28)」と決定事項の表で**Windowsでは未確認**の語を探して拾う.
