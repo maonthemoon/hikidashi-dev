@@ -77,8 +77,8 @@
       <li>ほかのソフトの輪のメニューから取り入れたこと: 数は8個まで(多いと探す時間が延びる). アイコンだけにせず名前を付ける.</li>
       <li>ボタンはウィンドウの左の外にも出るので, 透明な別のウィンドウに描く(ウィンドウはモニターの中央に出るので, 左に約200pxの余白がある).</li>
       <li>出すモードは設定で登録する(5個まで). 初めは<code>file</code>, <code>box</code>, <code>calc</code>, <code>ChatGPT</code>, <code>calendar</code>. <code>ChatGPT</code>を選ぶと, <code>c </code>と同じく書く窓になる.</li>
-      <li>ボタンは5〜6個まで. 最後に<code>?</code>(<code>All modes</code>)を置き, クリックすると今の<code>?</code>の一覧になる. 全部のモードはこちらで調べる.</li>
-      <li>モードを選んでいるときは, ボタンに<code>All</code>も出す(全部を探すモードに戻るため). 今のモードは枠の色と<code>✓</code>で示す.</li>
+      <li>並びはいつも同じ: 一番上に<code>All</code>(印を<code>mode</code>に戻し, 全部を探す), 登録した5個, 一番下に<code>More</code>(<code>?</code>のアイコン. クリックすると今の<code>?</code>の一覧になり, 全部のモードはこちらで調べる). 開くたびに数と位置が変わらないので, 位置で覚えられる.</li>
+      <li>今のモードは枠の色と<code>✓</code>で示す(モードを選んでいないときは<code>All</code>に<code>✓</code>).</li>
       <li>モードを選んだあとの印(<code>calc</code>など)もクリックでき, 別のモードへ直接移るか, 先頭の<code>All</code>で印を<code>mode</code>に戻せる(マウスだけで行き来するため).</li>
       <li>ボタンをクリックすると, その印を付けて閉じる. 打ってあった文字は残し, 新しいモードで探し直す. <code>Esc</code>, 外のクリック, 文字を打つと閉じる.</li>
     </ul>
@@ -110,7 +110,7 @@
     box: { label: "box", name: "Box", desc: "Search files in Box Drive", kw: "bx", ico: "□" },
     chatgpt: { label: "ChatGPT", name: "ChatGPT", desc: "Write a long question to ChatGPT", kw: "c", ico: "✎" },
     app: { label: "app", name: "Apps", desc: "Search only apps", kw: "a", ico: "▦" },
-    help: { label: "?", name: "All modes", desc: "", kw: "?", ico: "?" },
+    help: { label: "?", name: "More", desc: "", kw: "?", ico: "?" },
   };
   const HELP_ROWS = [
     ["Apps", "Search only apps", "a", "▦"], ["Files and folders", "Search only files and folders", "f", "▤"],
@@ -119,8 +119,7 @@
   ];
 
   function ringItems(S, c) {
-    let keys = ["file", "box", "calc", "chatgpt", "calendar"];
-    if (S.mode !== "all") keys = ["all"].concat(keys);
+    let keys = ["all", "file", "box", "calc", "chatgpt", "calendar"];
     return keys.concat(["help"]);
   }
 
@@ -138,9 +137,9 @@
       apply(S) { S.key = "クリック"; S.mode = "calc"; S.open = false; S.hover = null; S.usedCalc = true; } },
     { caption: "<strong><code>0x7E8</code> と打つ.</strong> 計算の結果が出る.",
       apply(S) { S.key = ""; S.text = "0x7E8"; S.ptr = "away"; } },
-    { caption: "<strong>印 <code>calc</code> をクリックする.</strong> 今のモードに ✓. 一番上に <code>All</code>(全部を探すモードに戻る)が足される.",
+    { caption: "<strong>印 <code>calc</code> をクリックする.</strong> 今のモード(Calculator)に ✓. 並びは場面3と同じ.",
       apply(S) { S.key = "クリック"; S.ptr = "chip"; S.open = true; } },
-    { caption: "<strong><code>All modes</code> をクリックする.</strong> 今の <code>?</code> の一覧になる. ボタンにないモードはここから選ぶ.",
+    { caption: "<strong><code>More</code> をクリックする.</strong> 今の <code>?</code> の一覧になる. ボタンにないモードはここから選ぶ.",
       apply(S) { S.key = "クリック"; S.ptr = "item:help"; S.hover = null; S.open = false; S.mode = "all"; S.text = "?"; S.help = true; } },
   ];
 
