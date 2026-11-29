@@ -1,0 +1,240 @@
+<title>マウスでモードを選ぶモック</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700&family=Noto+Serif+JP:wght@700&display=swap">
+<link rel="stylesheet" href="mock-kit.css">
+<style>
+  /* 画面の中: 架空のデスクトップとHikidashiの窓(大きさはtheme.rsの値: 幅680, 入力欄60, 行52, 上下の余白6) */
+  .mk-layer--over { z-index: 10; }
+  .desk { position: absolute; inset: 0; background: var(--sc-wall); }
+  .hk { position: absolute; width: 680px; background: var(--app-bg); border: 1px solid var(--app-border); border-radius: 10px; overflow: hidden; color: var(--app-text);
+        box-shadow: 0 12px 32px rgba(20,20,19,.22); }
+  .hk__input { height: 60px; display: flex; align-items: center; padding: 0 20px; gap: 10px; font-size: 20px; border-bottom: 1px solid var(--app-border-faint); }
+  .ph { color: #9c9a92; }
+  .caret { display: inline-block; width: 1.5px; height: 24px; background: var(--app-text); vertical-align: -5px; margin-left: 1px; }
+  .chip { height: 26px; padding: 0 8px; border-radius: 6px; background: var(--app-muted); font-size: 13px; display: grid; place-items: center; flex: none; }
+  .chip.is-faint { background: transparent; border: 1px dashed #c4c1b6; color: #87867f; }
+  .chip.is-hover { outline: 2px solid var(--app-accent); outline-offset: 1px; }
+  .chip.is-faint.is-hover { background: var(--app-subtle); color: var(--app-text); }
+  .chip.is-hub { outline: 2px solid var(--app-accent); outline-offset: 2px; background: var(--app-bg); color: var(--app-accent-text); border-style: solid; border-color: var(--app-accent); }
+  .list { padding: 6px 0; position: relative; }
+  .row { height: 52px; display: flex; align-items: center; padding: 0 20px; gap: 12px; }
+  .row.is-sel { background: #dcd8ca; }
+  .ico { width: 28px; height: 28px; border-radius: 6px; display: grid; place-items: center; font-size: 15px; color: #b85a39; flex: none; }
+  .nm { flex: 1; min-width: 0; }
+  .nm b { display: block; font-size: 15px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .nm small { display: block; font-size: 13px; color: var(--app-text3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .kind { font-size: 13px; color: var(--app-text3); }
+  .kw { height: 22px; padding: 0 7px; border-radius: 6px; background: var(--app-muted); font-size: 13px; display: inline-flex; align-items: center; gap: 5px; color: var(--app-text2); }
+  .sp { display: inline-block; width: 9px; height: 4px; border: 1.5px solid currentColor; border-top: none; margin-top: 3px; }
+  .scroll { position: absolute; right: 4px; top: 8px; width: 3px; border-radius: 2px; background: #c4c1b6; }
+
+  /* 輪のメニュー. 項目のleft/topは弧の上の点. --c, --sは角度のcos, sin(横長のボタンを点から外側へずらす). --dx, --dyは中心からのずれ(開く動き) */
+  .ring { position: absolute; inset: 0; pointer-events: none; }
+  .plate { position: absolute; inset: 0; }
+  .it { position: absolute; color: var(--app-text); }
+  .it.pill { transform: translate(calc(-50% + 50% * var(--c)), calc(-50% + 50% * var(--s))); height: 36px; padding: 0 14px 0 8px; border-radius: 18px; background: var(--app-bg);
+             border: 1px solid var(--app-border); display: inline-flex; align-items: center; gap: 7px; font-size: 14px; white-space: nowrap; box-shadow: 0 3px 10px rgba(20,20,19,.18); }
+  .it.pill .gl { width: 24px; height: 24px; border-radius: 50%; background: var(--app-subtle); display: grid; place-items: center; font-size: 13px; color: #b85a39; }
+  .it.round { transform: translate(-50%, -50%); }
+  .it.round .bub { width: 48px; height: 48px; border-radius: 50%; background: var(--app-bg); border: 1px solid var(--app-border); display: grid; place-items: center; font-size: 19px; color: #b85a39;
+                   box-shadow: 0 3px 10px rgba(20,20,19,.18); }
+  .it.round .lab { position: absolute; font-size: 12px; white-space: nowrap; background: rgba(250,249,245,.95); border-radius: 5px; padding: 0 5px; line-height: 18px; }
+  .lab.to-left { right: calc(100% + 6px); top: 50%; transform: translateY(-50%); }
+  .lab.to-top { bottom: calc(100% + 4px); left: 50%; transform: translateX(-50%); }
+  .lab.to-bottom { top: calc(100% + 4px); left: 50%; transform: translateX(-50%); }
+  .it.round .bub { width: var(--b, 44px); height: var(--b, 44px); font-size: calc(var(--b, 44px) * .4); transition: transform .12s; }
+  .it.is-sel .bub { background: #d97757; border-color: #d97757; color: #fff; transform: scale(1.1); box-shadow: 0 5px 14px rgba(185,90,57,.35); }
+  .it.is-sel .lab { color: var(--app-accent-text); font-weight: 700; }
+  .it.is-cur.pill, .it.is-cur .bub { border: 2px solid var(--app-accent); }
+  .it.is-help.pill .gl, .it.is-help .bub { background: var(--app-muted); color: var(--app-text2); }
+  .ck { color: var(--app-accent-text); font-weight: 700; font-size: 12px; margin-right: 2px; }
+  .it.is-pop { animation: pop .2s cubic-bezier(.2,.8,.3,1.15) both; }
+  @keyframes pop { from { transform: translate(calc(-50% - var(--dx)), calc(-50% - var(--dy))) scale(.25); opacity: 0; } }
+  .plate.is-pop { animation: fade .2s ease-out both; }
+  @keyframes fade { from { opacity: 0; } }
+  @media (prefers-reduced-motion: reduce) { .it.is-pop, .plate.is-pop { animation: none; } }
+  .tip { position: absolute; background: #30302e; color: #faf9f5; font-size: 12px; border-radius: 6px; padding: 4px 8px; white-space: nowrap; display: inline-flex; gap: 6px; align-items: center; transform: translateY(-50%); }
+  .tip .kw { background: #4a4945; color: #faf9f5; height: 18px; font-size: 11px; }
+  .ptr { position: absolute; width: 22px; height: 22px; }
+  .fixed { margin: 0; padding-left: 1.2em; color: var(--pg-text2); }
+  .fixed li { margin: 4px 0; }
+  section.box { background: var(--pg-surface); border: 1px solid var(--pg-line); border-radius: 10px; padding: 14px 18px; }
+  section.box h2 { margin: 0 0 6px; font-size: 16px; }
+</style>
+
+<main class="mk-page">
+  <header class="mk-head">
+    <h1>マウスでモードを選ぶモック</h1>
+    <p>入力欄の左の印(<code>mode</code>)をクリックすると, 印の左側に縦長の「(」の形でモードのボタンが並ぶ案です. 決めたいことは, 弧の形と mode からの距離だけです. 印の名前は all から mode に変えました. 案を選んでから再生すると開く動きも見られます(場面の番号で飛んだときは動きません). 決めたら「回答をコピー」で貼り付けてください.</p>
+  </header>
+  <section class="box">
+    <h2>決まっていること(このモックの前提)</h2>
+    <ul class="fixed">
+      <li>入力欄の左に, 印がないときも薄い点線の<code>mode</code>を出す. 印をクリックすると, 印の左側に縦長の「(」の形でボタンが並ぶ. 上下には回り込まない. マウスを乗せただけでは出ない.</li>
+      <li>決めたこと: ボタンは丸いアイコンで名前は外側(左), 後ろの板なし, mode から広がる(0.2秒), 出すのは設定で登録した順(位置で覚えられるように). マウスを乗せたボタンは色が変わり少し大きくなる, クリックで開いてクリックで選ぶ.</li>
+      <li>ほかのソフトの輪のメニューから取り入れたこと: 数は8個まで(多いと探す時間が延びる). アイコンだけにせず名前を付ける.</li>
+      <li>ボタンはウィンドウの左の外にも出るので, 透明な別のウィンドウに描く(ウィンドウはモニターの中央に出るので, 左に約200pxの余白がある).</li>
+      <li>ボタンは5〜6個まで. 最後に<code>?</code>(<code>All modes</code>)を置き, クリックすると今の<code>?</code>の一覧になる. 全部のモードはこちらで調べる.</li>
+      <li>モードを選んでいるときは, ボタンに<code>All</code>も出す(全部を探すモードに戻るため). 今のモードは枠の色と<code>✓</code>で示す. ボタンにマウスを乗せると, 中心の右に名前と打ち方(<code>= ␣</code>)が出る.</li>
+      <li>ボタンをクリックすると, その印を付けて閉じる. 打ってあった文字は残し, 新しいモードで探し直す. <code>Esc</code>, 外のクリック, 文字を打つと閉じる.</li>
+    </ul>
+  </section>
+  <div id="mock"></div>
+</main>
+
+<script src="mock-kit.js"></script>
+<script>
+(() => {
+  const { parts, esc } = Mock;
+  const groups = [
+    { key: "dist", title: "1. 弧の形と mode からの距離", options: [
+      { value: "curve", label: "A 少し曲がる(半径300px)", note: "弧の中心を mode より右の遠くに置き, 縦長の「(」にする. 真ん中のボタンは mode の中心から100px左. 上下の端も, ウィンドウの左の縁より外に収まる." },
+      { value: "flat", label: "B ほぼまっすぐ(半径600px)", note: "ほとんど縦の列. 真ん中は82px左で, Aより近い. 上下の端もウィンドウの外に収まる. 曲がりはわずか." },
+      { value: "tight", label: "C よく曲がる(半径220px)", note: "真ん中は70pxで一番近い. 上下の端はウィンドウの左の縁に少しかかる(結果の行に重なることがある)." },
+    ] },
+  ];
+  // 決まった案: 乗せたボタンは色が変わり少し大きく, クリックで開いてクリックで選ぶ
+  const c0 = { mark: "fill" };
+
+  const M = {
+    all: { label: "mode", name: "All", desc: "Search apps, files, bookmarks, or paste a path", kw: "", ico: "∗" },
+    file: { label: "file", name: "Files", full: "Files and folders", desc: "Search only files and folders", kw: "f", ico: "▤" },
+    calc: { label: "calc", name: "Calculator", desc: "Numbers, formulas, RF", kw: "=", ico: "=" },
+    calendar: { label: "calendar", name: "Calendar", desc: "Outlook appointments", kw: "cal", ico: "▣" },
+    clipboard: { label: "clipboard", name: "Clipboard", full: "Clipboard history", desc: "Text and files you copied", kw: "cb", ico: "⧉" },
+    google: { label: "google", name: "Google", desc: "Search on Google", kw: "g", ico: "◎" },
+    app: { label: "app", name: "Apps", desc: "Search only apps", kw: "a", ico: "▦" },
+    help: { label: "?", name: "All modes", desc: "", kw: "?", ico: "?" },
+  };
+  const HELP_ROWS = [
+    ["Apps", "Search only apps", "a", "▦"], ["Files and folders", "Search only files and folders", "f", "▤"],
+    ["Bookmarks", "Search Chrome and Edge bookmarks", "b", "★"], ["End a process", "Choose a running app to end", "k", "✕"],
+    ["WSL", "Search files in your WSL home", "w", "›_"],
+  ];
+
+  function ringItems(S, c) {
+    let keys = ["file", "calc", "calendar", "clipboard", "google"];
+    if (S.mode !== "all") keys = ["all"].concat(keys);
+    return keys.concat(["help"]);
+  }
+
+  const initial = () => ({ mode: "all", text: "", open: false, hover: null, chipHover: false, ptr: "near", key: "", usedCalc: false, help: false });
+  const steps = [
+    { caption: "<strong>ホットキーで出す.</strong> 印がないときも, 入力欄の左に薄い点線の <code>mode</code> が出ている.",
+      apply(S) { S.key = "ホットキー"; } },
+    { caption: "<strong><code>mode</code> にマウスを乗せる.</strong> 縁の色が変わり, 押せることが分かる. まだ開かない.",
+      apply(S) { S.key = ""; S.ptr = "chip"; S.chipHover = true; } },
+    { caption: "<strong>クリックする.</strong> <code>mode</code> の左に縦長の「(」の形でボタンが並ぶ.",
+      apply(S) { S.key = "クリック"; S.open = true; S.chipHover = false; } },
+    { caption: "<strong><code>Calculator</code> にマウスを乗せる.</strong> ボタンの色が変わり, 中心の右に名前と打ち方(<code>= ␣</code>)が出る.",
+      apply(S) { S.key = ""; S.hover = "calc"; S.ptr = "item:calc"; } },
+    { caption: "<strong>クリックする.</strong> 印が <code>calc</code> になり, ボタンは閉じる.",
+      apply(S) { S.key = "クリック"; S.mode = "calc"; S.open = false; S.hover = null; S.usedCalc = true; } },
+    { caption: "<strong><code>0x7E8</code> と打つ.</strong> 計算の結果が出る.",
+      apply(S) { S.key = ""; S.text = "0x7E8"; S.ptr = "away"; } },
+    { caption: "<strong>印 <code>calc</code> をクリックする.</strong> 今のモードに ✓. 一番上に <code>All</code>(全部を探すモードに戻る)が足される.",
+      apply(S) { S.key = "クリック"; S.ptr = "chip"; S.open = true; } },
+    { caption: "<strong><code>All modes</code> をクリックする.</strong> 今の <code>?</code> の一覧になる. ボタンにないモードはここから選ぶ.",
+      apply(S) { S.key = "クリック"; S.ptr = "item:help"; S.hover = null; S.open = false; S.mode = "all"; S.text = "?"; S.help = true; } },
+  ];
+
+  const ptrSvg = `<svg viewBox="0 0 22 22"><path d="M3 2 L3 18 L7.5 13.8 L10.5 20 L13 19 L10 12.8 L16 12.8 Z" fill="#fff" stroke="#1f1e1d" stroke-width="1.3" stroke-linejoin="round"/></svg>`;
+  const WX = 330, WY = 200, W = 680;
+  const kwTag = (kw) => kw ? `<span class="kw">${esc(kw)}<span class="sp"></span></span>` : "";
+  const chipW = (label) => label.length * 7.5 + 16;
+  function hub(S) { const l = M[S.mode].label; return [WX + 20 + chipW(l) / 2, WY + 30]; }
+
+  // 弧: 印を中心に, 左側だけ(180度が左). 上から下へ並べる. どれも中心から同じ距離
+  // 弧の中心は mode の中心ではなく, そこから右へ(R - d)の点. ボタンは縦に48pxおきに並べる
+  const ARC = { curve: { R: 300, d: 100, size: 40 }, flat: { R: 600, d: 82, size: 40 }, tight: { R: 220, d: 70, size: 40 } };
+  const STEP = 48;
+  function layout(S, c, n) {
+    const [cx, cy] = hub(S);
+    const { R, d } = ARC[c.dist];
+    const ox = cx - d + R; // 弧の中心
+    const dt = STEP / R;
+    return Array.from({ length: n }, (_, i) => {
+      const t = Math.PI + dt * ((n - 1) / 2 - i); // 上から下へ
+      return { x: ox + R * Math.cos(t), y: cy + R * Math.sin(t), c: Math.cos(t), s: Math.sin(t) };
+    });
+  }
+
+  function itemHtml(k, S, c, p, i, pop) {
+    const m = M[k];
+    const [cx, cy] = hub(S);
+    const cls = "it round" + (S.hover === k ? " is-sel" : "") + (S.mode === k ? " is-cur" : "") + (k === "help" ? " is-help" : "") + (pop ? " is-pop" : "");
+    const st = `left:${p.x.toFixed(1)}px;top:${p.y.toFixed(1)}px;--c:${p.c.toFixed(3)};--s:${p.s.toFixed(3)};--dx:${(p.x - cx).toFixed(0)}px;--dy:${(p.y - cy).toFixed(0)}px;animation-delay:${i * 20}ms`;
+    const ck = S.mode === k ? `<span class="ck">✓</span>` : "";
+    return `<div class="${cls}" style="${st};--b:${ARC[c.dist].size}px"><span class="bub">${m.ico}</span><span class="lab to-left">${ck}${esc(m.name)}</span></div>`;
+  }
+
+  // 2のB: 印からマウスを乗せたボタンへの細い線
+  function lineSvg(S, c, pos) {
+    if (c0.mark !== "line" || !S.hover || !pos[S.hover]) return "";
+    const [cx, cy] = hub(S), q = pos[S.hover];
+    const k = 1 - 30 / Math.hypot(q.x - cx, q.y - cy);
+    const ex = cx + (q.x - cx) * k, ey = cy + (q.y - cy) * k;
+    const sx = cx + (q.x - cx) * 0.14, sy = cy + (q.y - cy) * 0.14;
+    return `<svg class="plate" viewBox="0 0 1000 580" width="1000" height="580"><line x1="${sx}" y1="${sy}" x2="${ex}" y2="${ey}" stroke="#d97757" stroke-width="2" stroke-linecap="round"/><circle cx="${ex}" cy="${ey}" r="3" fill="#d97757"/></svg>`;
+  }
+
+  function tipHtml(S) {
+    if (!S.hover) return "";
+    const m = M[S.hover];
+    const [cx, cy] = hub(S);
+    return `<div class="tip" style="left:${cx + chipW(M[S.mode].label) / 2 + 12}px;top:${cy}px">${esc(m.full || m.name)}${kwTag(m.kw)}</div>`;
+  }
+
+  function resultRows(S) {
+    if (S.help) return HELP_ROWS.map(([name, desc, kw, ico], i) =>
+      `<div class="row${i === 0 ? " is-sel" : ""}"><span class="ico">${ico}</span><span class="nm"><b>${esc(name)}</b><small>${esc(desc)}</small></span>${kwTag(kw)}</div>`);
+    if (S.mode === "calc" && S.text) return [
+      `<div class="row is-sel"><span class="ico">=</span><span class="nm"><b>2024</b><small>Decimal</small></span><span class="kind">copy</span></div>`,
+      `<div class="row"><span class="ico">=</span><span class="nm"><b>0b0111_1110_1000</b><small>Binary</small></span><span class="kind">copy</span></div>`,
+    ];
+    return [];
+  }
+
+  function launcher(S) {
+    const label = M[S.mode].label;
+    const chip = `<span class="chip${S.mode === "all" ? " is-faint" : ""}${S.chipHover ? " is-hover" : ""}${S.open ? " is-hub" : ""}">${esc(label)}</span>`;
+    const body = S.text ? esc(S.text) + `<span class="caret"></span>` : `<span class="caret"></span><span class="ph">${esc(M[S.mode].desc)}</span>`;
+    const rows = resultRows(S);
+    const list = rows.length ? `<div class="list">${rows.join("")}${S.help ? `<span class="scroll" style="height:60px"></span>` : ""}</div>` : "";
+    return `<div class="hk" style="left:${WX}px;top:${WY}px"><div class="hk__input">${chip}<span>${body}</span></div>${list}</div>`;
+  }
+
+  Mock.page({
+    id: "hikidashi-mode-arc4", title: "マウスでモードを選ぶモック(左の弧)", root: document.getElementById("mock"), W: 1000, H: 580, groups, steps, initial,
+    diff(prev, S) { return { open: !prev.open && S.open }; },
+    render(S, c, ctx) {
+      const keys = S.open ? ringItems(S, c) : [];
+      const pts = layout(S, c, keys.length || 1);
+      const pos = {};
+      keys.forEach((k, i) => { pos[k] = pts[i]; });
+      const pop = !!(ctx.flash && ctx.flash.open);
+      let html = `<div class="desk"></div>` + launcher(S);
+      if (S.open) {
+        html += `<div class="ring">` + lineSvg(S, c, pos) +
+          keys.map((k, i) => itemHtml(k, S, c, pos[k], i, pop)).join("") + tipHtml(S) + `</div>`;
+        ctx.last = pos;
+      }
+      ctx.layer("app").innerHTML = html;
+      const [cx, cy] = hub(S);
+      let p = null;
+      if (S.ptr === "near") p = [cx + 50, cy + 80];
+      else if (S.ptr === "chip") p = [cx - 2, cy - 4];
+      else if (S.ptr === "away") p = [WX + W - 60, WY + 150];
+      else if (S.ptr.startsWith("item:")) {
+        const k = S.ptr.slice(5);
+        const q = pos[k] || (ctx.last && ctx.last[k]);
+        // ボタンの中ほど(横長は点から外側へずれている)
+        p = q ? [q.x - 4, q.y - 6] : [cx - 150, cy];
+      }
+      ctx.layer("over").innerHTML = parts.keycap(S.key) + (p ? `<div class="ptr" style="left:${p[0]}px;top:${p[1]}px">${ptrSvg}</div>` : "");
+    },
+  });
+})();
+</script>
