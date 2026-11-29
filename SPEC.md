@@ -131,9 +131,16 @@
 - 窓の一覧は, アプリの`Enter`で起動中の窓を前に出す(C3)のと, `k `の窓のタイトルにだけ使う.
 
 ### 6.6 kill(G1〜G3)
-- `k `で探す. 窓のあるプロセスは窓のタイトルで1行ずつ(同じプロセスのほかの窓も閉じるときは2行目に`Also closes its other windows`). 窓のないものは名前でまとめる(`chrome.exe ×20`).
-- `Enter`: 確認なしにすぐ終了. まとめた行は全部. 権限が足りなければUACを出して終了する.
-- Windowsの中心のプロセス(`svchost.exe`, `explorer.exe`など)は一覧に出さない.
+- `k `だけで, 動いているソフトを全部出す(入力欄の薄い字は`Choose a running app to end`). 続けて打つと, 1行目の名前, exe名, ウィンドウのタイトルで探す(K86).
+- 同じexe名のプロセスは, 窓のあるなしにかかわらず1行にまとめる. 1行目はexeのバージョン情報の説明(Windowsの言語. `Microsoft Excel`, `メモ帳`). 読めなければexe名. 2行目は`EXCEL.EXE ×2 · 見積.xlsx - Excel, 請求.xlsx - Excel +1`(exe名, 数(2つ以上のとき), ウィンドウのタイトル2つまでと残りの数). 窓がなければ`python.exe ×2 · No window`. タイトルで見つかったときは, そのタイトルをタイトルの並びの先頭に移して太字にする. どの行にもexeのアイコン(パスが読めないものだけ線の印).
+- 並び: 何も打っていないときは, 窓のあるソフトが先, そのあと窓のないもの, それぞれ1行目の名前の順. 打ったときは一致の順.
+- `Enter`(と`→`の`Kill`): 確認なしに, その行のプロセスを全部終わらせる. 権限が足りなければUACを出して終了する.
+- Windowsの中心のプロセス(`svchost.exe`など)は一覧に出さない.
+- エクスプローラーの行は3通り(右端の文字が変わる). フォルダーのウィンドウ = クラス`CabinetWClass`/`ExploreWClass`の窓.
+  - `close`: 応答なしのフォルダーのウィンドウがない. `Enter`でフォルダーのウィンドウ全部に`WM_CLOSE`を送る. 2行目`Closes 2 folder windows · desktop and taskbar stay`.
+  - `kill`: 応答なしがあり, その窓が全部タスクバー(`Shell_TrayWnd`)と別のプロセス(Windowsの設定「別のプロセスでフォルダーウィンドウを開く」). `Enter`でフォルダーのウィンドウのプロセス(タスクバーのものを除く)だけを終わらせる. 2行目`Not responding · ends folder windows only · desktop and taskbar stay`.
+  - `restart`: 応答なしの窓がタスクバーと同じプロセスにある, タスクバーのプロセスが分からない, またはタスクバーが応答なし. `Enter`で`explorer.exe`を全部終わらせ, 4秒たってもタスクバーが戻らなければ`explorer.exe`を起動する. 2行目`Not responding · restarts Explorer · desktop and taskbar disappear for a few seconds`.
+  - フォルダーのウィンドウがなく, タスクバーも応答なしでなければ, エクスプローラーの行は出さない.
 
 ### 6.7 Windowsの設定のページと操作(H5, K7)
 - 設定のページ: 英語の名前と日本語の名前で探せる(`display`, `ディスプレイ`, `環境変数`など約60件).

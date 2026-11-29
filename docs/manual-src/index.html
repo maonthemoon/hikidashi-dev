@@ -248,6 +248,7 @@ git clone https://github.com/maonthemoon/hikidashi.git</code></pre>
               <tr><td><code>bookmark</code></td><td>そのブックマークのブラウザー(ChromeかEdge)で開く</td></tr>
               <tr><td><code>setting</code>, <code>system</code></td><td>Windowsの設定のページを開く, スリープなどの操作をする</td></tr>
               <tr><td><code>kill</code></td><td>確認なしにプロセスを終わらせる</td></tr>
+              <tr><td><code>close</code>, <code>restart</code></td><td>エクスプローラーのフォルダーのウィンドウを閉じる, エクスプローラーを起動し直す(<a href="#kill">プロセスを終わらせる</a>)</td></tr>
               <tr><td><code>copy</code></td><td>計算の結果などをコピーする</td></tr>
               <tr><td><code>ChatGPT</code></td><td>打った文字をChatGPTに送る</td></tr>
               <tr><td><code>run</code>, <code>url</code></td><td>コマンドのエイリアスを実行する, ページを開く</td></tr>
@@ -408,13 +409,27 @@ git clone https://github.com/maonthemoon/hikidashi.git</code></pre>
         <p><code>w </code>に続けて名前の一部を打つと, WSLのホームのファイルとフォルダーが出ます. 開き方はふだんのファイルと同じです. WSLの一覧は, 初めて<code>w </code>を打ったときと, 前に読んでから5分たっていたときに読み直します. 読んでいる間は一番下に<code>Reading WSL…</code>と出て, 前の一覧で探せます. WSLを使わない日はWSLを起こしません.</p>
 
         <h2 id="kill">プロセスを終わらせる</h2>
-        <p><code>k </code>に続けて名前を打つと, 終わらせるプロセスが出ます. <kbd>Enter</kbd>を押すと, <strong>確認なしにすぐ終わらせます</strong>. 右端の<code>kill</code>がクレイ色なのは, この違いを示すためです.</p>
+        <p><code>k </code>と打つと, 動いているソフトが1つ1行で出ます. 続けてソフトの名前, exe名, ウィンドウのタイトルの一部を打つと絞れます. <kbd>Enter</kbd>を押すと, そのソフトのプロセスを<strong>確認なしにすぐ全部終わらせます</strong>. 固まったExcelを落とすときなどに使います. 右端の<code>kill</code>がクレイ色なのは, ほかの行と違って開くのではなく終わらせることを示すためです.</p>
         <ul>
-          <li>ウィンドウのあるプロセスは, ウィンドウのタイトルで1行ずつ出ます. 同じプロセスがほかのウィンドウも持っているときは, 2行目に<code>Also closes its other windows</code>と出ます.</li>
-          <li>ウィンドウのないプロセスは, 名前ごとにまとめて出ます(<code>chrome.exe ×20</code>). <kbd>Enter</kbd>でまとめて全部を終わらせます.</li>
+          <li>同じexeのプロセスは, ウィンドウのあるなしにかかわらず1行にまとまります. 裏で動いているプロセス(Teamsの裏のプロセスや, ウィンドウを閉じたあとに残った<code>EXCEL.EXE</code>)も一緒に終わります.</li>
+          <li>1行目はソフトの名前です. exeに書かれた説明をWindowsの言語で出すので, 日本語のWindowsではメモ帳は<code>メモ帳</code>と出ます. 説明が読めないものはexe名です.</li>
+          <li>2行目はexe名, プロセスの数, ウィンドウのタイトル(2つまで)です. 例: <code>EXCEL.EXE ×2 · 見積.xlsx - Excel, 請求.xlsx - Excel +1</code>. ウィンドウがなければ<code>No window</code>と出ます. ウィンドウのタイトルで見つかったときは, そのタイトルがタイトルの先頭に太字で出ます.</li>
+          <li>何も打っていないときの並びは, ウィンドウのあるソフトが先, そのあとウィンドウのないソフトで, それぞれ名前の順です.</li>
           <li>権限が足りないときは, UAC(管理者の確認)が出ます.</li>
-          <li><code>svchost.exe</code>や<code>explorer.exe</code>など, Windowsの動作に欠かせないプロセスは出ません.</li>
+          <li><code>svchost.exe</code>など, Windowsの動作に欠かせないプロセスは出ません.</li>
         </ul>
+        <p>エクスプローラーを終わらせるとデスクトップとタスクバーも消えるため, エクスプローラーの行では, 状態によって<kbd>Enter</kbd>で起きることを変えます. 右端の文字で見分けます.</p>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>右端</th><th>いつ</th><th><kbd>Enter</kbd>で起きること</th></tr></thead>
+            <tbody>
+              <tr><td><code>close</code></td><td>フォルダーのウィンドウが「応答なし」になっていない</td><td>フォルダーのウィンドウを全部, 「×」を押したのと同じように閉じる. デスクトップとタスクバーはそのまま</td></tr>
+              <tr><td><code>kill</code></td><td>「応答なし」のフォルダーのウィンドウがあり, それがタスクバーと別のプロセスで動いている(Windowsの設定「別のプロセスでフォルダーウィンドウを開く」がオン)</td><td>フォルダーのウィンドウのプロセスだけを終わらせる. デスクトップとタスクバーはそのまま</td></tr>
+              <tr><td><code>restart</code></td><td>「応答なし」のフォルダーのウィンドウがタスクバーと同じプロセスにある(初めの設定), またはタスクバーが「応答なし」</td><td>エクスプローラーを終わらせて起動し直す. デスクトップとタスクバーが数秒消える</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p>フォルダーのウィンドウが開いておらず, タスクバーも「応答なし」でないときは, エクスプローラーの行は出ません.</p>
 
         <h2 id="system">Windowsの設定と操作</h2>
         <p>Windowsの設定のページを, 英語と日本語の名前で探せます(<code>display</code>, <code>ディスプレイ</code>, <code>環境変数</code>, <code>bluetooth</code>など約60件). 右端は<code>setting</code>です.</p>

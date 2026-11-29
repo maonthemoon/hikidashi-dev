@@ -213,6 +213,71 @@ try {
         Save-Screen "7b 設定のあと貼った" | Out-Null
     } $reset
 
+    # K86: killの一覧はソフトごとに1行. メモ帳を2つ開いて1行になり, Enterで両方終わる.
+    # エクスプローラーは, 固まっていなければフォルダーのウィンドウを閉じるだけで, タスクバーのプロセスは残る
+    Invoke-Case "9 killの一覧" {
+        $dir = Join-Path $env:TEMP "e2e-kill"
+        New-Item -ItemType Directory -Force -Path $dir | Out-Null
+        "alpha" | Set-Content (Join-Path $dir "kill-alpha.txt")
+        "beta" | Set-Content (Join-Path $dir "kill-beta.txt")
+        Get-Process notepad -ErrorAction SilentlyContinue | Stop-Process -Force
+        Start-Process notepad.exe (Join-Path $dir "kill-alpha.txt")
+        Start-Process notepad.exe (Join-Path $dir "kill-beta.txt")
+        $opened = Wait-Until { @(Get-Process notepad -ErrorAction SilentlyContinue | ForEach-Object { [E2E]::Windows($_.Id) } | Where-Object { $_.Title -like "kill-*" }).Count -ge 2 } 10000
+        Check "9 メモ帳のウィンドウが2つ開く" $opened
+        $n = @(Get-Process notepad -ErrorAction SilentlyContinue).Count
+        Write-Host "  メモ帳のプロセス: $n"
+        $opened = Open-Launcher
+        Check "9 窓が開く" $opened
+        if (-not $opened) { return }
+        Clear-Input
+        [E2E]::Type("k ")
+        Start-Sleep -Milliseconds 1500
+        Save-Screen "9 kだけの一覧" | Out-Null
+        Clear-Input
+        [E2E]::Type("k kill-beta")
+        Start-Sleep -Milliseconds 800
+        Save-Screen "9 タイトルで探す" | Out-Null
+        Clear-Input
+        [E2E]::Type("k notepad")
+        Start-Sleep -Milliseconds 800
+        Save-Screen "9 k notepad" | Out-Null
+        [E2E]::Press($VK.Enter)
+        Check "9 Enterでメモ帳が全部終わる" (Wait-Until { @(Get-Process notepad -ErrorAction SilentlyContinue).Count -eq 0 } 5000)
+        $word = if ($n -eq 1) { "process" } else { "processes" }
+        Check "9 1行で全部のプロセスを終わらせた" (Wait-Until { (Get-Log) -match "kill: notepad\.exe $n $word" } 3000)
+        Write-Host ("  " + (((Get-Log) -split "`n") | Where-Object { $_ -match "kill:" }) -join " / ")
+
+        # エクスプローラー: フォルダーのウィンドウを2つ開き, k explorer → Enter
+        function Get-FolderWindows { @(Get-Process explorer -ErrorAction SilentlyContinue | ForEach-Object { [E2E]::Windows($_.Id) } | Where-Object { $_.ClassName -eq "CabinetWClass" -or $_.ClassName -eq "ExploreWClass" }) }
+        function Get-TrayPid { foreach ($p in @(Get-Process explorer -ErrorAction SilentlyContinue)) { if (@([E2E]::Windows($p.Id) | Where-Object { $_.ClassName -eq "Shell_TrayWnd" }).Count -gt 0) { return $p.Id } }; return 0 }
+        Start-Process explorer.exe $dir
+        Start-Sleep -Milliseconds 1500
+        Start-Process explorer.exe $env:WINDIR
+        $two = Wait-Until { (Get-FolderWindows).Count -ge 2 } 10000
+        Check "9 フォルダーのウィンドウが2つ開く" $two
+        if (-not $two) { return }
+        $tray = Get-TrayPid
+        Write-Host ("  タスクバーのプロセス: $tray / explorer: " + ((@(Get-Process explorer -ErrorAction SilentlyContinue) | ForEach-Object { $_.Id }) -join ","))
+        $opened = Open-Launcher
+        Check "9 窓が開く(explorer)" $opened
+        if (-not $opened) { return }
+        Clear-Input
+        [E2E]::Type("k explorer")
+        Start-Sleep -Milliseconds 1000
+        Save-Screen "9 k explorer" | Out-Null
+        [E2E]::Press($VK.Enter)
+        Check "9 フォルダーのウィンドウが閉じる" (Wait-Until { (Get-FolderWindows).Count -eq 0 } 5000)
+        Check "9 ログに close" ((Get-Log) -match "kill: explorer close 2 folder windows")
+        if ($tray -ne 0) {
+            Start-Sleep -Milliseconds 1000
+            Check "9 タスクバーのプロセスが残る" ([bool](Get-Process -Id $tray -ErrorAction SilentlyContinue))
+        } else {
+            Write-Host "  タスクバー(Shell_TrayWnd)が見つからないので, 残るかは見ない"
+        }
+        Save-Screen "9 explorerを閉じたあと" | Out-Null
+    } { & $reset; Get-Process notepad -ErrorAction SilentlyContinue | Stop-Process -Force }
+
     # K77: 検索の入力欄に画像を貼ると書く窓. 書く窓はほかの窓が前に出ても閉じず, Escで閉じ, 出し直すと文と画像を全部選んだ形
     Invoke-Case "8 書く窓はEscまで閉じない" {
         powershell.exe -NoProfile -STA -Command "Add-Type -AssemblyName System.Windows.Forms, System.Drawing; `$b = New-Object System.Drawing.Bitmap 320, 200; `$g = [System.Drawing.Graphics]::FromImage(`$b); `$g.Clear([System.Drawing.Color]::FromArgb(106, 155, 204)); [System.Windows.Forms.Clipboard]::SetImage(`$b)" | Out-Null

@@ -40,7 +40,7 @@ jobs:
         run: |
           mkdir -p out/docs
           cp app/target/x86_64-pc-windows-gnu/release/hikidashi.exe out/Hikidashi.exe
-          cp app/bin/SKK-JISYO.L out/
+          cp app/data/SKK-JISYO.L out/
           cp app/docs/manual.html out/docs/
       - uses: actions/upload-artifact@v7
         with:
