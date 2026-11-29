@@ -76,6 +76,7 @@
       <li>決めたこと: ボタンは丸いアイコンで名前は外側(左), 後ろの板なし, mode から広がる(0.2秒), 出すのは設定で登録した順(位置で覚えられるように). マウスを乗せたボタンは色が変わり少し大きくなる(名前や打ち方の吹き出しは出さない), クリックで開いてクリックで選ぶ. 弧は半径300pxで, 真ん中のボタンは mode の中心から100px左(1のA).</li>
       <li>ほかのソフトの輪のメニューから取り入れたこと: 数は8個まで(多いと探す時間が延びる). アイコンだけにせず名前を付ける.</li>
       <li>ボタンはウィンドウの左の外にも出るので, 透明な別のウィンドウに描く(ウィンドウはモニターの中央に出るので, 左に約200pxの余白がある).</li>
+      <li>出すモードは設定で登録する(5個まで). 初めは<code>file</code>, <code>box</code>, <code>calc</code>, <code>ChatGPT</code>, <code>calendar</code>. <code>ChatGPT</code>を選ぶと, <code>c </code>と同じく書く窓になる.</li>
       <li>ボタンは5〜6個まで. 最後に<code>?</code>(<code>All modes</code>)を置き, クリックすると今の<code>?</code>の一覧になる. 全部のモードはこちらで調べる.</li>
       <li>モードを選んでいるときは, ボタンに<code>All</code>も出す(全部を探すモードに戻るため). 今のモードは枠の色と<code>✓</code>で示す.</li>
       <li>モードを選んだあとの印(<code>calc</code>など)もクリックでき, 別のモードへ直接移るか, 先頭の<code>All</code>で印を<code>mode</code>に戻せる(マウスだけで行き来するため).</li>
@@ -106,6 +107,8 @@
     calendar: { label: "calendar", name: "Calendar", desc: "Outlook appointments", kw: "cal", ico: "▣" },
     clipboard: { label: "clipboard", name: "Clipboard", full: "Clipboard history", desc: "Text and files you copied", kw: "cb", ico: "⧉" },
     google: { label: "google", name: "Google", desc: "Search on Google", kw: "g", ico: "◎" },
+    box: { label: "box", name: "Box", desc: "Search files in Box Drive", kw: "bx", ico: "□" },
+    chatgpt: { label: "ChatGPT", name: "ChatGPT", desc: "Write a long question to ChatGPT", kw: "c", ico: "✎" },
     app: { label: "app", name: "Apps", desc: "Search only apps", kw: "a", ico: "▦" },
     help: { label: "?", name: "All modes", desc: "", kw: "?", ico: "?" },
   };
@@ -116,7 +119,7 @@
   ];
 
   function ringItems(S, c) {
-    let keys = ["file", "calc", "calendar", "clipboard", "google"];
+    let keys = ["file", "box", "calc", "chatgpt", "calendar"];
     if (S.mode !== "all") keys = ["all"].concat(keys);
     return keys.concat(["help"]);
   }
