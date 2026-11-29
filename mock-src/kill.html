@@ -1,0 +1,155 @@
+<title>killの一覧のモック</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700&family=Noto+Serif+JP:wght@700&display=swap">
+<link rel="stylesheet" href="mock-kit.css">
+<style>
+  /* 画面の中: 架空のデスクトップとHikidashiの窓(大きさはtheme.rsの値: 幅680, 入力欄60, 行52, 上下の余白6) */
+  .mk-layer--over { z-index: 10; }
+  .desk { position: absolute; inset: 0; background: var(--sc-wall); }
+  .desk.is-gone { background: #101010; }
+  .dicons { position: absolute; left: 18px; top: 16px; display: grid; gap: 14px; }
+  .dicons i { width: 34px; height: 30px; border-radius: 4px; background: rgba(255,255,255,.55); display: block; }
+  .bar { position: absolute; left: 0; right: 0; bottom: 0; height: 40px; background: #f3efe7; border-top: 1px solid #dcd8ce; display: flex; align-items: center; gap: 10px; padding-left: 380px; }
+  .bar i { width: 24px; height: 24px; border-radius: 5px; display: grid; place-items: center; font-style: normal; font-size: 11px; font-weight: 700; color: #fff; }
+  .hk { position: absolute; left: 160px; top: 40px; width: 680px; background: var(--app-bg); border: 1px solid var(--app-border); border-radius: 10px; overflow: hidden; color: var(--app-text);
+        box-shadow: 0 12px 32px rgba(20,20,19,.22); }
+  .hk__input { height: 60px; display: flex; align-items: center; padding: 0 20px; gap: 10px; font-size: 20px; border-bottom: 1px solid var(--app-border-faint); }
+  .caret { display: inline-block; width: 1.5px; height: 24px; background: var(--app-text); vertical-align: -5px; margin-left: 1px; }
+  .ph { color: #9c9a92; }
+  .chip { height: 26px; padding: 0 8px; border-radius: 6px; background: var(--app-muted); font-size: 13px; display: grid; place-items: center; flex: none; }
+  .list { padding: 6px 0; }
+  .row { height: 52px; display: flex; align-items: center; padding: 0 20px; gap: 12px; }
+  .row.is-sel { background: #dcd8ca; }
+  .ico { width: 28px; height: 28px; border-radius: 6px; display: grid; place-items: center; font-size: 12px; font-weight: 700; color: #fff; flex: none; }
+  .nm { flex: 1; min-width: 0; }
+  .nm b { display: block; font-size: 15px; font-weight: 400; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .nm small { display: block; font-size: 13px; color: var(--app-text3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .nm strong { font-weight: 700; }
+  .kind { font-size: 13px; color: var(--app-accent-text); }
+  .status { height: 30px; background: var(--app-subtle); display: flex; align-items: center; padding: 0 20px; font-size: 13px; color: var(--app-text3); }
+  .note { position: absolute; left: 50%; top: 250px; transform: translateX(-50%); color: #ddd; font-size: 15px; }
+  .fixed { margin: 0; padding-left: 1.2em; color: var(--pg-text2); }
+  .fixed li { margin: 4px 0; }
+  section.box { background: var(--pg-surface); border: 1px solid var(--pg-line); border-radius: 10px; padding: 14px 18px; }
+  section.box h2 { margin: 0 0 6px; font-size: 16px; }
+</style>
+
+<main class="mk-page">
+  <header class="mk-head">
+    <h1>killの一覧のモック</h1>
+    <p><code>k </code>のkillの一覧を, ウィンドウごとの行から, ソフトごとに1行に変える案です. 決めたいことは下の3つです. 案を選んでから再生するか, 場面の番号を押して見比べてください. 決めたら「回答をコピー」で貼り付けてください. ファイル名などは架空です.</p>
+  </header>
+  <section class="box">
+    <h2>決まっていること(このモックの前提)</h2>
+    <ul class="fixed">
+      <li>同じexeのプロセスは, ウィンドウのあるなしにかかわらず1行にまとめる. <code>Enter</code>でそのexeのプロセスを全部終わらせる(Teamsの裏のプロセスや, 裏で残った<code>EXCEL.EXE</code>も一緒に).</li>
+      <li>ウィンドウのタイトルでも探せる(<code>見積</code>でExcelの行が出る). タイトルで見つかったときは, 2行目の先頭にそのタイトルを出す.</li>
+      <li>どの行にもそのexeのアイコンを付ける. 管理者の権限で動いていてパスが読めないものだけ, 今の線の印.</li>
+      <li>エクスプローラーの行は, <code>Enter</code>で終わらせたあとすぐ起動し直す(タスクマネージャーの「再起動」と同じ). 右端は<code>restart</code>. 開いていたフォルダーのウィンドウは閉じる.</li>
+      <li>Windowsの中心のプロセス(<code>svchost.exe</code>など)は今どおり出さない. <code>→</code>のメニューは今と同じ(<code>Kill</code>, <code>Open file location</code>, <code>Copy path</code>).</li>
+    </ul>
+  </section>
+  <div id="mock"></div>
+</main>
+
+<script src="mock-kit.js"></script>
+<script>
+(() => {
+  const { parts, esc } = Mock;
+  const groups = [
+    { key: "name", title: "1. 1行目(ソフトの名前)", options: [
+      { value: "desc", label: "A ソフトの名前", note: "exeに書かれた説明(Microsoft Excel など). 分かりやすいが, Windowsの言語によって メモ帳, エクスプローラー のように日本語になる." },
+      { value: "exe", label: "B exe名", note: "EXCEL.EXE, ms-teams.exe. どのPCでも同じだが, Teams のように名前から分かりにくいものがある." },
+    ] },
+    { key: "sub", title: "2. 2行目", options: [
+      { value: "both", label: "A exe名と数とタイトル", note: "EXCEL.EXE ×2 · 見積.xlsx - Excel, 請求.xlsx - Excel +1. 全部入りだが長い(1行目がexe名なら exe名は省く)." },
+      { value: "titles", label: "B タイトルだけ", note: "3 windows · 見積.xlsx - Excel, 請求.xlsx - Excel +1. 何が閉じるかが分かる. プロセスの数は出さない." },
+      { value: "count", label: "C 数だけ", note: "2 processes · 3 windows. 短いが, どのウィンドウが閉じるかは分からない." },
+    ] },
+    { key: "order", title: "3. 並び(場面1)", options: [
+      { value: "win", label: "A ウィンドウのあるソフトが先", note: "画面に出ているソフトが上に来る. 裏だけで動くもの(OneDrive など)は後ろ." },
+      { value: "abc", label: "B 名前の順だけ", note: "探しやすいが, 裏だけのものが間に入る." },
+    ] },
+  ];
+
+  // 架空のプロセス. wins: ウィンドウのタイトル, n: プロセスの数
+  const APPS = [
+    { key: "excel", desc: "Microsoft Excel", exe: "EXCEL.EXE", n: 2, wins: ["見積.xlsx - Excel", "請求.xlsx - Excel", "売上.xlsx - Excel"], c: "#1d7044", g: "X", kw: "excel" },
+    { key: "chrome", desc: "Google Chrome", exe: "chrome.exe", n: 18, wins: ["天気 - Google Chrome", "新しいタブ - Google Chrome"], c: "#3b78e7", g: "C", kw: "chrome" },
+    { key: "teams", desc: "Microsoft Teams", exe: "ms-teams.exe", n: 4, wins: ["チャット | Microsoft Teams"], c: "#5b5fc7", g: "T", kw: "teams" },
+    { key: "explorer", desc: "エクスプローラー", exe: "explorer.exe", n: 1, wins: ["ダウンロード", "ドキュメント"], c: "#e8b730", g: "▬", kw: "explorer", restart: true },
+    { key: "notepad", desc: "メモ帳", exe: "Notepad.exe", n: 1, wins: ["メモ.txt - メモ帳"], c: "#4a6fa5", g: "N", kw: "notepad" },
+    { key: "onedrive", desc: "Microsoft OneDrive", exe: "OneDrive.exe", n: 1, wins: [], c: "#0f6cbd", g: "O", kw: "onedrive" },
+    { key: "python", desc: "Python", exe: "python.exe", n: 2, wins: [], c: "#3a6e9f", g: "P", kw: "python" },
+  ];
+
+  const initial = () => ({ text: "", gone: [], shown: true, desk: "on", key: "", status: "" });
+  const steps = [
+    { caption: "<strong>ホットキーで出し, <code>k</code> と空白を打つ.</strong> 動いているソフトが1行ずつ並ぶ. 並びは3の案.",
+      apply(S) { S.key = "k ␣"; } },
+    { caption: "<strong><code>teams</code> と打つ.</strong> Teams は画面のプロセスも裏のプロセスも1行.",
+      apply(S) { S.key = ""; S.text = "teams"; } },
+    { caption: "<strong><code>Enter</code>.</strong> ms-teams.exe を全部終わらせ, 引き出しは隠れる. タスクバーから Teams が消える.",
+      apply(S) { S.key = "Enter"; S.gone.push("teams"); S.shown = false; } },
+    { caption: "<strong>ホットキーで出し, <code>k 見積</code> と打つ.</strong> ウィンドウのタイトルで Excel が見つかる. 2行目の先頭に見つかったタイトル.",
+      apply(S) { S.key = "ホットキー"; S.shown = true; S.text = "見積"; } },
+    { caption: "<strong><code>explorer</code> と打ち直す.</strong> エクスプローラーの行は, 右端が restart で, 2行目は2の案に関係なく再起動の説明.",
+      apply(S) { S.key = ""; S.text = "explorer"; } },
+    { caption: "<strong><code>Enter</code>.</strong> explorer.exe を終わらせる. 一瞬, デスクトップとタスクバーが消える.",
+      apply(S) { S.key = "Enter"; S.shown = false; S.desk = "gone"; } },
+    { caption: "<strong>数秒後.</strong> 引き出しが explorer.exe を起動し直し, デスクトップとタスクバーが戻る. フォルダーのウィンドウは閉じたまま.",
+      apply(S) { S.key = ""; S.desk = "on"; } },
+  ];
+
+  const name = (a, c) => c.name === "desc" ? a.desc : a.exe;
+  function sub(a, c, hit) {
+    if (a.restart) return "Restarts Explorer · desktop and taskbar come back";
+    const wins = hit ? [hit].concat(a.wins.filter((w) => w !== hit)) : a.wins;
+    const titles = wins.length ? wins.slice(0, 2).map((w) => (w === hit ? `<strong>${esc(w)}</strong>` : esc(w))).join(", ") + (wins.length > 2 ? ` +${wins.length - 2}` : "") : "No window";
+    const cnt = a.n > 1 ? `${a.exe} ×${a.n}` : a.exe;
+    if (c.sub === "both") return (c.name === "exe" ? (a.n > 1 ? `×${a.n}` : "") : cnt) + (c.name === "exe" && a.n === 1 ? "" : " · ") + titles;
+    if (c.sub === "titles") return a.wins.length ? `${a.wins.length} window${a.wins.length > 1 ? "s" : ""} · ${titles}` : "No window";
+    return (hit ? `<strong>${esc(hit)}</strong> · ` : "") + `${a.n} process${a.n > 1 ? "es" : ""} · ${a.wins.length ? a.wins.length + " window" + (a.wins.length > 1 ? "s" : "") : "no window"}`;
+  }
+
+  function rows(S, c) {
+    let apps = APPS.filter((a) => !S.gone.includes(a.key));
+    const q = S.text.toLowerCase();
+    const out = [];
+    for (const a of apps) {
+      if (!q) { out.push({ a, hit: null }); continue; }
+      if (a.kw.includes(q) || a.desc.toLowerCase().includes(q) || a.exe.toLowerCase().includes(q)) out.push({ a, hit: null });
+      else { const w = a.wins.find((t) => t.toLowerCase().includes(q)); if (w) out.push({ a, hit: w }); }
+    }
+    const key = (x) => name(x.a, c).toLowerCase();
+    out.sort((x, y) => c.order === "win" ? ((y.a.wins.length > 0) - (x.a.wins.length > 0)) || key(x).localeCompare(key(y)) : key(x).localeCompare(key(y)));
+    return out;
+  }
+
+  function launcher(S, c) {
+    const body = S.text ? esc(S.text) + `<span class="caret"></span>` : `<span class="caret"></span><span class="ph">Choose a running app to end</span>`;
+    const rs = rows(S, c);
+    const list = rs.map(({ a, hit }, i) => `<div class="row${i === 0 ? " is-sel" : ""}"><span class="ico" style="background:${a.c}">${a.g}</span><span class="nm"><b>${esc(name(a, c))}</b><small>${sub(a, c, hit)}</small></span><span class="kind">${a.restart ? "restart" : "kill"}</span></div>`).join("");
+    return `<div class="hk"><div class="hk__input"><span class="chip">kill</span><span>${body}</span></div>${list ? `<div class="list">${list}</div>` : ""}</div>`;
+  }
+
+  Mock.page({
+    id: "hikidashi-kill", title: "killの一覧のモック", root: document.getElementById("mock"), W: 1000, H: 580, groups, steps, initial,
+    render(S, c, ctx) {
+      const gone = S.desk === "gone";
+      let html = `<div class="desk${gone ? " is-gone" : ""}"></div>`;
+      if (!gone) {
+        html += `<div class="dicons"><i></i><i></i><i></i></div>`;
+        html += `<div class="bar">` + APPS.filter((a) => a.wins.length && !S.gone.includes(a.key)).map((a) => `<i style="background:${a.c}">${a.g}</i>`).join("") + `</div>`;
+        if (S.shown) html += launcher(S, c);
+      } else {
+        html += `<div class="note">(デスクトップとタスクバーが消えている)</div>`;
+      }
+      ctx.layer("app").innerHTML = html;
+      ctx.layer("over").innerHTML = parts.keycap(S.key);
+    },
+  });
+})();
+</script>

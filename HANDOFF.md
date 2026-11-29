@@ -24,6 +24,7 @@
 - クレートは`windows`, `serde`, `toml`, `serde_json`, `rusqlite`(bundled), `rquickjs`(K41)だけ. `windows`の機能を足すのはよい.
 
 ## 今の状態と次にやること(2026-11-28)
+- **killの一覧をソフトごとに1行にする(相談中. 2026-11-29)**: ユーザー: killはソフト全体を落とすときに使う. 同じexeを1行にまとめ`Enter`で全部終わらせる(A), エクスプローラーは終わらせたあと起動し直す(1). モック https://claude.ai/artifact/CY7kwcrYeUd99TJhKYBXJc (元`dev/mock-src/kill.html`). **回答待ち**: 1行目(ソフトの名前 / exe名), 2行目(exe名と数とタイトル / タイトルだけ / 数だけ), 並び. 決まったら決定事項に番号を付ける.
 - **マウスでモードを選ぶ(K84. 仕様は決まった. 実装は待つとユーザー. 2026-11-29)**: モック https://claude.ai/artifact/8epn8urNnfVX6sUmvur2Y5 (元`dev/mock-src/mode-picker.html`). 始めるときは, 先にSPEC, README, マニュアルの該当箇所と, 登録の設定(`Keywords`)の形を決める. 2つ以上の作業になるのでcodex-loopを使うか聞く.
 - **確認21(v0.2.16)はOK 11 / 気になる 1(2026-11-28)**: https://claude.ai/artifact/KUEryRM9bEdBMJyNsuKQha . S2(文と画像)が送られるまで約10秒. **次は`chatgpt:`のログ(頼んだ)で内訳を見て縮める**(開いて前に出るまで, 前に出てからの2.5秒, 文を貼ったあとの0.8秒, 画像を貼ってから送信ボタンが押せるまで). 済んだら`git push dev --delete wip/compose-stay`と`.codex-loop/worktrees/compose-stay`の片付け.
 - **K77を作った(2026-11-28. リリース前)**: ChatGPTの書く窓(決め打ちの待ちをやめる, `Esc`まで閉じない, 出し直したら全部選んだ形, 検索に画像を貼ったら書く窓). codex-loop(計画`compose-stay`)で3作業を作り, 作業ブランチ`wip/compose-stay`(`hikidashi-dev`にだけ送った. mainにはまだmergeしていない)でe2eが全部通った(ケース8を足した. 画像を貼り終わるまで約4.8秒). README, マニュアル, SPEC, 設定画面の説明も直した. mainに入れてv0.2.12でリリースした. 確認20(v0.2.12)はOK 17 / NG 1(P2: 入力欄が空で送られない). K78で直してv0.2.13, 送信ボタンの名前(K79)を足してv0.2.14. 確認20は個人のPC(ログインしていないEdge)で見た.
