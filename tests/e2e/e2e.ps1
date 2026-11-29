@@ -17,7 +17,7 @@ $log = Join-Path $cfgDir "hikidashi.log"
 function Get-Log { if (Test-Path $log) { Get-Content $log -Raw } else { "" } }
 
 # ランチャーの窓(見えているもの). 設定画面などはタイトルで分ける
-function Get-Launcher { Get-AppWindows | Where-Object { $_.Width -ge 300 -and $_.Title -notlike "*settings*" -and $_.Title -notlike "*設定*" } | Select-Object -First 1 }
+function Get-Launcher { Get-AppWindows | Where-Object { $_.Width -ge 300 -and $_.Title -notlike "*settings*" -and $_.Title -notlike "*設定*" -and $_.Title -notlike "*mode buttons*" } | Select-Object -First 1 }
 function Open-Launcher {
     for ($i = 0; $i -lt 3; $i++) {
         [E2E]::Press($VK.F12, $VK.Ctrl)
@@ -27,6 +27,24 @@ function Open-Launcher {
 }
 # 入力欄を空にする(全選択して消す)
 function Clear-Input { [E2E]::Press($VK.A, $VK.Ctrl); [E2E]::Press($VK.Back); Start-Sleep -Milliseconds 200 }
+# ログのうち, n文字目から後(操作の前に(Get-Log).Lengthを覚えておき, そのあとに出た行だけを見る)
+function Get-LogSince([int]$n) { $l = Get-Log; if ($l.Length -gt $n) { $l.Substring($n) } else { "" } }
+# config.tomlの[ui]のmode_buttonsを書き換える(K88). $Valueがnullなら行を消す. 書く前の中身を返す
+function Set-ModeButtons($Value) {
+    $cfg = Join-Path $cfgDir "config.toml"
+    $orig = if (Test-Path $cfg) { Get-Content $cfg -Raw } else { "" }
+    $out = New-Object System.Collections.Generic.List[string]
+    $done = $false
+    foreach ($l in ($orig -split "`r?`n")) {
+        if ($l -match '^\s*mode_buttons\s*=') { continue }
+        $out.Add($l)
+        if ($null -ne $Value -and -not $done -and $l.Trim() -eq "[ui]") { $out.Add("mode_buttons = $Value"); $done = $true }
+    }
+    if ($null -ne $Value -and -not $done) { $out.Add("[ui]"); $out.Add("mode_buttons = $Value") }
+    ($out -join "`n") | Set-Content -Encoding utf8NoBOM -NoNewline $cfg
+    return $orig
+}
+function Restore-Config([string]$Text) { $Text | Set-Content -Encoding utf8NoBOM -NoNewline (Join-Path $cfgDir "config.toml") }
 $reset = { for ($i = 0; $i -lt 3 -and (Get-AppWindows).Count -gt 0; $i++) { [E2E]::Press($VK.Esc); Start-Sleep -Milliseconds 300 } }
 
 try {
@@ -282,6 +300,28 @@ try {
         }
         Save-Screen "9 explorerを閉じたあと" | Out-Null
     } { & $reset; Get-Process notepad -ErrorAction SilentlyContinue | Stop-Process -Force }
+
+    # K88: [ui] mode_buttonsの読み書き(ログで見る)と, ?の一覧のBoxのアイコン(箱. 画像で見る)
+    Invoke-Case "10 モードのボタンの設定" {
+        Check "10 起動時のログに初めの5個" ((Get-Log) -match "config: mode buttons file, box, calc, chatgpt, calendar")
+        $n = (Get-Log).Length
+        $orig = Set-ModeButtons "['file', 'file']"
+        Check "10 同じ名前の2回は書き間違い" (Wait-Until { (Get-LogSince $n) -match "config error: [^\r\n]*mode_buttons" } 6000)
+        $n = (Get-Log).Length
+        Set-ModeButtons "['calc', 'kill']" | Out-Null
+        Check "10 calc, killが読める" (Wait-Until { (Get-LogSince $n) -match "config: mode buttons calc, kill" } 6000)
+        $n = (Get-Log).Length
+        Restore-Config $orig
+        Check "10 元に戻すと初めの5個" (Wait-Until { (Get-LogSince $n) -match "config: mode buttons file, box, calc, chatgpt, calendar" } 6000)
+        $opened = Open-Launcher
+        Check "10 窓が開く" $opened
+        if (-not $opened) { return }
+        Clear-Input
+        [E2E]::Type("? box")
+        Start-Sleep -Milliseconds 800
+        Save-Screen "10 ? box(Boxのアイコンが箱)" | Out-Null
+        Check "10 落ちない" (-not $script:E2EProc.HasExited)
+    } $reset
 
     # K77: 検索の入力欄に画像を貼ると書く窓. 書く窓はほかの窓が前に出ても閉じず, Escで閉じ, 出し直すと文と画像を全部選んだ形
     Invoke-Case "8 書く窓はEscまで閉じない" {
