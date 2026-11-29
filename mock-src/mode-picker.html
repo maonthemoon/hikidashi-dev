@@ -67,7 +67,7 @@
 <main class="mk-page">
   <header class="mk-head">
     <h1>マウスでモードを選ぶモック</h1>
-    <p>入力欄の左の印(<code>mode</code>)をクリックすると, 印の左側に縦長の「(」の形でモードのボタンが並ぶ案です. 決めたいことは, 弧の形と mode からの距離だけです. 印の名前は all から mode に変えました. 案を選んでから再生すると開く動きも見られます(場面の番号で飛んだときは動きません). 決めたら「回答をコピー」で貼り付けてください.</p>
+    <p>入力欄の左の印(<code>mode</code>)をクリックすると, 印の左側に縦長の「(」の形でモードのボタンが並ぶ案です. 決めたいことは, Boxのアイコンだけです(場面3の円弧と, 場面8の <code>?</code> の一覧で見られます). Boxのロゴは使わず, 字を入れる案はふつうの字(ほかの文字と同じ書体, 太さ, 色)で書きます. 案を選んでから再生すると開く動きも見られます(場面の番号で飛んだときは動きません). 決めたら「回答をコピー」で貼り付けてください.</p>
   </header>
   <section class="box">
     <h2>決まっていること(このモックの前提)</h2>
@@ -91,12 +91,15 @@
 (() => {
   const { parts, esc } = Mock;
   const groups = [
-    { key: "dist", title: "1. 弧の形と mode からの距離", options: [
-      { value: "curve", label: "A 少し曲がる(半径300px)", note: "弧の中心を mode より右の遠くに置き, 縦長の「(」にする. 真ん中のボタンは mode の中心から100px左. 上下の端も, ウィンドウの左の縁より外に収まる." },
-      { value: "flat", label: "B ほぼまっすぐ(半径600px)", note: "ほとんど縦の列. 真ん中は82px左で, Aより近い. 上下の端もウィンドウの外に収まる. 曲がりはわずか." },
-      { value: "tight", label: "C よく曲がる(半径220px)", note: "真ん中は70pxで一番近い. 上下の端はウィンドウの左の縁に少しかかる(結果の行に重なることがある)." },
+    { key: "boxico", title: "1. Boxのアイコン(場面3の円弧と, 場面8の ? の一覧で見る)", options: [
+      { value: "cloud", label: "A 雲(今のまま)", note: "今の ? の一覧と同じ. Boxだとは分かりにくい." },
+      { value: "pkg", label: "B 箱の絵", note: "ほかと同じ書体の線の箱(E7B8). 字はない." },
+      { value: "text", label: "C 字だけ(Box)", note: "アイコンの場所に Box の3文字. ふつうの字で, ほかのアイコンと同じ色. ここだけ字になる." },
+      { value: "pkgtext", label: "D 箱の絵の下に字", note: "小さな箱の下に Box. 字は8pxほどで, 円弧のボタンではさらに小さい." },
     ] },
   ];
+  // 弧の形は決まり(半径300px, 真ん中は mode から100px左)
+  const DIST = "curve";
   // 決まった案: 乗せたボタンは色が変わり少し大きく, クリックで開いてクリックで選ぶ
   const c0 = { mark: "fill" };
 
@@ -115,8 +118,16 @@
   const HELP_ROWS = [
     ["Apps", "Search only apps", "a", "▦"], ["Files and folders", "Search only files and folders", "f", "▤"],
     ["Bookmarks", "Search Chrome and Edge bookmarks", "b", "★"], ["End a process", "Choose a running app to end", "k", "✕"],
-    ["WSL", "Search files in your WSL home", "w", "›_"],
+    ["WSL", "Search files in your WSL home", "w", "›_"], ["Box", "Search files in Box Drive", "bx", "BOX"],
   ];
+  // Boxのアイコンの案. 線のアイコンはSegoe Fluent Iconsの形を近づけて描いたもの(Windowsで見る形とは少し違う)
+  function boxIcon(kind, px) {
+    const col = "currentColor";
+    if (kind === "cloud") return `<svg width="${px}" height="${px}" viewBox="0 0 20 20" fill="none" stroke="${col}" stroke-width="1.3" stroke-linejoin="round"><path d="M5.5 15.5h9a3.5 3.5 0 0 0 .4-7A5 5 0 0 0 5.2 9.1 3.2 3.2 0 0 0 5.5 15.5z"/></svg>`;
+    if (kind === "pkg") return `<svg width="${px}" height="${px}" viewBox="0 0 20 20" fill="none" stroke="${col}" stroke-width="1.3" stroke-linejoin="round"><path d="M10 2.5 17 6v8l-7 3.5L3 14V6z"/><path d="M3 6l7 3.5L17 6M10 9.5v8M6.5 4.2l7 3.6"/></svg>`;
+    if (kind === "text") return `<span style="font-size:${Math.round(px * 0.62)}px;font-weight:400;letter-spacing:.01em;font-family:'Segoe UI','Noto Sans JP',sans-serif">Box</span>`;
+    return `<span style="display:grid;justify-items:center;line-height:1;gap:1px"><svg width="${Math.round(px * 0.62)}" height="${Math.round(px * 0.62)}" viewBox="0 0 20 20" fill="none" stroke="${col}" stroke-width="1.6" stroke-linejoin="round"><path d="M10 2.5 17 6v8l-7 3.5L3 14V6z"/><path d="M3 6l7 3.5L17 6M10 9.5v8"/></svg><span style="font-size:${Math.max(7, Math.round(px * 0.3))}px;font-family:'Segoe UI','Noto Sans JP',sans-serif">Box</span></span>`;
+  }
 
   function ringItems(S, c) {
     let keys = ["all", "file", "box", "calc", "chatgpt", "calendar"];
@@ -144,7 +155,7 @@
   ];
 
   const ptrSvg = `<svg viewBox="0 0 22 22"><path d="M3 2 L3 18 L7.5 13.8 L10.5 20 L13 19 L10 12.8 L16 12.8 Z" fill="#fff" stroke="#1f1e1d" stroke-width="1.3" stroke-linejoin="round"/></svg>`;
-  const WX = 330, WY = 200, W = 680;
+  const WX = 330, WY = 180, W = 680;
   const kwTag = (kw) => kw ? `<span class="kw">${esc(kw)}<span class="sp"></span></span>` : "";
   const chipW = (label) => label.length * 7.5 + 16;
   function hub(S) { const l = M[S.mode].label; return [WX + 20 + chipW(l) / 2, WY + 30]; }
@@ -155,7 +166,7 @@
   const STEP = 48;
   function layout(S, c, n) {
     const [cx, cy] = hub(S);
-    const { R, d } = ARC[c.dist];
+    const { R, d } = ARC[DIST];
     const ox = cx - d + R; // 弧の中心
     const dt = STEP / R;
     return Array.from({ length: n }, (_, i) => {
@@ -170,7 +181,7 @@
     const cls = "it round" + (S.hover === k ? " is-sel" : "") + (S.mode === k ? " is-cur" : "") + (k === "help" ? " is-help" : "") + (pop ? " is-pop" : "");
     const st = `left:${p.x.toFixed(1)}px;top:${p.y.toFixed(1)}px;--c:${p.c.toFixed(3)};--s:${p.s.toFixed(3)};--dx:${(p.x - cx).toFixed(0)}px;--dy:${(p.y - cy).toFixed(0)}px;animation-delay:${i * 20}ms`;
     const ck = S.mode === k ? `<span class="ck">✓</span>` : "";
-    return `<div class="${cls}" style="${st};--b:${ARC[c.dist].size}px"><span class="bub">${m.ico}</span><span class="lab to-left">${ck}${esc(m.name)}</span></div>`;
+    return `<div class="${cls}" style="${st};--b:${ARC[DIST].size}px"><span class="bub">${k === "box" ? boxIcon(c.boxico, 18) : m.ico}</span><span class="lab to-left">${ck}${esc(m.name)}</span></div>`;
   }
 
   // 2のB: 印からマウスを乗せたボタンへの細い線
@@ -190,9 +201,9 @@
     return `<div class="tip" style="left:${cx + chipW(M[S.mode].label) / 2 + 12}px;top:${cy}px">${esc(m.full || m.name)}${kwTag(m.kw)}</div>`;
   }
 
-  function resultRows(S) {
+  function resultRows(S, c) {
     if (S.help) return HELP_ROWS.map(([name, desc, kw, ico], i) =>
-      `<div class="row${i === 0 ? " is-sel" : ""}"><span class="ico">${ico}</span><span class="nm"><b>${esc(name)}</b><small>${esc(desc)}</small></span>${kwTag(kw)}</div>`);
+      `<div class="row${i === 0 ? " is-sel" : ""}"><span class="ico">${ico === "BOX" ? boxIcon(c.boxico, 26) : ico}</span><span class="nm"><b>${esc(name)}</b><small>${esc(desc)}</small></span>${kwTag(kw)}</div>`);
     if (S.mode === "calc" && S.text) return [
       `<div class="row is-sel"><span class="ico">=</span><span class="nm"><b>2024</b><small>Decimal</small></span><span class="kind">copy</span></div>`,
       `<div class="row"><span class="ico">=</span><span class="nm"><b>0b0111_1110_1000</b><small>Binary</small></span><span class="kind">copy</span></div>`,
@@ -200,11 +211,11 @@
     return [];
   }
 
-  function launcher(S) {
+  function launcher(S, c) {
     const label = M[S.mode].label;
     const chip = `<span class="chip${S.mode === "all" ? " is-faint" : ""}${S.chipHover ? " is-hover" : ""}${S.open ? " is-hub" : ""}">${esc(label)}</span>`;
     const body = S.text ? esc(S.text) + `<span class="caret"></span>` : `<span class="caret"></span><span class="ph">${esc(M[S.mode].desc)}</span>`;
-    const rows = resultRows(S);
+    const rows = resultRows(S, c);
     const list = rows.length ? `<div class="list">${rows.join("")}${S.help ? `<span class="scroll" style="height:60px"></span>` : ""}</div>` : "";
     return `<div class="hk" style="left:${WX}px;top:${WY}px"><div class="hk__input">${chip}<span>${body}</span></div>${list}</div>`;
   }
@@ -218,7 +229,7 @@
       const pos = {};
       keys.forEach((k, i) => { pos[k] = pts[i]; });
       const pop = !!(ctx.flash && ctx.flash.open);
-      let html = `<div class="desk"></div>` + launcher(S);
+      let html = `<div class="desk"></div>` + launcher(S, c);
       if (S.open) {
         html += `<div class="ring">` + lineSvg(S, c, pos) +
           keys.map((k, i) => itemHtml(k, S, c, pos[k], i, pop)).join("") + `</div>`;
