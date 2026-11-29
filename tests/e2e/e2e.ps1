@@ -448,6 +448,85 @@ try {
         Check "11 落ちない" (-not $script:E2EProc.HasExited)
     } $reset
 
+    # K88: 設定画面KeywordsのMode buttons(5つの枠). クリックでメニュー, ドラッグ, ×, 空の枠に足す
+    Invoke-Case "12 モードのボタンの枠" {
+        $cfg = Join-Path $cfgDir "config.toml"
+        $orig = Get-Content $cfg -Raw
+        $opened = Open-Launcher
+        Check "12 窓が開く" $opened
+        if (-not $opened) { return }
+        Clear-Input
+        [E2E]::Type("hikidashi settings")
+        Start-Sleep -Milliseconds 800
+        [E2E]::Press($VK.Enter)
+        $shown = Wait-Until { [bool](Get-AppWindows | Where-Object { $_.Width -ge 500 -and $_.Height -ge 400 }) } 6000
+        Check "12 設定画面が出る" $shown
+        if (-not $shown) { return }
+        $w = Get-AppWindows | Where-Object { $_.Width -ge 500 -and $_.Height -ge 400 } | Select-Object -First 1
+        Start-Sleep -Milliseconds 800
+        # 左の区分の1つ目(General)をクリックしてから下へ2つ(Keywords)
+        [E2E]::Click($w.X + 60, $w.Y + 70, $false)
+        Start-Sleep -Milliseconds 300
+        foreach ($i in 1..2) { [E2E]::Press($VK.Down); Start-Sleep -Milliseconds 150 }
+        Start-Sleep -Milliseconds 600
+        $n = (Get-Log).Length
+        $found = $false
+        for ($i = 0; $i -lt 40 -and -not $found; $i++) {
+            [E2E]::Press($VK.Tab)
+            Start-Sleep -Milliseconds 150
+            $found = (Get-LogSince $n) -match "settings: mode slots at"
+        }
+        Check "12a Tabで枠に来る" $found
+        if (-not $found) { [E2E]::Press($VK.F4, $VK.Alt); return }
+        Start-Sleep -Milliseconds 400
+        $m = [regex]::Matches((Get-LogSince $n), "settings: mode slots at (-?\d+),(-?\d+) (\d+)x(\d+)")
+        $m = $m[$m.Count - 1]
+        $sx = [int]$m.Groups[1].Value; $sy = [int]$m.Groups[2].Value; $sw = [int]$m.Groups[3].Value; $sh = [int]$m.Groups[4].Value
+        Write-Host ("  枠: {0},{1} {2}x{3}" -f $sx, $sy, $sw, $sh)
+        $rh = $sh / 5
+        function SlotY([int]$i) { [int]($sy + $rh * ($i + 0.5)) }
+        $cx = [int]($sx + $sw / 2)
+        Save-Screen "12a 5つの枠" | Out-Null
+        # 3つ目の枠 → メニューで↑(Calculatorの1つ上のClipboard history) → Enter
+        [E2E]::Click($cx, (SlotY 2), $false)
+        Start-Sleep -Milliseconds 500
+        Save-Screen "12b 3つ目の枠のメニュー" | Out-Null
+        [E2E]::Press($VK.Up)
+        Start-Sleep -Milliseconds 150
+        [E2E]::Press($VK.Enter)
+        Check "12b Clipboard historyに変わる" (Wait-Until { (Get-Content $cfg -Raw) -match "mode_buttons = \['file', 'box', 'clipboard', 'chatgpt', 'calendar'\]" } 3000)
+        # 5つ目を1つ目の上半分へドラッグ
+        [E2E]::Drag($cx, (SlotY 4), $cx, [int]($sy + $rh * 0.25))
+        Check "12c ドラッグで一番上へ" (Wait-Until { (Get-Content $cfg -Raw) -match "mode_buttons = \['calendar', 'file', 'box', 'clipboard', 'chatgpt'\]" } 3000)
+        # 2つ目の右端の×
+        [E2E]::MoveTo($sx + $sw - 14, (SlotY 1))
+        Start-Sleep -Milliseconds 400
+        Save-Screen "12d 右端の×" | Out-Null
+        [E2E]::Click($sx + $sw - 14, (SlotY 1), $false)
+        Check "12d ×で消える" (Wait-Until { (Get-Content $cfg -Raw) -match "mode_buttons = \['calendar', 'box', 'clipboard', 'chatgpt'\]" } 3000)
+        # 空の5つ目 → Enter(選べる最初のApps)
+        [E2E]::Click($cx, (SlotY 4), $false)
+        Start-Sleep -Milliseconds 500
+        [E2E]::Press($VK.Enter)
+        Check "12e 空の枠にAppsを足す" (Wait-Until { (Get-Content $cfg -Raw) -match "mode_buttons = \['calendar', 'box', 'clipboard', 'chatgpt', 'app'\]" } 3000)
+        Start-Sleep -Milliseconds 400
+        Save-Screen "12e 足したあと" | Out-Null
+        [E2E]::Press($VK.F4, $VK.Alt)
+        Start-Sleep -Milliseconds 800
+        if (Open-Launcher) {
+            Clear-Input
+            $b = Open-ModeRing
+            Check "12f ランチャーのボタンに反映" ((Join-Names $b) -eq "All|Calendar|Clipboard history|ChatGPT|Apps|More")
+            Write-Host ("  ボタン: " + (Join-Names $b))
+            Save-Screen "12f ランチャーのボタン" | Out-Null
+            [E2E]::Press($VK.Esc)
+        } else { Check "12f 出し直せる" $false }
+        $n = (Get-Log).Length
+        Restore-Config $orig
+        Wait-Until { (Get-LogSince $n) -match "config: mode buttons file, box, calc" } 6000 | Out-Null
+        Check "12 落ちない" (-not $script:E2EProc.HasExited)
+    } $reset
+
     # K77: 検索の入力欄に画像を貼ると書く窓. 書く窓はほかの窓が前に出ても閉じず, Escで閉じ, 出し直すと文と画像を全部選んだ形
     Invoke-Case "8 書く窓はEscまで閉じない" {
         powershell.exe -NoProfile -STA -Command "Add-Type -AssemblyName System.Windows.Forms, System.Drawing; `$b = New-Object System.Drawing.Bitmap 320, 200; `$g = [System.Drawing.Graphics]::FromImage(`$b); `$g.Clear([System.Drawing.Color]::FromArgb(106, 155, 204)); [System.Windows.Forms.Clipboard]::SetImage(`$b)" | Out-Null
