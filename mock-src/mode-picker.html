@@ -221,7 +221,7 @@
   }
 
   Mock.page({
-    id: "hikidashi-mode-arc4", defaults: { dist: "curve" }, title: "マウスでモードを選ぶモック(左の弧)", root: document.getElementById("mock"), W: 1000, H: 580, groups, steps, initial,
+    id: "hikidashi-mode-arc4", defaults: { boxico: "pkg" }, title: "マウスでモードを選ぶモック(左の弧)", root: document.getElementById("mock"), W: 1000, H: 580, groups, steps, initial,
     diff(prev, S) { return { open: !prev.open && S.open }; },
     render(S, c, ctx) {
       const keys = S.open ? ringItems(S, c) : [];
