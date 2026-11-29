@@ -234,6 +234,11 @@ try {
         [E2E]::Type("k ")
         Start-Sleep -Milliseconds 1500
         Save-Screen "9 kだけの一覧" | Out-Null
+        # K87: k だけでEnterを押しても何も終わらせない
+        [E2E]::Press($VK.Enter)
+        Start-Sleep -Milliseconds 1500
+        Check "9 kだけのEnterでは何も終わらない" ((@(Get-Process notepad -ErrorAction SilentlyContinue).Count -eq $n) -and -not ((Get-Log) -match "kill:"))
+        if (-not (Get-Launcher)) { Open-Launcher | Out-Null }
         Clear-Input
         [E2E]::Type("k kill-beta")
         Start-Sleep -Milliseconds 800
