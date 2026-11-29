@@ -73,11 +73,12 @@
     <h2>決まっていること(このモックの前提)</h2>
     <ul class="fixed">
       <li>入力欄の左に, 印がないときも薄い点線の<code>mode</code>を出す. 印をクリックすると, 印の左側に縦長の「(」の形でボタンが並ぶ. 上下には回り込まない. マウスを乗せただけでは出ない.</li>
-      <li>決めたこと: ボタンは丸いアイコンで名前は外側(左), 後ろの板なし, mode から広がる(0.2秒), 出すのは設定で登録した順(位置で覚えられるように). マウスを乗せたボタンは色が変わり少し大きくなる, クリックで開いてクリックで選ぶ.</li>
+      <li>決めたこと: ボタンは丸いアイコンで名前は外側(左), 後ろの板なし, mode から広がる(0.2秒), 出すのは設定で登録した順(位置で覚えられるように). マウスを乗せたボタンは色が変わり少し大きくなる(名前や打ち方の吹き出しは出さない), クリックで開いてクリックで選ぶ. 弧は半径300pxで, 真ん中のボタンは mode の中心から100px左(1のA).</li>
       <li>ほかのソフトの輪のメニューから取り入れたこと: 数は8個まで(多いと探す時間が延びる). アイコンだけにせず名前を付ける.</li>
       <li>ボタンはウィンドウの左の外にも出るので, 透明な別のウィンドウに描く(ウィンドウはモニターの中央に出るので, 左に約200pxの余白がある).</li>
       <li>ボタンは5〜6個まで. 最後に<code>?</code>(<code>All modes</code>)を置き, クリックすると今の<code>?</code>の一覧になる. 全部のモードはこちらで調べる.</li>
-      <li>モードを選んでいるときは, ボタンに<code>All</code>も出す(全部を探すモードに戻るため). 今のモードは枠の色と<code>✓</code>で示す. ボタンにマウスを乗せると, 中心の右に名前と打ち方(<code>= ␣</code>)が出る.</li>
+      <li>モードを選んでいるときは, ボタンに<code>All</code>も出す(全部を探すモードに戻るため). 今のモードは枠の色と<code>✓</code>で示す.</li>
+      <li>モードを選んだあとの印(<code>calc</code>など)もクリックでき, 別のモードへ直接移るか, 先頭の<code>All</code>で印を<code>mode</code>に戻せる(マウスだけで行き来するため).</li>
       <li>ボタンをクリックすると, その印を付けて閉じる. 打ってあった文字は残し, 新しいモードで探し直す. <code>Esc</code>, 外のクリック, 文字を打つと閉じる.</li>
     </ul>
   </section>
@@ -128,7 +129,7 @@
       apply(S) { S.key = ""; S.ptr = "chip"; S.chipHover = true; } },
     { caption: "<strong>クリックする.</strong> <code>mode</code> の左に縦長の「(」の形でボタンが並ぶ.",
       apply(S) { S.key = "クリック"; S.open = true; S.chipHover = false; } },
-    { caption: "<strong><code>Calculator</code> にマウスを乗せる.</strong> ボタンの色が変わり, 中心の右に名前と打ち方(<code>= ␣</code>)が出る.",
+    { caption: "<strong><code>Calculator</code> にマウスを乗せる.</strong> ボタンの色が変わり, 少し大きくなる.",
       apply(S) { S.key = ""; S.hover = "calc"; S.ptr = "item:calc"; } },
     { caption: "<strong>クリックする.</strong> 印が <code>calc</code> になり, ボタンは閉じる.",
       apply(S) { S.key = "クリック"; S.mode = "calc"; S.open = false; S.hover = null; S.usedCalc = true; } },
@@ -207,7 +208,7 @@
   }
 
   Mock.page({
-    id: "hikidashi-mode-arc4", title: "マウスでモードを選ぶモック(左の弧)", root: document.getElementById("mock"), W: 1000, H: 580, groups, steps, initial,
+    id: "hikidashi-mode-arc4", defaults: { dist: "curve" }, title: "マウスでモードを選ぶモック(左の弧)", root: document.getElementById("mock"), W: 1000, H: 580, groups, steps, initial,
     diff(prev, S) { return { open: !prev.open && S.open }; },
     render(S, c, ctx) {
       const keys = S.open ? ringItems(S, c) : [];
@@ -218,7 +219,7 @@
       let html = `<div class="desk"></div>` + launcher(S);
       if (S.open) {
         html += `<div class="ring">` + lineSvg(S, c, pos) +
-          keys.map((k, i) => itemHtml(k, S, c, pos[k], i, pop)).join("") + tipHtml(S) + `</div>`;
+          keys.map((k, i) => itemHtml(k, S, c, pos[k], i, pop)).join("") + `</div>`;
         ctx.last = pos;
       }
       ctx.layer("app").innerHTML = html;
