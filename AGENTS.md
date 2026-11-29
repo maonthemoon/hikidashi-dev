@@ -7,13 +7,15 @@ Windows向けの, 自分用に作り込みつつ人にも配るランチャー(�
 - `dev/`は非公開リポジトリ`hikidashi-dev`(入れ子. 公開リポジトリからは`.gitignore`で外している). 開発用の文書(`HANDOFF.md`, `SPEC.md`, `AGENTS.md`, `dev/docs/handoff/`, 検討メモ, 確認のページ), `dev/probe/`, `dev/dict/`, 確認用のexe(`dev/bin/Hikidashi.exe`)はここにある. 2026-11-24までの履歴(ソースを含む)もここに残っている.
 - ルートの`HANDOFF.md`, `SPEC.md`, `AGENTS.md`は`dev/`へのリンク, `CLAUDE.md`は`AGENTS.md`へのリンク(どれもignore).
 - 開発用の文書を変えたら, `dev/`の中でcommit, pushする(`git -C dev ...`). ソースを変えたら, ルートでcommit, pushする. 開発用の文書を公開リポジトリに入れない(`git add -f`しない).
-- `./tools/build-exe.sh`はexeを`out/Hikidashi.exe`に出す(Raspberry Piでの確かめ用. commitしない). 公開側の`bin/Hikidashi.exe`はリリースの版だけで, `v`のタグのあとActionsが差し替えるcommitを`main`に積む. 次に作業を始める前に`git pull`する.
+- `./tools/build-exe.sh`は`cargo test`, マニュアル(`docs/index.html`)の生成, `x86_64-pc-windows-gnu`向けのビルドを順に行い, exeを`out/Hikidashi.exe`に出す(Raspberry Piでの確かめ用. commitしない). 公開側の`bin/Hikidashi.exe`はリリースの版だけで, `v`のタグのあとActionsが差し替えるcommitを`main`に積む. 次に作業を始める前に`git pull`する.
 - 会社PCは公開の`hikidashi`だけをcloneし, その`bin\Hikidashi.exe`で確かめる(K61. 2026-11-26から. `hikidashi-dev`はpullしない). Windowsで確かめたい直しは, 版(`Cargo.toml`の`version`)を上げて`v`のタグでリリースし, 会社PCで`git pull`してもらう(wakudoriと同じ). 確認のページは, 確かめる版の番号を書く.
+- 確認のページの作り方: 元`dev/docs/checkN-src/index.html`を`uv run ~/.claude/skills/anthropic-html/scripts/build_html.py`で1ファイルにし, CSSのコメントの他社名を消して(`tools/build-manual.sh`と同じ処理), `Artifact`で出す(出し直すときは同じファイル. 新しいセッションでは先に`read`). 試す文はコピーボタンで渡し, PCの切り替えは付けない.
 
 - セッションを始めたら, まず`HANDOFF.md`だけを読む(今の状態と次にやること. 短く保つ). 決定の経緯, 確認の記録, 会話の記録は`dev/docs/handoff/`にあるので, 必要なときに番号や語で`grep`して部分だけ読む(全部は読まない. context節約のため).
-- 決定があるたびに`dev/docs/handoff/決定事項.md`の表に1行足し, `HANDOFF.md`の「今の状態と次にやること」を直す. 済んだことは`dev/docs/handoff/確認の記録.md`に移し, `HANDOFF.md`は6KBほどに収める.
+- 決定があるたびに`dev/docs/handoff/決定事項.md`の3章の表に1行足し, `HANDOFF.md`の「今の状態と次にやること」を直す. 仕様が変わったら`SPEC.md`, `README.md`, マニュアル(`docs/manual-src/index.html`)も直す. 済んだことは`dev/docs/handoff/確認の記録.md`の終わりに移し, `HANDOFF.md`は6KBほどに収める.
+- セッションの終わりに`dev/docs/handoff/会話の記録.md`に1行足す.
 - 開発はRaspberry Pi(Linux)で行い, Windowsでの動作確認は会社PCで行う(2026-11-24から自宅のPCは確認の対象外). こちらではWindowsでの動作確認ができない.
-- 本体はRust + Win32(2026-11-23に決定. I1). Raspberry Piで`x86_64-pc-windows-gnu`向けにクロスコンパイルする(`./tools/build-exe.sh`). 使うクレートはMicrosoft公式の`windows`と, 設定などの読み取り用の`serde`, `toml`, `serde_json`(2026-11-23に了承. K4)と`rusqlite`(K18), JavaScriptの拡張を動かす`rquickjs`(K41)に絞り, 増やすときはユーザーに確認する. 依存を変えたら`uv run tools/make-notices.py`で`THIRD-PARTY-NOTICES.txt`を作り直す. 画面はGPUで描く仕組みを使わず, 入力欄はWindows標準のテキストボックス(日本語入力のため).
+- 本体はRust + Win32(2026-11-23に決定. I1). Raspberry Piで`x86_64-pc-windows-gnu`向けにクロスコンパイルする(`./tools/build-exe.sh`). 使うクレートはMicrosoft公式の`windows`と, 設定などの読み取り用の`serde`, `toml`, `serde_json`(2026-11-23に了承. K4)と`rusqlite`(bundled. K18), JavaScriptの拡張を動かす`rquickjs`(K41)に絞り, 増やすときはユーザーに確認する. `windows`の機能を足すのはよい. 依存を変えたら`uv run tools/make-notices.py`で`THIRD-PARTY-NOTICES.txt`を作り直す. 画面はGPUで描く仕組みを使わず, 入力欄はWindows標準のテキストボックス(日本語入力のため).
 - 検索・並び順・計算など画面とOSに頼らない部分は, Windowsに依存しない別のクレートに分け, Raspberry Piの`cargo test`で確かめる.
 - RFの計算(`crates/core/src/calc.rs`の`rf`まわり)を変えたら, `dev/tools/check-rf/run.sh`でscikit-rfと突き合わせる(K64. 最後が`NG 0`なら一致). 新しい入力の形を足したら, `check_rf.py`の表にもケースを足す.
 - PoCの計測用exe(`dev/probe/`)だけはC# 5 + .NET Framework 4.8. Windowsの`csc.exe`でビルドするので, C# 5の文法で書き, 外部のライブラリは使わない. Raspberry Piでは.NET 8 SDKのRoslyn(`-langversion:5`)とnet48の参照アセンブリでコンパイルを確かめる.

@@ -13,16 +13,6 @@
 | 強み, 弱み, ほかのランチャーとの比較, 紹介文の書き方 | `dev/POSITIONING.md` |
 | 検討のメモ, PoC, READMEとマニュアルの構成, 配る準備 | `dev/docs/01_`〜`04_` |
 
-## 書き方の決まり
-- このファイルには「今の状態」と「次にやること」だけを書き, 6KBほどに収める. 済んだことは`dev/docs/handoff/確認の記録.md`の終わりに移す.
-- 決定は`dev/docs/handoff/決定事項.md`の3章の表に1行足し, 仕様が変わったら`SPEC.md`, `README.md`, マニュアル(`docs/manual-src/index.html`)も直す.
-- セッションの終わりに`dev/docs/handoff/会話の記録.md`に1行足す.
-
-## 作り方(Raspberry Pi)
-- テスト, マニュアル, exe: ルートで`./tools/build-exe.sh`(`cargo test`→`docs/index.html`→`x86_64-pc-windows-gnu`でビルド→`out/Hikidashi.exe`. commitしない). ソースはルートで, 文書は`dev/`でcommitしてpushする(K10, K34).
-- 確認のページ: 元`dev/docs/checkN-src/index.html`を`uv run ~/.claude/skills/anthropic-html/scripts/build_html.py`で1ファイルにし, CSSのコメントの他社名を消して(`tools/build-manual.sh`と同じ処理), `Artifact`で出す(出し直すときは同じファイル. 新しいセッションでは先に`read`). 試す文はコピーボタンで渡し, PCの切り替えは付けない.
-- クレートは`windows`, `serde`, `toml`, `serde_json`, `rusqlite`(bundled), `rquickjs`(K41)だけ. `windows`の機能を足すのはよい.
-
 ## 今の状態と次にやること(2026-11-28)
 - **killの一覧をソフトごとに1行にする(K86. 作った. リリース前. 2026-11-29)**: codex-loop(計画`kill-by-app`)で2作業を作り, 作業ブランチ`wip/kill-by-app`(`hikidashi-dev`にだけ送った. mainにはまだmergeしていない)でe2eが全部通った(ケース9: `k `だけの`Enter`では何も終わらない(K87), メモ帳2つが1行で`Enter`で両方終わる, タイトルで探すと太字, フォルダー2つが`close`で閉じタスクバーが残る). SPEC 6.6, README, マニュアル, e2e.ymlの辞書の場所(K82)も直した. **次は**mainに入れて版を上げ, 確認のページ(`check22-src/`)で実機を見る: 日本語のWindowsで1行目が`メモ帳`などになるか, Teams/Excelの裏のプロセスが同じ行に入るか, エクスプローラーの応答なしの`kill`/`restart`(e2eでは作れない). 片付け: `git push dev --delete wip/kill-by-app`.
 - **マウスでモードを選ぶ(K84. 仕様は決まった. 実装は待つとユーザー. 2026-11-29)**: モック https://claude.ai/artifact/8epn8urNnfVX6sUmvur2Y5 (元`dev/mock-src/mode-picker.html`). 始めるときは, 先にSPEC, README, マニュアルの該当箇所と, 登録の設定(`Keywords`)の形を決める. 2つ以上の作業になるのでcodex-loopを使うか聞く.
