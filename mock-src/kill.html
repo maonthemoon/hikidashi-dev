@@ -157,7 +157,7 @@
   }
 
   Mock.page({
-    id: "hikidashi-kill", title: "killの一覧のモック", root: document.getElementById("mock"), W: 1000, H: 580, groups, steps, initial,
+    id: "hikidashi-kill", defaults: { name: "desc", sub: "both", order: "win" }, title: "killの一覧のモック", root: document.getElementById("mock"), W: 1000, H: 580, groups, steps, initial,
     render(S, c, ctx) {
       S_ = S;
       const gone = S.desk === "gone";
