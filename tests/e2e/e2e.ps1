@@ -44,6 +44,33 @@ function Set-ModeButtons($Value) {
     ($out -join "`n") | Set-Content -Encoding utf8NoBOM -NoNewline $cfg
     return $orig
 }
+# K84: 印をクリックしてボタンを開き, ログのボタンの座標を返す(名前 -> @(x, y). 並びを保つ). 開けなければ$null
+function Open-ModeRing {
+    $l = Get-Launcher
+    if (-not $l) { return $null }
+    $n = (Get-Log).Length
+    [E2E]::Click($l.X + 40, $l.Y + 30, $false)
+    if (-not (Wait-Until { (Get-LogSince $n) -match "mode ring: buttons [^\r\n]+" } 3000)) { return $null }
+    $since = Get-LogSince $n
+    $script:RingOpen = ([regex]::Match($since, "mode ring: open [^\r\n]*")).Value
+    Write-Host ("  " + $script:RingOpen)
+    $line = ([regex]::Match($since, "mode ring: buttons ([^\r\n]+)")).Groups[1].Value
+    $b = [ordered]@{}
+    foreach ($part in $line.Trim().Split("|")) {
+        $m = [regex]::Match($part, "^(.+)@(-?\d+),(-?\d+)$")
+        if ($m.Success) { $b[$m.Groups[1].Value] = @([int]$m.Groups[2].Value, [int]$m.Groups[3].Value) }
+    }
+    Start-Sleep -Milliseconds 400
+    return $b
+}
+function Join-Names($b) { if ($b) { ($b.Keys | ForEach-Object { $_ }) -join "|" } else { "" } }
+# ボタンをクリックし, pickのログを待つ
+function Select-RingButton($b, [string]$Name, [string]$Expect) {
+    if (-not $b -or -not $b.Contains($Name)) { return $false }
+    $n = (Get-Log).Length
+    [E2E]::Click($b[$Name][0], $b[$Name][1], $false)
+    return (Wait-Until { (Get-LogSince $n) -match [regex]::Escape($Expect) } 3000)
+}
 function Restore-Config([string]$Text) { $Text | Set-Content -Encoding utf8NoBOM -NoNewline (Join-Path $cfgDir "config.toml") }
 $reset = { for ($i = 0; $i -lt 3 -and (Get-AppWindows).Count -gt 0; $i++) { [E2E]::Press($VK.Esc); Start-Sleep -Milliseconds 300 } }
 
@@ -324,6 +351,101 @@ try {
         Start-Sleep -Milliseconds 800
         Save-Screen "10 ? box(Boxのアイコンが箱)" | Out-Null
         Check "10 落ちない" (-not $script:E2EProc.HasExited)
+    } $reset
+
+    # K84: 入力欄の左のmodeの印をクリックすると円弧のボタン. ログの座標でクリックして選ぶ
+    Invoke-Case "11 モードのボタン" {
+        $opened = Open-Launcher
+        Check "11a 窓が開く" $opened
+        if (-not $opened) { return }
+        Clear-Input
+        Start-Sleep -Milliseconds 400
+        Save-Screen "11a modeの印(点線)" | Out-Null
+        $b = Open-ModeRing
+        Check "11b 印のクリックで開く" ([bool]$b)
+        if (-not $b) { return }
+        Check "11b ボタンの並び(Boxなし)" ((Join-Names $b) -eq "All|Files and folders|Calculator|ChatGPT|Calendar|More")
+        Write-Host ("  ボタン: " + (Join-Names $b))
+        Save-Screen "11b 円弧のボタン" | Out-Null
+        if ($b.Contains("Calculator")) {
+            [E2E]::MoveTo($b["Calculator"][0], $b["Calculator"][1])
+            Start-Sleep -Milliseconds 400
+            Save-Screen "11c Calculatorに乗せた(クレイ色)" | Out-Null
+        }
+        Check "11c Calculatorを選ぶ" (Select-RingButton $b "Calculator" "mode ring: pick Calculator (mode calc)")
+        [E2E]::Type("0x1F")
+        Start-Sleep -Milliseconds 800
+        Save-Screen "11c calcの印で0x1F" | Out-Null
+        $b = Open-ModeRing
+        Check "11d calcで開き直す" ($script:RingOpen -match "current=calc")
+        Save-Screen "11d Calculatorに✓" | Out-Null
+        Check "11d Allを選ぶ" (Select-RingButton $b "All" "mode ring: pick All (mode mode)")
+        Start-Sleep -Milliseconds 600
+        Save-Screen "11d Allで0x1Fが残る(印はmode)" | Out-Null
+        $b = Open-ModeRing
+        $n = (Get-Log).Length
+        [E2E]::Press($VK.Esc)
+        Check "11e Escでボタンだけ閉じる" (Wait-Until { (Get-LogSince $n) -match "mode ring: close esc" } 3000)
+        Start-Sleep -Milliseconds 300
+        Check "11e ランチャーは出たまま" ([bool](Get-Launcher))
+        Clear-Input
+        $b = Open-ModeRing
+        $n = (Get-Log).Length
+        [E2E]::Type("x")
+        Check "11f 文字を打つと閉じる" (Wait-Until { (Get-LogSince $n) -match "mode ring: close key" } 3000)
+        Start-Sleep -Milliseconds 400
+        Save-Screen "11f 入力欄にx" | Out-Null
+        Clear-Input
+        $b = Open-ModeRing
+        Check "11g Moreを選ぶ" (Select-RingButton $b "More" "mode ring: pick More (mode mode)")
+        Start-Sleep -Milliseconds 800
+        Save-Screen "11g ?の一覧" | Out-Null
+        Clear-Input
+        [E2E]::Type("hello")
+        Start-Sleep -Milliseconds 300
+        $b = Open-ModeRing
+        Check "11h ChatGPTを選ぶ" (Select-RingButton $b "ChatGPT" "mode ring: pick ChatGPT (mode ChatGPT)")
+        Start-Sleep -Milliseconds 800
+        Save-Screen "11h 書く窓にhello" | Out-Null
+        # 書く窓を閉じ, 出し直してBackspaceで検索に戻す
+        [E2E]::Press($VK.Esc)
+        Wait-Until { -not (Get-Launcher) } 3000 | Out-Null
+        if (-not (Open-Launcher)) { Check "11i 出し直せる" $false; return }
+        Start-Sleep -Milliseconds 500
+        [E2E]::Press($VK.Back)
+        Start-Sleep -Milliseconds 400
+        Clear-Input
+        $b = Open-ModeRing
+        $n = (Get-Log).Length
+        [E2E]::Click(5, 700, $false)
+        Check "11i 外のクリックでランチャーも隠れる" (Wait-Until { -not (Get-Launcher) } 3000)
+        Check "11i ログにclose hide" (Wait-Until { (Get-LogSince $n) -match "mode ring: close hide" } 3000)
+        # 置き方: 2個だけなら円弧, 名前の長いものが真ん中なら窓の中
+        $n = (Get-Log).Length
+        $orig = Set-ModeButtons "[]"
+        Wait-Until { (Get-LogSince $n) -match "config: mode buttons \(none\)" } 6000 | Out-Null
+        if (-not (Open-Launcher)) { Restore-Config $orig; Check "11j 出し直せる" $false; return }
+        Clear-Input
+        $b = Open-ModeRing
+        Check "11j []ならAllとMoreだけ" ((Join-Names $b) -eq "All|More")
+        Check "11j []なら円弧" ($script:RingOpen -match "mode ring: open arc")
+        Save-Screen "11j AllとMoreだけ" | Out-Null
+        [E2E]::Press($VK.Esc)
+        $n = (Get-Log).Length
+        Set-ModeButtons "['file', 'snapshot', 'clipboard', 'bookmark', 'kill']" | Out-Null
+        Wait-Until { (Get-LogSince $n) -match "config: mode buttons file, snapshot" } 6000 | Out-Null
+        Start-Sleep -Milliseconds 300
+        $b = Open-ModeRing
+        Write-Host ("  ボタン: " + (Join-Names $b))
+        Check "11k 名前が長いと窓の中" ($script:RingOpen -match "mode ring: open inside")
+        Save-Screen "11k 窓の中に縦に並ぶ" | Out-Null
+        Check "11k Clipboard historyを選ぶ" (Select-RingButton $b "Clipboard history" "mode ring: pick Clipboard history (mode clipboard)")
+        Start-Sleep -Milliseconds 500
+        Save-Screen "11k clipboardの印" | Out-Null
+        $n = (Get-Log).Length
+        Restore-Config $orig
+        Wait-Until { (Get-LogSince $n) -match "config: mode buttons file, box, calc" } 6000 | Out-Null
+        Check "11 落ちない" (-not $script:E2EProc.HasExited)
     } $reset
 
     # K77: 検索の入力欄に画像を貼ると書く窓. 書く窓はほかの窓が前に出ても閉じず, Escで閉じ, 出し直すと文と画像を全部選んだ形
