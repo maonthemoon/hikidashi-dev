@@ -29,6 +29,13 @@
   .nm strong { font-weight: 700; }
   .kind { font-size: 13px; color: var(--app-accent-text); }
   .status { height: 30px; background: var(--app-subtle); display: flex; align-items: center; padding: 0 20px; font-size: 13px; color: var(--app-text3); }
+  .fw { position: absolute; width: 250px; height: 130px; background: #fbfaf7; border: 1px solid #c9c4b8; border-radius: 8px; overflow: hidden; box-shadow: 0 6px 20px rgba(0,0,0,.12); }
+  .fw__t { height: 30px; background: #efede7; display: flex; align-items: center; padding: 0 10px; font-size: 13px; color: #1f1e1d; gap: 6px; }
+  .fw.is-hung { filter: grayscale(.4) brightness(.93); }
+  .fw.is-hung .fw__t::after { content: "(応答なし)"; color: #8b887f; }
+  .fw__b { padding: 10px; display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+  .fw__b i { height: 26px; border-radius: 4px; background: #f3d68a; display: block; }
+  .tag-case { position: absolute; right: 14px; top: 12px; background: #30302e; color: #faf9f5; font-size: 12px; border-radius: 6px; padding: 4px 9px; }
   .note { position: absolute; left: 50%; top: 250px; transform: translateX(-50%); color: #ddd; font-size: 15px; }
   .fixed { margin: 0; padding-left: 1.2em; color: var(--pg-text2); }
   .fixed li { margin: 4px 0; }
@@ -47,7 +54,7 @@
       <li>同じexeのプロセスは, ウィンドウのあるなしにかかわらず1行にまとめる. <code>Enter</code>でそのexeのプロセスを全部終わらせる(Teamsの裏のプロセスや, 裏で残った<code>EXCEL.EXE</code>も一緒に).</li>
       <li>ウィンドウのタイトルでも探せる(<code>見積</code>でExcelの行が出る). タイトルで見つかったときは, 2行目の先頭にそのタイトルを出す.</li>
       <li>どの行にもそのexeのアイコンを付ける. 管理者の権限で動いていてパスが読めないものだけ, 今の線の印.</li>
-      <li>エクスプローラーの行は, <code>Enter</code>で終わらせたあとすぐ起動し直す(タスクマネージャーの「再起動」と同じ). 右端は<code>restart</code>. 開いていたフォルダーのウィンドウは閉じる.</li>
+      <li>エクスプローラーの行は, デスクトップとタスクバーになるべく触らないよう3通りに分ける(場面5〜11). (1) フォルダーのウィンドウが固まっていなければ, ふつうに閉じる(「×」と同じ. 右端<code>close</code>). (2) 「応答なし」があり, フォルダーのウィンドウが別のプロセス(Windowsの設定「別のプロセスでフォルダーウィンドウを開く」)なら, そのプロセスだけ終わらせる(右端<code>kill</code>). (3) 「応答なし」があり, 初めの設定なら, 終わらせてすぐ起動し直す(右端<code>restart</code>. デスクトップが数秒消える).</li>
       <li>Windowsの中心のプロセス(<code>svchost.exe</code>など)は今どおり出さない. <code>→</code>のメニューは今と同じ(<code>Kill</code>, <code>Open file location</code>, <code>Copy path</code>).</li>
     </ul>
   </section>
@@ -85,7 +92,7 @@
     { key: "python", desc: "Python", exe: "python.exe", n: 2, wins: [], c: "#3a6e9f", g: "P", kw: "python" },
   ];
 
-  const initial = () => ({ text: "", gone: [], shown: true, desk: "on", key: "", status: "" });
+  const initial = () => ({ text: "", gone: [], shown: true, desk: "on", key: "", status: "", folders: ["ダウンロード", "ドキュメント"], hung: false, case: 1 });
   const steps = [
     { caption: "<strong>ホットキーで出し, <code>k</code> と空白を打つ.</strong> 動いているソフトが1行ずつ並ぶ. 並びは3の案.",
       apply(S) { S.key = "k ␣"; } },
@@ -95,17 +102,30 @@
       apply(S) { S.key = "Enter"; S.gone.push("teams"); S.shown = false; } },
     { caption: "<strong>ホットキーで出し, <code>k 見積</code> と打つ.</strong> ウィンドウのタイトルで Excel が見つかる. 2行目の先頭に見つかったタイトル.",
       apply(S) { S.key = "ホットキー"; S.shown = true; S.text = "見積"; } },
-    { caption: "<strong><code>explorer</code> と打ち直す.</strong> エクスプローラーの行は, 右端が restart で, 2行目は2の案に関係なく再起動の説明.",
-      apply(S) { S.key = ""; S.text = "explorer"; } },
+    { caption: "<strong>(1) 固まっていないとき: Esc で隠し, <code>k explorer</code>.</strong> フォルダーのウィンドウが2つ開いている. 右端は close, 2行目は「ふつうに閉じる, デスクトップはそのまま」.",
+      apply(S) { S.key = "Esc → ホットキー"; S.text = "explorer"; S.case = 1; } },
+    { caption: "<strong><code>Enter</code>.</strong> 「×」を押したのと同じ知らせで2つとも閉じる. プロセスは終わらせないので, デスクトップとタスクバーはそのまま.",
+      apply(S) { S.key = "Enter"; S.shown = false; S.folders = []; } },
+    { caption: "<strong>(2) 別の日. 「ダウンロード」が応答なし. Windowsの設定でフォルダーのウィンドウを別のプロセスにしている人. <code>k explorer</code>.</strong> 右端は kill.",
+      apply(S) { S.key = "ホットキー"; S.shown = true; S.folders = ["ダウンロード", "ドキュメント"]; S.hung = true; S.case = 2; } },
+    { caption: "<strong><code>Enter</code>.</strong> フォルダーのウィンドウのプロセスだけを終わらせる. デスクトップとタスクバーは別のプロセスなので残る.",
+      apply(S) { S.key = "Enter"; S.shown = false; S.folders = []; } },
+    { caption: "<strong>(3) 同じく応答なし. 初めの設定の人. <code>k explorer</code>.</strong> 右端は restart. 2行目で, デスクトップが一度消えることを知らせる.",
+      apply(S) { S.key = "ホットキー"; S.shown = true; S.folders = ["ダウンロード", "ドキュメント"]; S.hung = true; S.case = 3; } },
     { caption: "<strong><code>Enter</code>.</strong> explorer.exe を終わらせる. 一瞬, デスクトップとタスクバーが消える.",
-      apply(S) { S.key = "Enter"; S.shown = false; S.desk = "gone"; } },
-    { caption: "<strong>数秒後.</strong> 引き出しが explorer.exe を起動し直し, デスクトップとタスクバーが戻る. フォルダーのウィンドウは閉じたまま.",
+      apply(S) { S.key = "Enter"; S.shown = false; S.folders = []; S.desk = "gone"; } },
+    { caption: "<strong>数秒後.</strong> 引き出しが explorer.exe を起動し直し, デスクトップとタスクバーが戻る.",
       apply(S) { S.key = ""; S.desk = "on"; } },
   ];
 
   const name = (a, c) => c.name === "desc" ? a.desc : a.exe;
   function sub(a, c, hit) {
-    if (a.restart) return "Restarts Explorer · desktop and taskbar come back";
+    if (a.restart) {
+      const n = S_.folders.length;
+      if (S_.case === 1) return `Closes ${n} folder windows · desktop and taskbar stay`;
+      if (S_.case === 2) return "Not responding · ends folder windows only · desktop and taskbar stay";
+      return "Not responding · restarts Explorer · desktop and taskbar disappear for a few seconds";
+    }
     const wins = hit ? [hit].concat(a.wins.filter((w) => w !== hit)) : a.wins;
     const titles = wins.length ? wins.slice(0, 2).map((w) => (w === hit ? `<strong>${esc(w)}</strong>` : esc(w))).join(", ") + (wins.length > 2 ? ` +${wins.length - 2}` : "") : "No window";
     const cnt = a.n > 1 ? `${a.exe} ×${a.n}` : a.exe;
@@ -114,6 +134,7 @@
     return (hit ? `<strong>${esc(hit)}</strong> · ` : "") + `${a.n} process${a.n > 1 ? "es" : ""} · ${a.wins.length ? a.wins.length + " window" + (a.wins.length > 1 ? "s" : "") : "no window"}`;
   }
 
+  let S_ = null; // 今の場面(エクスプローラーの2行目に使う)
   function rows(S, c) {
     let apps = APPS.filter((a) => !S.gone.includes(a.key));
     const q = S.text.toLowerCase();
@@ -131,17 +152,20 @@
   function launcher(S, c) {
     const body = S.text ? esc(S.text) + `<span class="caret"></span>` : `<span class="caret"></span><span class="ph">Choose a running app to end</span>`;
     const rs = rows(S, c);
-    const list = rs.map(({ a, hit }, i) => `<div class="row${i === 0 ? " is-sel" : ""}"><span class="ico" style="background:${a.c}">${a.g}</span><span class="nm"><b>${esc(name(a, c))}</b><small>${sub(a, c, hit)}</small></span><span class="kind">${a.restart ? "restart" : "kill"}</span></div>`).join("");
+    const list = rs.map(({ a, hit }, i) => `<div class="row${i === 0 ? " is-sel" : ""}"><span class="ico" style="background:${a.c}">${a.g}</span><span class="nm"><b>${esc(name(a, c))}</b><small>${sub(a, c, hit)}</small></span><span class="kind">${a.restart ? ["", "close", "kill", "restart"][S.case] : "kill"}</span></div>`).join("");
     return `<div class="hk"><div class="hk__input"><span class="chip">kill</span><span>${body}</span></div>${list ? `<div class="list">${list}</div>` : ""}</div>`;
   }
 
   Mock.page({
     id: "hikidashi-kill", title: "killの一覧のモック", root: document.getElementById("mock"), W: 1000, H: 580, groups, steps, initial,
     render(S, c, ctx) {
+      S_ = S;
       const gone = S.desk === "gone";
       let html = `<div class="desk${gone ? " is-gone" : ""}"></div>`;
       if (!gone) {
         html += `<div class="dicons"><i></i><i></i><i></i></div>`;
+        html += S.folders.map((t, i) => `<div class="fw${S.hung && i === 0 ? " is-hung" : ""}" style="left:${300 + i * 290}px;top:${300 + i * 20}px"><div class="fw__t">${esc(t)}</div><div class="fw__b"><i></i><i></i><i></i><i></i><i></i><i></i></div></div>`).join("");
+        if (S.case > 1 || S.hung) html += `<div class="tag-case">${S.case === 2 ? "設定: 別のプロセスで開く" : "設定: 初めのまま"}</div>`;
         html += `<div class="bar">` + APPS.filter((a) => a.wins.length && !S.gone.includes(a.key)).map((a) => `<i style="background:${a.c}">${a.g}</i>`).join("") + `</div>`;
         if (S.shown) html += launcher(S, c);
       } else {
