@@ -1,0 +1,349 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>モードのボタンの枠の試作</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;600;700&family=Noto+Serif+JP:wght@500;600;700&family=Noto+Sans+Mono:wght@400;700&display=swap">
+  <link rel="stylesheet" href="base.css">
+  <script src="theme.js"></script>
+  <style>
+    /* 試作はHikidashiの実際の色(theme.rsのLIGHTとDARK). ページのテーマに合わせて切り替える */
+    :root {
+      --hk-bg: #FAF9F5; --hk-subtle: #F0EEE6; --hk-muted: #E8E6DC; --hk-text: #141413;
+      --hk-text2: #3D3D3A; --hk-text3: #5E5D59; --hk-border: #D1CFC5; --hk-faint: #E8E6DC;
+      --hk-accent: #D97757; --hk-accent-text: #A9472A; --hk-card: #FFFFFF; --hk-ico: #B85A39;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root:not([data-theme="light"]) {
+        --hk-bg: #1F1E1D; --hk-subtle: #262624; --hk-muted: #30302E; --hk-text: #FAF9F5;
+        --hk-text2: #D1CFC5; --hk-text3: #9C9A92; --hk-border: #3D3D3A; --hk-faint: #30302E;
+        --hk-accent-text: #E8956F; --hk-card: #262624; --hk-ico: #E8956F;
+      }
+    }
+    :root[data-theme="dark"] {
+      --hk-bg: #1F1E1D; --hk-subtle: #262624; --hk-muted: #30302E; --hk-text: #FAF9F5;
+      --hk-text2: #D1CFC5; --hk-text3: #9C9A92; --hk-border: #3D3D3A; --hk-faint: #30302E;
+      --hk-accent-text: #E8956F; --hk-card: #262624; --hk-ico: #E8956F;
+    }
+    .read { max-width: var(--reading-max); }
+    .part { margin-top: var(--section-sm); display: grid; gap: var(--space-12); }
+    .part h2, .part > p { margin: 0; }
+    .note { padding: var(--space-16) var(--space-24); border-radius: var(--radius-md); background: var(--bg-muted); }
+    .note ul { margin: 0; padding-left: 1.2em; display: grid; gap: var(--space-4); }
+    .stage { display: grid; gap: var(--space-24); grid-template-columns: minmax(0, 1fr) minmax(0, 260px); align-items: start; }
+    @media (max-width: 720px) { .stage { grid-template-columns: minmax(0, 1fr); } }
+
+    /* 設定画面の試作 */
+    .st { background: var(--hk-bg); color: var(--hk-text); border: 1px solid var(--hk-border); border-radius: var(--radius-md); padding: 14px; font-family: var(--font-sans); font-size: 13px; min-width: 0; display: grid; gap: 8px; max-width: 560px; }
+    .st__title { font-family: var(--font-serif); font-size: 17px; font-weight: 600; }
+    .st__hint { font-size: 12px; color: var(--hk-text3); line-height: 1.5; }
+    .st__group { font-weight: 600; margin-top: 6px; }
+    .st__card { background: var(--hk-card); border: 1px solid var(--hk-faint); border-radius: 8px; padding: 2px 10px; }
+    .st__row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px; min-height: 34px; border-top: 1px solid var(--hk-faint); }
+    .st__row:first-child { border-top: 0; }
+    .st__name small { color: var(--hk-text3); font-size: 11px; margin-left: 6px; }
+    .st__field { width: 44px; height: 24px; border: 1px solid var(--hk-border); border-radius: 6px; display: grid; place-items: center; font-family: var(--font-mono); font-size: 12px; background: var(--hk-bg); }
+
+    .slots { position: relative; background: var(--hk-card); border: 1px solid var(--hk-faint); border-radius: 8px; user-select: none; -webkit-user-select: none; touch-action: none; }
+    .slots:focus-visible { outline: 2px solid var(--hk-accent); outline-offset: 2px; }
+    .slot { position: relative; height: 36px; display: grid; grid-template-columns: 18px 22px minmax(0, 1fr) auto 26px; align-items: center; gap: 8px; padding: 0 6px 0 10px; border-top: 1px solid var(--hk-faint); cursor: pointer; }
+    .slot:first-child { border-top: 0; }
+    .slot:hover, .slot.is-open { background: var(--hk-subtle); }
+    .slot.is-focus { box-shadow: inset 0 0 0 2px var(--hk-accent); border-radius: 6px; }
+    .slot.is-drag { opacity: 0.35; }
+    .slot__no { color: var(--hk-text3); font-size: 12px; font-variant-numeric: tabular-nums; }
+    .slot__ico { width: 20px; height: 20px; display: grid; place-items: center; color: var(--hk-ico); }
+    .slot__ico svg, .menu svg, .ring svg { width: 16px; height: 16px; stroke: currentColor; fill: none; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
+    .slot__nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .slot.is-empty .slot__nm { color: var(--hk-text3); }
+    .slot__note { color: var(--hk-text3); font-size: 11px; }
+    .slot__x { width: 22px; height: 22px; border-radius: 5px; display: grid; place-items: center; color: var(--hk-text3); font-size: 15px; visibility: hidden; border: 0; background: none; cursor: pointer; padding: 0; }
+    .slot:hover .slot__x, .slot.is-focus .slot__x { visibility: visible; }
+    .slot__x:hover { color: var(--hk-accent-text); background: var(--hk-muted); }
+    .slot.is-empty .slot__x { display: none; }
+    .drop-line { position: absolute; left: 8px; right: 8px; height: 2px; background: var(--hk-accent); border-radius: 1px; pointer-events: none; }
+    .ghost { position: absolute; left: 0; right: 0; height: 36px; background: var(--hk-card); border: 1px solid var(--hk-accent); border-radius: 6px; box-shadow: 0 6px 16px rgba(20,20,19,.18); pointer-events: none; opacity: 0.92; display: grid; grid-template-columns: 18px 22px minmax(0, 1fr); align-items: center; gap: 8px; padding: 0 10px; }
+
+    .menu { position: absolute; left: 34px; z-index: 5; width: 210px; background: var(--hk-card); border: 1px solid var(--hk-border); border-radius: 8px; padding: 4px; box-shadow: 0 8px 22px rgba(20,20,19,.18); font-size: 13px; }
+    .menu__it { display: grid; grid-template-columns: 14px 20px minmax(0, 1fr); gap: 6px; align-items: center; height: 28px; padding: 0 8px; border-radius: 5px; cursor: pointer; color: var(--hk-text); }
+    .menu__it .ck { color: var(--hk-accent-text); font-weight: 700; font-size: 12px; }
+    .menu__it .ic { color: var(--hk-ico); display: grid; place-items: center; }
+    .menu__it.is-hl { background: var(--hk-muted); }
+    .menu__it.is-off { color: var(--hk-text3); cursor: default; }
+    .menu__it.is-off .ic { color: var(--hk-text3); }
+
+    /* 右: ランチャーに出るボタン(円弧) */
+    .side { display: grid; gap: var(--space-12); min-width: 0; }
+    .ring { position: relative; height: 340px; border-radius: var(--radius-md); background: var(--bg-muted); overflow: hidden; }
+    .ring__chip { position: absolute; right: 22px; top: 50%; transform: translateY(-50%); height: 26px; padding: 0 8px; border-radius: 6px; border: 2px solid var(--hk-accent); background: var(--hk-bg); color: var(--hk-accent-text); font-size: 13px; display: grid; place-items: center; }
+    .ring__b { position: absolute; transform: translate(-50%, -50%); width: 36px; height: 36px; border-radius: 50%; background: var(--hk-bg); border: 1px solid var(--hk-border); display: grid; place-items: center; color: var(--hk-ico); box-shadow: 0 3px 10px rgba(20,20,19,.18); transition: left .2s, top .2s; }
+    .ring__b.is-more { background: var(--hk-muted); color: var(--hk-text2); }
+    .ring__lab { position: absolute; right: calc(100% + 6px); top: 50%; transform: translateY(-50%); white-space: nowrap; font-size: 12px; line-height: 18px; padding: 0 5px; border-radius: 5px; background: color-mix(in srgb, var(--hk-bg) 95%, transparent); color: var(--hk-text); }
+    .ring__cap { position: absolute; left: 10px; top: 8px; font-size: 11px; color: var(--text-tertiary); }
+    pre.cfg { margin: 0; font-size: 12px; white-space: pre-wrap; word-break: break-all; padding: 8px 12px; border-radius: var(--radius-md); background: var(--bg-muted); }
+    .opts { display: flex; gap: var(--space-16); flex-wrap: wrap; font-size: var(--fs-body-sm); color: var(--text-secondary); }
+    .opts label { display: inline-flex; gap: 6px; align-items: center; cursor: pointer; }
+    .opts input { accent-color: var(--accent); }
+    .log { font-size: var(--fs-caption); color: var(--text-tertiary); min-height: 1.4em; margin: 0; }
+
+    .summary { margin-top: var(--section-sm); display: grid; gap: var(--space-16); padding: var(--space-24); border-radius: var(--radius-md); background: var(--bg-muted); }
+    .summary h2 { margin: 0; }
+    .summary pre { margin: 0; white-space: pre-wrap; }
+    .row { display: flex; flex-wrap: wrap; gap: var(--space-12); align-items: center; }
+    .progress { color: var(--text-secondary); font-size: var(--fs-body-sm); }
+    .memo { width: 100%; }
+    .btn-reset { font: inherit; font-size: var(--fs-body-sm); }
+  </style>
+</head>
+<body>
+  <header class="site-header">
+    <div class="container site-header__inner">
+      <span class="brand">Hikidashi</span>
+      <nav class="site-nav"><button class="theme-toggle" type="button" data-theme-toggle aria-label="テーマを切り替える">☾</button></nav>
+    </div>
+  </header>
+  <main class="container" style="padding-block: var(--space-64) var(--space-96)">
+    <header class="stack read" style="--stack: var(--space-16)">
+      <p class="eyebrow">試作 · 2026年11月30日 · K84, K88</p>
+      <h1>モードのボタンの枠(設定画面<code>Keywords</code>)</h1>
+      <p class="lead">相談のページのメモの形です. 下の枠は実際に触れます. 気になる所があれば最後のメモに書いて, 回答をコピーしてください.</p>
+    </header>
+
+    <section class="part" aria-labelledby="p0">
+      <h2 id="p0">操作</h2>
+      <div class="note read">
+        <ul>
+          <li><strong>枠をクリック</strong>するとメニューが出る(<kbd>↑</kbd> <kbd>↓</kbd>, <kbd>Enter</kbd>でも選べる). ほかの枠に入っているモードは<code>✓</code>付きで薄く, 選べない. 空の枠で選ぶと, 入っている枠のすぐ下に足される.</li>
+          <li><strong>枠の右端</strong>にマウスを乗せると<code>×</code>が出る. 押すとすぐ消え, 下の枠が詰まる(確かめない).</li>
+          <li><strong>ドラッグ</strong>で並べ替える. 入る位置にクレイ色の線が出る. ドラッグ中の<kbd>Esc</kbd>で取りやめ.</li>
+          <li>キー: 枠の部品をクリックか<kbd>Tab</kbd>で選んだあと, <kbd>↑</kbd> <kbd>↓</kbd>で枠を動かし, <kbd>Enter</kbd>でメニュー, <kbd>Delete</kbd>で消す, <kbd>Alt</kbd>+<kbd>↑</kbd> <kbd>↓</kbd>で上下に動かす.</li>
+          <li>右の図はランチャーで<code>mode</code>をクリックしたときのボタンの並び(実際は円弧). 変えるとすぐ変わる. 設定ファイルの行も下に出す.</li>
+        </ul>
+      </div>
+    </section>
+
+    <section class="part" aria-labelledby="p1">
+      <h2 id="p1">試作</h2>
+      <div class="opts">
+        <label><input type="checkbox" id="nobox"> Box Driveがない PC(ランチャーに<code>Box</code>を出さない)</label>
+        <label><input type="checkbox" id="nokw"> <code>Calendar</code>のキーワードを空にする</label>
+        <button class="btn btn-reset" type="button" id="reset">初めの並びに戻す</button>
+      </div>
+      <div class="stage">
+        <div class="st" id="st">
+          <div class="st__title">Keywords</div>
+          <div class="st__hint">Type a keyword and a space to search only that kind. Leave it empty to turn it off.</div>
+          <div class="st__card" id="kwcard"></div>
+          <div class="st__group">Mode buttons</div>
+          <div class="st__hint">Shown from the top when you click the mode label. Up to 5.</div>
+          <div class="slots" id="slots" tabindex="0" role="listbox" aria-label="Mode buttons"></div>
+          <p class="log" id="log" aria-live="polite"></p>
+        </div>
+        <div class="side">
+          <div class="ring" id="ring" role="img" aria-label="ランチャーに出るボタンの並び"></div>
+          <pre class="cfg" id="cfg"></pre>
+        </div>
+      </div>
+    </section>
+
+    <section class="part" aria-labelledby="pm">
+      <h2 id="pm">メモ</h2>
+      <input class="memo" type="text" id="memo" placeholder="気になる所(任意. なければ空のままで)" aria-label="メモ">
+    </section>
+
+    <section class="summary" aria-labelledby="hs">
+      <h2 id="hs">回答</h2>
+      <pre id="out"></pre>
+      <div class="row"><button class="btn btn--accent" type="button" id="copy">回答をコピー</button><span id="copied" class="progress" aria-live="polite"></span></div>
+    </section>
+  </main>
+  <script>
+    (function () {
+      var P = {
+        apps: '<rect x="2" y="2" width="5" height="5" rx="1"/><rect x="9" y="2" width="5" height="5" rx="1"/><rect x="2" y="9" width="5" height="5" rx="1"/><rect x="9" y="9" width="5" height="5" rx="1"/>',
+        folder: '<path d="M1.5 4.5v8h13v-7h-6l-1.5-1.5h-5.5z"/>',
+        star: '<path d="M8 1.8l1.9 3.9 4.3.6-3.1 3 .7 4.3L8 11.6l-3.8 2 .7-4.3-3.1-3 4.3-.6z"/>',
+        kill: '<circle cx="8" cy="8" r="6"/><path d="M5.5 5.5l5 5M10.5 5.5l-5 5"/>',
+        term: '<rect x="1.5" y="2.5" width="13" height="11" rx="1.5"/><path d="M4 6l2.5 2L4 10M8 10.5h4"/>',
+        box: '<path d="M8 2 14 5v6l-6 3-6-3V5z"/><path d="M2 5l6 3 6-3M8 8v6M5 3.5l6 3"/>',
+        globe: '<circle cx="8" cy="8" r="6.2"/><path d="M1.8 8h12.4M8 1.8c2 2 2 10.4 0 12.4M8 1.8c-2 2-2 10.4 0 12.4"/>',
+        chat: '<path d="M2 3h12v8H7l-3.5 2.5V11H2z"/>',
+        clip: '<rect x="3" y="2.5" width="10" height="12" rx="1.5"/><path d="M6 2.5h4v2H6z"/>',
+        calc: '<rect x="3" y="1.5" width="10" height="13" rx="1.5"/><path d="M5.5 4.5h5M5.5 8h1M9.5 8h1M5.5 11h1M9.5 11h1"/>',
+        save: '<path d="M2.5 2.5h9l2 2v9h-11z"/><path d="M5 2.5v3.5h5V2.5M5 13.5v-4h6v4"/>',
+        cal: '<rect x="2" y="3" width="12" height="11" rx="1.5"/><path d="M2 6.5h12M5 1.5v3M11 1.5v3"/>',
+        search: '<circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5l3.5 3.5"/>',
+        help: '<circle cx="8" cy="8" r="6.2"/><path d="M6.3 6.2a1.8 1.8 0 1 1 2.4 1.7c-.5.2-.7.6-.7 1.1v.4M8 11.6v.1"/>'
+      };
+      function svg(k) { return '<svg viewBox="0 0 16 16" aria-hidden="true">' + P[k] + "</svg>"; }
+      // [設定ファイルの名前, ボタンの名前, アイコン, キーワード, Keywordsの見出し, 説明]
+      var MODES = [
+        ["app", "Apps", "apps", "a", "Apps", "Apps in the Start menu"],
+        ["file", "Files and folders", "folder", "f", "Files", "File and folder names"],
+        ["bookmark", "Bookmarks", "star", "b", "Bookmarks", "Chrome and Edge bookmarks"],
+        ["kill", "End a process", "kill", "k", "End a process", "Running apps"],
+        ["wsl", "WSL", "term", "w", "WSL", "Files in your WSL home"],
+        ["box", "Box", "box", "bx", "Box", "Files in Box Drive"],
+        ["google", "Google", "globe", "g", "Google", "Search on Google"],
+        ["chatgpt", "ChatGPT", "chat", "c", "ChatGPT", "A long question to ChatGPT"],
+        ["clipboard", "Clipboard history", "clip", "cb", "Clipboard history", "Text and files you copied"],
+        ["calc", "Calculator", "calc", "=", "Calculator", "Numbers, formulas, RF, MIPI"],
+        ["snapshot", "Saved results", "save", "snap", "Saved results", "Results saved with Ctrl+S"],
+        ["calendar", "Calendar", "cal", "cal", "Calendar", "Outlook appointments"]
+      ];
+      function M(key) { for (var i = 0; i < MODES.length; i++) if (MODES[i][0] === key) return MODES[i]; return null; }
+      function esc(s) { return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;"); }
+      var DEF = ["file", "box", "calc", "chatgpt", "calendar"];
+      var MAX = 5, ROW = 36;
+      var S = { list: DEF.slice(), focus: -1, menu: null, hl: -1, drag: null, nobox: false, nokw: false, memo: "", touched: false };
+      var slotsEl = document.getElementById("slots");
+      function kwOf(m) { return m[0] === "calendar" && S.nokw ? "" : m[3]; }
+      function say(t) { document.getElementById("log").textContent = t; }
+
+      function renderKw() {
+        var h = "";
+        MODES.forEach(function (m) { var k = kwOf(m); h += '<div class="st__row"><span class="st__name">' + esc(m[4]) + "<small>" + esc(k ? m[5] : "Not used") + '</small></span><span class="st__field">' + esc(k) + "</span></div>"; });
+        document.getElementById("kwcard").innerHTML = h;
+      }
+      function renderSlots() {
+        var h = "";
+        for (var i = 0; i < MAX; i++) {
+          var key = S.list[i], m = key ? M(key) : null;
+          var cls = "slot" + (m ? "" : " is-empty") + (S.focus === i ? " is-focus" : "") + (S.menu && S.menu.slot === i ? " is-open" : "") + (S.drag && S.drag.active && S.drag.from === i ? " is-drag" : "");
+          h += '<div class="' + cls + '" data-i="' + i + '" role="option"><span class="slot__no">' + (i + 1) + '</span><span class="slot__ico">' + (m ? svg(m[2]) : "") + "</span>" +
+            '<span class="slot__nm">' + (m ? esc(m[1]) : "Add a mode") + "</span>" +
+            '<span class="slot__note">' + (m && !kwOf(m) ? "No keyword" : "") + "</span>" +
+            '<button class="slot__x" type="button" data-x="' + i + '" aria-label="Remove" tabindex="-1">×</button></div>';
+        }
+        if (S.drag && S.drag.active) {
+          var g = M(S.list[S.drag.from]);
+          h += '<div class="ghost" style="top:' + (S.drag.y - ROW / 2) + 'px"><span class="slot__no">' + (S.drag.from + 1) + '</span><span class="slot__ico">' + svg(g[2]) + "</span><span>" + esc(g[1]) + "</span></div>";
+          h += '<div class="drop-line" style="top:' + (S.drag.to * ROW - 1) + 'px"></div>';
+        }
+        if (S.menu) {
+          h += '<div class="menu" role="menu" style="top:' + ((S.menu.slot + 1) * ROW + 2) + 'px">';
+          MODES.forEach(function (m, j) {
+            var at = S.list.indexOf(m[0]), mine = at === S.menu.slot && at >= 0, off = at >= 0 && !mine;
+            h += '<div class="menu__it' + (off ? " is-off" : "") + (S.hl === j ? " is-hl" : "") + '" data-m="' + j + '" role="menuitem"><span class="ck">' + (at >= 0 ? "✓" : "") + '</span><span class="ic">' + svg(m[2]) + "</span><span>" + esc(m[1]) + "</span></div>";
+          });
+          h += "</div>";
+        }
+        slotsEl.innerHTML = h;
+      }
+      function renderRing() {
+        var items = [["All", "search", false]];
+        S.list.forEach(function (k) { var m = M(k); if (!kwOf(m)) return; if (k === "box" && S.nobox) return; items.push([m[1], m[2], false]); });
+        items.push(["More", "help", true]);
+        var el = document.getElementById("ring"), W = el.clientWidth || 260, H = 340;
+        var cx = W - 22 - 24, cy = H / 2, R = 300, d = 100, step = 48 * 0.8, n = items.length;
+        var ox = cx - d * 0.8 + R * 0.8, h = '<span class="ring__cap">ランチャーに出るボタン</span><span class="ring__chip">mode</span>';
+        items.forEach(function (it, i) {
+          var t = Math.PI + (step / (R * 0.8)) * ((n - 1) / 2 - i);
+          var x = ox + R * 0.8 * Math.cos(t), y = cy + R * 0.8 * Math.sin(t);
+          h += '<span class="ring__b' + (it[2] ? " is-more" : "") + '" style="left:' + x.toFixed(1) + "px;top:" + y.toFixed(1) + 'px">' + svg(it[1]) + '<span class="ring__lab">' + esc(it[0]) + "</span></span>";
+        });
+        el.innerHTML = h;
+        document.getElementById("cfg").textContent = "[ui]\nmode_buttons = [" + S.list.map(function (k) { return "'" + k + "'"; }).join(", ") + "]";
+      }
+      function summary() {
+        var lines = ["Q21(モードのボタンの枠の試作)", S.memo ? "メモ: " + S.memo : "このままでよい"];
+        return lines.join("\n");
+      }
+      function render() { renderSlots(); renderRing(); document.getElementById("out").textContent = summary(); }
+
+      // 操作
+      function openMenu(i) {
+        if (i > S.list.length) i = S.list.length; // 空の枠は入っている枠のすぐ下
+        var cur = S.list[i] ? MODES.indexOf(M(S.list[i])) : -1, first = -1;
+        for (var j = 0; j < MODES.length; j++) if (S.list.indexOf(MODES[j][0]) < 0) { first = j; break; }
+        S.menu = { slot: i }; S.hl = cur >= 0 ? cur : first; S.focus = i; render();
+      }
+      function selectable(j) { var at = S.list.indexOf(MODES[j][0]); return at < 0 || at === S.menu.slot; }
+      function choose(j) {
+        if (!selectable(j)) return;
+        var i = S.menu.slot, key = MODES[j][0];
+        if (i < S.list.length) { S.list[i] = key; say(MODES[j][1] + " を " + (i + 1) + " 番目にしました"); }
+        else if (S.list.length < MAX) { S.list.push(key); i = S.list.length - 1; say(MODES[j][1] + " を足しました"); }
+        S.menu = null; S.focus = i; render();
+      }
+      function removeAt(i) { if (i >= S.list.length) return; var n = M(S.list[i])[1]; S.list.splice(i, 1); S.menu = null; if (S.focus >= S.list.length) S.focus = Math.max(0, S.list.length - 1); say(n + " を外しました"); render(); }
+      function move(from, to) {
+        if (to > from) to--;
+        if (to === from) return false;
+        var k = S.list.splice(from, 1)[0]; S.list.splice(to, 0, k); S.focus = to; say(M(k)[1] + " を " + (to + 1) + " 番目に動かしました"); return true;
+      }
+      function slotFromY(y) { return Math.max(0, Math.min(MAX - 1, Math.floor(y / ROW))); }
+
+      slotsEl.addEventListener("pointerdown", function (e) {
+        if (e.target.closest(".slot__x") || e.target.closest(".menu")) return;
+        var s = e.target.closest(".slot"); if (!s) return;
+        var i = +s.dataset.i, r = slotsEl.getBoundingClientRect();
+        S.drag = { from: i, x0: e.clientX, y0: e.clientY, y: e.clientY - r.top, to: i, active: false, filled: i < S.list.length };
+        try { slotsEl.setPointerCapture(e.pointerId); } catch (err) {}
+      });
+      slotsEl.addEventListener("pointermove", function (e) {
+        var D = S.drag; if (!D || !D.filled) return;
+        var r = slotsEl.getBoundingClientRect();
+        if (!D.active && Math.abs(e.clientY - D.y0) + Math.abs(e.clientX - D.x0) < 4) return;
+        D.active = true; S.menu = null;
+        D.y = Math.max(ROW / 2, Math.min(MAX * ROW - ROW / 2, e.clientY - r.top));
+        var to = Math.round(D.y / ROW); D.to = Math.min(to, S.list.length);
+        renderSlots();
+      });
+      slotsEl.addEventListener("pointerup", function (e) {
+        var D = S.drag; S.drag = null; if (!D) return;
+        if (D.active) { if (!move(D.from, D.to)) say("動かしませんでした"); render(); return; }
+        if (S.menu && S.menu.slot === Math.min(D.from, S.list.length)) { S.menu = null; render(); return; }
+        openMenu(D.from);
+      });
+      slotsEl.addEventListener("click", function (e) {
+        var x = e.target.closest(".slot__x"); if (x) { removeAt(+x.dataset.x); slotsEl.focus(); return; }
+        var it = e.target.closest(".menu__it"); if (it) { choose(+it.dataset.m); slotsEl.focus(); }
+      });
+      slotsEl.addEventListener("mouseover", function (e) { var it = e.target.closest(".menu__it"); if (it && S.menu && selectable(+it.dataset.m) && S.hl !== +it.dataset.m) { S.hl = +it.dataset.m; renderSlots(); } });
+      slotsEl.addEventListener("focus", function () { if (S.focus < 0) { S.focus = 0; renderSlots(); } });
+      slotsEl.addEventListener("keydown", function (e) {
+        var k = e.key;
+        if (S.drag && S.drag.active && k === "Escape") { S.drag = null; say("ドラッグを取りやめました"); render(); e.preventDefault(); return; }
+        if (S.menu) {
+          if (k === "ArrowDown" || k === "ArrowUp") {
+            var d = k === "ArrowDown" ? 1 : -1, j = S.hl;
+            for (var c = 0; c < MODES.length; c++) { j = (j + d + MODES.length) % MODES.length; if (selectable(j)) break; }
+            S.hl = j; renderSlots(); e.preventDefault();
+          } else if (k === "Enter" || k === " ") { if (S.hl >= 0) choose(S.hl); e.preventDefault(); }
+          else if (k === "Escape") { S.menu = null; render(); e.preventDefault(); }
+          return;
+        }
+        var f = Math.max(0, S.focus);
+        if ((k === "ArrowUp" || k === "ArrowDown") && e.altKey) {
+          var t = k === "ArrowUp" ? f - 1 : f + 2;
+          if (f < S.list.length && t >= 0 && t <= S.list.length) { move(f, t); render(); }
+          e.preventDefault();
+        } else if (k === "ArrowUp" || k === "ArrowDown") { S.focus = Math.max(0, Math.min(MAX - 1, f + (k === "ArrowDown" ? 1 : -1))); renderSlots(); e.preventDefault(); }
+        else if (k === "Enter" || k === " ") { openMenu(f); e.preventDefault(); }
+        else if (k === "Delete") { removeAt(f); e.preventDefault(); }
+      });
+      document.addEventListener("pointerdown", function (e) { if (S.menu && !e.target.closest("#slots")) { S.menu = null; render(); } });
+      document.getElementById("nobox").addEventListener("change", function (e) { S.nobox = e.target.checked; render(); });
+      document.getElementById("nokw").addEventListener("change", function (e) { S.nokw = e.target.checked; renderKw(); render(); });
+      document.getElementById("reset").addEventListener("click", function () { S.list = DEF.slice(); S.menu = null; S.focus = -1; say("初めの並びに戻しました"); render(); });
+      document.getElementById("memo").addEventListener("input", function (e) { S.memo = e.target.value; document.getElementById("out").textContent = summary(); });
+      document.getElementById("copy").addEventListener("click", function () {
+        var t = summary(), msg = document.getElementById("copied");
+        function fallback() {
+          var rg = document.createRange(); rg.selectNodeContents(document.getElementById("out"));
+          var sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(rg);
+          msg.textContent = "選択しました. コピーしてください";
+        }
+        try { navigator.clipboard.writeText(t).then(function () { msg.textContent = "コピーしました"; }, fallback); } catch (err) { fallback(); }
+      });
+      window.addEventListener("resize", renderRing);
+      renderKw(); render();
+      window.__t = { S: S, openMenu: openMenu, choose: choose, removeAt: removeAt, move: move, render: render };
+    })();
+  </script>
+</body>
+</html>

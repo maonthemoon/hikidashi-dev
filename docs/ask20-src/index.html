@@ -1,0 +1,299 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>モードのボタンの登録の相談</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;600;700&family=Noto+Serif+JP:wght@500;600;700&family=Noto+Sans+Mono:wght@400;700&display=swap">
+  <link rel="stylesheet" href="base.css">
+  <script src="theme.js"></script>
+  <style>
+    /* 試作はHikidashiの実際の色(theme.rsのLIGHTとDARK). ページのテーマに合わせて切り替える */
+    :root {
+      --hk-bg: #FAF9F5; --hk-subtle: #F0EEE6; --hk-muted: #E8E6DC; --hk-text: #141413;
+      --hk-text2: #3D3D3A; --hk-text3: #5E5D59; --hk-border: #D1CFC5; --hk-faint: #E8E6DC;
+      --hk-accent: #D97757; --hk-accent-text: #A9472A; --hk-card: #FFFFFF;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root:not([data-theme="light"]) {
+        --hk-bg: #1F1E1D; --hk-subtle: #262624; --hk-muted: #30302E; --hk-text: #FAF9F5;
+        --hk-text2: #D1CFC5; --hk-text3: #9C9A92; --hk-border: #3D3D3A; --hk-faint: #30302E;
+        --hk-accent-text: #E8956F; --hk-card: #262624;
+      }
+    }
+    :root[data-theme="dark"] {
+      --hk-bg: #1F1E1D; --hk-subtle: #262624; --hk-muted: #30302E; --hk-text: #FAF9F5;
+      --hk-text2: #D1CFC5; --hk-text3: #9C9A92; --hk-border: #3D3D3A; --hk-faint: #30302E;
+      --hk-accent-text: #E8956F; --hk-card: #262624;
+    }
+    .read { max-width: var(--reading-max); }
+    .part { margin-top: var(--section-sm); display: grid; gap: var(--space-12); }
+    .part h2, .part > p { margin: 0; }
+    .note { padding: var(--space-16) var(--space-24); border-radius: var(--radius-md); background: var(--bg-muted); }
+    .note p, .note ul { margin: 0; }
+    .note ul { padding-left: 1.2em; display: grid; gap: var(--space-4); }
+    .feat__id { color: var(--text-tertiary); font-size: var(--fs-caption); margin-left: var(--space-4); }
+    .tag { font-size: var(--fs-caption); padding: 1px 8px; border-radius: 999px; background: var(--bg-muted); color: var(--text-secondary); white-space: nowrap; }
+    .tag--rec { color: var(--accent-text, var(--accent)); }
+
+    .qs { display: grid; gap: var(--space-24); margin-top: var(--space-8); }
+    .q { display: grid; gap: var(--space-12); min-width: 0; }
+    .q__title { margin: 0; font-weight: 700; }
+    .q__title .feat__id { font-weight: 400; }
+    .q__desc { margin: 0; font-size: var(--fs-body-sm); color: var(--text-secondary); line-height: var(--lh-ui); }
+    .opts { display: grid; gap: var(--space-16); grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); align-items: start; }
+    .opt { font: inherit; text-align: left; display: grid; gap: var(--space-12); padding: var(--space-16); border-radius: var(--radius-md); background: var(--surface); color: var(--text); border: 2px solid var(--border-faint); cursor: pointer; min-width: 0; }
+    .opt[aria-pressed="true"] { border-color: var(--accent); }
+    .opt:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+    .opt__head { display: flex; gap: var(--space-8); align-items: baseline; flex-wrap: wrap; }
+    .opt__name { font-weight: 700; }
+    .opt__desc { margin: 0; font-size: var(--fs-body-sm); color: var(--text-secondary); line-height: var(--lh-ui); }
+    .opt__desc code { font-size: 0.95em; }
+
+    /* 設定画面の試作 */
+    .st { background: var(--hk-bg); color: var(--hk-text); border: 1px solid var(--hk-border); border-radius: var(--radius-md); padding: 12px; font-family: var(--font-sans); font-size: 13px; min-width: 0; display: grid; gap: 8px; }
+    .st__title { font-family: var(--font-serif); font-size: 16px; font-weight: 600; }
+    .st__hint { font-size: 12px; color: var(--hk-text3); line-height: 1.5; }
+    .st__group { font-weight: 600; margin-top: 4px; }
+    .st__card { background: var(--hk-card); border: 1px solid var(--hk-faint); border-radius: 8px; padding: 2px 10px; }
+    .st__row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px; min-height: 36px; border-top: 1px solid var(--hk-faint); }
+    .st__row:first-child { border-top: 0; }
+    .st__row.hd { min-height: 22px; font-size: 11px; color: var(--hk-text3); }
+    .st__name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .st__name small { color: var(--hk-text3); font-size: 11px; margin-left: 6px; }
+    .st__ctl { display: flex; gap: 6px; align-items: center; justify-content: flex-end; }
+    .st__field { width: 44px; height: 24px; border: 1px solid var(--hk-border); border-radius: 6px; display: grid; place-items: center; font-family: var(--font-mono); font-size: 12px; background: var(--hk-bg); }
+    .st__drop { width: 48px; height: 24px; border: 1px solid var(--hk-border); border-radius: 6px; display: flex; align-items: center; justify-content: space-between; padding: 0 6px; font-size: 12px; background: var(--hk-bg); }
+    .st__drop.on { border-color: var(--hk-accent); color: var(--hk-accent-text); font-weight: 700; }
+    .st__drop::after { content: "⌄"; color: var(--hk-text3); font-weight: 400; }
+    .st__sw { width: 30px; height: 16px; border-radius: 999px; background: var(--hk-muted); position: relative; flex: none; }
+    .st__sw::after { content: ""; position: absolute; top: 2px; left: 2px; width: 12px; height: 12px; border-radius: 50%; background: var(--hk-bg); }
+    .st__sw.on { background: var(--hk-accent); }
+    .st__sw.on::after { left: 16px; }
+    .st__list { background: var(--hk-card); border: 1px solid var(--hk-faint); border-radius: 8px; overflow: hidden; }
+    .st__li { padding: 4px 10px; border-top: 1px solid var(--hk-faint); display: flex; gap: 8px; }
+    .st__li:first-child { border-top: 0; }
+    .st__li.sel { background: var(--hk-muted); }
+    .st__li span { color: var(--hk-text3); width: 1em; }
+    .st__bar { display: flex; gap: 6px; padding: 6px 10px; border-top: 1px solid var(--hk-faint); flex-wrap: wrap; }
+    .st__btn { border: 1px solid var(--hk-border); border-radius: 6px; padding: 1px 10px; font-size: 12px; background: var(--hk-bg); }
+    .st__menu { background: var(--hk-card); border: 1px solid var(--hk-border); border-radius: 6px; padding: 4px 0; width: 170px; box-shadow: 0 4px 12px rgba(0,0,0,.12); font-size: 12px; }
+    .st__menu div { padding: 2px 10px; }
+    .st__menu .sel { background: var(--hk-muted); }
+    .st__menu .off { color: var(--hk-text3); }
+
+    /* 円弧のボタンの並び(縦に並べて示す) */
+    .ring { display: grid; gap: 3px; justify-items: end; padding: 8px 12px; border-radius: var(--radius-md); background: var(--bg-muted); font-size: 12px; }
+    .ring__b { display: flex; gap: 6px; align-items: center; }
+    .ring__b i { font-style: normal; width: 20px; height: 20px; border-radius: 50%; border: 1px solid var(--border); display: grid; place-items: center; font-size: 10px; background: var(--surface); }
+    .ring__cap { justify-self: start; color: var(--text-tertiary); font-size: 11px; }
+    .flow { display: grid; gap: var(--space-8); min-width: 0; }
+    .flow__arrow { font-size: var(--fs-caption); color: var(--text-tertiary); }
+    pre.cfg { margin: 0; font-size: 12px; white-space: pre-wrap; padding: 8px 12px; border-radius: var(--radius-md); background: var(--bg-muted); }
+    .pair { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: start; }
+
+    .summary { margin-top: var(--section-sm); display: grid; gap: var(--space-16); padding: var(--space-24); border-radius: var(--radius-md); background: var(--bg-muted); }
+    .summary h2 { margin: 0; }
+    .summary pre { margin: 0; white-space: pre-wrap; max-height: 360px; overflow: auto; }
+    .row { display: flex; flex-wrap: wrap; gap: var(--space-12); align-items: center; }
+    .progress { color: var(--text-secondary); font-size: var(--fs-body-sm); }
+    .memo { width: 100%; }
+  </style>
+</head>
+<body>
+  <header class="site-header">
+    <div class="container site-header__inner">
+      <span class="brand">Hikidashi</span>
+      <nav class="site-nav"><button class="theme-toggle" type="button" data-theme-toggle aria-label="テーマを切り替える">☾</button></nav>
+    </div>
+  </header>
+  <main class="container" style="padding-block: var(--space-64) var(--space-96)">
+    <header class="stack read" style="--stack: var(--space-16)">
+      <p class="eyebrow">相談 · 2026年11月30日 · K84(マウスでモードを選ぶ)</p>
+      <h1>モードのボタンに出すものの登録</h1>
+      <p class="lead">問いごとに案を選び, 最後に「回答をコピー」の中身をチャットに貼ってください. おすすめは初めから選んであります.</p>
+    </header>
+
+    <section class="part" aria-labelledby="p0">
+      <h2 id="p0">前提</h2>
+      <div class="note read">
+        <ul>
+          <li>決まったこと(K84): <code>mode</code>の印をクリックすると, 上に<code>All</code>, 登録したモード5個まで, 下に<code>More</code>の丸いボタンが出る. 初めの5個は上から<code>Files and folders</code>, <code>Box</code>, <code>Calculator</code>, <code>ChatGPT</code>, <code>Calendar</code>. キーワードを空にしたモードと, Box Driveが見つからないPCの<code>Box</code>は出さない(詰めずに数が減る).</li>
+          <li>登録できるのは, 設定画面<code>Keywords</code>にある12個のモード(<code>Apps</code>〜<code>Calendar</code>)だけ. 拡張とスクリプトのキーワードは<code>More</code>(<code>?</code>の一覧)から選ぶ.</li>
+          <li>決めて作ること(違えばメモに): <code>ChatGPT</code>を選ぶと<code>c </code>と打ったのと同じく書く窓になり, 打ってあった文字はその文になる. <code>More</code>を選ぶと入力欄は<code>? </code>だけになる(打ってあった文字は消す. 残すと<code>No matching help</code>になりやすいため). 設定ファイルに登録の行がなければ初めの5個, 空(<code>[]</code>)なら<code>All</code>と<code>More</code>だけ.</li>
+        </ul>
+      </div>
+    </section>
+
+    <section class="part" aria-labelledby="p1">
+      <h2 id="p1">問い</h2>
+      <div class="qs" id="qs"></div>
+    </section>
+
+    <section class="part" aria-labelledby="pm">
+      <h2 id="pm">メモ</h2>
+      <input class="memo" type="text" id="memo" placeholder="全体へのメモ(任意)" aria-label="全体へのメモ">
+    </section>
+
+    <section class="summary" aria-labelledby="hs">
+      <h2 id="hs">回答</h2>
+      <pre id="out"></pre>
+      <div class="row"><button class="btn btn--accent" type="button" id="copy">回答をコピー</button><span id="copied" class="progress" aria-live="polite"></span></div>
+    </section>
+  </main>
+  <script>
+    (function () {
+      // Keywordsの12行: [見出し, 説明, キーワード, 設定ファイルの名前, ボタンの名前]
+      var KW = [
+        ["Apps", "Apps in the Start menu", "a", "app", "Apps"],
+        ["Files", "File and folder names", "f", "file", "Files and folders"],
+        ["Bookmarks", "Chrome and Edge bookmarks", "b", "bookmark", "Bookmarks"],
+        ["End a process", "Running apps", "k", "kill", "End a process"],
+        ["WSL", "Files in your WSL home", "w", "wsl", "WSL"],
+        ["Box", "Files in Box Drive", "bx", "box", "Box"],
+        ["Google", "Search on Google", "g", "google", "Google"],
+        ["ChatGPT", "A long question to ChatGPT", "c", "chatgpt", "ChatGPT"],
+        ["Clipboard history", "Text and files you copied", "cb", "clipboard", "Clipboard history"],
+        ["Calculator", "Numbers, formulas, RF, MIPI", "=", "calc", "Calculator"],
+        ["Saved results", "Results saved with Ctrl+S", "snap", "snapshot", "Saved results"],
+        ["Calendar", "Outlook appointments", "cal", "calendar", "Calendar"]
+      ];
+      function idx(key) { for (var i = 0; i < KW.length; i++) if (KW[i][3] === key) return i; return -1; }
+      var DEF = ["file", "box", "calc", "chatgpt", "calendar"];
+      var AFTER = ["calc", "box", "file", "chatgpt", "calendar"];
+      function esc(s) { return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;"); }
+      // ランチャーに出るボタンの並び
+      function ring(order, cap) {
+        var h = '<div class="ring" role="img" aria-label="出るボタンの並び"><span class="ring__cap">' + cap + "</span>";
+        h += '<span class="ring__b">All<i>∗</i></span>';
+        order.forEach(function (k) { h += '<span class="ring__b">' + esc(KW[idx(k)][4]) + "<i>●</i></span>"; });
+        return h + '<span class="ring__b">More<i>?</i></span></div>';
+      }
+      function card(rows, head) {
+        var h = '<div class="st__card">';
+        if (head) h += '<div class="st__row hd"><span></span><span class="st__ctl">' + head + "</span></div>";
+        rows.forEach(function (r) { h += '<div class="st__row"><span class="st__name">' + r[0] + "</span><span class=\"st__ctl\">" + r[1] + "</span></div>"; });
+        return h + "</div>";
+      }
+      function page(inner) {
+        return '<div class="st" role="img" aria-label="設定画面Keywordsの試作"><div class="st__title">Keywords</div>' +
+          '<div class="st__hint">Type a keyword and a space to search only that kind. Leave it empty to turn it off.</div>' + inner + "</div>";
+      }
+      function field(k) { return '<span class="st__field">' + esc(k) + "</span>"; }
+      function nm(r) { return esc(r[0]) + "<small>" + esc(r[1]) + "</small>"; }
+      // A: 行ごとの番号
+      function pageA(order, hl) {
+        var rows = KW.map(function (r) {
+          var n = order.indexOf(r[3]);
+          var d = '<span class="st__drop' + (r[3] === hl ? " on" : "") + '">' + (n < 0 ? "–" : n + 1) + "</span>";
+          return [nm(r), d + field(r[2])];
+        });
+        return page('<div class="st__hint">Button: the place on the mode buttons, from the top (up to 5).</div>' + card(rows, '<span style="width:48px;text-align:center">Button</span><span style="width:44px;text-align:center">Key</span>'));
+      }
+      // B: 別の一覧
+      function pageB(order, sel, menu) {
+        var rows = KW.map(function (r) { return [nm(r), field(r[2])]; });
+        var h = card(rows.slice(0, 3).concat([["…", ""]]));
+        h += '<div class="st__group">Mode buttons</div><div class="st__hint">Shown from the top when you click the mode label. Up to 5.</div><div class="st__list">';
+        order.forEach(function (k, i) { h += '<div class="st__li' + (i === sel ? " sel" : "") + '"><span>' + (i + 1) + "</span>" + esc(KW[idx(k)][4]) + "</div>"; });
+        h += '<div class="st__bar"><span class="st__btn">Add</span><span class="st__btn">Remove</span><span class="st__btn">Move up</span><span class="st__btn">Move down</span></div></div>';
+        if (menu) {
+          h += '<div class="st__menu">';
+          KW.forEach(function (r) { var on = order.indexOf(r[3]) >= 0; h += '<div class="' + (on ? "off" : r[3] === "clipboard" ? "sel" : "") + '">' + (on ? "✓ " : "") + esc(r[4]) + "</div>"; });
+          h += "</div>";
+        }
+        return page(h);
+      }
+      // C: 行ごとのスイッチ
+      function pageC(on) {
+        var rows = KW.map(function (r) { return [nm(r), '<span class="st__sw' + (on.indexOf(r[3]) >= 0 ? " on" : "") + '"></span>' + field(r[2])]; });
+        return page(card(rows, '<span style="width:30px;text-align:center">Button</span><span style="width:44px;text-align:center">Key</span>'));
+      }
+      function flow() {
+        var a = Array.prototype.slice.call(arguments), h = '<div class="flow">';
+        a.forEach(function (x, i) { h += i % 2 ? '<div class="flow__arrow">' + x + "</div>" : x; });
+        return h + "</div>";
+      }
+      function pair(a, b) { return '<div class="pair">' + a + b + "</div>"; }
+      function cfg(s) { return '<pre class="cfg">' + esc(s) + "</pre>"; }
+      var LIST = "['file', 'box', 'calc', 'chatgpt', 'calendar']";
+
+      // 問い: [鍵, 問い, 説明, 案の配列[名前, 説明, 試作]]. 1つ目がおすすめ
+      var QS = [
+        ["ui", "設定画面<code>Keywords</code>での登録の仕方", "例として, 初めの並びから<code>Calculator</code>を一番上に移す操作を示します. 右はランチャーに出るボタンの並び(実際は円弧).",
+          [
+            ["行ごとに番号を選ぶ", "各キーワードの行に<code>Button</code>のプルダウン(<code>–</code>, <code>1</code>〜<code>5</code>)を足す. 番号が上からの位置. <code>Calculator</code>の<code>3</code>を<code>1</code>に変えると, <code>1</code>だった<code>Files</code>と入れ替わり<code>3</code>になる. <code>–</code>にするとボタンから外れ, 下の番号が1つずつ上がる. 空いた番号を選べば, そこに入る(すでに5個なら<code>–</code>のまま選べない). キーワードと同じ行で見られ, 部品は今のプルダウンを使う.",
+              flow(pair(pageA(DEF, ""), ring(DEF, "前")), "<code>Calculator</code>の<code>Button</code>を<code>1</code>にする", pair(pageA(AFTER, "calc"), ring(AFTER, "後")))],
+            ["下に別の一覧を置く", "キーワードの表の下に<code>Mode buttons</code>の一覧を置く. 一覧の並びがそのままボタンの並び. <code>Add</code>でメニューから足し(下に付く. 登録済みは✓で選べない), <code>Remove</code>で外し, <code>Move up</code>と<code>Move down</code>で動かす. <code>Calculator</code>を選んで<code>Move up</code>を2回押すと一番上になる. 並びは見やすいが, ページが長くなり, 部品(メニューから足す, 上下に動かす)を新しく作る.",
+              flow(pair(pageB(DEF, 2, false), ring(DEF, "前")), "<code>Calculator</code>を選んで<code>Move up</code>を2回", pair(pageB(AFTER, 0, false), ring(AFTER, "後")), "<code>Add</code>を押したとき", pageB(AFTER, -1, true))],
+            ["行ごとのスイッチ(並びは表の順)", "各行にオンとオフのスイッチを足すだけ. 並びは表の順(<code>Apps</code>, <code>Files</code>, … <code>Calendar</code>)で決まり, 自分では変えられない. そのため初めの並びは<code>Files</code>, <code>Box</code>, <code>ChatGPT</code>, <code>Calculator</code>, <code>Calendar</code>になり, K84の順(<code>Calculator</code>が<code>ChatGPT</code>の上)と変わる. 6個目をオンにすると書き間違いとして下の帯に赤く出し, オフのまま.",
+              pair(pageC(DEF), ring(["file", "box", "chatgpt", "calc", "calendar"], "並び")) ]
+          ]],
+        ["cfg", "設定ファイル(<code>config.toml</code>)の書き方", "どちらも, 名前は<code>[prefix]</code>の左側の名前(<code>app</code>, <code>file</code>, <code>bookmark</code>, <code>kill</code>, <code>wsl</code>, <code>box</code>, <code>google</code>, <code>chatgpt</code>, <code>clipboard</code>, <code>calc</code>, <code>snapshot</code>, <code>calendar</code>). 書いた順がボタンの並び. 6個以上, 知らない名前, 同じ名前の2回は<code>config.toml line 3: …</code>の書き間違いにする.",
+          [
+            ["<code>[ui]</code>に一覧で書く", "見た目の設定(<code>language</code>, <code>theme</code>)と同じ所に置く.",
+              cfg("[ui]\nlanguage = 'auto'\ntheme = 'auto'\n# Modes shown as buttons when you click the mode label, from the top (up to 5).\nmode_buttons = " + LIST)],
+            ["<code>[prefix]</code>に一覧で書く", "キーワードのすぐ下に置くので, 名前をすぐ上で確かめられる. ただし<code>[prefix]</code>はキーワードの表なので, 1つだけ種類の違う行が混ざる.",
+              cfg("[prefix]\napp = 'a'\nfile = 'f'\n…\ncalendar = 'cal'\n# Modes shown as buttons when you click the mode label, from the top (up to 5).\nbuttons = " + LIST)]
+          ]]
+      ];
+      var KEY = "hikidashi-ask20-v1";
+      var LET = ["A", "B", "C"];
+      var state = { q: {}, memo: "" };
+      try { var saved = JSON.parse(localStorage.getItem(KEY) || "null"); if (saved && saved.q) state = saved; } catch (e) {}
+      function save() { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {} }
+      QS.forEach(function (q) { if (!state.q[q[0]]) state.q[q[0]] = "A"; });
+      var ids = {}, html = "";
+      QS.forEach(function (q, i) {
+        var id = "Q" + (i + 1);
+        ids[q[0]] = id;
+        html += '<div class="q"><p class="q__title">' + q[1] + ' <span class="feat__id">' + id + "</span></p>" + (q[2] ? '<p class="q__desc">' + q[2] + "</p>" : "") + '<div class="opts">';
+        q[3].forEach(function (o, j) {
+          var v = LET[j];
+          html += '<button class="opt" type="button" data-q="' + q[0] + '" data-v="' + v + '" aria-pressed="false"><span class="opt__head"><span class="opt__name">' + v + ". " + o[0] + "</span>" +
+            (j === 0 ? '<span class="tag tag--rec">おすすめ</span>' : "") + '</span><p class="opt__desc">' + o[1] + "</p>" + o[2] + "</button>";
+        });
+        html += "</div></div>";
+      });
+      document.getElementById("qs").innerHTML = html;
+      document.getElementById("memo").value = state.memo || "";
+      function txt(s) { return s.replace(/<[^>]+>/g, "").replace(/&amp;/g, "&"); }
+      function summary() {
+        var lines = ["Q20(モードのボタンの登録)"], diff = [];
+        QS.forEach(function (q) {
+          var v = state.q[q[0]], o = q[3][LET.indexOf(v)];
+          lines.push(ids[q[0]] + " " + txt(q[1]) + ": " + v + ". " + txt(o[0]));
+          if (v !== "A") diff.push(ids[q[0]] + "を" + v);
+        });
+        lines.push(diff.length ? "おすすめから変更: " + diff.join(", ") : "おすすめのまま");
+        if (state.memo) lines.push("メモ: " + state.memo);
+        return lines.join("\n");
+      }
+      function render() {
+        document.querySelectorAll(".opt").forEach(function (b) { b.setAttribute("aria-pressed", String(state.q[b.dataset.q] === b.dataset.v)); });
+        document.getElementById("out").textContent = summary();
+      }
+      document.addEventListener("click", function (e) {
+        var b = e.target.closest(".opt");
+        if (b) { state.q[b.dataset.q] = b.dataset.v; save(); render(); }
+      });
+      document.getElementById("memo").addEventListener("input", function (e) {
+        state.memo = e.target.value; save();
+        document.getElementById("out").textContent = summary();
+      });
+      document.getElementById("copy").addEventListener("click", function () {
+        var t = summary(), msg = document.getElementById("copied");
+        function fallback() {
+          var rg = document.createRange(); rg.selectNodeContents(document.getElementById("out"));
+          var sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(rg);
+          msg.textContent = "選択しました. コピーしてください";
+        }
+        try { navigator.clipboard.writeText(t).then(function () { msg.textContent = "コピーしました"; }, fallback); } catch (err) { fallback(); }
+      });
+      render();
+    })();
+  </script>
+</body>
+</html>
