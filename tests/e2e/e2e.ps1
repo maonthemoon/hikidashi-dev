@@ -260,8 +260,6 @@ try {
 
     # K86: killの一覧はソフトごとに1行. メモ帳を2つ開いて1行になり, Enterで両方終わる.
     # エクスプローラーは, 固まっていなければフォルダーのウィンドウを閉じるだけで, タスクバーのプロセスは残る
-    # mode-ring-e2e(K84): K86のkillはまだ公開側のmainにないので外す. K86をmainに入れたら, この行を消して戻す
-    if ($false) {
     Invoke-Case "9 killの一覧" {
         $dir = Join-Path $env:TEMP "e2e-kill"
         New-Item -ItemType Directory -Force -Path $dir | Out-Null
@@ -329,7 +327,6 @@ try {
         }
         Save-Screen "9 explorerを閉じたあと" | Out-Null
     } { & $reset; Get-Process notepad -ErrorAction SilentlyContinue | Stop-Process -Force }
-    }
 
     # K88: [ui] mode_buttonsの読み書き(ログで見る)と, ?の一覧のBoxのアイコン(箱. 画像で見る)
     Invoke-Case "10 モードのボタンの設定" {
