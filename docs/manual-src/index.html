@@ -259,6 +259,7 @@ git clone https://github.com/maonthemoon/hikidashi.git</code></pre>
 
         <h2 id="prefix">種類を絞る</h2>
         <p>先頭に1〜2文字と空白を打つと, その種類だけを探します. 入力欄の左に<code>file</code>などの印が出ます.</p>
+        <p>キーワードを覚えていなくても, マウスで選べます. 入力欄の左の印(絞っていないときは薄い点線の<code>mode</code>)をクリックすると, 印の左に丸いボタンが縦に並びます. 並びはいつも同じで, 一番上が<code>All</code>(全部を探す状態に戻す), その下に登録したモード(初めは<code>Files and folders</code>, <code>Box</code>, <code>Calculator</code>, <code>ChatGPT</code>, <code>Calendar</code>), 一番下が<code>More</code>(<code>?</code>の一覧)です. ボタンをクリックするとそのモードになり, 打ってあった文字はそのまま新しいモードで探し直します. <code>ChatGPT</code>は<code>c </code>と同じく書くウィンドウになります. 今のモードのボタンには<code>✓</code>が付きます. 選ばずに閉じるには, <kbd>Esc</kbd>を押すか, 印をもう一度クリックするか, 文字を打ちます(打った文字は入力欄に入ります). 画面の左に余白がないときは, ボタンはウィンドウの中に縦に並びます. Box Driveがないときの<code>Box</code>と, キーワードを空にしたモードは出ません. 出すモードは<a href="#settings">設定</a>の<code>Keywords</code>の<code>Mode buttons</code>で選べます.</p>
         <div class="table-wrap">
           <table>
             <thead><tr><th>先頭</th><th>探すもの</th><th>例</th></tr></thead>
@@ -624,7 +625,7 @@ export function search(query) {
             <tbody>
               <tr><td><code>General</code></td><td>Windowsの起動時に開始するか, 設定画面とトレイのメニューの言語(<code>Language</code>. 日本語, English, Windowsに合わせる), ウィンドウの色(<code>Theme</code>. Windowsのアプリのモードに合わせる, ライト, ダーク)</td></tr>
               <tr><td><code>Hotkeys</code></td><td>ホットキー(<code>Change</code>), 修飾キーを足した<kbd>Enter</kbd>で何をするか</td></tr>
-              <tr><td><code>Keywords</code></td><td>種類を絞るキーワード. 空にするとその種類を使わない</td></tr>
+              <tr><td><code>Keywords</code></td><td>種類を絞るキーワード. 空にするとその種類を使わない. 下の<code>Mode buttons</code>で, 入力欄の左の印をクリックしたときに出すモードを5個まで選ぶ(枠をクリックしてメニューから選ぶ, 右端の<code>×</code>で外す, ドラッグで並べ替える)</td></tr>
               <tr><td><code>Search</code></td><td>最近使ったものを出すか, クリップボードの履歴, 検索するフォルダー, 除外するフォルダー(中も全部), 除外する名前(<code>node_modules</code>など. どこにあっても, WSLの中でも除外される. <code>*.tmp</code>のように<code>*</code>も使える). 除外する名前は<code>Restore defaults</code>で初めの一覧に戻る. BoxとWSLのホームは自動で見つける</td></tr>
               <tr><td><code>Apps</code></td><td>中のexeをアプリとして出すフォルダー, <kbd>→</kbd>の「別のアプリで開く」の一覧(名前, exe, 渡し方. exeが空ならVS Code, WezTerm, Windows Terminalを名前から探す), <kbd>Alt</kbd>+<kbd>Enter</kbd>で使うターミナル</td></tr>
               <tr><td><code>Actions</code></td><td><kbd>→</kbd>の操作の一覧に出すもの. 行が項目, 列がアプリ・ファイル・フォルダーのチェック</td></tr>
@@ -668,6 +669,7 @@ export function search(query) {
               <tr><td><code>[hotkeys] selection</code></td><td>選択した文字で開くホットキー. 空なら使わない</td><td><code>"Ctrl+Alt+Space"</code></td></tr>
               <tr><td><code>[ui] language</code></td><td>設定画面とトレイのメニューの言語(<code>"auto"</code>, <code>"ja"</code>, <code>"en"</code>)</td><td><code>"auto"</code></td></tr>
               <tr><td><code>[ui] theme</code></td><td>ランチャーのウィンドウ, 長い質問を書くウィンドウ, 設定画面, トレイのメニューの色(<code>"auto"</code>: Windowsの「既定のアプリモード」に合わせる, <code>"light"</code>, <code>"dark"</code>)</td><td><code>"auto"</code></td></tr>
+              <tr><td><code>[ui] mode_buttons</code></td><td>入力欄の左の印をクリックしたときに出すモード. 上から順に5個まで. 名前は<code>[prefix]</code>の左側(<code>app</code>, <code>file</code>, <code>bookmark</code>, <code>kill</code>, <code>wsl</code>, <code>box</code>, <code>google</code>, <code>chatgpt</code>, <code>clipboard</code>, <code>calc</code>, <code>snapshot</code>, <code>calendar</code>). <code>[]</code>なら<code>All</code>と<code>More</code>だけ</td><td><code>['file', 'box', 'calc', 'chatgpt', 'calendar']</code></td></tr>
             </tbody>
           </table>
         </div>
