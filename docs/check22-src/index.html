@@ -1,0 +1,237 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Hikidashi確認22</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;600;700&family=Noto+Serif+JP:wght@500;600;700&family=Noto+Sans+Mono:wght@400;700&display=swap">
+  <link rel="stylesheet" href="base.css">
+  <script src="theme.js"></script>
+  <style>
+    /* 配置: 上に始め方 → 区分ごとに行を並べる(押さなければOK) → 下にいつも見える帯と結果 */
+    .read { max-width: var(--reading-max); }
+    .prep { margin: 0; padding-left: 1.4em; display: grid; gap: var(--space-8); }
+    .area { margin-top: var(--section-sm); }
+    .area__head { display: flex; flex-wrap: wrap; gap: var(--space-8) var(--space-16); align-items: center; justify-content: space-between; }
+    .area__head h2 { margin: 0; }
+    .area > p { margin: var(--space-8) 0 0; color: var(--text-secondary); font-size: var(--fs-body-sm); }
+    .items { list-style: none; margin: var(--space-16) 0 0; padding: 0; border-top: 1px solid var(--border-faint); }
+    .item { display: grid; grid-template-columns: 3em minmax(0, 1fr) auto; gap: var(--space-4) var(--space-12); padding: var(--space-16) var(--space-8); border-bottom: 1px solid var(--border-faint); }
+    .item[data-r="ng"] { background: color-mix(in srgb, var(--danger) 10%, var(--bg)); }
+    .item[data-r="hm"], .item[data-r="skip"] { background: var(--bg-muted); }
+    .area[data-unseen="1"] .items { opacity: 0.5; }
+    .no { color: var(--text-tertiary); font-size: var(--fs-caption); font-variant-numeric: tabular-nums; padding-top: 0.25em; }
+    .do { margin: 0; font-weight: 600; line-height: var(--lh-ui); }
+    .want { margin: var(--space-4) 0 0; color: var(--text-secondary); font-size: var(--fs-body-sm); line-height: var(--lh-ui); }
+    .want b { color: var(--text); font-weight: 600; }
+    .res { display: flex; flex-wrap: wrap; gap: var(--space-4); align-items: start; }
+    .chip, .cp { font: inherit; font-size: var(--fs-caption); cursor: pointer; border: 1px solid var(--border); background: var(--bg); color: var(--text); border-radius: var(--radius-xs); white-space: nowrap; }
+    .chip { padding: 0.4em 0.9em; }
+    .cp { padding: 0.1em 0.7em; margin-inline: 0.3em; font-weight: 400; }
+    .chip:focus-visible, .cp:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+    .chip[aria-pressed="true"] { background: var(--text); color: var(--bg); border-color: var(--text); }
+    .chip[data-v="ng"][aria-pressed="true"] { background: var(--danger); border-color: var(--danger); color: var(--gray-000, var(--bg)); }
+    .note { grid-column: 2 / -1; }
+    .sample { margin: var(--space-8) 0 0; white-space: pre-line; padding: var(--space-8) var(--space-12); background: var(--bg-muted); border-radius: var(--radius-xs); font-weight: 400; }
+    .bits { display: block; overflow-x: auto; white-space: nowrap; }
+    .summary { margin-top: var(--section-sm); display: grid; gap: var(--space-16); }
+    .summary h2, .summary p { margin: 0; }
+    .summary pre { margin: 0; white-space: pre-wrap; }
+    .dock { position: sticky; bottom: 0; z-index: 5; margin-top: var(--space-32); padding: var(--space-12) 0 calc(var(--space-12) + env(safe-area-inset-bottom, 0px)); background: var(--bg); border-top: 1px solid var(--border); display: flex; flex-wrap: wrap; gap: var(--space-8) var(--space-16); align-items: center; justify-content: space-between; }
+    .dock span { font-size: var(--fs-body-sm); color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+    @media (max-width: 720px) {
+      .item { grid-template-columns: 2.4em minmax(0, 1fr); }
+      .res, .note { grid-column: 2; }
+    }
+  </style>
+</head>
+<body>
+  <header class="site-header">
+    <div class="container site-header__inner">
+      <span class="brand">Hikidashi</span>
+      <nav class="site-nav"><button class="theme-toggle" type="button" data-theme-toggle aria-label="テーマを切り替える">☾</button></nav>
+    </div>
+  </header>
+
+  <main class="container" style="padding-block: var(--space-48) var(--space-32)">
+    <header class="stack read" style="--stack: var(--space-16)">
+      <p class="eyebrow">確認22 · v0.2.17</p>
+      <h1>killの1行と, マウスでモードを選ぶ</h1>
+      <p class="lead"><strong>書いてあるとおりなら, 何も押さずに次へ進んでください.</strong> 違ったときだけ「NG」, 動くけれど引っかかるときは「気になる」を押すと, メモの欄が出ます. 最後に「結果をコピー」の中身をチャットに貼ってください.</p>
+      <ul class="prep">
+        <li>見るのは, v0.2.17で入れたものだけです. killの一覧をソフトごとに1行にしたもの(エクスプローラーは閉じ方が3通り), <code>k </code>だけでは行を選ばないこと, 入力欄の左の<code>mode</code>の印からマウスでモードを選ぶもの, 設定画面でそのボタンを選ぶ枠です. 前の確認で済んだものは入れていません.</li>
+        <li>e2e(Windowsの使い捨ての環境)では, ボタンの並び, クリックで選ぶ, 閉じ方, 設定の枠の操作までは通っています. ここで見たいのは, 日本語のWindowsでの名前, 会社PCのソフト(Teams, Excel, Box Drive), 見た目と動きです.</li>
+        <li>上から順に進めてください. 前の項目の続きで試すものがあります. 押さなかったものはOKとして数えます. 見なかった区分は, 見出しの横の「この区分は見ていない」を押してください.</li>
+      </ul>
+      <div class="stack" style="--stack: var(--space-8)">
+        <p style="margin:0"><strong>始める前に</strong></p>
+        <ol class="prep">
+          <li>トレイのアイコンを右クリック →「終了」(<code>Quit</code>)で, 今のHikidashiを終えます.</li>
+          <li><code>git pull</code>でv0.2.17にし, <code>bin\Hikidashi.exe</code>を起動します.</li>
+          <li>保存していないメモ帳やExcelのファイルがあれば, 保存しておきます(killの項目でソフトを終わらせるため).</li>
+        </ol>
+      </div>
+    </header>
+
+    <div id="areas"></div>
+
+    <section class="summary" aria-labelledby="hs">
+      <h2 id="hs">結果</h2>
+      <pre id="out"></pre>
+    </section>
+    <div class="dock"><span id="status" aria-live="polite"></span><button class="btn btn--accent btn--sm" type="button" id="copy">結果をコピー</button></div>
+  </main>
+
+  <script>
+    (function () {
+      function esc(t) { return t.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/\n/g, "&#10;"); }
+      function cp(t, label) { return '<button type="button" class="cp" data-t="' + esc(t) + '">' + (label || "コピー") + "</button>"; }
+      function c(t) { return "<code>" + esc(t) + "</code>" + cp(t); }
+      // [番号, やること, こうなればOK]
+      var AREAS = [
+        ["版", "", [
+          ["V1", "トレイのHikidashiのアイコンにポインターを置く", "<code>Hikidashi 0.2.17</code>と出る"]
+        ]],
+        ["kill(ソフトごとに1行)", "", [
+          ["K1", "メモ帳を開く(何も書かなくてよい. タブやウィンドウが2つ以上でもよい). Hikidashiを出し, " + c("k ") + "を貼る", "動いているソフトが1つ1行で並ぶ. ウィンドウのあるソフトが先. <b>どの行も選ばれていない</b>(行の地の色が変わっていない)"],
+          ["K2", "そのまま<code>Enter</code>", "何も終わらない(メモ帳は残る)"],
+          ["K3", "続けて「メモ」と打つ", "1行目が<code>メモ帳</code>の1行だけ出る. 2行目は<code>Notepad.exe</code>などのexe名と, 開いているウィンドウのタイトル. 左にメモ帳のアイコン. 1行目が選ばれている"],
+          ["K4", "<code>Enter</code>", "メモ帳が全部閉じる(確認は出ない)"],
+          ["K5", "Teamsが動いていれば, " + c("k teams") + "を貼る", "Teamsが1行にまとまる(裏のプロセスも同じ行. 2行目に<code>×</code>と数). Teamsが動いていなければ「試せない」. <b>終わらせないので, <code>Enter</code>は押さずに<code>Esc</code></b>"],
+          ["K6", "Excelでファイルを1つ開いておき, <code>k </code>のあとにそのファイル名の一部を打つ", "Excelの行が出て, 2行目の<code>·</code>の後ろの先頭がそのファイルのタイトルで, 太字. 1行目は<code>Microsoft Excel</code>などのソフトの名前. <b><code>Enter</code>は押さずに<code>Esc</code></b>"],
+          ["K7", "エクスプローラーでフォルダーのウィンドウを2つ開く. Hikidashiに" + c("k エクスプローラー") + "を貼る", "1行目<code>エクスプローラー</code>, 右端が<code>close</code>, 2行目が<code>Closes 2 folder windows · desktop and taskbar stay</code>"],
+          ["K8", "<code>Enter</code>", "フォルダーのウィンドウが2つとも閉じる. タスクバーとデスクトップは消えない"],
+          ["K9", "エクスプローラーが応答なし(フォルダーのウィンドウが固まった)になったことがあれば, そのときに" + c("k エクスプローラー") + "を貼る", "右端が<code>kill</code>か<code>restart</code>になり, <code>Enter</code>で直る. 固まっていなければ「試せない」(わざと固めることはできません)"]
+        ]],
+        ["マウスでモードを選ぶ", "", [
+          ["M1", "Hikidashiを出し, 入力欄を空にする", "入力欄の左に, 薄い点線の枠の<code>mode</code>が出ている. 案内の文字はその右"],
+          ["M2", "<code>mode</code>にマウスを乗せる", "印の外にクレイ色の線が出る. まだ何も開かない"],
+          ["M3", "クリックする", "印の左に, 縦長の「(」の形で丸いボタンが並ぶ. 上から<code>All</code>, <code>Files and folders</code>, <code>Box</code>, <code>Calculator</code>, <code>ChatGPT</code>, <code>Calendar</code>, <code>More</code>. 名前はボタンの左. 印から広がって出る(0.2秒ほど). 後ろに板はなく, 下の画面が透けて見える. <code>All</code>に<code>✓</code>"],
+          ["M4", "<code>Calculator</code>にマウスを乗せる", "そのボタンがクレイ色になり, 少し大きくなる. 名前もクレイ色の太字. 吹き出しは出ない"],
+          ["M5", "クリックし, " + c("0x7E8") + "を貼る", "ボタンが閉じ, 印が<code>calc</code>になる. 計算の結果(<code>2024</code>など)が出る"],
+          ["M6", "印<code>calc</code>をクリックし, <code>All</code>をクリック", "開いたときは<code>Calculator</code>に<code>✓</code>. <code>All</code>を押すと印が<code>mode</code>に戻り, <code>0x7E8</code>は残ったまま全部を探す"],
+          ["M7", "印をクリックして開き, <code>Esc</code>", "ボタンだけが閉じ, Hikidashiは出たまま. もう一度<code>Esc</code>で隠れる"],
+          ["M8", "Hikidashiを出して入力欄を空にし, 印をクリックして開いたまま「abc」と打つ", "ボタンが閉じ, 入力欄に<code>abc</code>が入る"],
+          ["M9", "入力欄を空にして" + c("テスト") + "を貼り, 印をクリックして<code>ChatGPT</code>をクリック", "書くウィンドウになり, 文が「テスト」. 送らずに<code>Esc</code>で閉じる"],
+          ["M10", "Hikidashiを出し, 書くウィンドウなら<code>Backspace</code>で検索に戻す. 印をクリックして<code>More</code>をクリック", "入力欄が<code>? </code>になり, <code>?</code>の一覧が出る. <code>Box</code>の行のアイコンが箱の線のアイコン(前は雲)"],
+          ["M11", "入力欄を空にし, 印をクリックして開いたまま, ほかのウィンドウ(このページなど)をクリック", "ボタンもHikidashiも隠れる"],
+          ["M12", "トレイの<code>Settings</code> →<code>General</code>の<code>Theme</code>を<code>Dark</code>にし, Hikidashiを出して印をクリック. 見たら<code>Theme</code>を元に戻す", "ダークでも, 点線の<code>mode</code>, ボタン, 名前が読める色. 名前の後ろの地が白く浮かない"],
+          ["M13", "ノートPCの画面など, 幅が狭いか拡大率が大きい画面で出せるなら, そこで印をクリック", "左に入りきらないときは, ボタンがウィンドウの中(印の右下)に縦にまっすぐ並び, 名前はボタンの右. 結果の行の文字に重なって読みにくくないか, ボタンがウィンドウの下にはみ出して変ではないかを見る(気になれば「気になる」). そういう画面がなければ「試せない」"]
+        ]],
+        ["設定画面の枠(Mode buttons)", "ここで並びを変えます. 最後の項目で元に戻します.", [
+          ["S1", "トレイの<code>Settings</code> →<code>Keywords</code>. 一番下までスクロール", "キーワードの表の下に<code>モードのボタン</code>(英語の表示なら<code>Mode buttons</code>)と, 5つの枠: 1 <code>Files and folders</code>, 2 <code>Box</code>, 3 <code>Calculator</code>, 4 <code>ChatGPT</code>, 5 <code>Calendar</code>. 左に番号とアイコン"],
+          ["S2", "3つ目の枠をクリック", "メニューが出る. 12個のモードが並び, ほかの枠に入っているもの(<code>Files and folders</code>など)は<code>✓</code>付きで薄く, 選べない. <code>Calculator</code>は<code>✓</code>付きで選ばれた形. 見た目がほかのプルダウン(<code>Theme</code>など)のメニューと比べて浮いていないか(選んだ行の色など)も見る"],
+          ["S3", "<code>Clipboard history</code>をクリック", "3つ目が<code>Clipboard history</code>になり, 下の帯に緑で<code>Applied</code>(反映しました)"],
+          ["S4", "5つ目の<code>Calendar</code>を1つ目の上までドラッグ", "動かしている間, 入る位置にクレイ色の線が出る. 離すと<code>Calendar</code>が1つ目になり, 下が1つずつずれる"],
+          ["S5", "2つ目の枠の右端にマウスを乗せ, 出た<code>×</code>をクリック", "<code>×</code>は乗せたときだけ出る. 押すとすぐ消え(確認は出ない), 下の枠が詰まって5つ目が空(<code>モードを足す</code>)になる"],
+          ["S6", "Hikidashiを出し, 印をクリック", "ボタンの並びが<code>All</code>, <code>Calendar</code>, <code>Box</code>, <code>Clipboard history</code>, <code>ChatGPT</code>, <code>More</code>"],
+          ["S7", "設定画面に戻り, 枠をクリックしたりドラッグしたりして, 上から<code>Files and folders</code>, <code>Box</code>, <code>Calculator</code>, <code>ChatGPT</code>, <code>Calendar</code>に戻す(使いたい並びがあれば, それにしてよい)", "思ったとおりに並べられる. 空の枠をクリックして選ぶと, 入っている枠のすぐ下に足される"]
+        ]],
+        ["?の一覧のエイリアス", "", [
+          ["H1", "<code>Settings</code>の<code>Aliases</code>でファイルかフォルダーのエイリアスを作ってあれば, Hikidashiに" + c("?") + "を貼り, そのエイリアスの行を探す", "右端のタグがエイリアスの語だけで, 後ろに空白の印(<code>␣</code>のような形)が付かない(続けて文字を打たないため). キーワードの行(<code>cal</code>など)には今どおり付く. エイリアスがなければ「試せない」"]
+        ]],
+        ["全体", "", [
+          ["G1", "ここまで使ってみて", "止まる, 落ちる, 遅い, 気になることがなかった"]
+        ]]
+      ];
+      var V = { ng: "NG", hm: "気になる", skip: "試せない" };
+      var KEY = "hikidashi-check22-v1", state = {};
+      try { var saved = JSON.parse(localStorage.getItem(KEY) || "null"); if (saved && typeof saved === "object") state = saved; } catch (e) {}
+      function save() { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {} }
+
+      var html = "";
+      AREAS.forEach(function (a, ai) {
+        html += '<section class="area" data-area="' + ai + '" aria-labelledby="a' + ai + '"><div class="area__head"><h2 id="a' + ai + '">' + a[0] + '</h2><button type="button" class="chip" data-unseen aria-pressed="false">この区分は見ていない</button></div>' + (a[1] ? '<p class="read">' + a[1] + "</p>" : "") + '<ol class="items">';
+        a[2].forEach(function (it) {
+          html += '<li class="item" data-id="' + it[0] + '"><span class="no">' + it[0] + '</span><div><div class="do">' + it[1] + '</div><p class="want">' + it[2] + '</p></div><div class="res">' +
+            Object.keys(V).map(function (v) { return '<button type="button" class="chip" data-v="' + v + '" aria-pressed="false">' + V[v] + "</button>"; }).join("") +
+            '</div><input class="input note" type="text" id="note-' + it[0] + '" placeholder="何が起きたか(一言でOK)" aria-label="' + it[0] + 'のメモ" hidden></li>';
+        });
+        html += "</ol></section>";
+      });
+      document.getElementById("areas").innerHTML = html;
+
+      function tally() {
+        var r = { ok: 0, ng: 0, hm: 0, skip: 0, unseen: 0, total: 0, lines: [], areas: [] };
+        AREAS.forEach(function (a, ai) {
+          var un = !!state["area" + ai], n = 0;
+          a[2].forEach(function (it) {
+            var s = state[it[0]] || {};
+            r.total++;
+            if (s.v) { r[s.v]++; r.lines.push(it[0] + " " + V[s.v] + (s.note ? ": " + s.note : "")); }
+            else if (un) { r.unseen++; n++; }
+            else r.ok++;
+          });
+          if (un && n) r.areas.push(a[0] + "(" + n + "件)");
+        });
+        return r;
+      }
+      function summary() {
+        var r = tally();
+        var out = ["【確認22 v0.2.17】OK " + r.ok + " / NG " + r.ng + " / 気になる " + r.hm + " / 試せない " + r.skip + " / 見ていない " + r.unseen + "(全" + r.total + "件)"];
+        if (r.areas.length) out.push("見ていない: " + r.areas.join(", "));
+        return out.concat(r.lines).join("\n");
+      }
+      function text() {
+        var r = tally();
+        document.getElementById("out").textContent = summary();
+        document.getElementById("status").textContent = "NG " + r.ng + " · 気になる " + r.hm + " · 試せない " + r.skip + " · 見ていない " + r.unseen + " · 残り" + r.ok + "件はOK";
+      }
+      function render() {
+        document.querySelectorAll(".area").forEach(function (s) {
+          var un = !!state["area" + s.dataset.area];
+          s.dataset.unseen = un ? "1" : "";
+          s.querySelector("[data-unseen].chip").setAttribute("aria-pressed", String(un));
+        });
+        document.querySelectorAll(".item").forEach(function (li) {
+          var s = state[li.dataset.id] || {}, inp = li.querySelector("input");
+          li.dataset.r = s.v || "";
+          li.querySelectorAll(".chip").forEach(function (b) { b.setAttribute("aria-pressed", String(b.dataset.v === s.v)); });
+          inp.hidden = !s.v;
+          if (document.activeElement !== inp) inp.value = s.note || "";
+        });
+        text();
+      }
+      document.addEventListener("click", function (e) {
+        var b = e.target.closest(".cp");
+        if (b) {
+          var label = b.dataset.label || (b.dataset.label = b.textContent);
+          var show = function (t) { b.textContent = t; setTimeout(function () { b.textContent = label; }, 1500); };
+          try { navigator.clipboard.writeText(b.dataset.t).then(function () { show("コピーしました"); }, function () { show("コピーできません"); }); } catch (err) { show("コピーできません"); }
+          return;
+        }
+        b = e.target.closest(".chip");
+        if (!b) return;
+        if (b.dataset.v) {
+          var li = b.closest(".item"), s = state[li.dataset.id] || (state[li.dataset.id] = {});
+          s.v = s.v === b.dataset.v ? "" : b.dataset.v;
+          save(); render();
+          if (s.v) li.querySelector("input").focus();
+        } else {
+          var k = "area" + b.closest(".area").dataset.area;
+          state[k] = !state[k];
+          save(); render();
+        }
+      });
+      document.addEventListener("input", function (e) {
+        if (!e.target.matches(".note")) return;
+        var id = e.target.closest(".item").dataset.id;
+        (state[id] || (state[id] = {})).note = e.target.value;
+        save(); text();
+      });
+      document.getElementById("copy").addEventListener("click", function () {
+        var st = document.getElementById("status");
+        function fallback() {
+          var rg = document.createRange(); rg.selectNodeContents(document.getElementById("out"));
+          var sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(rg);
+          st.textContent = "結果を選択しました. コピーしてください";
+        }
+        try { navigator.clipboard.writeText(summary()).then(function () { st.textContent = "コピーしました. チャットに貼ってください"; }, fallback); } catch (err) { fallback(); }
+      });
+      render();
+    })();
+  </script>
+</body>
+</html>
