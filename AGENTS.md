@@ -12,7 +12,7 @@ Windows向けの, 自分用に作り込みつつ人にも配るランチャー(�
 - 確認のページの作り方: 元`dev/docs/checkN-src/index.html`を`uv run ~/.claude/skills/anthropic-html/scripts/build_html.py`で1ファイルにし, CSSのコメントの他社名を消して(`tools/build-manual.sh`と同じ処理), `Artifact`で出す(出し直すときは同じファイル. 新しいセッションでは先に`read`). 試す文はコピーボタンで渡し, PCの切り替えは付けない.
 
 - セッションを始めたら, まず`HANDOFF.md`だけを読む(今の状態と次にやること. 短く保つ). 決定の経緯, 確認の記録, 会話の記録は`dev/docs/handoff/`にあるので, 必要なときに番号や語で`grep`して部分だけ読む(全部は読まない. context節約のため).
-- 決定があるたびに`dev/docs/handoff/決定事項.md`の3章の表に1行足し, `HANDOFF.md`の「今の状態と次にやること」を直す. 仕様が変わったら`SPEC.md`, `README.md`, マニュアル(`docs/manual-src/index.html`)も直す. 済んだことは`dev/docs/handoff/確認の記録.md`の終わりに移し, `HANDOFF.md`は6KBほどに収める.
+- 決定があるたびに`dev/docs/handoff/決定事項.md`の3章の表に1行足し, `HANDOFF.md`の「今の状態と次にやること」を直す. 仕様が変わったら`SPEC.md`, `README.md`, マニュアル(`docs/manual-src/index.html`)も直す. 済んだことは`dev/docs/handoff/確認の記録.md`の終わりに移す.
 - セッションの終わりに`dev/docs/handoff/会話の記録.md`に1行足す.
 - 開発はRaspberry Pi(Linux)で行い, Windowsでの動作確認は会社PCで行う(2026-11-24から自宅のPCは確認の対象外). こちらではWindowsでの動作確認ができない.
 - 本体はRust + Win32(2026-11-23に決定. I1). Raspberry Piで`x86_64-pc-windows-gnu`向けにクロスコンパイルする(`./tools/build-exe.sh`). 使うクレートはMicrosoft公式の`windows`と, 設定などの読み取り用の`serde`, `toml`, `serde_json`(2026-11-23に了承. K4)と`rusqlite`(bundled. K18), JavaScriptの拡張を動かす`rquickjs`(K41)に絞り, 増やすときはユーザーに確認する. `windows`の機能を足すのはよい. 依存を変えたら`uv run tools/make-notices.py`で`THIRD-PARTY-NOTICES.txt`を作り直す. 画面はGPUで描く仕組みを使わず, 入力欄はWindows標準のテキストボックス(日本語入力のため).
