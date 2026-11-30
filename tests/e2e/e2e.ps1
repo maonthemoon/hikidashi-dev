@@ -644,6 +644,71 @@ try {
         Check "15 落ちない" (-not $script:E2EProc.HasExited)
     } $reset
 
+    # K93: [debug] search_log = trueのときだけ, 検索のログ(打つたび, 選んで開いたとき, 選ばずに閉じたとき)を書く
+    Invoke-Case "16 検索のログ" {
+        $dir = "C:\e2e-roots"
+        New-Item -ItemType Directory -Force -Path $dir | Out-Null
+        "k93" | Set-Content (Join-Path $dir "k93.txt")
+        $cfg = Join-Path $cfgDir "config.toml"
+        $orig = if (Test-Path $cfg) { Get-Content $cfg -Raw } else { "" }
+        $cmd = "`n[[command]]`nname = `"k93log`"`nrun = 'notepad $dir\k93.txt'`n"
+        Get-Process notepad -ErrorAction SilentlyContinue | Stop-Process -Force
+        # 設定なし: search:の行を書かない
+        $n = (Get-Log).Length
+        ($orig.TrimEnd() + $cmd) | Set-Content -Encoding utf8NoBOM -NoNewline $cfg
+        Wait-Until { (Get-LogSince $n) -match "config" } 6000 | Out-Null
+        Start-Sleep -Milliseconds 800
+        $opened = Open-Launcher
+        Check "16 窓が開く" $opened
+        if (-not $opened) { Restore-Config $orig; return }
+        $n = (Get-Log).Length
+        Clear-Input
+        [E2E]::Type("k93log")
+        Start-Sleep -Milliseconds 800
+        [E2E]::Press($VK.Esc)
+        Wait-Until { -not (Get-Launcher) } 3000 | Out-Null
+        Start-Sleep -Milliseconds 500
+        Check "16a 設定がなければsearch:の行を書かない" (-not ((Get-LogSince $n) -match "(?m)search: "))
+        # 設定あり
+        $n = (Get-Log).Length
+        ($orig.TrimEnd() + "`n[debug]`nsearch_log = true`n" + $cmd) | Set-Content -Encoding utf8NoBOM -NoNewline $cfg
+        Wait-Until { (Get-LogSince $n) -match "config" } 6000 | Out-Null
+        Start-Sleep -Milliseconds 800
+        Check "16 設定を読める" (-not ((Get-LogSince $n) -match "config error"))
+        $opened = Open-Launcher
+        if (-not $opened) { Check "16b 窓が開く" $false; Restore-Config $orig; return }
+        $n = (Get-Log).Length
+        Clear-Input
+        [E2E]::Type("k93log")
+        Start-Sleep -Milliseconds 800
+        [E2E]::Press($VK.Esc)
+        Wait-Until { -not (Get-Launcher) } 3000 | Out-Null
+        Start-Sleep -Milliseconds 500
+        $l = Get-LogSince $n
+        Write-Host ("  " + ((($l -split "`n") | Where-Object { $_ -match "search" }) -join " / "))
+        Check "16b 打つたびの行" ($l -match 'search: "k93log" mode ')
+        Check "16b 選ばずに閉じるとleftの行" ($l -match 'search: left "k93log"')
+        Check "16b 上位の行(#1)" ($l -match '(?m)#1 ')
+        Check "16b 状態の行" ($l -match 'search state: dict ')
+        $opened = Open-Launcher
+        if (-not $opened) { Check "16c 窓が開く" $false; Restore-Config $orig; return }
+        $n = (Get-Log).Length
+        Clear-Input
+        [E2E]::Type("k93log")
+        Start-Sleep -Milliseconds 800
+        [E2E]::Press($VK.Enter)
+        Wait-Until { @(Get-Process notepad -ErrorAction SilentlyContinue).Count -ge 1 } 10000 | Out-Null
+        Start-Sleep -Milliseconds 500
+        $l = Get-LogSince $n
+        Write-Host ("  " + ((($l -split "`n") | Where-Object { $_ -match "search" }) -join " / "))
+        Check "16c Enterで開くとenterの行(1位を選んだ)" ($l -match 'search: enter "k93log" picked #1 ')
+        Check "16c Enterのあとにも状態の行" ($l -match 'search state: dict ')
+        Get-Process notepad -ErrorAction SilentlyContinue | Stop-Process -Force
+        Restore-Config $orig
+        Start-Sleep -Milliseconds 1000
+        Check "16 落ちない" (-not $script:E2EProc.HasExited)
+    } $reset
+
     # K77: 検索の入力欄に画像を貼ると書く窓. 書く窓はほかの窓が前に出ても閉じず, Escで閉じ, 出し直すと文と画像を全部選んだ形
     Invoke-Case "8 書く窓はEscまで閉じない" {
         powershell.exe -NoProfile -STA -Command "Add-Type -AssemblyName System.Windows.Forms, System.Drawing; `$b = New-Object System.Drawing.Bitmap 320, 200; `$g = [System.Drawing.Graphics]::FromImage(`$b); `$g.Clear([System.Drawing.Color]::FromArgb(106, 155, 204)); [System.Windows.Forms.Clipboard]::SetImage(`$b)" | Out-Null
