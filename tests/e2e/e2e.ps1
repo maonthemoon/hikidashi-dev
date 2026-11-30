@@ -598,6 +598,52 @@ try {
         Check "14 落ちない" (-not $script:E2EProc.HasExited)
     } $reset
 
+    # K92: {q}のコマンドは名前だけでEnterしても開かず, 入力欄を`名前 `にして続きを待つ. 続きを打てば開く. {q?}は名前だけですぐ開く
+    Invoke-Case "15 {q}は続きを待つ" {
+        $dir = "C:\e2e-roots"
+        New-Item -ItemType Directory -Force -Path $dir | Out-Null
+        "k92" | Set-Content (Join-Path $dir "k92-a.txt")
+        "k92" | Set-Content (Join-Path $dir "k92-b.txt")
+        $cfg = Join-Path $cfgDir "config.toml"
+        $orig = if (Test-Path $cfg) { Get-Content $cfg -Raw } else { "" }
+        $n = (Get-Log).Length
+        ($orig.TrimEnd() + "`n[[command]]`nname = `"k92req`"`nrun = 'notepad $dir\k92-{q}.txt'`n[[command]]`nname = `"k92opt`"`nrun = 'notepad $dir\k92-b{q?}.txt'`n") | Set-Content -Encoding utf8NoBOM -NoNewline $cfg
+        Wait-Until { (Get-LogSince $n) -match "config" } 6000 | Out-Null
+        Start-Sleep -Milliseconds 800
+        Check "15 設定を読める" (-not ((Get-LogSince $n) -match "config error"))
+        $opened = Open-Launcher
+        Check "15 窓が開く" $opened
+        if (-not $opened) { Restore-Config $orig; return }
+        $np = { param($t) @(Get-Process notepad -ErrorAction SilentlyContinue | ForEach-Object { [E2E]::Windows($_.Id) } | Where-Object { $_.Title -like "*$t*" }).Count -ge 1 }
+        Get-Process notepad -ErrorAction SilentlyContinue | Stop-Process -Force
+        Clear-Input
+        [E2E]::Type("k92req")
+        Start-Sleep -Milliseconds 800
+        [E2E]::Press($VK.Enter)
+        Start-Sleep -Milliseconds 1500
+        Check "15a 名前だけのEnterでは開かない" (-not (@(Get-Process notepad -ErrorAction SilentlyContinue).Count -ge 1))
+        Save-Screen "15a 続きを待つ" | Out-Null
+        [E2E]::Press($VK.Enter)
+        Start-Sleep -Milliseconds 1500
+        Check "15b 空のままEnterしても開かない" (-not (@(Get-Process notepad -ErrorAction SilentlyContinue).Count -ge 1))
+        [E2E]::Type("a")
+        Start-Sleep -Milliseconds 800
+        [E2E]::Press($VK.Enter)
+        Check "15c 続きを打つと開く" (Wait-Until { & $np "k92-a" } 10000)
+        Get-Process notepad -ErrorAction SilentlyContinue | Stop-Process -Force
+        Open-Launcher | Out-Null
+        Clear-Input
+        [E2E]::Type("k92opt")
+        Start-Sleep -Milliseconds 800
+        Save-Screen "15d q?" | Out-Null
+        [E2E]::Press($VK.Enter)
+        Check "15d {q?}は名前だけですぐ開く" (Wait-Until { & $np "k92-b" } 10000)
+        Get-Process notepad -ErrorAction SilentlyContinue | Stop-Process -Force
+        Restore-Config $orig
+        Start-Sleep -Milliseconds 1000
+        Check "15 落ちない" (-not $script:E2EProc.HasExited)
+    } $reset
+
     # K77: 検索の入力欄に画像を貼ると書く窓. 書く窓はほかの窓が前に出ても閉じず, Escで閉じ, 出し直すと文と画像を全部選んだ形
     Invoke-Case "8 書く窓はEscまで閉じない" {
         powershell.exe -NoProfile -STA -Command "Add-Type -AssemblyName System.Windows.Forms, System.Drawing; `$b = New-Object System.Drawing.Bitmap 320, 200; `$g = [System.Drawing.Graphics]::FromImage(`$b); `$g.Clear([System.Drawing.Color]::FromArgb(106, 155, 204)); [System.Windows.Forms.Clipboard]::SetImage(`$b)" | Out-Null

@@ -533,7 +533,7 @@ git clone https://github.com/maonthemoon/hikidashi.git</code></pre>
 
         <h2 id="command">エイリアス</h2>
         <p><a href="#settings">設定</a>の<code>Aliases</code>で, 短い語を打つとアプリ, Webページ, コマンド, ファイル, フォルダーが開くようにできます.</p>
-        <p><code>alias</code>(<code>エイリアス</code>)と打つと, 登録したエイリアスが全部, 一覧の先頭に並びます(その下はふつうの検索の結果). <code>alias mitsu</code>のように続けて語を打つと, エイリアスの中で絞れます. 一覧の行で<kbd>Enter</kbd>を押すと, 後ろに文字を取るもの(<code>jira</code>など)は入力欄がそのキーワードになって続きを待ち, 取らないもの(ファイル, フォルダー, アプリの別名など)はすぐ開きます. 直したいときは<kbd>→</kbd>のメニューの<code>Edit in settings</code>で設定画面の<code>Aliases</code>を開きます.</p>
+        <p><code>alias</code>(<code>エイリアス</code>)と打つと, 登録したエイリアスが全部, 一覧の先頭に並びます(その下はふつうの検索の結果). <code>alias mitsu</code>のように続けて語を打つと, エイリアスの中で絞れます. 一覧の行で<kbd>Enter</kbd>を押すと, 後ろに文字が必要なもの(<code>{q}</code>のある<code>jira</code>など)は入力欄がそのキーワードになって続きを待ち, それ以外(<code>{q?}</code>のもの, ファイル, フォルダー, アプリの別名など)はすぐ開きます. 直したいときは<kbd>→</kbd>のメニューの<code>Edit in settings</code>で設定画面の<code>Aliases</code>を開きます.</p>
         <div class="codeblock">
           <button class="copy-btn" type="button">コピー</button>
           <pre><code>[alias]
@@ -560,7 +560,8 @@ folder = 'C:\Users\me\Documents\会議'</code></pre>
         </div>
         <ul>
           <li><strong>アプリ</strong>: <code>ppt</code>と打つとPowerPointが出ます. 2行目に何で一致したかが出ます. アプリはexeの名前(<code>winword</code>など)でも探せます.</li>
-          <li><strong><code>url</code>のコマンド</strong>: <code>jira ABC-123</code>と打つと, <code>{q}</code>に<code>ABC-123</code>を入れたページを開く行が1位に出ます. 右端は<code>url</code>です.</li>
+          <li><strong><code>url</code>のコマンド</strong>: <code>jira ABC-123</code>と打つと, <code>{q}</code>に<code>ABC-123</code>を入れたページを開く行が1位に出ます. 右端は<code>url</code>です. <code>{q}</code>のあるものは, 名前の後ろに文字を打たないと開きません. <code>jira</code>だけで<kbd>Enter</kbd>を押すと, 入力欄が<code>jira </code>になって続きを待ちます(<code>run</code>の<code>{q}</code>も同じ).</li>
+          <li><strong>名前だけでも開くもの</strong>: <code>{q}</code>の代わりに<code>{q?}</code>と書くと, 名前だけで<kbd>Enter</kbd>を押したときは<code>{q?}</code>を空にして開き, 後ろに文字を打てばそれを入れて開きます. 例: <code>url = "https://github.com/search?q=user%3Ame+{q?}"</code>.</li>
           <li><strong><code>run</code>のコマンド</strong>: 名前を打つと出て, <kbd>Enter</kbd>でコマンドを実行します(<code>cmd.exe /c</code>で, ウィンドウは出しません). 右端は<code>run</code>です.</li>
           <li><strong>ファイルやフォルダー</strong>: 足すウィンドウの<code>Kind</code>で<code>File</code>か<code>Folder</code>を選び, <code>Browse…</code>で選びます(パスを貼ってもよい). <code>mitsumori</code>と打つと<code>見積.xlsx</code>の行が出て, <kbd>Enter</kbd>で開きます. <kbd>→</kbd>で, 検索で出たファイルと同じメニュー(<code>Open folder</code>, <code>Copy path</code>など)が出ます. 名前は<code>Shown as</code>(<code>title</code>)に書いたもの, なければファイル名です.</li>
           <li><strong><code>run</code>にパスだけ</strong>: <code>run</code>にパスだけを書いたものも, 直接開きます(<code>cmd.exe</code>を通さないので速い). <code>explorer "…"</code>や<code>start "" "…"</code>と書いたものも同じです.</li>
