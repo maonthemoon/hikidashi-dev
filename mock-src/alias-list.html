@@ -1,0 +1,160 @@
+<title>エイリアスの一覧のモック</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700&family=Noto+Serif+JP:wght@700&display=swap">
+<link rel="stylesheet" href="mock-kit.css">
+<style>
+  /* 画面の中: 架空のデスクトップとHikidashiの窓(大きさはtheme.rsの値: 幅680, 入力欄60, 行52, 上下の余白6) */
+  .mk-layer--over { z-index: 10; }
+  .desk { position: absolute; inset: 0; background: var(--sc-wall); }
+  .bar { position: absolute; left: 0; right: 0; bottom: 0; height: 40px; background: #f3efe7; border-top: 1px solid #dcd8ce; }
+  .hk { position: absolute; left: 160px; top: 30px; width: 680px; background: var(--app-bg); border: 1px solid var(--app-border); border-radius: 10px; overflow: hidden; color: var(--app-text);
+        box-shadow: 0 12px 32px rgba(20,20,19,.22); }
+  .hk__input { height: 60px; display: flex; align-items: center; padding: 0 20px; gap: 10px; font-size: 20px; border-bottom: 1px solid var(--app-border-faint); }
+  .caret { display: inline-block; width: 1.5px; height: 24px; background: var(--app-text); vertical-align: -5px; margin-left: 1px; }
+  .ph { color: #9c9a92; }
+  .mode { height: 26px; padding: 0 8px; border-radius: 6px; border: 1px dashed #b8b4aa; font-size: 13px; display: grid; place-items: center; flex: none; color: #6b6a64; }
+  .list { padding: 6px 0; }
+  .row { height: 52px; display: flex; align-items: center; padding: 0 20px; gap: 12px; }
+  .row.is-sel { background: #dcd8ca; }
+  .ico { width: 28px; height: 28px; border-radius: 6px; display: grid; place-items: center; font-size: 13px; color: #5e5d59; border: 1.5px solid #8d8b84; flex: none; }
+  .ico.app { border: 0; color: #fff; font-weight: 700; }
+  .nm { flex: 1; min-width: 0; }
+  .nm b { display: block; font-size: 15px; font-weight: 400; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .nm small { display: block; font-size: 13px; color: var(--app-text3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .nm strong { font-weight: 700; }
+  .kind { font-size: 13px; color: var(--app-accent-text); white-space: nowrap; }
+  .kw { font-size: 13px; padding: 2px 8px; border-radius: 6px; background: var(--app-muted); font-family: "Noto Sans Mono", ui-monospace, monospace; white-space: nowrap; }
+  .sp { color: #9c9a92; }
+  .status { height: 30px; background: var(--app-subtle); display: flex; align-items: center; padding: 0 20px; font-size: 13px; color: var(--app-text3); }
+  .set { position: absolute; left: 120px; top: 30px; width: 760px; height: 480px; background: var(--app-bg); border: 1px solid var(--app-border); border-radius: 10px; overflow: hidden; display: grid; grid-template-columns: 170px 1fr; box-shadow: 0 12px 32px rgba(20,20,19,.22); color: var(--app-text); }
+  .set__nav { background: var(--app-subtle); padding: 18px 0; font-size: 14px; }
+  .set__nav div { padding: 8px 20px; }
+  .set__nav .on { background: #dcd8ca; font-weight: 700; }
+  .set__body { padding: 20px 24px; font-size: 14px; }
+  .set__body h3 { margin: 0 0 12px; font-size: 18px; }
+  .set__row { display: grid; grid-template-columns: 110px 1fr; gap: 12px; padding: 10px 12px; border: 1px solid var(--app-border-faint); border-radius: 8px; margin-bottom: 8px; }
+  .set__row.is-open { border-color: #c96442; box-shadow: 0 0 0 2px rgba(201,100,66,.25); }
+  .set__row code { font-size: 13px; }
+  .fixed { margin: 0; padding-left: 1.2em; color: var(--pg-text2); }
+  .fixed li { margin: 4px 0; }
+  section.box { background: var(--pg-surface); border: 1px solid var(--pg-line); border-radius: 10px; padding: 14px 18px; }
+  section.box h2 { margin: 0 0 6px; font-size: 16px; }
+</style>
+
+<main class="mk-page">
+  <header class="mk-head">
+    <h1>エイリアスの一覧のモック</h1>
+    <p><code>alias</code>(または<code>エイリアス</code>)と打ったときに, 自分で登録したエイリアスをどう出すかの案です. 決めたいことは下の3つです. 案を選んでから再生するか, 場面の番号を押して見比べてください. 決めたら「回答をコピー」で貼り付けてください. エイリアスの中身は架空です.</p>
+  </header>
+  <section class="box">
+    <h2>決まっていること(このモックの前提)</h2>
+    <ul class="fixed">
+      <li><code>manual</code>(<code>マニュアル</code>)と打つと, 先頭に<code>Hikidashi manual</code>の行が出て, <code>Enter</code>でマニュアルを開く(<code>settings</code>と同じ形. 作ってある).</li>
+      <li><code>alias</code>, <code>aliases</code>, <code>エイリアス</code>(ローマ字の<code>eiriasu</code>も)で同じものが出る.</li>
+      <li>エイリアスの行の見た目は, 今の<code>?</code>の一覧のエイリアスの行と同じ(1行目が名前, 2行目が開くもの, 右端がキーワード. 文字を取るものだけ後ろに空白の印).</li>
+      <li>並びは, 設定画面の<code>Aliases</code>に並んでいる順.</li>
+    </ul>
+  </section>
+  <div id="mock"></div>
+</main>
+
+<script src="mock-kit.js"></script>
+<script>
+(() => {
+  const { parts, esc } = Mock;
+  const groups = [
+    { key: "entry", title: "1. aliasと打ったとき", options: [
+      { value: "door", label: "A 入口の1行", note: "先頭に「Your aliases」の1行. Enterでエイリアスだけの一覧に入る(入力欄は ? alias). ほかの結果の邪魔をしないが, 一手多い." },
+      { value: "inline", label: "B その場で並ぶ", note: "打っただけで, エイリアスが全部先頭に並ぶ(ほかの結果はその下). 一手少ないが, alias を名前に含むファイルなどが下に押される." },
+      { value: "settings", label: "C 設定画面を開く", note: "先頭に「Hikidashi aliases」の1行. Enterで設定画面のAliasesを開く. settings と同じ考え. 一覧から直接は使えない(2.は関係なくなる)." },
+    ] },
+    { key: "enter", title: "2. 一覧の行でEnter", options: [
+      { value: "use", label: "A そのエイリアスを使う", note: "?の一覧と同じ. 文字を取るもの(tracker)は入力欄が tracker␣ になって続きを待つ. 取らないもの(mitsumori)はすぐ開く. 直すときは→のメニューの Edit in settings." },
+      { value: "edit", label: "B 設定画面で直す", note: "設定画面のAliasesでその行を開く. 一覧は「見て直す」ための場所になる. 使うときは今どおりキーワードを打つ." },
+    ] },
+    { key: "what", title: "3. 一覧に入れるもの", options: [
+      { value: "all", label: "A アプリの別名も入れる", note: "ppt → PowerPoint のような [alias] の行も並ぶ(今の ? の一覧には出ていない). 登録したものが全部見える." },
+      { value: "cmd", label: "B Webページ, コマンド, ファイル, フォルダーだけ", note: "今の ? の一覧と同じ範囲. アプリの別名は, アプリを探したときに出るので省く." },
+    ] },
+  ];
+
+  // 架空のエイリアス. q: 文字を取る
+  const ALIASES = [
+    { kw: "tracker", title: "Open an issue", what: "https://tracker.example.com/browse/{q}", q: true, ic: "◎" },
+    { kw: "wiki", title: "Search the team wiki", what: "https://wiki.example.com/search?q={q}", q: true, ic: "◎" },
+    { kw: "mitsumori", title: "mitsumori", what: "C:\\Users\\me\\Documents\\見積テンプレート.xlsx", q: false, ic: "▤" },
+    { kw: "work", title: "work", what: "D:\\work", q: false, ic: "▭" },
+    { kw: "dot", title: "Open dotfile", what: "code C:\\dot", q: false, ic: "›_" },
+    { kw: "ppt", title: "ppt", what: "PowerPoint", q: false, app: true, ic: "P" },
+  ];
+  const OTHERS = [
+    { name: "alias-memo.txt", sub: "C:\\Users\\me\\Documents", kind: "file", ic: "▤" },
+    { name: "aliases_old.toml", sub: "C:\\Users\\me\\Downloads", kind: "file", ic: "▤" },
+  ];
+
+  const initial = () => ({ text: "", view: "launcher", sel: 0, key: "", filled: false, opened: "" });
+  const steps = [
+    { caption: "<strong>ホットキーで出す.</strong> 入力欄は空.",
+      apply(S) { S.key = "ホットキー"; } },
+    { caption: "<strong><code>alias</code> と打つ.</strong> 1.の案で出方が変わる.",
+      apply(S) { S.key = ""; S.text = "alias"; } },
+    { caption: "<strong>(A, Cのとき) <code>Enter</code>.</strong> Aはエイリアスだけの一覧に入る. Cは設定画面が開く. Bはもう並んでいるので, ここでは何もしない.",
+      apply(S) { S.key = "Enter"; S.view = "after-enter"; } },
+    { caption: "<strong>(A, Bのとき) 続けて <code>mitsu</code> と打って絞る.</strong> 名前, 開くもの, キーワードのどれでも絞れる.",
+      apply(S) { S.key = ""; S.view = "filter"; } },
+    { caption: "<strong><code>Enter</code>.</strong> 2.の案で動きが変わる. Aならファイルが開いて引き出しは隠れる. Bなら設定画面でその行が開く.",
+      apply(S) { S.key = "Enter"; S.view = "done"; } },
+  ];
+
+  function aliasRows(c) { return ALIASES.filter((a) => c.what === "all" || !a.app); }
+  function aliasRow(a, sel) {
+    const ico = a.app ? `<span class="ico app" style="background:#c43e1c">P</span>` : `<span class="ico">${a.ic}</span>`;
+    const sub = a.app ? `App alias · ${esc(a.what)}` : esc(a.what);
+    const name = a.app ? `${esc(a.kw)} → ${esc(a.what)}` : esc(a.title);
+    return `<div class="row${sel ? " is-sel" : ""}">${ico}<span class="nm"><b>${name}</b><small>${sub}</small></span><span class="kw">${esc(a.kw)}${a.q ? '<span class="sp">␣</span>' : ""}</span></div>`;
+  }
+  function otherRow(o, sel) {
+    return `<div class="row${sel ? " is-sel" : ""}"><span class="ico">${o.ic}</span><span class="nm"><b>${esc(o.name)}</b><small>${esc(o.sub)}</small></span><span class="kind">${o.kind}</span></div>`;
+  }
+  function launcher(input, rowsHtml, status) {
+    const body = input ? esc(input) + `<span class="caret"></span>` : `<span class="caret"></span><span class="ph">Search apps, files, and the web</span>`;
+    return `<div class="hk"><div class="hk__input"><span class="mode">mode</span><span>${body}</span></div>${rowsHtml ? `<div class="list">${rowsHtml}</div>` : ""}${status ? `<div class="status">${status}</div>` : ""}</div>`;
+  }
+  function settings(openKw, c) {
+    const rows = aliasRows(c).map((a) => `<div class="set__row${a.kw === openKw ? " is-open" : ""}"><code>${esc(a.kw)}</code><span>${esc(a.what)}</span></div>`).join("");
+    return `<div class="set"><div class="set__nav"><div>General</div><div>Keys</div><div>Files</div><div class="on">Aliases</div><div>Keywords</div><div>ChatGPT</div></div><div class="set__body"><h3>Aliases</h3>${rows}</div></div>`;
+  }
+
+  Mock.page({
+    id: "hikidashi-alias-list", defaults: { entry: "door", enter: "use", what: "all" }, title: "エイリアスの一覧のモック", root: document.getElementById("mock"), W: 1000, H: 580, groups, steps, initial,
+    render(S, c, ctx) {
+      let html = `<div class="desk"></div><div class="bar"></div>`;
+      const all = aliasRows(c);
+      const n = all.length;
+      if (S.text === "") {
+        html += launcher("", "", "");
+      } else if (S.view === "launcher") {
+        // aliasと打った直後
+        if (c.entry === "door") html += launcher("alias", `<div class="row is-sel"><span class="ico">≡</span><span class="nm"><b>Your aliases</b><small>${n} aliases · Enter to list them</small></span><span class="kind">system</span></div>` + OTHERS.map((o) => otherRow(o, false)).join(""), "");
+        else if (c.entry === "inline") html += launcher("alias", all.map((a, i) => aliasRow(a, i === 0)).join("") + OTHERS.map((o) => otherRow(o, false)).join(""), "");
+        else html += launcher("alias", `<div class="row is-sel"><span class="ico">⚙</span><span class="nm"><b>Hikidashi aliases</b><small>Open Aliases in the settings window</small></span><span class="kind">system</span></div>` + OTHERS.map((o) => otherRow(o, false)).join(""), "");
+      } else if (c.entry === "settings") {
+        html += settings("", c);
+      } else if (S.view === "after-enter") {
+        if (c.entry === "door") html += launcher("? alias", all.map((a, i) => aliasRow(a, i === 0)).join(""), "");
+        else html += launcher("alias", all.map((a, i) => aliasRow(a, i === 0)).join("") + OTHERS.map((o) => otherRow(o, false)).join(""), "");
+      } else if (S.view === "filter") {
+        const input = c.entry === "door" ? "? alias mitsu" : "alias mitsu";
+        html += launcher(input, all.filter((a) => a.kw.includes("mitsu")).map((a) => aliasRow(a, true)).join(""), "");
+      } else {
+        if (c.enter === "use") html += `<div style="position:absolute;left:300px;top:120px;width:420px;height:280px;background:#fff;border:1px solid #c9c4b8;border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.15)"><div style="height:32px;background:#1d7044;color:#fff;display:flex;align-items:center;padding:0 12px;font-size:13px">見積テンプレート.xlsx (表計算のソフトが開いた)</div></div>`;
+        else html += settings("mitsumori", c);
+      }
+      ctx.layer("app").innerHTML = html;
+      ctx.layer("over").innerHTML = parts.keycap(S.key);
+    },
+  });
+})();
+</script>
