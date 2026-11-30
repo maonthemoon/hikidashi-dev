@@ -561,7 +561,7 @@ try {
         Check "13 落ちない" (-not $script:E2EProc.HasExited)
     } $reset
 
-    # K91: manualで先頭にHikidashi manual. aliasで入口の1行 → Enterで自分のエイリアスだけの一覧 → 絞ってEnterですぐ開く
+    # K91: manualで先頭にHikidashi manual. aliasで自分のエイリアスが先頭に並ぶ. alias k91fileで絞ってEnterですぐ開く
     Invoke-Case "14 aliasの一覧とmanual" {
         $dir = "C:\e2e-roots"
         New-Item -ItemType Directory -Force -Path $dir | Out-Null
@@ -583,13 +583,9 @@ try {
         Save-Screen "14a manual" | Out-Null
         Clear-Input
         [E2E]::Type("alias")
-        Start-Sleep -Milliseconds 800
+        Start-Sleep -Milliseconds 1200
         Save-Screen "14b alias" | Out-Null
-        [E2E]::Press($VK.Enter)
-        Start-Sleep -Milliseconds 800
-        Check "14c Enterで一覧に入り, 窓は残る" ([bool](Get-Launcher))
-        Save-Screen "14c aliasの一覧" | Out-Null
-        [E2E]::Type("k91file")
+        [E2E]::Type(" k91file")
         Start-Sleep -Milliseconds 800
         Save-Screen "14d 絞った" | Out-Null
         Get-Process notepad -ErrorAction SilentlyContinue | Stop-Process -Force

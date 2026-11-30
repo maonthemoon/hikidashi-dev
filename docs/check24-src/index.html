@@ -57,19 +57,19 @@
 
   <main class="container" style="padding-block: var(--space-48) var(--space-32)">
     <header class="stack read" style="--stack: var(--space-16)">
-      <p class="eyebrow">確認24 · v0.2.19</p>
+      <p class="eyebrow">確認24 · v0.2.20</p>
       <h1>索引の作り直しと, manual・aliasの行</h1>
       <p class="lead"><strong>書いてあるとおりなら, 何も押さずに次へ進んでください.</strong> 違ったときだけ「NG」, 動くけれど引っかかるときは「気になる」を押すと, メモの欄が出ます. 最後に「結果をコピー」の中身をチャットに貼り, <code>%APPDATA%\Hikidashi\hikidashi.log</code>も添付してください(<code>W:</code>を読み直した回数とかかった時間を見るため).</p>
       <ul class="prep">
-        <li>確認23の代わりにこのページを使ってください(確認23の項目もここに入っています). 見るのは2つです. (1) v0.2.18で直した索引の作り直し: 検索するフォルダーごとに索引を分け, ファイルが変わったフォルダーの索引だけを作り直します. <code>Indexing your folder…</code>は, 起動して初めて作るときとトレイの<code>Rebuild index</code>のときだけ出します. (2) v0.2.19で足した<code>manual</code>と<code>alias</code>の行.</li>
-        <li>e2e(Windowsの使い捨ての環境)で通っていること: フォルダーを2つ足して索引ができ, 片方にファイルを作るとその索引だけを作り直して検索に出る. <code>manual</code>と<code>alias</code>で先頭に行が出て, <code>alias</code>の<code>Enter</code>で一覧に入り, 絞ってファイルのエイリアスを<code>Enter</code>するとすぐ開く. ここで見たいのは, <code>W:</code>(約33万件で, 読むのに4〜5分かかる)がある会社PCでの動きと, 自分で登録したエイリアスでの見た目と動きです.</li>
+        <li>確認23の代わりにこのページを使ってください(確認23の項目もここに入っています). 見るのは2つです. (1) v0.2.18で直した索引の作り直し: 検索するフォルダーごとに索引を分け, ファイルが変わったフォルダーの索引だけを作り直します. <code>Indexing your folder…</code>は, 起動して初めて作るときとトレイの<code>Rebuild index</code>のときだけ出します. (2) v0.2.19〜v0.2.20で足した<code>manual</code>と<code>alias</code>の行(<code>alias</code>は, 打っただけで自分のエイリアスが先頭に並ぶ形).</li>
+        <li>e2e(Windowsの使い捨ての環境)で通っていること: フォルダーを2つ足して索引ができ, 片方にファイルを作るとその索引だけを作り直して検索に出る. <code>manual</code>で先頭に行が出る. <code>alias</code>で登録したエイリアスが先頭に並び, <code>alias</code>のあとの語で絞ってファイルのエイリアスを<code>Enter</code>するとすぐ開く. ここで見たいのは, <code>W:</code>(約33万件で, 読むのに4〜5分かかる)がある会社PCでの動きと, 自分で登録したエイリアスでの見た目と動きです.</li>
         <li>上から順に進めてください. <code>W:</code>を検索の対象に入れたまま試します. 押さなかったものはOKとして数えます. 見なかった区分は, 見出しの横の「この区分は見ていない」を押してください.</li>
       </ul>
       <div class="stack" style="--stack: var(--space-8)">
         <p style="margin:0"><strong>始める前に</strong></p>
         <ol class="prep">
           <li>トレイのアイコンを右クリック →「終了」(<code>Quit</code>)で, 今のHikidashiを終えます.</li>
-          <li><code>git pull</code>でv0.2.19にします. 起動はV1で行います.</li>
+          <li><code>git pull</code>でv0.2.20にします. 起動はV1で行います.</li>
         </ol>
       </div>
     </header>
@@ -91,7 +91,7 @@
       // [番号, やること, こうなればOK]
       var AREAS = [
         ["版", "", [
-          ["V1", "<code>bin\\Hikidashi.exe</code>を起動し, トレイのHikidashiのアイコンにポインターを置く", "<code>Hikidashi 0.2.19</code>と出る"]
+          ["V1", "<code>bin\\Hikidashi.exe</code>を起動し, トレイのHikidashiのアイコンにポインターを置く", "<code>Hikidashi 0.2.20</code>と出る"]
         ]],
         ["起動した直後", "起動してから5分ほどの間に試します.", [
           ["I1", "起動してすぐ, Hikidashiを出す", "一番下に<code>Indexing your folder…</code>が出ている(<code>W:</code>を読んでいる間)"],
@@ -108,18 +108,17 @@
         ]],
         ["manualとaliasの行", "索引の項目と並行して, いつ試してもかまいません.", [
           ["A1", "Hikidashiに" + c("manual") + "を貼る", "1行目が<code>Hikidashi manual</code>. <code>Enter</code>でブラウザーにHikidashiのマニュアルが開く"],
-          ["A2", "Hikidashiに" + c("エイリアス") + "を貼る", "1行目が<code>Your aliases</code>(右端<code>system</code>)"],
-          ["A3", "<code>Enter</code>", "Hikidashiは出たままで, 入力欄が<code>? alias</code>になり, 自分で登録したエイリアスだけが並ぶ. 並びは設定画面の<code>Aliases</code>と同じ. アプリのエイリアスは<code>ppt → PowerPoint</code>の形で2行目が<code>App alias</code>. 右端はキーワードで, 後ろに文字を取るものだけ空白の印"],
-          ["A4", "後ろに文字を取るエイリアス(右端に空白の印があるもの)があれば, その行を選んで<code>Enter</code>", "入力欄がそのキーワードと空白になり, 続きを打つのを待つ. なければ「試せない」"],
-          ["A5", "もう一度" + c("alias") + "を貼って<code>Enter</code>し, ファイル, フォルダー, アプリのどれかのエイリアスの名前の一部を続けて打つ", "その行だけに絞られる. <code>Enter</code>で, キーワードを打って開いたときと同じものがすぐ開く"],
-          ["A6", "もう一度" + c("alias") + "を貼って<code>Enter</code>し, どれかの行で<code>→</code>", "メニューに<code>Edit in settings</code>. 選ぶと設定画面が<code>Aliases</code>で開く(設定画面を開いたままだと, 前に出るだけで区分は変わらない)"]
+          ["A2", "Hikidashiに" + c("エイリアス") + "を貼る", "自分で登録したエイリアスが全部, 先頭に並ぶ. 並びは設定画面の<code>Aliases</code>と同じ. アプリのエイリアスは<code>ppt → PowerPoint</code>の形で2行目が<code>App alias</code>. 右端はキーワードで, 後ろに文字を取るものだけ空白の印. その下にふつうの検索の結果. 1行目のエイリアスが選ばれている"],
+          ["A3", "後ろに文字を取るエイリアス(右端に空白の印があるもの)があれば, " + c("alias") + "を貼ってその行を選び<code>Enter</code>", "入力欄がそのキーワードと空白になり, 続きを打つのを待つ. なければ「試せない」"],
+          ["A4", "Hikidashiに<code>alias</code>と空白を打ち, 続けてファイル, フォルダー, アプリのどれかのエイリアスの名前の一部を打つ", "合うエイリアスの行だけに絞られる. <code>Enter</code>で, キーワードを打って開いたときと同じものがすぐ開く"],
+          ["A5", "Hikidashiに" + c("alias") + "を貼り, どれかのエイリアスの行で<code>→</code>", "メニューに<code>Edit in settings</code>. 選ぶと設定画面が<code>Aliases</code>で開く(設定画面を開いたままだと, 前に出るだけで区分は変わらない)"]
         ]],
         ["全体", "", [
           ["G1", "ここまで使ってみて", "止まる, 落ちる, 遅い, 気になることがなかった"]
         ]]
       ];
       var V = { ng: "NG", hm: "気になる", skip: "試せない" };
-      var KEY = "hikidashi-check24-v1", state = {};
+      var KEY = "hikidashi-check24-v2", state = {};
       try { var saved = JSON.parse(localStorage.getItem(KEY) || "null"); if (saved && typeof saved === "object") state = saved; } catch (e) {}
       function save() { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {} }
 
@@ -152,7 +151,7 @@
       }
       function summary() {
         var r = tally();
-        var out = ["【確認24 v0.2.19】OK " + r.ok + " / NG " + r.ng + " / 気になる " + r.hm + " / 試せない " + r.skip + " / 見ていない " + r.unseen + "(全" + r.total + "件)"];
+        var out = ["【確認24 v0.2.20】OK " + r.ok + " / NG " + r.ng + " / 気になる " + r.hm + " / 試せない " + r.skip + " / 見ていない " + r.unseen + "(全" + r.total + "件)"];
         if (r.areas.length) out.push("見ていない: " + r.areas.join(", "));
         return out.concat(r.lines).join("\n");
       }
