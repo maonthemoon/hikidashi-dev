@@ -6,7 +6,7 @@ Windows向けの, 自分用に作り込みつつ人にも配るランチャー(�
 - ルート(`hikidashi/`)は公開リポジトリ`hikidashi`. 配るソフト(ソース, ビルド, 道具)と説明(README, マニュアル, LICENSE, `THIRD-PARTY-NOTICES.txt`)だけを入れる.
 - `dev/`は非公開リポジトリ`hikidashi-dev`(入れ子. 公開リポジトリからは`.gitignore`で外している). 開発用の文書(`HANDOFF.md`, `SPEC.md`, `AGENTS.md`, `dev/docs/handoff/`, 検討メモ, 確認のページ), `dev/probe/`, `dev/dict/`, 確認用のexe(`dev/bin/Hikidashi.exe`)はここにある. 2026-11-24までの履歴(ソースを含む)もここに残っている.
 - ルートの`HANDOFF.md`, `SPEC.md`, `AGENTS.md`は`dev/`へのリンク, `CLAUDE.md`は`AGENTS.md`へのリンク(どれもignore).
-- 開発用の文書を変えたら, `dev/`の中でcommit, pushする(`git -C dev ...`). ソースを変えたら, ルートでcommit, pushする. 開発用の文書を公開リポジトリに入れない(`git add -f`しない).
+- 開発用の文書の変更は`dev/`のリポジトリにcommitする(`git -C dev ...`). ソースの変更はルートのリポジトリにcommitする. 開発用の文書を公開リポジトリに入れない(`git add -f`しない).
 - `./tools/build-exe.sh`は`cargo test`, マニュアル(`docs/index.html`)の生成, `x86_64-pc-windows-gnu`向けのビルドを順に行い, exeを`out/Hikidashi.exe`に出す(Raspberry Piでの確かめ用. commitしない). 公開側の`bin/Hikidashi.exe`はリリースの版だけで, `v`のタグのあとActionsが差し替えるcommitを`main`に積む. 次に作業を始める前に`git pull`する.
 - 会社PCは公開の`hikidashi`だけをcloneし, その`bin\Hikidashi.exe`で確かめる(K61. 2026-11-26から. `hikidashi-dev`はpullしない). Windowsで確かめたい直しは, 版(`Cargo.toml`の`version`)を上げて`v`のタグでリリースし, 会社PCで`git pull`してもらう(wakudoriと同じ). 確認のページは, 確かめる版の番号を書く.
 - 確認のページの作り方: 元`dev/docs/checkN-src/index.html`を`uv run ~/.claude/skills/anthropic-html/scripts/build_html.py`で1ファイルにし, CSSのコメントの他社名を消して(`tools/build-manual.sh`と同じ処理), `Artifact`で出す(出し直すときは同じファイル. 新しいセッションでは先に`read`). 試す文はコピーボタンで渡し, PCの切り替えは付けない.
