@@ -1,0 +1,121 @@
+now = 1796083200
+config = '''
+[alias]
+ppt = "PowerPoint"
+xl = "Excel"
+vs = "Visual Studio Code"
+np = "メモ帳"
+tm = "タスクマネージャー"
+
+[[command]]
+name = "b0_pac"
+folder = 'D:\work\b0_pac'
+
+[[command]]
+name = "mitsumori"
+title = "見積_v3(エイリアス)"
+file = 'D:\work\見積\見積_v3.xlsx'
+
+[[command]]
+name = "houkoku"
+file = 'D:\work\報告書.pdf'
+
+[[command]]
+name = "gs"
+title = "Google検索"
+url = "https://www.google.com/search?q={q}"
+
+[[command]]
+name = "repos"
+title = "GitHubを検索"
+url = "https://github.com/search?q=admin%3A%40me+{q?}"
+
+[[command]]
+name = "ping"
+run = "ping {q}"
+'''
+apps = [
+    { name = "Excel", target = 'C:\Apps\Excel.lnk', keys = ["excel", "xlsx", "表計算", "spreadsheet"] },
+    { name = "PowerPoint", target = 'C:\Apps\PowerPoint.lnk', keys = ["powerpnt", "pptx", "スライド", "ppt"] },
+    { name = "Word", target = 'C:\Apps\Word.lnk', keys = ["winword", "docx", "文書"] },
+    { name = "Outlook", target = 'C:\Apps\Outlook.lnk', keys = ["outlook", "メール", "mail"] },
+    { name = "Microsoft Teams", target = 'C:\Apps\Microsoft Teams.lnk', keys = ["teams", "チーム", "チャット"] },
+    { name = "メモ帳", target = 'C:\Apps\メモ帳.lnk', keys = ["notepad", "テキスト"] },
+    { name = "電卓", target = 'C:\Apps\電卓.lnk', keys = ["calc", "calculator", "dentaku"] },
+    { name = "ペイント", target = 'C:\Apps\ペイント.lnk', keys = ["mspaint", "paint", "画像編集"] },
+    { name = "Visual Studio Code", target = 'C:\Apps\Visual Studio Code.lnk', keys = ["code", "vscode", "vsc", "エディタ"] },
+    { name = "Google Chrome", target = 'C:\Apps\Google Chrome.lnk', keys = ["chrome", "ブラウザ", "browser"] },
+    { name = "Microsoft Edge", target = 'C:\Apps\Microsoft Edge.lnk', keys = ["msedge", "edge", "ブラウザ"] },
+    { name = "エクスプローラー", target = 'C:\Apps\エクスプローラー.lnk', keys = ["explorer", "ファイル"] },
+    { name = "タスクマネージャー", target = 'C:\Apps\タスクマネージャー.lnk', keys = ["taskmgr", "task manager", "タスク"] },
+    { name = "コマンドプロンプト", target = 'C:\Apps\コマンドプロンプト.lnk', keys = ["cmd", "command prompt"] },
+    { name = "Windows PowerShell", target = 'C:\Apps\Windows PowerShell.lnk', keys = ["powershell", "ps", "パワーシェル"] },
+    { name = "Slack", target = 'C:\Apps\Slack.lnk', keys = ["slack", "スラック"] },
+    { name = "Zoom", target = 'C:\Apps\Zoom.lnk', keys = ["zoom", "ズーム", "web会議"] },
+    { name = "Adobe Acrobat", target = 'C:\Apps\Adobe Acrobat.lnk', keys = ["acrobat", "pdf", "アクロバット"] },
+    { name = "7-Zip", target = 'C:\Apps\7-Zip.lnk', keys = ["7zfm", "7zip", "zip", "圧縮"] },
+    { name = "OneNote", target = 'C:\Apps\OneNote.lnk', keys = ["onenote", "ノート"] },
+    { name = "OneDrive", target = 'C:\Apps\OneDrive.lnk', keys = ["onedrive"] },
+    { name = "Access", target = 'C:\Apps\Access.lnk', keys = ["msaccess", "データベース"] },
+    { name = "Publisher", target = 'C:\Apps\Publisher.lnk', keys = ["mspub"] },
+    { name = "Visio", target = 'C:\Apps\Visio.lnk', keys = ["visio", "図"] },
+    { name = "Project", target = 'C:\Apps\Project.lnk', keys = ["winproj"] },
+    { name = "設定", target = 'C:\Apps\設定.lnk', keys = ["ms-settings", "settings"] },
+    { name = "コントロールパネル", target = 'C:\Apps\コントロールパネル.lnk', keys = ["control", "control panel"] },
+    { name = "スニッピングツール", target = 'C:\Apps\スニッピングツール.lnk', keys = ["snippingtool", "snip", "スクショ"] },
+    { name = "Windows Terminal", target = 'C:\Apps\Windows Terminal.lnk', keys = ["wt", "terminal", "ターミナル"] },
+    { name = "Notepad++", target = 'C:\Apps\Notepad++.lnk', keys = ["notepad++", "npp"] },
+    { name = "WinMerge", target = 'C:\Apps\WinMerge.lnk', keys = ["winmerge", "diff", "差分"] },
+    { name = "Git Bash", target = 'C:\Apps\Git Bash.lnk', keys = ["git-bash", "git"] },
+    { name = "Firefox", target = 'C:\Apps\Firefox.lnk', keys = ["firefox", "ファイアフォックス"] },
+    { name = "Discord", target = 'C:\Apps\Discord.lnk', keys = ["discord"] },
+    { name = "Adobe Reader", target = 'C:\Apps\Adobe Reader.lnk', keys = ["acrord32", "リーダー"] },
+    { name = "VLC media player", target = 'C:\Apps\VLC media player.lnk', keys = ["vlc", "動画"] },
+    { name = "フォト", target = 'C:\Apps\フォト.lnk', keys = ["photos", "写真", "photo"] },
+    { name = "カレンダー", target = 'C:\Apps\カレンダー.lnk', keys = ["calendar", "予定"] },
+    { name = "リモートデスクトップ接続", target = 'C:\Apps\リモートデスクトップ接続.lnk', keys = ["mstsc", "rdp", "remote desktop"] },
+    { name = "レジストリエディター", target = 'C:\Apps\レジストリエディター.lnk', keys = ["regedit", "registry"] },
+    { name = "デバイスマネージャー", target = 'C:\Apps\デバイスマネージャー.lnk', keys = ["devmgmt", "device manager"] },
+    { name = "Python", target = 'C:\Apps\Python.lnk', keys = ["python", "py"] },
+]
+bookmarks = [
+    { name = "Google", target = "https://www.google.com/", keys = ["グーグル"] },
+    { name = "GitHub", target = "https://github.com/", keys = ["gh"] },
+    { name = "Wikipedia", target = "https://ja.wikipedia.org/", keys = ["ウィキペディア", "wiki"] },
+    { name = "天気予報", target = "https://weather.yahoo.co.jp/weather/", keys = ["weather", "tenki"] },
+    { name = "Google翻訳", target = "https://translate.google.com/", keys = ["translate", "翻訳"] },
+    { name = "DeepL翻訳", target = "https://www.deepl.com/translator", keys = ["deepl"] },
+    { name = "YouTube", target = "https://www.youtube.com/", keys = ["動画"] },
+    { name = "Gmail", target = "https://mail.google.com/", keys = ["メール"] },
+    { name = "Googleカレンダー", target = "https://calendar.google.com/", keys = ["予定"] },
+    { name = "Googleドライブ", target = "https://drive.google.com/", keys = ["drive"] },
+    { name = "Googleマップ", target = "https://maps.google.com/", keys = ["地図", "map"] },
+    { name = "Yahoo! JAPAN", target = "https://www.yahoo.co.jp/", keys = ["ヤフー"] },
+    { name = "Amazon", target = "https://www.amazon.co.jp/", keys = ["アマゾン"] },
+    { name = "楽天市場", target = "https://www.rakuten.co.jp/", keys = ["rakuten"] },
+    { name = "Twitter", target = "https://twitter.com/", keys = ["x"] },
+    { name = "Qiita", target = "https://qiita.com/", keys = ["キータ"] },
+    { name = "Stack Overflow", target = "https://stackoverflow.com/", keys = ["so"] },
+    { name = "Hacker News", target = "https://news.ycombinator.com/", keys = ["hn"] },
+    { name = "NHK NEWS WEB", target = "https://www3.nhk.or.jp/news/", keys = ["ニュース", "news"] },
+    { name = "Yahoo!ニュース", target = "https://news.yahoo.co.jp/", keys = ["ニュース"] },
+    { name = "乗換案内", target = "https://transit.yahoo.co.jp/", keys = ["transit", "電車"] },
+    { name = "国立国会図書館", target = "https://www.ndl.go.jp/", keys = ["図書館"] },
+    { name = "e-Gov法令検索", target = "https://laws.e-gov.go.jp/", keys = ["法令"] },
+    { name = "日本郵便", target = "https://www.post.japanpost.jp/", keys = ["郵便", "荷物追跡"] },
+    { name = "Notion", target = "https://www.notion.so/", keys = ["ノート"] },
+    { name = "Wikipedia English", target = "https://en.wikipedia.org/", keys = ["wiki en"] },
+    { name = "MDN Web Docs", target = "https://developer.mozilla.org/", keys = ["mdn"] },
+    { name = "Rust Documentation", target = "https://doc.rust-lang.org/", keys = ["rust", "ドキュメント"] },
+    { name = "Python Documentation", target = "https://docs.python.org/3/", keys = ["python docs"] },
+    { name = "Docker Hub", target = "https://hub.docker.com/", keys = ["docker"] },
+    { name = "Speaker Deck", target = "https://speakerdeck.com/", keys = ["スライド共有"] },
+]
+learn = ""
+
+[files]
+user = "user.txt"
+box = "box.txt"
+wsl = "wsl.txt"
+
+

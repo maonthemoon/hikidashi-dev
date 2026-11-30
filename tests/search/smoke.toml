@@ -1,0 +1,31 @@
+world = "world.toml"
+
+[[case]]
+id = "app"
+spec = "J6"
+input = "powerpnt"
+expect = [{ rank = 1, name = "PowerPoint" }]
+
+[[case]]
+id = "bookmark"
+spec = "B1"
+input = "b github"
+expect = [{ rank = 1, name = "GitHub" }]
+
+[[case]]
+id = "folder-alias"
+spec = "K71"
+input = "b0_pac"
+expect = [{ rank = 1, name = "b0_pac", path = 'D:\work\b0_pac' }, { tag = "folder", name = "b0_pac" }]
+
+[[case]]
+id = "box-only"
+spec = "K20"
+input = "bx Box限定_予算表"
+expect = [{ rank = 1, name = "Box限定_予算表.xlsx" }]
+
+[[case]]
+id = "file"
+spec = "B1"
+input = "定例会議_20261201"
+expect = [{ rank = 1, name = "定例会議_20261201.xlsx" }]
