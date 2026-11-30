@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Hikidashi検索の検証</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;600;700&family=Noto+Serif+JP:wght@500;600;700&family=Noto+Sans+Mono:wght@400;700&display=swap">
+  <link rel="stylesheet" href="base.css">
+  <script src="theme.js"></script>
+  <style>
+    /* 配置: 結論 → 見つかった誤り → 聞きたいこと(選んでコピー) → 今の動きのまま仕様に書くこと → NGの一覧 */
+    .read { max-width: var(--reading-max); }
+    .block { margin-top: var(--section-sm); display: grid; gap: var(--space-12); }
+    .block > h2, .block > p { margin: 0; }
+    .block > p, .block li { max-width: var(--reading-max); }
+    .rows { margin: 0; padding: var(--space-8) var(--space-12); background: var(--bg-muted); border-radius: var(--radius-xs); font-family: var(--font-mono, monospace); font-size: var(--fs-caption); white-space: pre; overflow-x: auto; }
+    .q { border-top: 1px solid var(--border-faint); padding-top: var(--space-16); display: grid; gap: var(--space-8); }
+    .q h3, .q p { margin: 0; }
+    .opts { display: grid; gap: var(--space-8); margin: 0; padding: 0; border: 0; }
+    .opts label { display: flex; gap: var(--space-8); align-items: start; padding: var(--space-8) var(--space-12); border: 1px solid var(--border); border-radius: var(--radius-xs); cursor: pointer; }
+    .opts input { margin-top: 0.3em; }
+    .opts label:has(input:checked) { border-color: var(--text); background: var(--bg-muted); }
+    .rec { font-size: var(--fs-caption); color: var(--text-secondary); }
+    .cat { white-space: nowrap; }
+    .dock { position: sticky; bottom: 0; z-index: 5; margin-top: var(--space-32); padding: var(--space-12) 0 calc(var(--space-12) + env(safe-area-inset-bottom, 0px)); background: var(--bg); border-top: 1px solid var(--border); display: flex; flex-wrap: wrap; gap: var(--space-8) var(--space-16); align-items: center; justify-content: space-between; }
+    .dock span { font-size: var(--fs-body-sm); color: var(--text-secondary); }
+    #out { margin: 0; white-space: pre-wrap; }
+  </style>
+</head>
+<body>
+  <main class="container">
+    <header class="stack" style="--stack: var(--space-16)">
+      <p class="eyebrow">K93 · 2026-12-01</p>
+      <h1>検索の検証の結果</h1>
+      <p class="lead read">仕様だけを読んで書いた項目118件を, 作り物のデータ(ふだんの索引5,000件, Box 9万件, WSL 500件)に対して本体と同じ検索で回しました. 108件は仕様どおりでした. 違った10件のうち, コードの誤りは学習の1つ(5件)で, 残りは検証の道具の誤り(1件)と, 仕様に書いていないので決めてほしいこと(4件)です. 聞きたいことは3つで, 下で選んで「回答をコピー」の中身をチャットに貼ってください.</p>
+      <p class="read">最初の例の<code>b0_pac</code>は, <code>b0</code>, <code>b0_</code>, <code>b0_p</code>, <code>pac</code>のどれでも一覧に出て, 同じフォルダーが2行になることもありませんでした. このため, 実機で出なかった原因はまだ分かっていません. 確認26(v0.2.22)で<code>search_log</code>のログが届いたら, そのときの状態を見ます.</p>
+    </header>
+
+    <section class="block" aria-labelledby="h-bug">
+      <h2 id="h-bug">見つかった誤り: 学習しても出ないことがある</h2>
+      <p>仕様(5章 B4)では, 同じ入力で前に選んだものは1位になります. ところが, 次の例では一覧にも出ませんでした.</p>
+      <ul>
+        <li><code>report</code>と打って<code>old_weekly_status_report_memo.txt</code>を選んだ直後に, もう一度<code>report</code>と打つ. 1位は<code>reports</code>フォルダーで, 選んだファイルは50行の中にない. 1日後, 8日後, 31日後も同じ.</li>
+        <li><code>report_120.txt</code>を5回使ったあとに<code>report_</code>と打つ. <code>report_001.txt</code>〜<code>report_120.txt</code>が同じ一致の点数で並び, <code>report_120.txt</code>は50行の中にない.</li>
+      </ul>
+      <p>原因: ファイルの索引からは, まず名前の一致の点数だけで上位50件を取り, そのあとで学習の点を足しています. このため, 一致の点数で51位以下だったファイルは, 学習の点が届く前に外れます. 名前に同じ語を含むファイルが50件を超えると起きるので, 9万件あるBoxでは起きやすいと見ています. 使う人からは「前に選んだのに出ない」に見えるので, 実機で出なかった件の原因の候補の1つです.</p>
+      <p>直し方の案: 学習の点を足してから50件に絞ります. 9万件の索引で遅くならないかは, 直すときに測ります. 直すのは別の計画(codex-loop)にし, 検証の道具が検索するフォルダーごとに索引を分けていない誤り(1件の項目がこれでNGになった)も一緒に直します.</p>
+    </section>
+
+    <section class="block" aria-labelledby="h-ask">
+      <h2 id="h-ask">決めてほしいこと</h2>
+
+      <div class="q">
+        <h3>Q1. <code>kaigi</code>と打ったとき, 何を上に出すか</h3>
+        <p>今は, アプリのZoom(別名に<code>web会議</code>)が1位, ファイルの<code>議事録_kaigi.docx</code>が2位です. Zoomは辞書で<code>kaigi</code>を<code>会議</code>に広げて一致し, アプリの加点で上に来ます. <code>議事録_kaigi.docx</code>は打った文字そのままで一致しています. 仕様には, どちらを上にするかが書いてありません.</p>
+        <pre class="rows">今:  #1 app  Zoom (web会議)       score 201 (一致 189, アプリの加点 12)
+     #2 file 議事録_kaigi.docx    score 190 (一致 190)
+     #3 folder 定例会議           score 164</pre>
+        <fieldset class="opts">
+          <legend class="sr-only">Q1</legend>
+          <label><input type="radio" name="q1" id="q1a" value="A"><span><b>A</b>: 打った文字そのままの一致を, 辞書で広げた一致より上にする(<code>議事録_kaigi.docx</code>が1位). ローマ字の名前のファイルやフォルダーを探すときに思ったものが上に来る. <span class="rec">おすすめ</span></span></label>
+          <label><input type="radio" name="q1" id="q1b" value="B"><span><b>B</b>: 今のまま(点数の近いものは種類の加点で決まり, アプリが上)</span></label>
+        </fieldset>
+      </div>
+
+      <div class="q">
+        <h3>Q2. <code>alias</code>の一覧で, アプリの呼び名(<code>[alias]</code>)をどの順に並べるか</h3>
+        <p>設定ファイルに<code>ppt</code>, <code>xl</code>, <code>vs</code>, <code>np</code>, <code>tm</code>の順に書いても, 今は名前の順(<code>np</code>, <code>ppt</code>, <code>tm</code>, <code>vs</code>, <code>xl</code>)に並びます. 設定画面の<code>Aliases</code>も同じ順です.</p>
+        <fieldset class="opts">
+          <legend class="sr-only">Q2</legend>
+          <label><input type="radio" name="q2" id="q2a" value="A"><span><b>A</b>: 今のまま名前の順にし, 仕様に書く. 設定画面で足した呼び名も決まった場所に入る. <span class="rec">おすすめ</span></span></label>
+          <label><input type="radio" name="q2" id="q2b" value="B"><span><b>B</b>: 設定ファイルに書いた順にする(設定画面も同じ順). 設定画面で足した呼び名は最後に付く</span></label>
+        </fieldset>
+      </div>
+
+      <div class="q">
+        <h3>Q3. 前に選んだときと打ちかけの長さが違うとき, 学習を効かせるか</h3>
+        <p>今は, 前に選んだときとまったく同じ入力のときだけ「前に選んだもの」として1位にします. たとえば<code>b0</code>と打って<code>b0_pac</code>を選んでも, 次に<code>b0_</code>や<code>b0_p</code>と打ったときは効きません(よく使う・最近使ったことによる小さな加点だけは付きます). 選んだあとにいつもより1文字多く打っただけで1位でなくなるので, 「出ない」「順番が変わる」と感じる原因の候補です.</p>
+        <fieldset class="opts">
+          <legend class="sr-only">Q3</legend>
+          <label><input type="radio" name="q3" id="q3a" value="A"><span><b>A</b>: 前に選んだときの入力に続けて打った入力にも効かせる. <code>b0</code>で選べば, <code>b0_</code>や<code>b0_p</code>でも, その項目が一致していれば1位にする. 同じ入力で選んだものがあれば, そちらを優先する. <span class="rec">おすすめ</span></span></label>
+          <label><input type="radio" name="q3" id="q3b" value="B"><span><b>B</b>: 今のまま(同じ入力のときだけ)にし, 仕様に書く</span></label>
+        </fieldset>
+      </div>
+    </section>
+
+    <section class="block" aria-labelledby="h-doc">
+      <h2 id="h-doc">今の動きのまま仕様に書くこと</h2>
+      <p>次の2つは仕様に書いていなかったので, 項目と食い違いました. どちらも今の動きで困らないと判断したので, 今の動きを仕様に書きます. 変えたいものがあれば, チャットで知らせてください.</p>
+      <ul>
+        <li>自作コマンドの名前のあとに続きを打ったとき(<code>gs 天気</code>, <code>repos abc</code>), 1位の行の1行目は打った続き(<code>天気</code>), 2行目はコマンドの名前(<code>Google検索</code>)になる.</li>
+        <li>「同じ入力で前に選んだもの」の記録には期限がない. よく使う・最近使ったことによる加点のうち新しさの分は, 最後に使った日からたつほど小さくなり(当日12, 1〜6日8, 7〜29日4), 30日を過ぎると0になる.</li>
+      </ul>
+    </section>
+
+    <section class="block" aria-labelledby="h-list">
+      <h2 id="h-list">期待と違った項目(初めに回したときの15件)</h2>
+      <p>振り分けは, 検証役(Codex. コードを読むだけ)が出し, 私が確かめました. 「項目の誤り」の4件は項目とデータを直し, 今はOKです.</p>
+      <div class="table-wrap">
+        <table class="table--dense">
+          <thead><tr><th>入力</th><th>期待</th><th>実際</th><th>振り分け</th><th>どうするか</th></tr></thead>
+          <tbody>
+            <tr><td><code>report</code>(学習あり. 直後, 1日後, 8日後, 31日後の4件)</td><td>選んだファイルが1位</td><td>50行の中にない</td><td class="cat">コードの誤り</td><td>直す</td></tr>
+            <tr><td><code>report_</code>(5回使った)</td><td><code>report_120.txt</code>が1位</td><td>50行の中にない</td><td class="cat">コードの誤り</td><td>直す</td></tr>
+            <tr><td><code>teire</code>(学習あり)</td><td>選んだ<code>定例会議_20261124.xlsx</code>が1位</td><td>50行の中にない</td><td class="cat">道具の誤り</td><td>直す</td></tr>
+            <tr><td><code>kaigi</code></td><td><code>議事録_kaigi.docx</code>が1位</td><td>Zoomが1位</td><td class="cat">仕様にない</td><td>Q1</td></tr>
+            <tr><td><code>alias</code>, <code>エイリアス</code>, <code>eiriasu</code>(3件)</td><td><code>ppt → PowerPoint</code>が1位</td><td><code>np → メモ帳</code>が1位</td><td class="cat">仕様にない</td><td>Q2</td></tr>
+            <tr><td><code>gs 天気</code>, <code>repos abc</code>(2件)</td><td>1行目が<code>Google検索</code></td><td>1行目が<code>天気</code></td><td class="cat">仕様にない</td><td>仕様に書く. 項目を直した</td></tr>
+            <tr><td><code>gs</code></td><td>右端が<code>url</code></td><td>右端が<code>run</code></td><td class="cat">項目の誤り</td><td>項目を直した(仕様6.9は<code>run</code>)</td></tr>
+            <tr><td><code>gs in:title</code></td><td>1行目が<code>Google検索</code></td><td>1行目が<code>in:title</code></td><td class="cat">項目の誤り</td><td>項目を直した</td></tr>
+            <tr><td><code>bx Box限定 modified:3d</code></td><td>出ない(Boxは更新日時を持たない)</td><td>出る</td><td class="cat">項目の誤り</td><td>作り物のBoxの一覧から更新日時を外した</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="block" aria-labelledby="h-out">
+      <h2 id="h-out">回答</h2>
+      <pre id="out"></pre>
+    </section>
+    <div class="dock"><span id="status" aria-live="polite"></span><button class="btn btn--accent btn--sm" type="button" id="copy">回答をコピー</button></div>
+  </main>
+
+  <script>
+    (function () {
+      var QS = ["q1", "q2", "q3"];
+      function text() {
+        var lines = ["【K93 検索の検証の回答】"];
+        QS.forEach(function (q) {
+          var el = document.querySelector('input[name="' + q + '"]:checked');
+          lines.push(q.toUpperCase() + ": " + (el ? el.value : "(未選択)"));
+        });
+        return lines.join("\n");
+      }
+      function show() { document.getElementById("out").textContent = text(); }
+      QS.forEach(function (q) {
+        document.querySelectorAll('input[name="' + q + '"]').forEach(function (r) { r.addEventListener("change", show); });
+      });
+      show();
+      document.getElementById("copy").addEventListener("click", function () {
+        var t = text(), st = document.getElementById("status");
+        function fallback() {
+          var r = document.createRange(); r.selectNodeContents(document.getElementById("out"));
+          var s = window.getSelection(); s.removeAllRanges(); s.addRange(r);
+          st.textContent = "コピーできなかったので, 回答の欄を選びました. コピーしてください.";
+        }
+        try {
+          navigator.clipboard.writeText(t).then(function () { st.textContent = "コピーしました. チャットに貼ってください."; }, fallback);
+        } catch (e) { fallback(); }
+      });
+    })();
+  </script>
+</body>
+</html>

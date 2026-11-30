@@ -123,9 +123,10 @@ def build(rng, roots, count, fixed, nsub):
     return items
 
 
-def write(name, items, rng):
+def write(name, items, rng, with_time=True):
     # 並びも乱数で決める(固定の種なので毎回同じ)
-    lines = ["%s\t%d" % (p, NOW - ago) for p, ago in items.items()]
+    # BoxとWSLの索引は本体でも更新日時を持たない(SPEC 6.12)ので, 日時を書かない
+    lines = ["%s\t%d" % (p, NOW - ago) if with_time else p for p, ago in items.items()]
     rng.shuffle(lines)
     (OUT / name).write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
     print(name, len(lines))
@@ -137,8 +138,8 @@ def main():
     box = build(rng, [r"C:\Users\user\Box" + "\\"], 90000, FIXED_BOX, 1500)
     wsl = build(rng, [r"\\wsl.localhost\Ubuntu\home\user" + "\\"], 500, FIXED_WSL, 30)
     write("user.txt", user, rng)
-    write("box.txt", box, rng)
-    write("wsl.txt", wsl, rng)
+    write("box.txt", box, rng, with_time=False)
+    write("wsl.txt", wsl, rng, with_time=False)
 
 
 if __name__ == "__main__":

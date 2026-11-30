@@ -1,0 +1,794 @@
+world = "world.toml"
+
+# 検索の項目. 仕様(dev/SPEC.md)だけから期待を決めた. 実装の結果に合わせて期待を変えない.
+# worldのnowは1796083200(2026-12-01 09:00 JST).
+
+# ============================================================
+# ローマ字と打ちかけ(5章 B3, K5)
+# ============================================================
+
+[[case]]
+id = "romaji-teire-folder"
+spec = "5章 B3"
+input = "teire"
+expect = [{ rank = 1, name = "定例会議", path = 'D:\work\定例会議' }]
+
+[[case]]
+id = "romaji-teir-partial"
+spec = "5章 B3, K5(打ちかけ)"
+input = "teir"
+expect = [{ rank = 1, name = "定例会議", path = 'D:\work\定例会議' }]
+
+[[case]]
+known_ng = "K93: ローマ字そのままの一致と辞書で広げた一致のどちらを上にするか, ユーザーに確認中"
+id = "romaji-kaigi-literal-word-start"
+spec = "5章 B2, B3"
+input = "kaigi"
+expect = [{ rank = 1, name = "議事録_kaigi.docx" }]
+
+[[case]]
+id = "romaji-kaigi-kanji"
+spec = "5章 B3"
+input = "kaigi"
+expect = [{ within = 8, name = "定例会議", path = 'D:\work\定例会議' }]
+
+[[case]]
+id = "romaji-kaig-partial"
+spec = "5章 B3(打ちかけ kaig)"
+input = "kaig"
+expect = [{ within = 8, name = "定例会議", path = 'D:\work\定例会議' }]
+
+[[case]]
+id = "romaji-mitsu-folder"
+spec = "5章 B3"
+input = "mitsu"
+expect = [{ within = 8, name = "見積", path = 'D:\work\見積' }]
+
+[[case]]
+id = "romaji-pawa-katakana-key"
+spec = "5章 B3, J6"
+input = "pawa-"
+expect = [{ within = 8, name = "Windows PowerShell" }]
+
+[[case]]
+id = "romaji-sukejuuru-katakana"
+spec = "5章 B3"
+input = "sukeju-ru"
+expect = [{ within = 50, name = "スケジュール.pdf" }]
+
+[[case]]
+id = "romaji-two-letters-not-expanded"
+spec = "5章 B3(3文字以上)"
+input = "mi"
+expect = [{ absent = "見積" }]
+
+[[case]]
+id = "romaji-in-glob"
+spec = "6.12 K50"
+input = "teire*.xlsx"
+expect = [{ within = 50, name = "定例会議_20261201.xlsx" }]
+
+[[case]]
+id = "nodict-teire-no-kanji"
+spec = "5章 B3(辞書の漢字)"
+input = "teire"
+dict = false
+expect = [{ absent = "定例会議" }]
+
+[[case]]
+id = "nodict-kaigi-no-kanji"
+spec = "5章 B3(辞書の漢字)"
+input = "kaigi"
+dict = false
+expect = [{ absent = "定例会議" }]
+
+[[case]]
+id = "nodict-kaigi-literal"
+spec = "5章 B2"
+input = "kaigi"
+dict = false
+expect = [{ rank = 1, name = "議事録_kaigi.docx" }]
+
+# 仕様に書いていない: 辞書を読む前にカタカナへ広げるかどうか. 辞書が要るのは漢字だけと読み, カタカナは出ると期待する
+[[case]]
+id = "nodict-pawa-katakana"
+spec = "5章 B3"
+input = "pawa-"
+dict = false
+expect = [{ within = 8, name = "Windows PowerShell" }]
+
+[[case]]
+id = "nodict-glob-no-kanji"
+spec = "6.12 K50, 5章 B3"
+input = "teire*.xlsx"
+dict = false
+expect = [{ absent = "定例会議_20261201.xlsx" }]
+
+[[case]]
+id = "nodict-command-exact"
+spec = "5章 C2, 8章 K71"
+input = "mitsumori"
+dict = false
+expect = [{ rank = 1, name = "見積_v3(エイリアス)" }]
+
+[[case]]
+id = "fuzzy-skip"
+spec = "5章 B2"
+input = "pwpt"
+expect = [{ rank = 1, name = "PowerPoint" }]
+
+[[case]]
+id = "fuzzy-ignore-case"
+spec = "5章 B2"
+input = "POWERPOINT"
+expect = [{ rank = 1, name = "PowerPoint" }]
+
+[[case]]
+id = "fuzzy-fullwidth-input"
+spec = "5章 B2"
+input = "ｐｗｐｔ"
+expect = [{ rank = 1, name = "PowerPoint" }]
+
+[[case]]
+id = "fuzzy-fullwidth-name"
+spec = "5章 B2"
+input = "pac資料"
+expect = [{ rank = 1, name = "ＰＡＣ資料.pptx" }]
+
+[[case]]
+id = "order-prefix-over-word-start"
+spec = "5章 B2"
+input = "pac"
+expect = [{ order = ["pac_manual.pdf", "spec_for_pac.docx"] }]
+
+[[case]]
+id = "order-prefix-shortest-first"
+spec = "5章 B2(同じなら短い名前)"
+input = "pac"
+expect = [{ rank = 1, name = "PAC_tools" }]
+
+[[case]]
+id = "order-shorter-name-first"
+spec = "5章 B2(同じなら短い名前)"
+input = "b0_"
+expect = [{ order = ["b0_pac", "b0_pack"] }]
+
+[[case]]
+id = "order-exact-shortest"
+spec = "5章 B2"
+input = "b0"
+expect = [{ rank = 1, name = "b0", path = 'D:\work\b0' }]
+
+[[case]]
+id = "order-folder-prefix"
+spec = "5章 B2"
+input = "report"
+expect = [{ rank = 1, name = "reports" }, { tag = "folder", name = "reports" }]
+
+[[case]]
+id = "bookmark-key"
+spec = "5章 B2, J6"
+input = "wiki"
+expect = [{ rank = 1, name = "Wikipedia" }, { tag = "bookmark", name = "Wikipedia" }]
+
+[[case]]
+id = "k70-kind-space-excludes"
+spec = "6.12 K70"
+input = "kind:pdf 見積"
+expect = [{ absent = "見積.xlsx" }]
+
+[[case]]
+id = "k56-and-kind"
+spec = "6.12 K56"
+input = "見積 & kind:pdf"
+expect = [{ rank = 1, name = "見積.pdf" }]
+
+[[case]]
+id = "k62-kind-excel"
+spec = "6.13 K62"
+input = "kind:excel 見積"
+expect = [{ rank = 1, name = "見積.xlsx" }]
+
+[[case]]
+id = "k62-kind-excel-csv"
+spec = "6.13 K62(excelに.csv)"
+input = "kind:excel 見積_社内"
+expect = [{ within = 8, name = "見積_社内.csv" }]
+
+[[case]]
+id = "k62-kind-folder"
+spec = "6.13 K62"
+input = "kind:folder 見積"
+expect = [{ rank = 1, name = "見積", path = 'D:\work\見積' }, { tag = "folder", name = "見積" }]
+
+[[case]]
+id = "k62-kind-list-excludes"
+spec = "6.13 K62(kind:word,pdf)"
+input = "kind:word,pdf 報告書"
+expect = [{ absent = "報告書.xlsx" }]
+
+[[case]]
+id = "k62-kind-list-includes"
+spec = "6.13 K62(kind:word,pdf)"
+input = "kind:word,pdf 議事録_kaigi"
+expect = [{ within = 8, name = "議事録_kaigi.docx" }]
+
+[[case]]
+id = "k62-kind-unknown-as-name"
+spec = "6.13 K62, 6.12 K70"
+input = "kind:foo 見積"
+expect = [{ absent = "見積.xlsx" }]
+
+[[case]]
+id = "ext-pdf"
+spec = "6.12 ext:, K70"
+input = "ext:pdf pac"
+expect = [{ rank = 1, name = "pac_manual.pdf" }]
+
+[[case]]
+id = "glob-pdf-with-name"
+spec = "6.12 *.pdf, K70"
+input = "*.pdf pac"
+expect = [{ rank = 1, name = "pac_manual.pdf" }]
+
+[[case]]
+id = "in-with-name"
+spec = "6.12 in:, K70"
+input = "in:archive report"
+expect = [{ rank = 1, name = "old_weekly_status_report_memo.txt" }]
+
+[[case]]
+id = "in-quoted"
+spec = "6.12 K56(二重引用符)"
+input = 'in:"PAC_tools" readme'
+expect = [{ rank = 1, name = "readme.txt", path = 'D:\work\PAC_tools\readme.txt' }]
+
+[[case]]
+id = "in-narrows-same-name"
+spec = "6.12 in:, K70"
+input = "in:見積 v3"
+expect = [{ unique = "見積_v3.xlsx" }]
+
+[[case]]
+id = "modified-day-excludes-old"
+spec = "6.12 modified:, K70"
+input = "定例会議_2026 modified:1d"
+expect = [{ absent = "定例会議_20261124.xlsx" }]
+
+[[case]]
+id = "modified-day-keeps-new"
+spec = "6.12 modified:"
+input = "in:定例会議 modified:1d"
+expect = [{ within = 8, name = "定例会議_20261201.xlsx" }]
+
+[[case]]
+id = "modified-hours"
+spec = "6.12 modified:(h)"
+input = "in:定例会議 modified:12h"
+expect = [{ absent = "定例会議_20261124.xlsx" }]
+
+[[case]]
+id = "modified-after-two-days"
+spec = "6.12 modified:"
+input = "in:定例会議 modified:1d"
+now_offset_days = 2
+expect = [{ absent = "定例会議_20261201.xlsx" }]
+
+[[case]]
+id = "or-both"
+spec = "6.12 K56(|)"
+input = "b0_pack | pac_manual"
+expect = [{ within = 8, name = "pac_manual.pdf" }, { within = 8, name = "b0_pack" }]
+
+[[case]]
+id = "not-excludes"
+spec = "6.12 K56(!)"
+input = "b0_ & !pack"
+expect = [{ absent = "b0_pack" }]
+
+[[case]]
+id = "precedence-and-before-or"
+spec = "6.12 K56(! → & → |)"
+input = "b0_pack | b0_ & !pack"
+expect = [{ within = 8, name = "b0_pack" }]
+
+[[case]]
+id = "parentheses-group"
+spec = "6.12 K56(括弧)"
+input = "(b0_pack | b0_) & !pack"
+expect = [{ absent = "b0_pack" }]
+
+[[case]]
+id = "k57-name-above-condition-only"
+spec = "6.12 K57"
+input = "pac_manual | in:見積"
+expect = [{ order = ["pac_manual.pdf", "見積_v2.xlsx"] }]
+
+[[case]]
+id = "k57-condition-only-newest-first"
+spec = "6.12 K57(新しい順)"
+input = "pac_manual | in:見積"
+expect = [{ order = ["見積_v3.xlsx", "見積_v2.xlsx"] }]
+
+[[case]]
+id = "paren-after-name-is-name"
+spec = "6.12 K70(名前の語の後ろの()"
+input = "kind:excel 見積(1)"
+expect = [{ within = 8, name = "見積(1).xlsx" }]
+
+[[case]]
+id = "command-first-word-with-condition"
+spec = "6.12 K70(最初の語が自作コマンド)"
+input = "gs in:title"
+expect = [{ rank = 1, name = "in:title", path = "Google検索" }]
+
+# ============================================================
+# コマンドのぴったり一致と自作コマンド(5章 C2, 6.9 K92)
+# ============================================================
+
+[[case]]
+id = "cmd-run-exact"
+spec = "5章 C2, 6.9"
+input = "ping"
+expect = [{ rank = 1, name = "ping" }, { tag = "run", name = "ping" }]
+
+# 仕様に書いていない: url の自作コマンドの行の名前. ?やaliasの一覧と同じく title を名前にすると読む
+[[case]]
+id = "cmd-url-exact"
+spec = "5章 C2, 6.9"
+input = "gs"
+expect = [{ rank = 1, name = "Google検索" }, { tag = "run", name = "Google検索" }]
+
+# 仕様に書いていない: url の自作コマンドの行の名前. title を名前にすると読む
+[[case]]
+id = "cmd-exact-over-folder"
+spec = "5章 C2"
+input = "repos"
+expect = [{ order = ["GitHubを検索", "reports"] }]
+
+[[case]]
+id = "cmd-file-alias-exact"
+spec = "5章 C2, 8章 K71"
+input = "mitsumori"
+expect = [{ rank = 1, name = "見積_v3(エイリアス)", path = 'D:\work\見積\見積_v3.xlsx' }, { tag = "file", name = "見積_v3(エイリアス)" }]
+
+[[case]]
+id = "cmd-file-alias-no-title"
+spec = "5章 C2, 8章 K71(titleがなければファイル名)"
+input = "houkoku"
+expect = [{ rank = 1, name = "報告書.pdf", path = 'D:\work\報告書.pdf' }]
+
+# 仕様に書いていない: 続きを打ったときの行の名前. title を名前にすると読む
+[[case]]
+id = "cmd-url-with-arg"
+spec = "6.9(後ろに文字を打てば1位)"
+input = "gs 天気"
+expect = [{ rank = 1, name = "天気", path = "Google検索" }]
+
+# 仕様に書いていない: 続きを打ったときの行の名前. title を名前にすると読む
+[[case]]
+id = "cmd-optional-q-with-arg"
+spec = "6.9 K92({q?})"
+input = "repos abc"
+expect = [{ rank = 1, name = "abc", path = "GitHubを検索" }]
+
+[[case]]
+id = "app-alias-ppt"
+spec = "5章 J6([alias])"
+input = "ppt"
+expect = [{ rank = 1, name = "PowerPoint" }, { tag = "app", name = "PowerPoint" }]
+
+[[case]]
+id = "app-alias-xl"
+spec = "5章 J6([alias])"
+input = "xl"
+expect = [{ rank = 1, name = "Excel" }]
+
+[[case]]
+id = "app-alias-vs"
+spec = "5章 J6([alias])"
+input = "vs"
+expect = [{ rank = 1, name = "Visual Studio Code" }]
+
+[[case]]
+id = "app-alias-tm"
+spec = "5章 J6([alias])"
+input = "tm"
+expect = [{ rank = 1, name = "タスクマネージャー" }]
+
+[[case]]
+id = "app-exe-name"
+spec = "5章 J6(exeの名前)"
+input = "winword"
+expect = [{ rank = 1, name = "Word" }]
+
+[[case]]
+id = "app-key-japanese"
+spec = "5章 J6"
+input = "表計算"
+expect = [{ rank = 1, name = "Excel" }]
+
+[[case]]
+id = "app-keyword-alias"
+spec = "4章 B1, 5章 J6"
+input = "a xl"
+expect = [{ rank = 1, name = "Excel" }]
+
+[[case]]
+id = "app-keyword-no-files"
+spec = "4章 B1(a は アプリだけ)"
+input = "a ppt"
+expect = [{ absent = "ＰＡＣ資料.pptx" }]
+
+# ============================================================
+# alias の一覧(8章 K91)
+# ============================================================
+
+# 仕様に書いていない: [alias]の中の並び. 設定ファイルに書いた順と読む
+[[case]]
+known_ng = "K93: [alias]の中の並び(今はキーの順)をユーザーに確認中"
+id = "alias-list-first"
+spec = "8章 K91"
+input = "alias"
+expect = [{ rank = 1, name = "ppt → PowerPoint" }, { tag = "alias", name = "ppt → PowerPoint" }]
+
+[[case]]
+id = "alias-list-all-on-top"
+spec = "8章 K91(全部が先頭)"
+input = "alias"
+expect = [{ within = 11, name = "ping" }]
+
+[[case]]
+id = "alias-list-app-before-command"
+spec = "8章 K91([alias]のあと[[command]])"
+input = "alias"
+expect = [{ order = ["tm → タスクマネージャー", "見積_v3(エイリアス)"] }]
+
+# 仕様に書いていない: [alias]の中の並び. 設定ファイルに書いた順と読む
+[[case]]
+known_ng = "K93: [alias]の中の並び(今はキーの順)をユーザーに確認中"
+id = "alias-list-katakana"
+spec = "8章 K91"
+input = "エイリアス"
+expect = [{ rank = 1, name = "ppt → PowerPoint" }]
+
+# 仕様に書いていない: [alias]の中の並び. 設定ファイルに書いた順と読む
+[[case]]
+known_ng = "K93: [alias]の中の並び(今はキーの順)をユーザーに確認中"
+id = "alias-list-romaji"
+spec = "8章 K91(eiriasu)"
+input = "eiriasu"
+expect = [{ rank = 1, name = "ppt → PowerPoint" }]
+
+[[case]]
+id = "alias-list-filter"
+spec = "8章 K91(alias mitsu)"
+input = "alias mitsu"
+expect = [{ rank = 1, name = "見積_v3(エイリアス)" }]
+
+[[case]]
+id = "alias-list-no-match"
+spec = "8章 K91(合うものがなければふつうの検索)"
+input = "alias zzqqxx"
+expect = [{ absent = "ppt → PowerPoint" }]
+
+[[case]]
+id = "folder-alias-exact"
+spec = "8章 K71, 5章 C2"
+input = "b0_pac"
+expect = [{ rank = 1, name = "b0_pac", path = 'D:\work\b0_pac' }, { tag = "folder", name = "b0_pac" }]
+
+[[case]]
+id = "folder-alias-dedup-exact"
+spec = "8章 K71(エイリアスと索引の重複)"
+input = "b0_pac"
+expect = [{ unique = "b0_pac" }]
+
+[[case]]
+id = "folder-alias-b0-order"
+spec = "5章 B2, 8章 K71"
+input = "b0"
+expect = [{ order = ["b0_pac", "b0_pack"] }]
+
+[[case]]
+id = "folder-alias-dedup-b0"
+spec = "8章 K71(重複)"
+input = "b0"
+expect = [{ unique = "b0_pac" }]
+
+[[case]]
+id = "folder-alias-b0-p"
+spec = "5章 B2, 8章 K71"
+input = "b0_p"
+expect = [{ rank = 1, name = "b0_pac", path = 'D:\work\b0_pac' }]
+
+[[case]]
+id = "folder-alias-pac-order"
+spec = "5章 B2(同じなら短い名前)"
+input = "pac"
+expect = [{ order = ["b0_pac", "b0_pack"] }]
+
+[[case]]
+id = "folder-alias-dedup-pac"
+spec = "8章 K71(重複)"
+input = "pac"
+expect = [{ unique = "b0_pac" }, { tag = "folder", name = "b0_pac" }]
+
+# ============================================================
+# 学習(5章 B4)
+# ============================================================
+
+[[case]]
+known_ng = "K93: 学習の加点が, 索引ごとに一致の点数で上位50件に絞ったあとに足される(コードの誤り. 直す計画待ち)"
+id = "learn-right-after"
+spec = "5章 B4(同じ入力で前に選んだものを1位)"
+input = "report"
+learn = "q\treport\tpath:d:\\work\\archive\\old_weekly_status_report_memo.txt\nu\tpath:d:\\work\\archive\\old_weekly_status_report_memo.txt\t1\t1796083140"
+expect = [{ rank = 1, name = "old_weekly_status_report_memo.txt" }]
+
+# 仕様に書いていない: 何日たつと学習が効かなくなるか. 期限が書いていないので効き続けると読む
+[[case]]
+known_ng = "K93: 学習の加点が, 索引ごとに一致の点数で上位50件に絞ったあとに足される(コードの誤り. 直す計画待ち)"
+id = "learn-after-1-day"
+spec = "5章 B4"
+input = "report"
+now_offset_days = 1
+learn = "q\treport\tpath:d:\\work\\archive\\old_weekly_status_report_memo.txt\nu\tpath:d:\\work\\archive\\old_weekly_status_report_memo.txt\t1\t1796083140"
+expect = [{ rank = 1, name = "old_weekly_status_report_memo.txt" }]
+
+# 仕様に書いていない: 何日たつと学習が効かなくなるか. 期限が書いていないので効き続けると読む
+[[case]]
+known_ng = "K93: 学習の加点が, 索引ごとに一致の点数で上位50件に絞ったあとに足される(コードの誤り. 直す計画待ち)"
+id = "learn-after-8-days"
+spec = "5章 B4"
+input = "report"
+now_offset_days = 8
+learn = "q\treport\tpath:d:\\work\\archive\\old_weekly_status_report_memo.txt\nu\tpath:d:\\work\\archive\\old_weekly_status_report_memo.txt\t1\t1796083140"
+expect = [{ rank = 1, name = "old_weekly_status_report_memo.txt" }]
+
+# 仕様に書いていない: 何日たつと学習が効かなくなるか. 期限が書いていないので効き続けると読む
+[[case]]
+known_ng = "K93: 学習の加点が, 索引ごとに一致の点数で上位50件に絞ったあとに足される(コードの誤り. 直す計画待ち)"
+id = "learn-after-31-days"
+spec = "5章 B4"
+input = "report"
+now_offset_days = 31
+learn = "q\treport\tpath:d:\\work\\archive\\old_weekly_status_report_memo.txt\nu\tpath:d:\\work\\archive\\old_weekly_status_report_memo.txt\t1\t1796083140"
+expect = [{ rank = 1, name = "old_weekly_status_report_memo.txt" }]
+
+[[case]]
+id = "learn-not-used-without-learning"
+spec = "5章 B2, 3章 一覧(50行)"
+input = "report"
+expect = [{ absent = "old_weekly_status_report_memo.txt" }]
+
+# 仕様に書いていない: 打ちかけの長さが違う入力に「前に選んだもの」が効くか. 「同じ入力」と読み, 短い入力では1位にしない(名前の先頭の一致が50行を埋める)
+[[case]]
+id = "learn-shorter-input"
+spec = "5章 B4(同じ入力)"
+input = "repor"
+learn = "q\treport\tpath:d:\\work\\archive\\old_weekly_status_report_memo.txt\nu\tpath:d:\\work\\archive\\old_weekly_status_report_memo.txt\t1\t1796083140"
+expect = [{ absent = "old_weekly_status_report_memo.txt" }]
+
+# 仕様に書いていない: 打ちかけの長さが違う入力に「前に選んだもの」が効くか. 「同じ入力」と読み, 長い入力では1位にしない(名前の先頭の一致が50行を埋める)
+[[case]]
+id = "learn-longer-input"
+spec = "5章 B4(同じ入力)"
+input = "report"
+learn = "q\trepo\tpath:d:\\work\\archive\\old_weekly_status_report_memo.txt\nu\tpath:d:\\work\\archive\\old_weekly_status_report_memo.txt\t1\t1796083140"
+expect = [{ absent = "old_weekly_status_report_memo.txt" }]
+
+[[case]]
+id = "learn-usage-does-not-beat-prefix"
+spec = "5章 B4(名前の先頭の一致には勝たない)"
+input = "report"
+learn = "u\tpath:d:\\work\\archive\\old_weekly_status_report_memo.txt\t30\t1796079600"
+expect = [{ absent = "old_weekly_status_report_memo.txt" }]
+
+[[case]]
+id = "learn-usage-below-prefix-pac"
+spec = "5章 B4(名前の先頭の一致には勝たない)"
+input = "pac"
+learn = "u\tpath:d:\\work\\spec_for_pac.docx\t30\t1796079600"
+expect = [{ order = ["pac_manual.pdf", "spec_for_pac.docx"] }]
+
+# 仕様に書いていない: 「少し上げる」がどこまでか. 同じ一致の段(単語の先頭)の中では, 短い名前より上に来ると読む
+[[case]]
+id = "learn-usage-raises-within-tier"
+spec = "5章 B4(よく使う・最近使ったものは少し上げる)"
+input = "pac"
+learn = "u\tpath:d:\\work\\spec_for_pac.docx\t30\t1796079600"
+expect = [{ order = ["spec_for_pac.docx", "b0_pack"] }]
+
+[[case]]
+known_ng = "K93: 学習の加点が, 索引ごとに一致の点数で上位50件に絞ったあとに足される(コードの誤り. 直す計画待ち)"
+id = "learn-usage-breaks-tie"
+spec = "5章 B4(よく使う・最近使ったものは少し上げる)"
+input = "report_"
+learn = "u\tpath:d:\\work\\reports\\report_120.txt\t5\t1796079600"
+expect = [{ rank = 1, name = "report_120.txt" }]
+
+[[case]]
+known_ng = "K93: search_simが検索するフォルダーごとに索引を分けていない(道具の誤り. 直す計画待ち)"
+id = "learn-query-beats-prefix"
+spec = "5章 B4(同じ入力で前に選んだものを1位)"
+input = "teire"
+learn = "q\tteire\tpath:d:\\work\\定例会議\\定例会議_20261124.xlsx\nu\tpath:d:\\work\\定例会議\\定例会議_20261124.xlsx\t1\t1796083140"
+expect = [{ rank = 1, name = "定例会議_20261124.xlsx" }]
+
+# ============================================================
+# 50行の上限(3章 一覧)
+# ============================================================
+
+[[case]]
+id = "limit-50-report"
+spec = "3章 一覧(50行まで)"
+input = "report"
+expect = [{ count_max = 50 }]
+
+[[case]]
+id = "limit-50-box"
+spec = "3章 一覧(50行まで), 4章 K20"
+input = "bx 見積"
+expect = [{ count_max = 50 }]
+
+# ============================================================
+# Box(bx. 4章 K20)
+# ============================================================
+
+[[case]]
+id = "box-keyword"
+spec = "4章 K20, 5章 B2"
+input = "bx Box限定"
+expect = [{ rank = 1, name = "Box限定_契約書.pdf" }]
+
+[[case]]
+id = "box-not-in-normal"
+spec = "4章 K20(Boxはbxのときだけ)"
+input = "Box限定"
+expect = [{ absent = "Box限定_契約書.pdf" }]
+
+[[case]]
+id = "box-not-in-f"
+spec = "4章 K20(fにも入れない)"
+input = "f Box限定"
+expect = [{ absent = "Box限定_契約書.pdf" }]
+
+[[case]]
+id = "box-with-kind"
+spec = "4章 K20, 6.12(Boxでも絞り込み)"
+input = "bx Box限定 & kind:pdf"
+expect = [{ absent = "Box限定_予算表.xlsx" }]
+
+# 仕様(6.12)は「現在のWSLとBoxの索引は更新日時を持たない」と書いている. 作り物のbox.txtには日時があるが, 仕様どおりmodified:には一致しないと読む
+[[case]]
+id = "box-modified-no-time"
+spec = "6.12 modified:"
+input = "bx Box限定 modified:3d"
+expect = [{ absent = "Box限定_予算表.xlsx" }]
+
+# ============================================================
+# WSL(w. 4章 K24)
+# ============================================================
+
+[[case]]
+id = "wsl-folder"
+spec = "4章 K24"
+input = "w wsl_only_tool"
+expect = [{ rank = 1, name = "wsl_only_tool" }, { tag = "folder", name = "wsl_only_tool" }]
+
+[[case]]
+id = "wsl-file"
+spec = "4章 K24"
+input = "w WSL限定"
+expect = [{ rank = 1, name = "WSL限定_メモ.txt" }]
+
+[[case]]
+id = "wsl-not-in-normal"
+spec = "4章 K24(wのときだけ)"
+input = "wsl_only_notes"
+expect = [{ absent = "wsl_only_notes.md" }]
+
+[[case]]
+id = "wsl-not-in-f"
+spec = "4章(fにも入れない)"
+input = "f wsl_only_notes"
+expect = [{ absent = "wsl_only_notes.md" }]
+
+[[case]]
+id = "wsl-glob"
+spec = "6.12(WSLでも*.md)"
+input = "w *.md"
+expect = [{ within = 8, name = "wsl_only_notes.md" }]
+
+# ============================================================
+# ファイルは2文字以上から(5章 ファイル)
+# ============================================================
+
+[[case]]
+id = "one-char-no-files"
+spec = "5章 ファイル(2文字以上)"
+input = "b"
+expect = [{ absent = "b0" }]
+
+[[case]]
+id = "one-char-with-f"
+spec = "5章 ファイル(fのときは1文字から)"
+input = "f b"
+expect = [{ rank = 1, name = "b0" }]
+
+# ============================================================
+# パスの貼り付け(6.3 H1)
+# ============================================================
+
+[[case]]
+id = "path-folder"
+spec = "6.3 H1, K9"
+input = 'D:\work\b0_pac'
+expect = [{ rank = 1, name = "b0_pac", path = 'D:\work\b0_pac' }, { tag = "folder", name = "b0_pac" }]
+
+[[case]]
+id = "path-folder-dedup"
+spec = "6.3 H1(その1行だけ)"
+input = 'D:\work\b0_pac'
+expect = [{ unique = "b0_pac" }]
+
+[[case]]
+id = "path-file"
+spec = "6.3 H1, K9"
+input = 'D:\work\報告書.pdf'
+expect = [{ rank = 1, name = "報告書.pdf", path = 'D:\work\報告書.pdf' }, { tag = "file", name = "報告書.pdf" }]
+
+[[case]]
+id = "path-double-quoted"
+spec = "6.3(引用符を取る)"
+input = '"D:\work\報告書.pdf"'
+expect = [{ rank = 1, name = "報告書.pdf", path = 'D:\work\報告書.pdf' }]
+
+[[case]]
+id = "path-kagi-kakko"
+spec = "6.3(「」を取る)"
+input = '「D:\work\見積\見積_v3.xlsx」'
+expect = [{ rank = 1, name = "見積_v3.xlsx", path = 'D:\work\見積\見積_v3.xlsx' }]
+
+[[case]]
+id = "path-spaces-and-punctuation"
+spec = "6.3(前後の空白, 末尾の句読点を取る)"
+input = '  D:\work\報告書.pdf。'
+expect = [{ rank = 1, name = "報告書.pdf", path = 'D:\work\報告書.pdf' }]
+
+[[case]]
+id = "path-forward-slash"
+spec = "6.3(C:/...)"
+input = "D:/work/報告書.pdf"
+expect = [{ rank = 1, name = "報告書.pdf" }]
+
+[[case]]
+id = "path-file-url"
+spec = "6.3(file:///)"
+input = "file:///D:/work/報告書.pdf"
+expect = [{ rank = 1, name = "報告書.pdf" }]
+
+[[case]]
+id = "path-mnt"
+spec = "6.3(/mnt/c/...)"
+input = "/mnt/d/work/報告書.pdf"
+expect = [{ rank = 1, name = "報告書.pdf" }]
+
+[[case]]
+id = "path-trailing-backslash"
+spec = "6.3 K23(1行目はそのパスの行)"
+input = 'D:\work\定例会議\'
+expect = [{ rank = 1, name = "定例会議" }]
+
+[[case]]
+id = "path-not-found"
+spec = "6.3(ないパスも1行)"
+input = 'D:\work\nothing_here.txt'
+expect = [{ rank = 1, name = "nothing_here.txt" }]
+
+[[case]]
+id = "path-url-one-row"
+spec = "6.3(http(s)の1行)"
+input = "https://www.example.com/page"
+expect = [{ count_max = 1 }]
