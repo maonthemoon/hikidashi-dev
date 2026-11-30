@@ -524,6 +524,43 @@ try {
         Check "12 落ちない" (-not $script:E2EProc.HasExited)
     } $reset
 
+    # K90: 検索するフォルダーごとに索引を持ち, 変わったフォルダーだけ作り直す. 設定を変えても, 同じフォルダーの索引は作り直さない
+    Invoke-Case "13 フォルダーごとの作り直し" {
+        $base = "C:\e2e-roots"
+        $a = Join-Path $base "A"; $b = Join-Path $base "B"
+        foreach ($d in $a, $b) { New-Item -ItemType Directory -Force -Path $d | Out-Null; 1..3 | ForEach-Object { "x" | Set-Content (Join-Path $d "seed$_.txt") } }
+        $cfg = Join-Path $cfgDir "config.toml"
+        $orig = if (Test-Path $cfg) { Get-Content $cfg -Raw } else { "" }
+        $n = (Get-Log).Length
+        # 設定画面で保存したあとは[files]がある. あればrootsの行を書き換え, なければ足す
+        $line = "roots = ['%USERPROFILE%', '$a', '$b']"
+        $text = if ($orig -match '(?m)^\s*roots\s*=') { [regex]::Replace($orig, '(?m)^\s*roots\s*=.*$', $line.Replace('$', '$$')) } else { $orig.TrimEnd() + "`n[files]`n$line`n" }
+        $text | Set-Content -Encoding utf8NoBOM -NoNewline $cfg
+        $ea = [regex]::Escape("user index: ${a}:"); $eb = [regex]::Escape("user index: ${b}:")
+        $both = Wait-Until { $l = Get-LogSince $n; ($l -match $ea) -and ($l -match $eb) } 15000
+        Check "13a 足したフォルダーの索引ができる" $both
+        $since = Get-LogSince $n
+        Check "13b ユーザーフォルダーは作り直さない" (-not ($since -match [regex]::Escape("user index: $($env:USERPROFILE):")))
+        Start-Sleep -Milliseconds 1500
+        $n = (Get-Log).Length
+        "x" | Set-Content (Join-Path $a "e2e-new-k90.txt")
+        $gotA = Wait-Until { (Get-LogSince $n) -match $ea } 8000
+        Check "13c 変えたフォルダーだけ作り直す" $gotA
+        Start-Sleep -Milliseconds 2000
+        Check "13d ほかのフォルダーは作り直さない" (-not ((Get-LogSince $n) -match $eb))
+        Write-Host ("  " + ((Get-LogSince $n) -split "`r?`n" | Where-Object { $_ -match "user index" }) -join " / ")
+        $opened = Open-Launcher
+        if ($opened) {
+            Clear-Input
+            [E2E]::Type("e2e-new-k90")
+            Start-Sleep -Milliseconds 1000
+            Save-Screen "13 足したファイルを探す" | Out-Null
+        }
+        Restore-Config $orig
+        Start-Sleep -Milliseconds 1500
+        Check "13 落ちない" (-not $script:E2EProc.HasExited)
+    } $reset
+
     # K77: 検索の入力欄に画像を貼ると書く窓. 書く窓はほかの窓が前に出ても閉じず, Escで閉じ, 出し直すと文と画像を全部選んだ形
     Invoke-Case "8 書く窓はEscまで閉じない" {
         powershell.exe -NoProfile -STA -Command "Add-Type -AssemblyName System.Windows.Forms, System.Drawing; `$b = New-Object System.Drawing.Bitmap 320, 200; `$g = [System.Drawing.Graphics]::FromImage(`$b); `$g.Clear([System.Drawing.Color]::FromArgb(106, 155, 204)); [System.Windows.Forms.Clipboard]::SetImage(`$b)" | Out-Null
