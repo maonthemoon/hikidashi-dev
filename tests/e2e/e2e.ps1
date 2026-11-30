@@ -561,6 +561,47 @@ try {
         Check "13 落ちない" (-not $script:E2EProc.HasExited)
     } $reset
 
+    # K91: manualで先頭にHikidashi manual. aliasで入口の1行 → Enterで自分のエイリアスだけの一覧 → 絞ってEnterですぐ開く
+    Invoke-Case "14 aliasの一覧とmanual" {
+        $dir = "C:\e2e-roots"
+        New-Item -ItemType Directory -Force -Path $dir | Out-Null
+        $file = Join-Path $dir "k91-alias.txt"
+        "k91" | Set-Content $file
+        $cfg = Join-Path $cfgDir "config.toml"
+        $orig = if (Test-Path $cfg) { Get-Content $cfg -Raw } else { "" }
+        $n = (Get-Log).Length
+        ($orig.TrimEnd() + "`n[[command]]`nname = `"k91file`"`nfile = '$file'`n[[command]]`nname = `"k91web`"`ntitle = `"Search k91`"`nurl = `"https://example.com/?q={q}`"`n") | Set-Content -Encoding utf8NoBOM -NoNewline $cfg
+        Wait-Until { (Get-LogSince $n) -match "config" } 6000 | Out-Null
+        Start-Sleep -Milliseconds 800
+        Check "14 設定を読める" (-not ((Get-LogSince $n) -match "config error"))
+        $opened = Open-Launcher
+        Check "14 窓が開く" $opened
+        if (-not $opened) { Restore-Config $orig; return }
+        Clear-Input
+        [E2E]::Type("manual")
+        Start-Sleep -Milliseconds 800
+        Save-Screen "14a manual" | Out-Null
+        Clear-Input
+        [E2E]::Type("alias")
+        Start-Sleep -Milliseconds 800
+        Save-Screen "14b alias" | Out-Null
+        [E2E]::Press($VK.Enter)
+        Start-Sleep -Milliseconds 800
+        Check "14c Enterで一覧に入り, 窓は残る" ([bool](Get-Launcher))
+        Save-Screen "14c aliasの一覧" | Out-Null
+        [E2E]::Type("k91file")
+        Start-Sleep -Milliseconds 800
+        Save-Screen "14d 絞った" | Out-Null
+        Get-Process notepad -ErrorAction SilentlyContinue | Stop-Process -Force
+        [E2E]::Press($VK.Enter)
+        $np = Wait-Until { @(Get-Process notepad -ErrorAction SilentlyContinue | ForEach-Object { [E2E]::Windows($_.Id) } | Where-Object { $_.Title -like "*k91-alias*" }).Count -ge 1 } 10000
+        Check "14d Enterでファイルがすぐ開く" $np
+        Get-Process notepad -ErrorAction SilentlyContinue | Stop-Process -Force
+        Restore-Config $orig
+        Start-Sleep -Milliseconds 1000
+        Check "14 落ちない" (-not $script:E2EProc.HasExited)
+    } $reset
+
     # K77: 検索の入力欄に画像を貼ると書く窓. 書く窓はほかの窓が前に出ても閉じず, Escで閉じ, 出し直すと文と画像を全部選んだ形
     Invoke-Case "8 書く窓はEscまで閉じない" {
         powershell.exe -NoProfile -STA -Command "Add-Type -AssemblyName System.Windows.Forms, System.Drawing; `$b = New-Object System.Drawing.Bitmap 320, 200; `$g = [System.Drawing.Graphics]::FromImage(`$b); `$g.Clear([System.Drawing.Color]::FromArgb(106, 155, 204)); [System.Windows.Forms.Clipboard]::SetImage(`$b)" | Out-Null
