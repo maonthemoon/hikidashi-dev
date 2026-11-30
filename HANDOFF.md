@@ -14,7 +14,7 @@
 | 検討のメモ, PoC, READMEとマニュアルの構成, 配る準備 | `dev/docs/01_`〜`04_` |
 
 ## 今の状態と次にやること(2026-12-01)
-- **K93(検索の検証)の計画を承認してもらった(2026-12-01)**: `.codex-loop/plan.md`(name `search-verify`. T1〜T3をcodex-loopで, そのあとV1〜V6を司令塔). e2eのケース16はdevのブランチ`search-verify-e2e`にpush済み(Raspberry Piに`pwsh`がなく, 構文は未確認). **次は**`/clear`してから`/codex-loop`で`status`から再開し, `round T1`. T1〜T3が済んだら, V1(作り物のデータ`dev/tests/search/`)から進める.
+- **K93(検索の検証)のT1〜T3を済ませ, 公開の`main`へ入れた(2026-12-01. 未リリース)**: 点数の内訳とファイルを探す判断をcoreへ移した(T1), 検索を再現する道具`search_sim`(T2. 見本は`crates/core/examples/search_sim/sample/`), `[debug] search_log`の検索のログ(T3). e2eのケース16が通った(devの`main`に入れた). 指摘ごとの判断は`.codex-loop/decisions.md`. **次は**V1(作り物のデータ`dev/tests/search/`)から, `.codex-loop/plan.md`の「このあと」のV1〜V6を進める. V6でリリースし, 確認のページで`search_log`のログを頼む.
 - **K92(`{q}`のエイリアスは続きを打つまで開かない. 空でも開くものは`{q?}`. v0.2.21)をリリースした(2026-12-01)**: e2eのケース15が通った. **次は**確認25(https://claude.ai/artifact/XojURYkF5M5znrj8QW8xCi . 元`dev/docs/check25-src/`. v0.2.21. 確認24の項目も入れた. 確認24の結果が先に来たら, 確認25は「{q}のエイリアス」の区分だけを見てもらう)の結果と`hikidashi.log`待ち. ユーザーの`repos`は, Q5で値を`{q?}`に書き換えてもらう.
 - **K90(検索するフォルダーごとの作り直し. `Indexing…`は初回と手動の作り直しだけ. v0.2.18)とK91(`manual`の行, `alias`で自分のエイリアスを先頭に並べる. v0.2.20. v0.2.19の入口の行`Your aliases`はユーザーの希望でやめた)をリリースした(2026-11-30)**: どちらもe2e(ケース13, 14)が通った. **次は**確認25(確認24の項目を入れた)の結果と`hikidashi.log`待ち. ログの`user index: W:\: …`の行で`W:`を読み直す回数を見る. 多ければ案B(変わったフォルダーの中だけ読み直す)を提案する.
 - **確認21(v0.2.16)はOK 11 / 気になる 1(2026-11-28)**: https://claude.ai/artifact/KUEryRM9bEdBMJyNsuKQha . S2(文と画像)が送られるまで約10秒. **次は`chatgpt:`のログ(頼んだ)で内訳を見て縮める**(開いて前に出るまで, 前に出てからの2.5秒, 文を貼ったあとの0.8秒, 画像を貼ってから送信ボタンが押せるまで). 済んだら`git push dev --delete wip/compose-stay`と`.codex-loop/worktrees/compose-stay`の片付け.

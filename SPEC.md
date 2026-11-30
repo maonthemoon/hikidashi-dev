@@ -216,6 +216,8 @@
 
 ### 6.10 計測
 - 画面が止まったときの見張り(K29): 裏のスレッドが0.2秒ごとに窓へ合図を送り, 0.3秒以上返事がなければ, そのとき画面のスレッドがしていたこと(検索, 描画, アイコンを読む, フォルダーの中身を読む, パスを確かめる, 開く, ブックマークを読むなど)を覚え, 返事が来たら`hikidashi.log`に`ui: no response for 1234 ms (doing: …)`と書く. 打った文字は書かない(長さだけ).
+- 検索のログ(K93): 設定ファイルに`[debug] search_log = true`と書いたときだけ(設定画面には出さない. 既定は`false`), `hikidashi.log`に次を書く. 一覧ができるたびに`search: "<入力>" mode <モード> rows <行数> files <not searched|waiting|arrived N ms> top "<1位>"`. 行を選んで実行したとき`search: enter "<入力>" picked #<順位> <種類> "<名前>"`(確認を出す操作は確認を通ったときだけ. 操作メニューから選んだときはメニューを開いた時点の一覧で書く). 選ばずに閉じたとき`search: left "<入力>"`(入力が空なら書かない). `enter`と`left`のあとに上位10行(`#1 folder "名前" パス  score 126 (match 124, kind 2, exact 0, learn 0)`)と`search state: dict …, index user N box N wsl N, commands N (file/folder aliases N), app aliases N, learn queries N`. 拡張の結果が後から届いたときは書かない.
+- 検索の再現(K93. 開発用): `cargo run --release -p hikidashi-core --example search_sim -- <cases.toml>`で, 作り物のデータ(`world.toml`)に対して本体と同じ検索を通し, 項目ごとの期待(順位, 出ない, 順番など)と比べる. 見本は`crates/core/examples/search_sim/sample/`.
 - 入力欄に`:stats`: ファイルの件数, 索引とプロセスのメモリ, 最後のファイル検索の時間, 最後の表示の時間, アプリとブックマークの数. `Enter`で全部コピー.
 
 ### 6.11 操作のメニュー(K24)

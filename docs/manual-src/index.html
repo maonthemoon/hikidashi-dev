@@ -702,6 +702,9 @@ export function search(query) {
           <li>索引を初めて作っている間と<code>Rebuild index</code>の間は, ウィンドウの一番下に<code>Indexing your folder…</code>などと出ます. 最初の索引ができるまでは, ファイルとフォルダーが出ないことがあります. 変更を受けて作り直すときは出ません(作り直している間も, 前の索引で探せます).</li>
         </ul>
         <p>入力欄に<code>:stats</code>と打つと, ファイルの件数, 索引とHikidashi全体のメモリ, 最後の検索と表示にかかった時間が出ます. <kbd>Enter</kbd>で全部コピーします.</p>
+        <p>探したはずのものが一覧に出ないときは, 設定ファイル<code>%APPDATA%\Hikidashi\config.toml</code>に次の2行を書いて起動し直すと, 打つたびの一覧の行数と1位, 選んだ行または選ばずに閉じたときの上位10行と点数の内訳, 索引の件数を<code>hikidashi.log</code>に書きます(<code>search:</code>で始まる行). 打った文字とファイルの名前がそのまま入るので, 調べ終わったら消してください.</p>
+        <pre><code>[debug]
+search_log = true</code></pre>
 
         <h2 id="files">保存されるファイル</h2>
         <div class="table-wrap">
