@@ -14,12 +14,12 @@
 | 検討のメモ, PoC, READMEとマニュアルの構成, 配る準備 | `dev/docs/01_`〜`04_` |
 
 ## 今の状態と次にやること(2026-12-01)
-- **K93(検索の検証)のT1〜T3を済ませ, 公開の`main`へ入れた(2026-12-01. 未リリース)**: 点数の内訳とファイルを探す判断をcoreへ移した(T1), 検索を再現する道具`search_sim`(T2. 見本は`crates/core/examples/search_sim/sample/`), `[debug] search_log`の検索のログ(T3). e2eのケース16が通った(devの`main`に入れた). 指摘ごとの判断は`.codex-loop/decisions.md`. **次は**V1(作り物のデータ`dev/tests/search/`)から, `.codex-loop/plan.md`の「このあと」のV1〜V6を進める. V6でリリースし, 確認のページで`search_log`のログを頼む.
+- **K93(検索の検証)のT1〜T3を済ませ, v0.2.22でリリースした(2026-12-01)**: 点数の内訳とファイルを探す判断をcoreへ移した(T1), 検索を再現する道具`search_sim`(T2. 見本は`crates/core/examples/search_sim/sample/`), `[debug] search_log`の検索のログ(T3). e2eのケース16が通った(devの`main`に入れた). 指摘ごとの判断は`.codex-loop/decisions.md`. 確認26(https://claude.ai/artifact/7Krw6qQB4TmMaWmG1oaRu3 . 元`dev/docs/check26-src/`. v0.2.22. `search_log`をオンにして, 出なかったときのログを頼んだ. 確認25はv0.2.22でも進めてよいと書いた)の結果と`hikidashi.log`待ち. 並行してV1〜V5(`.codex-loop/plan.md`の「このあと」)を進める.
 - **K92(`{q}`のエイリアスは続きを打つまで開かない. 空でも開くものは`{q?}`. v0.2.21)をリリースした(2026-12-01)**: e2eのケース15が通った. **次は**確認25(https://claude.ai/artifact/XojURYkF5M5znrj8QW8xCi . 元`dev/docs/check25-src/`. v0.2.21. 確認24の項目も入れた. 確認24の結果が先に来たら, 確認25は「{q}のエイリアス」の区分だけを見てもらう)の結果と`hikidashi.log`待ち. ユーザーの`repos`は, Q5で値を`{q?}`に書き換えてもらう.
 - **K90(検索するフォルダーごとの作り直し. `Indexing…`は初回と手動の作り直しだけ. v0.2.18)とK91(`manual`の行, `alias`で自分のエイリアスを先頭に並べる. v0.2.20. v0.2.19の入口の行`Your aliases`はユーザーの希望でやめた)をリリースした(2026-11-30)**: どちらもe2e(ケース13, 14)が通った. **次は**確認25(確認24の項目を入れた)の結果と`hikidashi.log`待ち. ログの`user index: W:\: …`の行で`W:`を読み直す回数を見る. 多ければ案B(変わったフォルダーの中だけ読み直す)を提案する.
 - **確認21(v0.2.16)はOK 11 / 気になる 1(2026-11-28)**: https://claude.ai/artifact/KUEryRM9bEdBMJyNsuKQha . S2(文と画像)が送られるまで約10秒. **次は`chatgpt:`のログ(頼んだ)で内訳を見て縮める**(開いて前に出るまで, 前に出てからの2.5秒, 文を貼ったあとの0.8秒, 画像を貼ってから送信ボタンが押せるまで). 済んだら`git push dev --delete wip/compose-stay`と`.codex-loop/worktrees/compose-stay`の片付け.
 - **Windowsで確かめていないもの(v0.2.7)**: K71, K72, K73. 確認17より前の版で入れたもののうち確認16, 17で通っていないもの(K40〜K57の多く: 計算のモード, クリップボードの履歴, 選択した文字, 拡張, 設定画面の作り直し, ファイルの検索条件など)は, `dev/docs/handoff/確認の記録.md`の「HANDOFFから移した項目」(2026-11-28と2026-11-29の2つ)と決定事項の表で**Windowsでは未確認**の語を探して拾う.
-- **確認のページの元**: 最新は確認25(元`dev/docs/check25-src/`). 次の確認は`check26-src/`を作る.
+- **確認のページの元**: 最新は確認26(元`dev/docs/check26-src/`). 次の確認は`check27-src/`を作る.
 - **返事待ち**: `:stats`を測り直して紹介のページの「待たせない」の数字を直す件, 書く窓のダークがおかしい件の写真.
 - **Raspberry Piで画面を確かめる環境(K57)**: 2026-11-28には, Wineの環境(`~/.wine`)が見つからず使えなかった. 入れ方と, Windowsと違って見えるところは`dev/docs/handoff/確認の記録.md`の「HANDOFFから移した項目(2026-11-29)」.
 - **気づいて未対応のもの**: WSLの拡張子のないファイルを開くと`open retry: … (error 5)`(既定のアプリがないためと見た). Hikidashiとwakudoriはexeだけなのでアプリの一覧に出ない(設定のアプリの「アプリを足すフォルダー」に足せば出る, と説明済み).
