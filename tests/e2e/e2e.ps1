@@ -18,8 +18,8 @@ New-Item -ItemType Directory -Force -Path $cfgDir | Out-Null
 $log = Join-Path $cfgDir "hikidashi.log"
 function Get-Log { if (Test-Path $log) { Get-Content $log -Raw } else { "" } }
 
-# ランチャーの窓(見えているもの). 設定画面などはタイトルで分ける
-function Get-Launcher { Get-AppWindows | Where-Object { $_.Width -ge 300 -and $_.Title -notlike "*settings*" -and $_.Title -notlike "*設定*" -and $_.Title -notlike "*mode buttons*" } | Select-Object -First 1 }
+# ランチャーの窓(見えているもの). 設定画面などはタイトルで分ける. パスの吹き出し(K102)は窓の種類で除く
+function Get-Launcher { Get-AppWindows | Where-Object { $_.Width -ge 300 -and $_.ClassName -ne "tooltips_class32" -and $_.Title -notlike "*settings*" -and $_.Title -notlike "*設定*" -and $_.Title -notlike "*mode buttons*" } | Select-Object -First 1 }
 function Open-Launcher {
     for ($i = 0; $i -lt 3; $i++) {
         [E2E]::Press($VK.F12, $VK.Ctrl)
@@ -709,6 +709,158 @@ try {
         Restore-Config $orig
         Start-Sleep -Milliseconds 1000
         Check "16 落ちない" (-not $script:E2EProc.HasExited)
+    } $reset
+
+    # K102: 同じ名前のファイルは, 2行目のパスの共通のフォルダー名を…にし, 違うフォルダー名を残す. 省略した2行目にマウスを乗せると, 省略しないパスの吹き出し
+    Invoke-Case "17 同じ名前のパス" {
+        $base = "C:\e2e-roots\k102"
+        $dirs = @("ALPHA\2025\eval\result\weekly", "BRAVO\2025\eval\result\weekly", "ALPHA\2024\eval\result\weekly") | ForEach-Object { Join-Path $base $_ }
+        foreach ($d in $dirs) { New-Item -ItemType Directory -Force -Path $d | Out-Null; "k102" | Set-Content (Join-Path $d "k102dup.txt") }
+        "k102" | Set-Content (Join-Path $dirs[0] "k102solo.txt")
+        $cfg = Join-Path $cfgDir "config.toml"
+        $orig = if (Test-Path $cfg) { Get-Content $cfg -Raw } else { "" }
+        $n = (Get-Log).Length
+        $line = "roots = ['%USERPROFILE%', '$base']"
+        $text = if ($orig -match '(?m)^\s*roots\s*=') { [regex]::Replace($orig, '(?m)^\s*roots\s*=.*$', $line.Replace('$', '$$')) } else { $orig.TrimEnd() + "`n[files]`n$line`n" }
+        ($text.TrimEnd() + "`n[debug]`nsearch_log = true`n") | Set-Content -Encoding utf8NoBOM -NoNewline $cfg
+        $ea = [regex]::Escape("user index: ${base}:")
+        Check "17 索引ができる" (Wait-Until { (Get-LogSince $n) -match $ea } 15000)
+        Check "17 設定を読める" (-not ((Get-LogSince $n) -match "config error"))
+        Start-Sleep -Milliseconds 800
+        $opened = Open-Launcher
+        Check "17 窓が開く" $opened
+        if (-not $opened) { Restore-Config $orig; return }
+        $n = (Get-Log).Length
+        Clear-Input
+        [E2E]::Type("k102dup")
+        Start-Sleep -Milliseconds 1500
+        $n17a = $n
+        Save-Screen "17a 同じ名前のパス(ライト)" | Out-Null
+        # 1行目の2行目(パス)の上にマウスを置いて待つ
+        $w = Get-Launcher
+        if ($w) {
+            $n = (Get-Log).Length
+            $x = $w.X + 140; $y = $w.Y + 102
+            [E2E]::MoveTo($x - 6, $y); Start-Sleep -Milliseconds 100; [E2E]::MoveTo($x, $y)
+            $tip = Wait-Until { (Get-LogSince $n) -match [regex]::Escape("path tip: $base\") } 4000
+            Check "17b 省略しないパスの吹き出し(ログ)" $tip
+            Write-Host ("  " + ((((Get-LogSince $n) -split "`n") | Where-Object { $_ -match "path tip" }) -join " / "))
+            Check "17b 吹き出しの窓が見える" (@(Get-AppWindows | Where-Object { $_.ClassName -eq "tooltips_class32" }).Count -ge 1)
+            Save-Screen "17b パスの吹き出し" | Out-Null
+            [E2E]::MoveTo($w.X + 300, $w.Y + 30)
+            Check "17c 入力欄へ動かすと消える" (Wait-Until { @(Get-AppWindows | Where-Object { $_.ClassName -eq "tooltips_class32" }).Count -eq 0 } 3000)
+        }
+        else { Check "17b 窓が見つかる" $false }
+        # 一覧の行(#1 ...)は選ばずに閉じたとき(search: left)に書かれる
+        [E2E]::Press($VK.Esc)
+        Wait-Until { -not (Get-Launcher) } 3000 | Out-Null
+        Start-Sleep -Milliseconds 500
+        $l = Get-LogSince $n17a
+        Write-Host ("  " + ((($l -split "`n") | Where-Object { $_ -match "^#\d" }) -join " / "))
+        $e = [regex]::Escape('"k102dup.txt" C:\…\')
+        Check "17a ALPHA 2025を残して縮める" ($l -match ($e + [regex]::Escape('ALPHA\2025\…\weekly  ')))
+        Check "17a BRAVO 2025を残して縮める" ($l -match ($e + [regex]::Escape('BRAVO\2025\…\weekly  ')))
+        Check "17a ALPHA 2024を残して縮める" ($l -match ($e + [regex]::Escape('ALPHA\2024\…\weekly  ')))
+        $opened = Open-Launcher
+        Check "17d 窓が開く" $opened
+        if (-not $opened) { Restore-Config $orig; return }
+        $n = (Get-Log).Length
+        Clear-Input
+        [E2E]::Type("k102solo")
+        Start-Sleep -Milliseconds 1500
+        [E2E]::Press($VK.Esc)
+        Wait-Until { -not (Get-Launcher) } 3000 | Out-Null
+        Start-Sleep -Milliseconds 500
+        $l = Get-LogSince $n
+        Check "17d 名前が1つだけなら縮めない" ($l -match [regex]::Escape('"k102solo.txt" ' + $dirs[0] + '  '))
+        # ダーク: 1行目の一致した字はクレイ色(画像で見る)
+        $n = (Get-Log).Length
+        $dark = Get-Content $cfg -Raw
+        $dark = if ($dark -match '(?m)^\[ui\]') { [regex]::Replace($dark, '(?m)^\[ui\][ \t\r]*$', "[ui]`ntheme = `"dark`"") } else { $dark.TrimEnd() + "`n[ui]`ntheme = `"dark`"`n" }
+        $dark | Set-Content -Encoding utf8NoBOM -NoNewline $cfg
+        Wait-Until { (Get-LogSince $n) -match "config" } 6000 | Out-Null
+        Start-Sleep -Milliseconds 800
+        if (Open-Launcher) {
+            Clear-Input
+            [E2E]::Type("k102dup")
+            Start-Sleep -Milliseconds 1500
+            Save-Screen "17e 同じ名前のパス(ダーク. 一致した字はクレイ色)" | Out-Null
+        }
+        else { Check "17e ダークで窓が開く" $false }
+        [E2E]::Press($VK.Esc)
+        Restore-Config $orig
+        Start-Sleep -Milliseconds 1500
+        Check "17 落ちない" (-not $script:E2EProc.HasExited)
+    } $reset
+
+    # K102: 予定は前に読んだもの(calendar.json)をすぐ出し, 読めなくても消さない. 読めなかったら, 次に開いたときに読み直す.
+    # Actionsの窓にはOutlookがないので, 読めないときの動きを見る
+    Invoke-Case "18 予定の一覧" {
+        $cache = Join-Path $cfgDir "calendar.json"
+        $now = Get-Date
+        $today = $now.Date
+        $sec = { param([datetime]$t) [long]($t - [datetime]'1970-01-01').TotalSeconds }
+        $endedStart = $now.AddMinutes(-90); if ($endedStart -lt $today) { $endedStart = $today }
+        $endedEnd = $now.AddMinutes(-60); if ($endedEnd -le $endedStart) { $endedEnd = $endedStart.AddMinutes(1) }
+        $ev = @(
+            @{ subject = "k102 yesterday"; location = "Room A"; start = (& $sec $today.AddDays(-1).AddHours(10)); end = (& $sec $today.AddDays(-1).AddHours(11)); all_day = $false; entry_id = "e1" },
+            @{ subject = "k102 ended"; location = "Room B"; start = (& $sec $endedStart); end = (& $sec $endedEnd); all_day = $false; entry_id = "e2" },
+            @{ subject = "k102 next"; location = "Room C"; start = (& $sec $now.AddMinutes(60)); end = (& $sec $now.AddMinutes(120)); all_day = $false; entry_id = "e3" },
+            @{ subject = "k102 tomorrow"; location = "Room D"; start = (& $sec $today.AddDays(1).AddHours(10)); end = (& $sec $today.AddDays(1).AddHours(11)); all_day = $false; entry_id = "e4" },
+            @{ subject = "k102 later"; location = "Room E"; start = (& $sec $today.AddDays(3).AddHours(10)); end = (& $sec $today.AddDays(3).AddHours(11)); all_day = $false; entry_id = "e5" }
+        )
+        $readAt = [DateTimeOffset]::UtcNow.AddHours(-1).ToUnixTimeSeconds()
+        # 予定を持っていない状態から始めるため, 止めてファイルを置き, 起動し直す
+        Get-Process Hikidashi -ErrorAction SilentlyContinue | Stop-Process -Force
+        Start-Sleep -Milliseconds 500
+        (@{ read_at = $readAt; events = $ev } | ConvertTo-Json -Depth 4) | Set-Content -Encoding utf8NoBOM $cache
+        $m = (Get-Log).Length
+        Start-App $Exe -ReadyWhen { (Get-LogSince $m) -match "hotkey 1 registered" } | Out-Null
+        $fail = "calendar: (Outlook is not installed|Could not start or connect to Outlook|Could not read the calendar)"
+        $opened = Open-Launcher
+        Check "18 窓が開く" $opened
+        if (-not $opened) { return }
+        $n = (Get-Log).Length
+        Clear-Input
+        [E2E]::Type("cal ")
+        Check "18a 前の予定を読む" (Wait-Until { (Get-LogSince $n) -match "calendar: loaded 5 appointments from the cache" } 5000)
+        Check "18a 開いた位置(今日の頭が上, 次の予定を選ぶ)" (Wait-Until { (Get-LogSince $n) -match [regex]::Escape("calendar: showing 5 rows (top 1, selected 2)") } 5000)
+        Check "18b 読み直して読めなかった" (Wait-Until { (Get-LogSince $n) -match $fail } 15000)
+        Start-Sleep -Milliseconds 3000
+        $l = Get-LogSince $n
+        Write-Host ("  " + ((($l -split "`n") | Where-Object { $_ -match "calendar" }) -join " / "))
+        Check "18b 同じ一覧の間は読み直さない" ([regex]::Matches($l, $fail).Count -eq 1)
+        Save-Screen "18b 前の予定と下の行(読めなかった)" | Out-Null
+        [E2E]::Press($VK.Esc)
+        Wait-Until { -not (Get-Launcher) } 3000 | Out-Null
+        Start-Sleep -Milliseconds 500
+        if (Open-Launcher) {
+            $n = (Get-Log).Length
+            Clear-Input
+            [E2E]::Type("cal ")
+            Check "18c 次に開いたときに読み直す" (Wait-Until { (Get-LogSince $n) -match $fail } 15000)
+            Save-Screen "18c 開き直した" | Out-Null
+        }
+        else { Check "18c 窓が開く" $false }
+        [E2E]::Press($VK.Esc)
+        Wait-Until { -not (Get-Launcher) } 3000 | Out-Null
+        # 前の予定がないとき: 今と同じくOutlook is not availableの行
+        Get-Process Hikidashi -ErrorAction SilentlyContinue | Stop-Process -Force
+        Start-Sleep -Milliseconds 500
+        Remove-Item $cache -Force -ErrorAction SilentlyContinue
+        $m = (Get-Log).Length
+        Start-App $Exe -ReadyWhen { (Get-LogSince $m) -match "hotkey 1 registered" } | Out-Null
+        if (Open-Launcher) {
+            $n = (Get-Log).Length
+            Clear-Input
+            [E2E]::Type("cal ")
+            Check "18d 前の予定がなくても読みに行く" (Wait-Until { (Get-LogSince $n) -match $fail } 15000)
+            Start-Sleep -Milliseconds 500
+            Check "18d ファイルからは読まない" (-not ((Get-LogSince $n) -match "loaded \d+ appointments from the cache"))
+            Save-Screen "18d Outlook is not available" | Out-Null
+        }
+        else { Check "18d 窓が開く" $false }
+        Check "18 落ちない" (-not $script:E2EProc.HasExited)
     } $reset
 
     # K77: 検索の入力欄に画像を貼ると書く窓. 書く窓はほかの窓が前に出ても閉じず, Escで閉じ, 出し直すと文と画像を全部選んだ形
