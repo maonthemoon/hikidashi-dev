@@ -165,6 +165,13 @@ try {
     $box = Get-AppWindows | Where-Object { $_.ClassName -eq "#32770" } | Select-Object -First 1
     if ($box) { [E2E]::Press($VK.N); Start-Sleep -Milliseconds 800 }
     Save-Screen "T03 自動起動に答えたあと" | Out-Null
+    # 答えた直後にそのまま打つ(初めて使う人がすること). 入力欄にフォーカスが戻らず届かないことがある
+    [E2E]::Type("kaigi"); Start-Sleep -Milliseconds 1200
+    Save-Screen "T03b 答えた直後に打った(kaigi)" | Out-Null
+    [E2E]::Press($VK.Esc); Start-Sleep -Milliseconds 600
+    Save-Screen "T03c そのあとEsc" | Out-Null
+    # ホットキーで隠して出し直し, 入力欄にフォーカスがある状態にする
+    if (Get-Launcher) { [E2E]::Press($VK.F12, $VK.Ctrl); Wait-Until { -not (Get-Launcher) } 3000 | Out-Null }
     Check "ホットキーを登録できる" ((Get-Log) -match "Ctrl\+F12" -or [bool](Get-Launcher))
     Check "索引ができる" (Wait-Until { (Get-Log) -match "user index:" } 30000)
     Start-Sleep -Milliseconds 1500
