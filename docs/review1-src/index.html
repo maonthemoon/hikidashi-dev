@@ -1,0 +1,246 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>HikidashiのUIレビュー1</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;600;700&family=Noto+Serif+JP:wght@500;600;700&family=Noto+Sans+Mono:wght@400;700&display=swap">
+  <link rel="stylesheet" href="base.css">
+  <script src="theme.js"></script>
+  <style>
+    /* 配置: 上に読み方 → 区分ごとに指摘を並べる(おすすめを選んである) → 下にいつも見える帯と結果 */
+    .read { max-width: var(--reading-max); }
+    .prep { margin: 0; padding-left: 1.4em; display: grid; gap: var(--space-8); }
+    .area { margin-top: var(--section-sm); }
+    .area h2 { margin: 0; }
+    .area > p { margin: var(--space-8) 0 0; color: var(--text-secondary); font-size: var(--fs-body-sm); }
+    .items { list-style: none; margin: var(--space-16) 0 0; padding: 0; border-top: 1px solid var(--border-faint); }
+    .item { display: grid; grid-template-columns: 3em minmax(0, 1fr); gap: var(--space-8) var(--space-12); padding: var(--space-24) var(--space-8); border-bottom: 1px solid var(--border-faint); }
+    .item[data-changed="1"] { background: var(--bg-muted); }
+    .no { color: var(--text-tertiary); font-size: var(--fs-caption); font-variant-numeric: tabular-nums; padding-top: 0.3em; }
+    .body { display: grid; gap: var(--space-8); }
+    .ttl { margin: 0; font-weight: 600; line-height: var(--lh-ui); }
+    .meta { display: flex; flex-wrap: wrap; gap: var(--space-4) var(--space-12); font-size: var(--fs-caption); color: var(--text-secondary); }
+    .sev { font-weight: 600; color: var(--text); }
+    .sev[data-s="高"] { color: var(--danger); }
+    .txt { margin: 0; font-size: var(--fs-body-sm); line-height: var(--lh-body); }
+    .txt b { font-weight: 600; }
+    .shot { margin: var(--space-4) 0 0; max-width: 704px; }
+    .shot img { display: block; width: 100%; height: auto; border: 1px solid var(--border-faint); border-radius: var(--radius-xs); }
+    .shot figcaption { font-size: var(--fs-caption); color: var(--text-tertiary); margin-top: var(--space-4); }
+    .opts { display: grid; gap: var(--space-8); margin-top: var(--space-4); }
+    .opt { font: inherit; font-size: var(--fs-body-sm); text-align: left; cursor: pointer; border: 1px solid var(--border); background: var(--bg); color: var(--text); border-radius: var(--radius-xs); padding: var(--space-8) var(--space-12); line-height: var(--lh-ui); }
+    .opt:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+    .opt[aria-pressed="true"] { background: var(--text); color: var(--bg); border-color: var(--text); }
+    .opt .rec { font-size: var(--fs-caption); opacity: 0.75; }
+    .note { margin-top: var(--space-4); }
+    .summary { margin-top: var(--section-sm); display: grid; gap: var(--space-16); }
+    .summary h2, .summary p { margin: 0; }
+    .summary pre { margin: 0; white-space: pre-wrap; }
+    .dock { position: sticky; bottom: 0; z-index: 5; margin-top: var(--space-32); padding: var(--space-12) 0 calc(var(--space-12) + env(safe-area-inset-bottom, 0px)); background: var(--bg); border-top: 1px solid var(--border); display: flex; flex-wrap: wrap; gap: var(--space-8) var(--space-16); align-items: center; justify-content: space-between; }
+    .dock span { font-size: var(--fs-body-sm); color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+    @media (max-width: 720px) { .item { grid-template-columns: 2.4em minmax(0, 1fr); } }
+  </style>
+</head>
+<body>
+  <header class="site-header">
+    <div class="container site-header__inner">
+      <span class="brand">Hikidashi</span>
+      <nav class="site-nav"><button class="theme-toggle" type="button" data-theme-toggle aria-label="テーマを切り替える">☾</button></nav>
+    </div>
+  </header>
+  <main class="container" style="padding-block: var(--space-48) var(--space-32)">
+    <header class="stack read" style="--stack: var(--space-16)">
+      <p class="eyebrow">UIレビュー1 · v0.2.26</p>
+      <h1>初めて使う人の目で見たHikidashi</h1>
+      <p class="lead"><strong>おすすめの案を選んであるので, 変えたいものだけ押してください.</strong> 最後に「結果をコピー」の中身をチャットに貼ってください. おすすめと違う案を選ぶとメモの欄が出ます.</p>
+      <ul class="prep">
+        <li>e2e(Actionsのwindows-latest)で, 初めての起動から主な場面をライトとダークで77枚撮りました. 置いたデータは, 日本語の名前, 同じ名前のファイル, 長い名前, 深いパス, 同じ題名のブックマーク, 同じ名前のアプリです.</li>
+        <li>それを5つの立場で見ました: 初めてランチャーを使う人, キーボードだけで使う人, 見た目の分かりやすさを見る人, 機能を見る人, RaycastやPowerToysに慣れた人. 重なりをまとめて29件です. 「人数」は5つのうちいくつが挙げたかです.</li>
+        <li>済んだこと: e2eのケース17e(K102のダーク)は, 設定が重複キーで読めず, ダークの画面を撮れていませんでした. 直して, 一致した字がクレイ色になるのを画像で確かめました.</li>
+      </ul>
+    </header>
+    <div id="areas"></div>
+    <section class="summary" aria-labelledby="hs">
+      <h2 id="hs">結果</h2>
+      <pre id="out"></pre>
+    </section>
+    <div class="dock"><span id="status" aria-live="polite"></span><button class="btn btn--accent btn--sm" type="button" id="copy">結果をコピー</button></div>
+  </main>
+  <script>
+    var IMGS = {};
+  </script>
+  <script>
+    (function () {
+      var FIX = ["直す", "後で", "直さない"], KEEP = ["今のまま", "見直す"];
+      // [番号, 見出し, 重さ, 人数, 説明(HTML), 画像のキー, 画像の説明, 案(最初がおすすめ)]
+      var AREAS = [
+        ["不具合", "見た目や好みではなく, 作りの誤りです.", [
+          ["F1", "初めての起動で, 自動起動の質問に答えた直後に打っても入力欄に入らない", "高", "撮影で発見",
+            "ホットキーを決めて「Start Hikidashi when Windows starts?」に答えると, ランチャーは前に出ているのに, <code>kaigi</code>と打っても入力欄は空のままで, <kbd>Esc</kbd>でも隠れません. ホットキーで隠して出し直すと直ります. 質問を閉じたあと入力欄にフォーカスを戻していないためです(窓が前に戻ったときの処理を既定に任せていて, フォーカスが窓そのものに行く). 案: 窓が前に戻ったら入力欄にフォーカスを移す.",
+            "t03b", "答えた直後にkaigiと打ったところ", FIX],
+          ["F2", "Windowsのファイル(NTUSER.DAT{…}.TMContainer…)が検索に出る", "中", "3人",
+            "<code>readme</code>で, 4行の<code>README.md</code>のあとに<code>NTUSER.DAT{1786e709-…}.TMContainer0000…</code>が2行出ます. 除く名前が<code>NTUSER.DAT</code>ぴったりだけで, 同じ名前で始まるファイルを除いていないためです. 会社PCのホームにも同じファイルがあります. 案: <code>NTUSER.DAT</code>で始まる名前を除く.",
+            "t08", "readmeと打ったところ", FIX]
+        ]],
+        ["うっかり送る, 消す", "確認なしに社外へ送る, 取り返しがつかない, という操作です.", [
+          ["R1", "書きかけを残すと, 次にホットキーで出したとき書くウィンドウになり, 打った語がChatGPTへの質問になる", "高", "4人",
+            "<code>c </code>か<kbd>Shift+Enter</kbd>で書くウィンドウを使い, <kbd>Esc</kbd>で閉じます. 次にホットキーを押すと, 書きかけを全部選んだ書くウィンドウが出ます. ファイルを探すつもりで<code>kaigi</code>と打つと書きかけが<code>kaigi</code>に置き換わり, <kbd>Enter</kbd>でChatGPTに送られます. 検索に戻るには全部選んだ形で<kbd>Backspace</kbd>ですが, 画面に案内はありません.",
+            "t41", "書くウィンドウをEscで閉じ, ホットキーで出してkaigiと打ったところ",
+            ["A: Escで閉じたら, 次は検索で出す. 書きかけは残し, c かShift+Enterで続きを開く", "B: 書くウィンドウで出すが, 全部選んだ形で打ち始めたら検索に戻し, 打った字で探す", "C: 今のまま. 下の行に「Backspace Search」の案内を足す"]],
+          ["R2", "killで1行を選んでEnterすると, 同じexeが確認なしに全部終わる", "高", "4人",
+            "メモ帳を2つ開いていると<code>notepad.exe ×2</code>の1行にまとまり, 右端は<code>kill</code>だけです. <kbd>Enter</kbd>で2つとも終わり, 保存していない内容も消えます. 窓のないサービスや常駐(<code>dockerd</code>, <code>taskhostw</code>など)も同じ見た目で並びます.",
+            "x3", "k と打ったところ",
+            ["A: 2つ以上まとめて終わらせる行と, 窓のない行は, Enter 2回で終わらせる(再起動と同じ). 右端に「kill 2」のように数を出す", "B: 右端に数を出すだけ", "C: 今のまま"]],
+          ["R3", "Empty Recycle Binは, Enter 1回でWindowsの確認も出さずにごみ箱を空にする", "高", "2人",
+            "<code>Restart</code>や<code>Shut down</code>は<code>Press Enter twice</code>で守られていますが, ごみ箱を空にする行は1回で実行し, Windowsの確認(<code>SHERB_NOCONFIRMATION</code>)も出しません(<code>actions.rs:1221</code>で確かめた). 案: <code>Restart</code>と同じく2回押しにする.",
+            "", "", FIX],
+          ["R4", "一致がないときのEnterでChatGPTに送ることが, 画面から読めない", "中", "4人",
+            "一致がないと, 1行目は打った字, 2行目は<code>No results · Ctrl+Alt+Enter for Google</code>, 右端は<code>ChatGPT</code>です. <kbd>Enter</kbd>で送ることはどこにも書いていないので, 打ち間違えた案件名がそのまま送られます. 案: 動き(B5)は変えず, 2行目を<code>No results · Enter to ask ChatGPT · Ctrl+Alt+Enter for Google</code>にする.",
+            "t14", "zzqqxxと打ったところ", FIX],
+          ["R5", "印なしで式を打ってEnterすると, 計算されずにChatGPTへ送られる(未確認)", "中", "1人",
+            "仕様6.8では, 計算は<code>= </code>のあとだけです. このため<code>1200*1.1</code>とだけ打って<kbd>Enter</kbd>を押すと, ChatGPTに送られる見込みです. 画像では確かめていません.",
+            "", "", ["確かめる(e2eに場面を足して, 送られるなら直し方を相談する)", "直さない"]]
+        ]],
+        ["案内と言葉", "何ができるか, 何が起きるかが画面から分からない所です.", [
+          ["G1", "何も打っていない画面と結果の画面に, 次にできるキーの案内がない", "中", "4人",
+            "空のときは<code>Search apps, files, bookmarks, or paste a path</code>だけです. <code>?</code>で使い方の一覧が出ること, <kbd>→</kbd>で操作のメニュー, <kbd>Tab</kbd>で補完できることは, マニュアルを読まないと分かりません. 案: 空のとき下の行に<code>? Help · ↑ History</code>, 結果があるときは<code>Enter Open · → Actions · Tab Complete</code>を薄く出す.",
+            "t04", "ホットキーで出したところ", FIX],
+          ["G2", "→の操作のメニューの1行目がCopy fileで, 戻るキーの案内もない", "中", "3人",
+            "メニューを開くと<code>Copy file</code>が選ばれているので, 開くつもりで<kbd>Enter</kbd>を押すとファイルがコピーされます. 下の行は<code>Enter Run · ← Back</code>で, <kbd>Esc</kbd>は出ていません. 案: 1行目を<code>Open folder</code>にし, 下の行に<code>Esc Close</code>を足す.",
+            "t21", "xlsxで3つ下を選び→を押したところ", FIX],
+          ["G3", "左の印の名前が, 打つ語とも?の一覧の名前ともそろわない", "中", "4人",
+            "<code>= </code>で入ると印は<code>calc</code>, <code>?</code>の一覧では<code>Calculator</code>です. <code>cal </code>は<code>calendar</code>, <code>k </code>は<code>kill</code>と<code>End a process</code>です. 印を見ても, 次から何を打てばよいか覚えられません. 案: 印に打つ語を添える(例: <code>calc =</code>, <code>calendar cal</code>).",
+            "", "", FIX],
+          ["G4", "modeの印が押せるものに見えず, 語の意味も伝わらない", "中", "3人",
+            "点線の<code>mode</code>は, 押すとモードのボタンが出ますが, 見た目からは押せると分かりません. ライトでは字が薄く, 地との比は3.47:1です. 案: <code>mode</code>を<code>All ▾</code>にし, 下向きの印で押せる形にする.",
+            "t04", "", FIX],
+          ["G5", "?の一覧でキー操作の行が一番下にあり, PageDown 4回でも届かない", "低", "1人",
+            "案: キー操作の行を一覧の初めの方へ移す.", "", "", FIX],
+          ["G6", "キー操作の書いてある場所で中身が食い違う", "低", "1人",
+            "<kbd>Alt+Enter</kbd>はREADMEと設定画面にありますが, <code>?</code>の一覧とSPEC 4章にありません. <kbd>Ctrl+S</kbd>と<kbd>Ctrl+Alt+Space</kbd>はREADMEのキーの表にありません. 案: 3か所をそろえる.", "", "", FIX],
+          ["G7", "WSLやBox Driveがないとき, w やbx で何も出ない", "低", "4人",
+            "予定は<code>Outlook is not available</code>と出しますが, <code>w </code>, <code>bx </code>は空のままで, 待てばよいのか使えないのか分かりません. また, Outlookがなくてもモードのボタンに<code>Calendar</code>が出ます. 案: <code>WSL is not installed</code>のような行を出す. Outlookがなければボタンから外す.",
+            "t34", "w と打ったところ(WSLなし)", FIX],
+          ["G8", "設定ファイルの書き間違いの知らせから, 次の手が分からない", "低", "3人",
+            "<code>config.toml line 6: key with no value, expected `=`</code>と出ますが, ほかの設定がどうなっているかと, ファイルの開き方が分かりません. 案: 知らせに今の設定の扱いを書き添え, その行で<kbd>Enter</kbd>を押すと設定ファイルを開く.",
+            "t47", "設定ファイルに=のない行を足したところ", ["後で", "直す", "直さない"]],
+          ["G9", "ほかの言葉の分かりにくさ", "低", "2人",
+            "<code>a mitsumori</code>のように語の頭に1文字と空白を打つと, 気づかないうちにモードが変わる. 設定画面の<code>Copy setup prompt</code>やミリ秒の項目は, 何のためか分からない. 書くウィンドウの<code>Ctrl+↑</code>, <code>⟶ Continue</code>の矢印がキーの名前に見えない.",
+            "", "", ["後で", "直す", "直さない"]]
+        ]],
+        ["見た目", "見分けにくさ, 読みにくさです.", [
+          ["V1", "選んだ行の地の色が薄く, どこが選ばれているか見失う", "中", "3人",
+            "選んだ行の地と, まわりの地との比は, ライトで1.19:1, ダークで1.26:1です. <kbd>↓</kbd>を何回か押すと見失います. 案: 選んだ行の左端に, 設定画面の左の区分と同じクレイ色の細い縦棒を出す.",
+            "d03", "ダークでspecと打ったところ(1行目が選ばれている)", FIX],
+          ["V2", "ダークでは, 選んだ行だけ一致した字がクレイ色から白に変わる", "中", "3人",
+            "同じ名前の行で, 選んだ行だけ色が違うので, 別のものに見えます. 案: 選んだ行も一致した字をクレイ色のままにする.",
+            "d03", "", FIX],
+          ["V3", "同じ名前の行(K102)で, 共通のフォルダーまで太字になる", "中", "1人",
+            "<code>readme</code>では, 1〜3行目を分ける<code>tools</code>, <code>ClientB</code>, <code>ClientA</code>のほかに, 共通の<code>Documents¥Projects</code>も太字です. 4行目だけ別の場所(<code>.dotnet¥…</code>)にあるので, 位置ごとに全部の行を比べると, どの位置も「違う」になるためです. 会社のフォルダーでも, 1行だけ別の場所にあると同じことが起きます. 案: 行ごとに, いちばん似ている行と比べて違う所だけを太字にする.",
+            "t08", "", FIX],
+          ["V4", "同じ題名のブックマーク, 同じ名前のアプリが見分けられない", "中", "4人",
+            "<code>Dashboard</code>が2行出て, 2行目はどちらも<code>Chrome · Bookmarks bar</code>です. <code>Notepad</code>も2行出ます. 案: K102と同じく, 名前が重なるときだけ2行目にドメイン(<code>example.com</code>)やショートカットのフォルダーを出す.",
+            "t12", "dashboardと打ったところ", FIX],
+          ["V5", "長い名前は終わりが切れ, 版だけが違うファイルを見分けられない", "中", "1人",
+            "名前が幅に収まらないと, 終わりを切って<code>…</code>にします. 会社のファイルは終わりの版(<code>_v11</code>, <code>_v12</code>)と拡張子だけが違うことが多いので, 見分けられません. 案: 名前は真ん中を省略し, 終わりの版と拡張子を残す.",
+            "", "", FIX],
+          ["V6", "ないパスを貼った行が, 開ける行と同じ見た目", "低", "2人",
+            "2行目に<code>Not found</code>とあるだけで, アイコンも右端の<code>file</code>も開ける行と同じです. 案: 行を薄くして右端を<code>not found</code>にする. 親のフォルダーがあれば, それを開く行を足す.",
+            "t17", "ないパスを貼ったところ", ["後で", "直す", "直さない"]],
+          ["V7", "モードのボタンが窓の外に浮き, 後ろのアイコンや文字と重なる", "低", "2人",
+            "一番上のボタンは窓の上端より約90px上, 札の左端は画面の端から約5pxです. K84とK88でモックから選んだ形なので, 意見として載せます.",
+            "d14", "ダークでmodeの印を押したところ", KEEP],
+          ["V8", "細かい見た目", "低", "1〜2人",
+            "パスの吹き出しが下の行の名前に重なる. 窓に縁の線も影もなく, 似た色の背景では範囲が見えにくい. 書くウィンドウの選択の色がWindows標準の青.",
+            "", "", ["後で", "直す", "直さない"]]
+        ]],
+        ["決めたことへの意見", "前に決めた方針と違う意見です. 今のままでよければ押さなくてかまいません.", [
+          ["O1", "ライトでは, 一致した日本語の字の太字がほとんど見えない", "中", "1人",
+            "<code>kaigi</code>の<code>会議</code>は, 4倍に拡大してやっと太字と分かります. K102でライトは黒の太字のままと決めました. 案: ライトも一致した字をクレイ色にする.",
+            "t06", "kaigiと打ったところ(ライト)", KEEP],
+          ["O2", "何も打っていないとき, よく使うものを出さない", "中", "2人",
+            "<code>Show recent items</code>は既定でオフです. Flow Launcherなどは空のとき履歴やよく使うものを出す設定があります. 案: 既定でオンにする.",
+            "", "", KEEP],
+          ["O3", "修飾キー+Enterの意味が, ほかのランチャーと違う", "低", "1人",
+            "<kbd>Ctrl+Enter</kbd>はChatGPT, <kbd>Shift+Enter</kbd>は書くウィンドウです. Flow Launcherでは<kbd>Ctrl+Enter</kbd>がフォルダーを開く操作です(レビューの自信: 中). 慣れた人は, 案件名を打ってうっかりChatGPTに送ります. 設定で割り当てを変えられることは, 設定画面の<code>Hotkeys</code>にあります.",
+            "", "", KEEP],
+          ["O4", "ランチャーの画面が全部英語", "低", "1人",
+            "設定画面とトレイのメニューは日本語にできますが, ランチャーの画面は英語だけです(K1). 初めて使う人には<code>kill</code>, <code>copy</code>, <code>run</code>の意味が伝わりにくいです.",
+            "", "", KEEP],
+          ["O5", "種類ごとに全体の検索に混ぜるかを選ぶ所と, 拡張の一覧がない", "低", "1人",
+            "PowerToys Runのプラグインの画面にあたるものです. v1(拡張の仕組み)の設計で扱う範囲です.",
+            "", "", ["v1で考える", "今のまま"]]
+        ]]
+      ];
+      var KEY = "hikidashi-review1", state = {};
+      try { var saved = JSON.parse(localStorage.getItem(KEY) || "null"); if (saved && typeof saved === "object") state = saved; } catch (e) {}
+      function save() { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {} }
+      var ITEMS = {};
+      var html = "";
+      AREAS.forEach(function (a, ai) {
+        html += '<section class="area" aria-labelledby="a' + ai + '"><h2 id="a' + ai + '">' + a[0] + '</h2><p class="read">' + a[1] + '</p><ol class="items">';
+        a[2].forEach(function (it) {
+          ITEMS[it[0]] = it;
+          var img = it[5] && IMGS[it[5]] ? '<figure class="shot"><img src="' + IMGS[it[5]] + '" alt="' + (it[6] || it[1]) + '" loading="lazy">' + (it[6] ? "<figcaption>" + it[6] + "</figcaption>" : "") + "</figure>" : "";
+          html += '<li class="item" data-id="' + it[0] + '"><span class="no">' + it[0] + '</span><div class="body"><p class="ttl">' + it[1] + '</p><div class="meta"><span>重さ <span class="sev" data-s="' + it[2] + '">' + it[2] + "</span></span><span>" + it[3] + '</span></div><p class="txt">' + it[4] + "</p>" + img +
+            '<div class="opts" role="group" aria-label="' + it[0] + 'の案">' + it[7].map(function (o, oi) { return '<button type="button" class="opt" data-o="' + oi + '" aria-pressed="false">' + o + (oi === 0 ? ' <span class="rec">おすすめ</span>' : "") + "</button>"; }).join("") +
+            '</div><input class="input note" type="text" id="note-' + it[0] + '" placeholder="理由や希望(一言でOK)" aria-label="' + it[0] + 'のメモ" hidden></div></li>';
+        });
+        html += "</ol></section>";
+      });
+      document.getElementById("areas").innerHTML = html;
+      function pick(id) { var s = state[id]; return s && typeof s.o === "number" ? s.o : 0; }
+      function label(id, o) { return ITEMS[id][7][o].split(/[.:(]/)[0]; }
+      function summary() {
+        var n = 0, lines = [];
+        Object.keys(ITEMS).forEach(function (id) {
+          var o = pick(id), note = (state[id] || {}).note;
+          if (o === 0) { n++; if (note) lines.push(id + " おすすめのまま: " + note); }
+          else lines.push(id + " " + label(id, o) + (note ? ": " + note : ""));
+        });
+        return ["【UIレビュー1】おすすめのまま " + n + "件 / 変えた " + (Object.keys(ITEMS).length - n) + "件"].concat(lines).join("\n");
+      }
+      function render() {
+        var changed = 0;
+        document.querySelectorAll(".item").forEach(function (li) {
+          var id = li.dataset.id, o = pick(id), inp = li.querySelector("input");
+          li.dataset.changed = o ? "1" : "";
+          if (o) changed++;
+          li.querySelectorAll(".opt").forEach(function (b) { b.setAttribute("aria-pressed", String(Number(b.dataset.o) === o)); });
+          inp.hidden = !o && !(state[id] || {}).note;
+          if (document.activeElement !== inp) inp.value = (state[id] || {}).note || "";
+        });
+        document.getElementById("out").textContent = summary();
+        document.getElementById("status").textContent = "全" + Object.keys(ITEMS).length + "件 · おすすめと違う " + changed + "件";
+      }
+      document.addEventListener("click", function (e) {
+        var b = e.target.closest(".opt");
+        if (!b) return;
+        var id = b.closest(".item").dataset.id, s = state[id] || (state[id] = {});
+        s.o = Number(b.dataset.o);
+        save(); render();
+        if (s.o) document.getElementById("note-" + id).focus();
+      });
+      document.addEventListener("input", function (e) {
+        if (!e.target.matches(".note")) return;
+        var id = e.target.closest(".item").dataset.id;
+        (state[id] || (state[id] = {})).note = e.target.value;
+        save(); document.getElementById("out").textContent = summary();
+      });
+      document.getElementById("copy").addEventListener("click", function () {
+        var st = document.getElementById("status");
+        function fallback() {
+          var rg = document.createRange(); rg.selectNodeContents(document.getElementById("out"));
+          var sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(rg);
+          st.textContent = "結果を選択しました. コピーしてください";
+        }
+        try { navigator.clipboard.writeText(summary()).then(function () { st.textContent = "コピーしました. チャットに貼ってください"; }, fallback); } catch (err) { fallback(); }
+      });
+      render();
+    })();
+  </script>
+</body>
+</html>
