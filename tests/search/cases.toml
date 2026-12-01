@@ -20,7 +20,6 @@ input = "teir"
 expect = [{ rank = 1, name = "定例会議", path = 'D:\work\定例会議' }]
 
 [[case]]
-known_ng = "K93: ローマ字そのままの一致と辞書で広げた一致のどちらを上にするか, ユーザーに確認中"
 id = "romaji-kaigi-literal-word-start"
 spec = "5章 B2, B3"
 input = "kaigi"
@@ -143,9 +142,9 @@ expect = [{ order = ["pac_manual.pdf", "spec_for_pac.docx"] }]
 
 [[case]]
 id = "order-prefix-shortest-first"
-spec = "5章 B2(同じなら短い名前)"
+spec = "5章 B2(同じなら短い名前. 名前の合い方がほぼ同じならファイルが上. K98)"
 input = "pac"
-expect = [{ rank = 1, name = "PAC_tools" }]
+expect = [{ within = 2, name = "PAC_tools" }, { order = ["PAC_tools", "pac_manual.pdf"] }]
 
 [[case]]
 id = "order-shorter-name-first"
@@ -424,13 +423,12 @@ expect = [{ absent = "ＰＡＣ資料.pptx" }]
 # alias の一覧(8章 K91)
 # ============================================================
 
-# 仕様に書いていない: [alias]の中の並び. 設定ファイルに書いた順と読む
+# [alias]の中の並びは名前の順(K95 Q2)
 [[case]]
-known_ng = "K93: [alias]の中の並び(今はキーの順)をユーザーに確認中"
 id = "alias-list-first"
 spec = "8章 K91"
 input = "alias"
-expect = [{ rank = 1, name = "ppt → PowerPoint" }, { tag = "alias", name = "ppt → PowerPoint" }]
+expect = [{ rank = 1, name = "np → メモ帳" }, { tag = "alias", name = "np → メモ帳" }]
 
 [[case]]
 id = "alias-list-all-on-top"
@@ -444,21 +442,19 @@ spec = "8章 K91([alias]のあと[[command]])"
 input = "alias"
 expect = [{ order = ["tm → タスクマネージャー", "見積_v3(エイリアス)"] }]
 
-# 仕様に書いていない: [alias]の中の並び. 設定ファイルに書いた順と読む
+# [alias]の中の並びは名前の順(K95 Q2)
 [[case]]
-known_ng = "K93: [alias]の中の並び(今はキーの順)をユーザーに確認中"
 id = "alias-list-katakana"
 spec = "8章 K91"
 input = "エイリアス"
-expect = [{ rank = 1, name = "ppt → PowerPoint" }]
+expect = [{ rank = 1, name = "np → メモ帳" }]
 
-# 仕様に書いていない: [alias]の中の並び. 設定ファイルに書いた順と読む
+# [alias]の中の並びは名前の順(K95 Q2)
 [[case]]
-known_ng = "K93: [alias]の中の並び(今はキーの順)をユーザーに確認中"
 id = "alias-list-romaji"
 spec = "8章 K91(eiriasu)"
 input = "eiriasu"
-expect = [{ rank = 1, name = "ppt → PowerPoint" }]
+expect = [{ rank = 1, name = "np → メモ帳" }]
 
 [[case]]
 id = "alias-list-filter"
@@ -519,7 +515,6 @@ expect = [{ unique = "b0_pac" }, { tag = "folder", name = "b0_pac" }]
 # ============================================================
 
 [[case]]
-known_ng = "K93: 学習の加点が, 索引ごとに一致の点数で上位50件に絞ったあとに足される(コードの誤り. 直す計画待ち)"
 id = "learn-right-after"
 spec = "5章 B4(同じ入力で前に選んだものを1位)"
 input = "report"
@@ -528,7 +523,6 @@ expect = [{ rank = 1, name = "old_weekly_status_report_memo.txt" }]
 
 # 仕様に書いていない: 何日たつと学習が効かなくなるか. 期限が書いていないので効き続けると読む
 [[case]]
-known_ng = "K93: 学習の加点が, 索引ごとに一致の点数で上位50件に絞ったあとに足される(コードの誤り. 直す計画待ち)"
 id = "learn-after-1-day"
 spec = "5章 B4"
 input = "report"
@@ -538,7 +532,6 @@ expect = [{ rank = 1, name = "old_weekly_status_report_memo.txt" }]
 
 # 仕様に書いていない: 何日たつと学習が効かなくなるか. 期限が書いていないので効き続けると読む
 [[case]]
-known_ng = "K93: 学習の加点が, 索引ごとに一致の点数で上位50件に絞ったあとに足される(コードの誤り. 直す計画待ち)"
 id = "learn-after-8-days"
 spec = "5章 B4"
 input = "report"
@@ -548,7 +541,6 @@ expect = [{ rank = 1, name = "old_weekly_status_report_memo.txt" }]
 
 # 仕様に書いていない: 何日たつと学習が効かなくなるか. 期限が書いていないので効き続けると読む
 [[case]]
-known_ng = "K93: 学習の加点が, 索引ごとに一致の点数で上位50件に絞ったあとに足される(コードの誤り. 直す計画待ち)"
 id = "learn-after-31-days"
 spec = "5章 B4"
 input = "report"
@@ -573,10 +565,10 @@ expect = [{ absent = "old_weekly_status_report_memo.txt" }]
 # 仕様に書いていない: 打ちかけの長さが違う入力に「前に選んだもの」が効くか. 「同じ入力」と読み, 長い入力では1位にしない(名前の先頭の一致が50行を埋める)
 [[case]]
 id = "learn-longer-input"
-spec = "5章 B4(同じ入力)"
+spec = "5章 B4(前の入力に続けて打った入力にも効く. K95 Q3)"
 input = "report"
 learn = "q\trepo\tpath:d:\\work\\archive\\old_weekly_status_report_memo.txt\nu\tpath:d:\\work\\archive\\old_weekly_status_report_memo.txt\t1\t1796083140"
-expect = [{ absent = "old_weekly_status_report_memo.txt" }]
+expect = [{ rank = 1, name = "old_weekly_status_report_memo.txt" }]
 
 [[case]]
 id = "learn-usage-does-not-beat-prefix"
@@ -601,7 +593,6 @@ learn = "u\tpath:d:\\work\\spec_for_pac.docx\t30\t1796079600"
 expect = [{ order = ["spec_for_pac.docx", "b0_pack"] }]
 
 [[case]]
-known_ng = "K93: 学習の加点が, 索引ごとに一致の点数で上位50件に絞ったあとに足される(コードの誤り. 直す計画待ち)"
 id = "learn-usage-breaks-tie"
 spec = "5章 B4(よく使う・最近使ったものは少し上げる)"
 input = "report_"
@@ -609,7 +600,6 @@ learn = "u\tpath:d:\\work\\reports\\report_120.txt\t5\t1796079600"
 expect = [{ rank = 1, name = "report_120.txt" }]
 
 [[case]]
-known_ng = "K93: search_simが検索するフォルダーごとに索引を分けていない(道具の誤り. 直す計画待ち)"
 id = "learn-query-beats-prefix"
 spec = "5章 B4(同じ入力で前に選んだものを1位)"
 input = "teire"
@@ -792,3 +782,71 @@ id = "path-url-one-row"
 spec = "6.3(http(s)の1行)"
 input = "https://www.example.com/page"
 expect = [{ count_max = 1 }]
+
+# ============================================================
+# 一致の段と種類の順(K95 Q1, K96, K98)
+# ============================================================
+
+[[case]]
+id = "tier-literal-above-dict"
+spec = "5章 B2, B3(同じ位置なら, 打った文字そのままの一致が辞書で広げた一致より上. K95 Q1)"
+input = "kaigi"
+expect = [{ rank = 1, name = "議事録_kaigi.docx" }, { order = ["議事録_kaigi.docx", "Zoom"] }]
+
+[[case]]
+id = "kind-exact-folder-above-files"
+spec = "5章 B2(名前がぴったりのフォルダーは, 名前の似たファイルが多くても上. K98)"
+input = "teire"
+expect = [{ within = 3, name = "定例会議", path = 'D:\work\定例会議' }]
+
+[[case]]
+id = "kind-folder-not-hidden-by-many-files"
+spec = "5章 B2(同じ語のファイルが120件あってもフォルダーが一覧に出る. K98)"
+input = "report"
+expect = [{ within = 3, name = "reports" }, { tag = "folder", name = "reports" }]
+
+[[case]]
+id = "kind-app-name-above-file"
+spec = "5章 B2(アプリの名前を打ったらアプリが上. K96)"
+input = "excel"
+expect = [{ rank = 1, name = "Excel" }]
+
+# ============================================================
+# 英語とカタカナ・漢字(K96)
+# ============================================================
+
+[[case]]
+id = "en-floorplan-katakana"
+spec = "5章 B3(英語をまるごと打つと, 辞書のカタカナにも一致. そのままの一致が上)"
+input = "floorplan"
+expect = [{ rank = 1, name = "floorplan_v2.pdf" }, { within = 3, name = "フロアプラン.pdf" }]
+
+[[case]]
+id = "en-partial-not-expanded"
+spec = "5章 B3(打ちかけの英語は広げない)"
+input = "floo"
+expect = [{ absent = "フロアプラン.pdf" }]
+
+[[case]]
+id = "en-appendix-order"
+spec = "5章 B3(そのまま > 辞書のカタカナ > 辞書の漢字. 同じ段では先頭 > 途中)"
+input = "appendix"
+expect = [{ rank = 1, name = "appendix_a.xlsx" }, { order = ["appendix_a.xlsx", "spec_appendix.docx"] }, { order = ["spec_appendix.docx", "アペンディックス一覧.xlsx"] }, { order = ["アペンディックス一覧.xlsx", "別紙アペンディックス.xlsx"] }, { order = ["アペンディックス一覧.xlsx", "付録一覧.xlsx"] }]
+
+[[case]]
+id = "ja-katakana-to-english"
+spec = "5章 B3(カタカナをまるごと打つと, 辞書の英語の見出しにも一致)"
+input = "アペンディックス"
+expect = [{ within = 5, name = "appendix_a.xlsx" }]
+
+[[case]]
+id = "ja-kanji-not-to-english"
+spec = "5章 B3(漢字からは英語へ広げない)"
+input = "付録"
+expect = [{ rank = 1, name = "付録一覧.xlsx" }, { absent = "appendix_a.xlsx" }]
+
+[[case]]
+id = "romaji-not-to-english"
+spec = "5章 B3(ローマ字から広げた語をさらに英語へは広げない)"
+input = "furoku"
+expect = [{ within = 3, name = "付録一覧.xlsx" }, { absent = "appendix_a.xlsx" }]

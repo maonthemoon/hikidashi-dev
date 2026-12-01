@@ -231,9 +231,11 @@ git clone https://github.com/maonthemoon/hikidashi.git</code></pre>
         <div class="demo" data-scenes="romaji"></div>
         <ul>
           <li><strong>飛び飛びでよい</strong>: 打った文字が名前にこの順で入っていれば一致します(<code>pwpt</code>→PowerPoint). 大文字と小文字, 全角と半角は区別しません.</li>
-          <li><strong>並び順</strong>: 名前の先頭で一致 &gt; 単語の先頭で一致 &gt; 続けて一致 &gt; 飛び飛び, の順に上になります. 同じくらいなら短い名前, アプリ, フォルダー, ファイル, 設定の順です.</li>
+          <li><strong>並び順</strong>: 打った文字がそのまま合ったもの &gt; 辞書で広げて合ったもの(ローマ字→日本語, 英語⇔カタカナ・漢字) &gt; 飛び飛びにしか合わないもの, の順に上になります. その中では, 名前の先頭で一致 &gt; 単語の先頭で一致 &gt; 途中で一致 です. たとえば<code>kaigi</code>では, <code>議事録_kaigi.docx</code>が「会議」の付く名前より上に出ます. 同じくらいなら短い名前が上です.</li>
+          <li><strong>種類の順</strong>: 名前の合い方がほぼ同じときだけ, ファイル, ブックマーク, フォルダー, アプリ, 設定の順になります. 名前がぴったりのフォルダーは, 名前の似たファイルがたくさんあっても上に出ます. アプリの名前の先頭を打ったとき(<code>excel</code>)は, アプリが上です.</li>
           <li><strong>ローマ字で日本語</strong>: 英字を3文字以上打つと, ひらがな, カタカナ, 漢字にも広げて探します(<code>kaigi</code>→会議, <code>pawa-</code>→パワー). 打ちかけ(<code>kaig</code>)でも出ます.</li>
-          <li><strong>学習</strong>: 同じ文字を打って前に開いたものは1位に出ます. よく使うもの, 最近使ったものも少し上がります.</li>
+          <li><strong>英語とカタカナ</strong>: 英語の単語を最後まで打つと, 辞書にあるカタカナと漢字にも合います(<code>floorplan</code>→フロアプラン, <code>appendix</code>→付録). 逆に, カタカナの単語を最後まで打つと英語の名前にも合います(<code>フロアプラン</code>→<code>floorplan_v2.pdf</code>). 打ちかけの英語(<code>floo</code>)と, 漢字(<code>会議</code>)からは広げません.</li>
+          <li><strong>学習</strong>: 同じ文字を打って前に開いたものは1位に出ます. その続きを打ったときも上に出ます(<code>b0</code>で開いた<code>b0_pac</code>は, <code>b0_p</code>と打っても1位). よく使うもの, 最近使ったものも少し上がります.</li>
           <li><strong>ファイルは2文字から</strong>: 1文字では件数が多すぎるので, ファイルとフォルダーは2文字目から探します(<code>f </code>で絞ったときは1文字から).</li>
         </ul>
 

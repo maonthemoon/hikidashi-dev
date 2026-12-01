@@ -37,6 +37,14 @@ FIXED_USER = [
     (r"D:\work\reports" + "\\", 1 * D),
     (r"D:\work\archive" + "\\", 400 * D),
     (r"D:\work\archive\old_weekly_status_report_memo.txt", 400 * D),
+    # 英語とカタカナ・漢字(K96)
+    (r"D:\work\フロアプラン.pdf", 6 * D),
+    (r"D:\work\floorplan_v2.pdf", 8 * D),
+    (r"D:\work\appendix_a.xlsx", 5 * D),
+    (r"D:\work\spec_appendix.docx", 5 * D),
+    (r"D:\work\アペンディックス一覧.xlsx", 5 * D),
+    (r"D:\work\別紙アペンディックス.xlsx", 5 * D),
+    (r"D:\work\付録一覧.xlsx", 5 * D),
 ]
 # report_001.txt〜report_120.txt: 同じ語で何十件も当たる群(学習の検証用)
 FIXED_USER += [(r"D:\work\reports\report_%03d.txt" % i, (i * 6 + 2) * H) for i in range(1, 121)]
