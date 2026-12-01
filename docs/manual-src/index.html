@@ -241,6 +241,7 @@ git clone https://github.com/maonthemoon/hikidashi.git</code></pre>
 
         <h3 id="rows">一覧の見かた</h3>
         <p>ウィンドウに見える一覧は8行です. 結果は200行まであり, 9行目からはホイールか<kbd>↓</kbd>でスクロールして見ます(右端に細い印が出ます). 1行目に名前(一致した文字は太字), 2行目に小さくパスなどが出ます. 右端の文字は種類です.</p>
+        <p>同じ名前のファイルやフォルダーが2行以上あるときは, 見分けられるように2行目のパスを縮めます. 先頭, 行ごとに違うフォルダー名, 最後のフォルダー名だけを残し, 同じ部分は<code>…</code>にまとめて, 違うフォルダー名を太字にします. 例: <code>\\nas01\…\ALPHA\2025年度\…\週次報告</code>. 縮めた2行目や, 幅に収まらずに省略された2行目の上にマウスを置いて少し待つと, 省略しないパスが吹き出しで出ます. ダークのテーマでは, 1行目の一致した文字をクレイ色にします.</p>
         <div class="table-wrap">
           <table>
             <thead><tr><th>右端</th><th><kbd>Enter</kbd>で起きること</th></tr></thead>
@@ -526,8 +527,8 @@ git clone https://github.com/maonthemoon/hikidashi.git</code></pre>
         <p><code>snap </code>と打つと, 保存したものが新しい順に出ます. 続けて打つと絞れます. <kbd>Enter</kbd>で保存したときの結果をそのまま出し, その中で<kbd>Enter</kbd>を押すとその行をコピーします. 入力欄が空のときの<kbd>Backspace</kbd>で一覧に戻ります. <kbd>→</kbd>では<code>Copy all</code>(全部の行をコピー)と<code>Delete</code>(消す)を選べます.</p>
 
         <h2 id="cal">Outlookの予定</h2>
-        <p><code>cal </code>と打つと, Outlookの予定表から今日から7日間の予定(終わったものを除く)が出ます. 語を打つと, 件名と場所にその語を含む予定を30日前から90日後まで探します. <kbd>Enter</kbd>でOutlookでその予定を開き, <kbd>→</kbd>の<code>Copy</code>で<code>11/27 (Fri) 10:00-11:00 定例 @ 会議室A</code>の形の1行をコピーします.</p>
-        <p>予定は5分ごとに読み直します. 読めないときは<code>Outlook is not available</code>と理由が出ます. 詳しくは<code>hikidashi.log</code>の<code>calendar:</code>の行を見てください.</p>
+        <p><code>cal </code>と打つと, Outlookの予定表から今日の前後7日間の予定が, 始まりの時刻の順に出ます. 開いたときは今日の最初の予定が一番上に見え, 次の予定(今かかっている予定を含む)が選ばれています. 先週の予定は<kbd>↑</kbd>かスクロールで見られます. 終わった予定は薄い色で出ます. 語を打つと, 件名と場所にその語を含む予定を前後14日から探します. <kbd>Enter</kbd>でOutlookでその予定を開き, <kbd>→</kbd>の<code>Copy</code>で<code>11/27 (Fri) 10:00-11:00 定例 @ 会議室A</code>の形の1行をコピーします.</p>
+        <p>前に読んだ予定は設定のフォルダーの<code>calendar.json</code>に残し, Hikidashiを起動し直した直後でもすぐに出してから, 裏でOutlookを読み直します. 読み直している間は一覧の下に<code>Updating from Outlook…</code>が出ます. 読めなかったときは一覧を消さず, 一覧の下に<code>Could not read Outlook · showing appointments read at 09:12</code>(いつ読んだ予定か)が出ます. 読めなかったあとは, 次に<code>cal</code>の一覧を開いたときに読み直します. 読めたあとは5分ごとに読み直します. 予定を一度も読めていないときは<code>Outlook is not available</code>と理由が出ます. 詳しくは<code>hikidashi.log</code>の<code>calendar:</code>の行を見てください.</p>
 
         <h2 id="selection">選択した文字で開く</h2>
         <p>ほかのアプリで文字を選び, <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Space</kbd>を押すと, その文字を入れてウィンドウが出ます. 2行以上なら, <a href="#longq">長い質問</a>のウィンドウに入ります. 選んだパスを開く, 分からない語をChatGPTに聞く, といった使い方ができます. キーは<a href="#settings">設定</a>の<code>Hotkeys</code>で変えられます.</p>
