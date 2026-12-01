@@ -15,6 +15,11 @@ on:
       cases:
         description: 回すケース. 空なら外のサービスに頼るもの(6 ChatGPT)を除いて全部, allなら全部, 2,5,14ならその番号だけ
         default: ""
+      script:
+        description: 動かすスクリプト. e2e.ps1は確かめる, ui-tour.ps1はUIのレビュー用に画面を撮って回る
+        type: choice
+        options: [e2e.ps1, ui-tour.ps1]
+        default: e2e.ps1
 
 permissions:
   contents: read
@@ -65,7 +70,9 @@ jobs:
         env:
           E2E_SCREENS: ${{ runner.temp }}\e2e-screens
           E2E_CASES: ${{ inputs.cases }}
-        run: ./tests/e2e/e2e.ps1 -Exe out/Hikidashi.exe -Cases "$env:E2E_CASES"
+          E2E_SCRIPT: ${{ inputs.script || 'e2e.ps1' }}
+        run: |
+          & "./tests/e2e/$env:E2E_SCRIPT" -Exe out/Hikidashi.exe -Cases "$env:E2E_CASES"
       - uses: actions/upload-artifact@v7
         if: always()
         with:

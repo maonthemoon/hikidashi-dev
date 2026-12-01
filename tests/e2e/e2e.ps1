@@ -776,10 +776,12 @@ try {
         # ダーク: 1行目の一致した字はクレイ色(画像で見る)
         $n = (Get-Log).Length
         $dark = Get-Content $cfg -Raw
-        $dark = if ($dark -match '(?m)^\[ui\]') { [regex]::Replace($dark, '(?m)^\[ui\][ \t\r]*$', "[ui]`ntheme = `"dark`"") } else { $dark.TrimEnd() + "`n[ui]`ntheme = `"dark`"`n" }
+        # 設定画面のケースのあとはthemeの行がすでにあるので, あれば書き換える(足すと同じキーが2つになり設定を読めない)
+        $dark = if ($dark -match '(?m)^\s*theme\s*=') { [regex]::Replace($dark, '(?m)^\s*theme\s*=.*$', "theme = `"dark`"") } elseif ($dark -match '(?m)^\[ui\]') { [regex]::Replace($dark, '(?m)^\[ui\][ \t\r]*$', "[ui]`ntheme = `"dark`"") } else { $dark.TrimEnd() + "`n[ui]`ntheme = `"dark`"`n" }
         $dark | Set-Content -Encoding utf8NoBOM -NoNewline $cfg
         Wait-Until { (Get-LogSince $n) -match "config" } 6000 | Out-Null
         Start-Sleep -Milliseconds 800
+        Check "17e ダークの設定を読める" (-not ((Get-LogSince $n) -match "config error"))
         if (Open-Launcher) {
             Clear-Input
             [E2E]::Type("k102dup")
