@@ -734,12 +734,7 @@ try {
         Clear-Input
         [E2E]::Type("k102dup")
         Start-Sleep -Milliseconds 1500
-        $l = Get-LogSince $n
-        Write-Host ("  " + ((($l -split "`n") | Where-Object { $_ -match "k102" }) -join " / "))
-        $e = [regex]::Escape('"k102dup.txt" C:\…\')
-        Check "17a ALPHA 2025を残して縮める" ($l -match ($e + [regex]::Escape('ALPHA\2025\…\weekly  ')))
-        Check "17a BRAVO 2025を残して縮める" ($l -match ($e + [regex]::Escape('BRAVO\2025\…\weekly  ')))
-        Check "17a ALPHA 2024を残して縮める" ($l -match ($e + [regex]::Escape('ALPHA\2024\…\weekly  ')))
+        $n17a = $n
         Save-Screen "17a 同じ名前のパス(ライト)" | Out-Null
         # 1行目の2行目(パス)の上にマウスを置いて待つ
         $w = Get-Launcher
@@ -756,14 +751,28 @@ try {
             Check "17c 入力欄へ動かすと消える" (Wait-Until { @(Get-AppWindows | Where-Object { $_.ClassName -eq "tooltips_class32" }).Count -eq 0 } 3000)
         }
         else { Check "17b 窓が見つかる" $false }
+        # 一覧の行(#1 ...)は選ばずに閉じたとき(search: left)に書かれる
+        [E2E]::Press($VK.Esc)
+        Wait-Until { -not (Get-Launcher) } 3000 | Out-Null
+        Start-Sleep -Milliseconds 500
+        $l = Get-LogSince $n17a
+        Write-Host ("  " + ((($l -split "`n") | Where-Object { $_ -match "^#\d" }) -join " / "))
+        $e = [regex]::Escape('"k102dup.txt" C:\…\')
+        Check "17a ALPHA 2025を残して縮める" ($l -match ($e + [regex]::Escape('ALPHA\2025\…\weekly  ')))
+        Check "17a BRAVO 2025を残して縮める" ($l -match ($e + [regex]::Escape('BRAVO\2025\…\weekly  ')))
+        Check "17a ALPHA 2024を残して縮める" ($l -match ($e + [regex]::Escape('ALPHA\2024\…\weekly  ')))
+        $opened = Open-Launcher
+        Check "17d 窓が開く" $opened
+        if (-not $opened) { Restore-Config $orig; return }
         $n = (Get-Log).Length
         Clear-Input
         [E2E]::Type("k102solo")
         Start-Sleep -Milliseconds 1500
-        $l = Get-LogSince $n
-        Check "17d 名前が1つだけなら縮めない" ($l -match [regex]::Escape('"k102solo.txt" ' + $dirs[0] + '  '))
         [E2E]::Press($VK.Esc)
         Wait-Until { -not (Get-Launcher) } 3000 | Out-Null
+        Start-Sleep -Milliseconds 500
+        $l = Get-LogSince $n
+        Check "17d 名前が1つだけなら縮めない" ($l -match [regex]::Escape('"k102solo.txt" ' + $dirs[0] + '  '))
         # ダーク: 1行目の一致した字はクレイ色(画像で見る)
         $n = (Get-Log).Length
         $dark = Get-Content $cfg -Raw
