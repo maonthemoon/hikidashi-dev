@@ -550,19 +550,19 @@ expect = [{ rank = 1, name = "old_weekly_status_report_memo.txt" }]
 
 [[case]]
 id = "learn-not-used-without-learning"
-spec = "5章 B2, 3章 一覧(50行)"
+spec = "5章 B2(学習がなければ, 名前の先頭で合うものより下)"
 input = "report"
-expect = [{ absent = "old_weekly_status_report_memo.txt" }]
+expect = [{ order = ["report_001.txt", "old_weekly_status_report_memo.txt"] }]
 
-# 仕様に書いていない: 打ちかけの長さが違う入力に「前に選んだもの」が効くか. 「同じ入力」と読み, 短い入力では1位にしない(名前の先頭の一致が50行を埋める)
+# 仕様に書いていない: 打ちかけの長さが違う入力に「前に選んだもの」が効くか. 「同じ入力」と読み, 短い入力では1位にしない(名前の先頭の一致が上に並ぶ)
 [[case]]
 id = "learn-shorter-input"
 spec = "5章 B4(同じ入力)"
 input = "repor"
 learn = "q\treport\tpath:d:\\work\\archive\\old_weekly_status_report_memo.txt\nu\tpath:d:\\work\\archive\\old_weekly_status_report_memo.txt\t1\t1796083140"
-expect = [{ absent = "old_weekly_status_report_memo.txt" }]
+expect = [{ order = ["report_001.txt", "old_weekly_status_report_memo.txt"] }]
 
-# 仕様に書いていない: 打ちかけの長さが違う入力に「前に選んだもの」が効くか. 「同じ入力」と読み, 長い入力では1位にしない(名前の先頭の一致が50行を埋める)
+# 仕様に書いていない: 打ちかけの長さが違う入力に「前に選んだもの」が効くか. 「同じ入力」と読み, 長い入力では1位にしない(名前の先頭の一致が上に並ぶ)
 [[case]]
 id = "learn-longer-input"
 spec = "5章 B4(前の入力に続けて打った入力にも効く. K95 Q3)"
@@ -575,7 +575,7 @@ id = "learn-usage-does-not-beat-prefix"
 spec = "5章 B4(名前の先頭の一致には勝たない)"
 input = "report"
 learn = "u\tpath:d:\\work\\archive\\old_weekly_status_report_memo.txt\t30\t1796079600"
-expect = [{ absent = "old_weekly_status_report_memo.txt" }]
+expect = [{ order = ["report_001.txt", "old_weekly_status_report_memo.txt"] }]
 
 [[case]]
 id = "learn-usage-below-prefix-pac"
@@ -611,16 +611,16 @@ expect = [{ rank = 1, name = "定例会議_20261124.xlsx" }]
 # ============================================================
 
 [[case]]
-id = "limit-50-report"
-spec = "3章 一覧(50行まで)"
+id = "limit-200-report"
+spec = "3章 一覧(200行まで. K99)"
 input = "report"
-expect = [{ count_max = 50 }]
+expect = [{ count_max = 200 }]
 
 [[case]]
-id = "limit-50-box"
-spec = "3章 一覧(50行まで), 4章 K20"
+id = "limit-200-box"
+spec = "3章 一覧(200行まで. K99), 4章 K20"
 input = "bx 見積"
-expect = [{ count_max = 50 }]
+expect = [{ count_max = 200 }]
 
 # ============================================================
 # Box(bx. 4章 K20)
