@@ -60,14 +60,14 @@
 <main class="mk-page">
   <header class="mk-head">
     <h1>同じ名前のパスと予定の一覧のモック</h1>
-    <p>2回目の版です. 決めたいことは太字の見え方の2つで, 場面1〜4(同じ名前のファイル)で見られます. 「0. 見る画面」でライトとダークを切り替えて見比べてください(0は選ぶものではありません). 場面5〜8は, 前回決めた予定の一覧の形です. 決めたら「回答をコピー」で貼り付けてください. パスと予定は架空です. 会社PCにNoto Sans JPがなければ, 実物はYu Gothic UIで描くので, 太字の太さが少し違って見えます.</p>
+    <p>3回目の版です. 決めたいことは, ライトでも1行目の一致した字をクレイ色にするかの1つです. 場面2〜4で, 「0. 見る画面」をライトにして見比べてください(ダークは決めた形で出ます. 0は選ぶものではありません). 場面5〜8は前回決めた予定の一覧の形です. 決めたら「回答をコピー」で貼り付けてください. パスと予定は架空です. 会社PCにNoto Sans JPがなければ, 実物はYu Gothic UIで描くので, 太字の太さが少し違って見えます.</p>
   </header>
   <section class="box">
     <h2>決まっていること(このモックの前提)</h2>
     <ul class="fixed">
       <li>パスの縮め方: 一覧に同じ名前が2行以上あるときだけ, それらのパスを見比べ, 全部に共通するフォルダー名を<code>…</code>にして, 違うフォルダー名と最後のフォルダー名を残し, 違うフォルダー名を太字にする(前回の1のA). 同じ名前がない行(例の<code>report_draft.docx</code>)は今のまま.</li>
       <li>パスの吹き出し: 2行目のパスを省略しているときだけ, マウスを乗せて少しすると, 省略しないパスを出す. キーボードで見る方法は足さない(前回の2のA).</li>
-      <li>ライトの1行目の一致した字は, 今のまま黒の太字(見やすいので変えない).</li>
+      <li>ダークの1行目の一致した字は, クレイ色の太字にする(2回目の1のC). 2行目の違うフォルダー名は, 2行目と同じ薄い色の太字(2回目の2のA).</li>
       <li>予定: 起動していないOutlookは, 今どおり裏で起動して読む. 読んだ予定はファイルに残し, 次に<code>cal</code>を開いたときはまずそれを出して, 裏で読み直してから入れ替える(Hikidashiを起動し直した直後も). 読めなかったときも前の一覧を消さない. 読めなかったら5分待たず, 次に開いたときに読み直す.</li>
       <li>予定: 何も打たないときは7日前から7日後まで出す(今は今日から7日間, 30件まで). 語で探す範囲は14日前から14日後まで(今は30日前から90日後). 終わった予定は薄く出す. 並びは時刻の順で, 開くと今日の最初の予定が一番上(前回の3のA). 読み直し中と読めなかったときは一覧の下の行で知らせる(前回の4のA).</li>
     </ul>
@@ -84,15 +84,12 @@
       { value: "light", label: "ライト", note: "今のライトのテーマの色(theme.rsのLIGHT)." },
       { value: "dark", label: "ダーク", note: "今のダークのテーマの色(theme.rsのDARK)." },
     ] },
-    { key: "name", title: "1. ダークの1行目の一致した字(report)", options: [
-      { value: "bold", label: "A 今のまま", note: "一致した字を太字にするだけ. ダークでは白い字が太って見えやすく, 太字との差が小さい(今の見え方)." },
-      { value: "dim", label: "B ほかの字を少し暗く", note: "一致した字は白の太字, 一致しない字を少し暗い色(text_secondary)にする. 明るさの差で分かる. ライトは変えない." },
-      { value: "clay", label: "C 一致した字をクレイ色", note: "一致した字をクレイ色の太字にする. 一番目立つが, クレイ色はkillの警告にも使っている. ライトは変えない." },
+    { key: "light", title: "1. ライトの1行目の一致した字(report)", options: [
+      { value: "black", label: "A 今のまま(黒の太字)", note: "ライトは黒の太字のまま. ダークだけクレイ色になり, テーマで見せ方が変わる." },
+      { value: "clay", label: "B ダークに合わせてクレイ色", note: "ライトも一致した字をクレイ色の太字にする. どちらのテーマでも同じ見せ方になる." },
     ] },
-    { key: "mark", title: "2. 2行目の違うフォルダー名の太字", options: [
-      { value: "bold", label: "A 2行目の色のまま", note: "2行目と同じ薄い色の太字. 落ち着いているが, ダークでは薄い色の太字が見分けにくい." },
-      { value: "strong", label: "B 1行目と同じ色", note: "太字にして, 色も1行目と同じ濃さ(ライトは黒, ダークは白)にする. 色の濃さでも分かる." },
-      { value: "color", label: "C クレイ色", note: "クレイ色の太字. 1.でCを選ぶと, 1行目と2行目の両方がクレイ色になる." },
+    { key: "mark", title: "(決めた) 2行目の違うフォルダー名", options: [
+      { value: "bold", label: "2行目の色の太字", note: "前回の2のA. 2行目と同じ薄い色の太字." },
     ] },
   ];
 
@@ -140,13 +137,13 @@
   const DRAFT = { name: "report_draft.docx", sub: "C:\\Users\\me\\Documents\\下書き" };
   // 1行目: 一致した字(report)を太字に. ダークのときだけ1.の案で見せ方を変える
   function nameHtml(name, c) {
-    const cls = c.theme === "dark" && c.name === "dim" ? "n-dim" : c.theme === "dark" && c.name === "clay" ? "n-clay" : "";
+    const cls = c.theme === "dark" || c.light === "clay" ? "n-clay" : "";
     return `<b class="${cls}"><span class="m">report</span>${esc(name.slice(6))}</b>`;
   }
   const steps = [
     { caption: "<strong>今の表示: <code>report</code> と打つ.</strong> 同じ名前が4つ出るが, パスの真ん中(案件名, 年度)が <code>…</code> になり, どれも同じに見える.",
       apply(S) { S.text = "report"; S.view = "now"; } },
-    { caption: "<strong>新しい縮め方.</strong> 4つの <code>report.xlsx</code> に共通するフォルダー名を <code>…</code> にし, 違う案件名, 年度, 最後のフォルダー名を太字で残す. 名前が1つだけの <code>report_draft.docx</code> は今のまま. 1.と2.の案で太字の見え方が変わる.",
+    { caption: "<strong>新しい縮め方.</strong> 4つの <code>report.xlsx</code> に共通するフォルダー名を <code>…</code> にし, 違う案件名, 年度, 最後のフォルダー名を太字で残す. 名前が1つだけの <code>report_draft.docx</code> は今のまま. ライトの1行目は1.の案で変わる.",
       apply(S) { S.view = "new"; } },
     { caption: "<strong>3行目のパスにマウスを乗せる.</strong> 少しすると, 省略しないパスが吹き出しで出る.",
       apply(S) { S.hover = 2; } },
@@ -229,7 +226,7 @@
   }
 
   Mock.page({
-    id: "hikidashi-path-calendar-2", title: "同じ名前のパスと予定の一覧のモック", root: document.getElementById("mock"), W: 1000, H: 580, groups, steps, initial,
+    id: "hikidashi-path-calendar-3", title: "同じ名前のパスと予定の一覧のモック", root: document.getElementById("mock"), W: 1000, H: 580, groups, steps, initial,
     render(S, c, ctx) {
       THEME = c.theme;
       ctx.layer("app").innerHTML = S.part === "path" ? pathScreen(S, c) : calScreen(S, c);
