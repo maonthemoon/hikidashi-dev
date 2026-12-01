@@ -16,13 +16,22 @@ function Get-Log { if (Test-Path $log) { Get-Content $log -Raw } else { "" } }
 function Get-LogSince([int]$n) { $l = Get-Log; if ($l.Length -gt $n) { $l.Substring($n) } else { "" } }
 function Get-Launcher { Get-AppWindows | Where-Object { $_.Width -ge 300 -and $_.ClassName -ne "tooltips_class32" -and $_.Title -notlike "*settings*" -and $_.Title -notlike "*設定*" -and $_.Title -notlike "*mode buttons*" } | Select-Object -First 1 }
 function Get-Settings { Get-AppWindows | Where-Object { $_.Width -ge 500 -and $_.Height -ge 400 } | Select-Object -First 1 }
+# 見えていても前に出ていなければ打った文字が届かないので, 前に出るまでホットキーを押す(隠れたらもう一度)
 function Open-Launcher {
-    if (Get-Launcher) { return $true }
-    for ($i = 0; $i -lt 3; $i++) {
+    Get-Process SystemPropertiesPerformance, SystemPropertiesAdvanced -ErrorAction SilentlyContinue | Stop-Process -Force
+    for ($i = 0; $i -lt 4; $i++) {
+        $l = Get-Launcher
+        if ($l -and $l.Foreground) { return $true }
         [E2E]::Press($VK.F12, $VK.Ctrl)
-        if (Wait-Until { [bool](Get-Launcher) } 3000) { return $true }
+        Wait-Until { $w = Get-Launcher; $w -and $w.Foreground } 2000 | Out-Null
     }
-    return $false
+    $l = Get-Launcher
+    if (-not ($l -and $l.Foreground)) {
+        Add-Type -Namespace T -Name FG -MemberDefinition '[DllImport("user32.dll")] public static extern System.IntPtr GetForegroundWindow(); [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(System.IntPtr h, out uint p);' -ErrorAction SilentlyContinue
+        $fpid = 0; [T.FG]::GetWindowThreadProcessId([T.FG]::GetForegroundWindow(), [ref]$fpid) | Out-Null
+        Write-Host ("  前に出ているもの: " + (Get-Process -Id $fpid -ErrorAction SilentlyContinue).ProcessName)
+    }
+    return [bool]($l -and $l.Foreground)
 }
 function Close-Launcher { for ($i = 0; $i -lt 3 -and (Get-AppWindows).Count -gt 0; $i++) { [E2E]::Press($VK.Esc); Start-Sleep -Milliseconds 300 } }
 function Clear-Input { [E2E]::Press($VK.A, $VK.Ctrl); [E2E]::Press($VK.Back); Start-Sleep -Milliseconds 200 }
@@ -33,6 +42,8 @@ function Shot-Typed([string]$Text, [string]$Name, [int]$Wait = 1200) {
     [E2E]::Type($Text)
     Start-Sleep -Milliseconds $Wait
     Save-Screen $Name | Out-Null
+    $l = Get-Launcher
+    if (-not ($l -and $l.Foreground)) { Write-Host "  $Name : ランチャーが前に出ていない" }
 }
 # config.tomlの[ui]のthemeを書き換え, 読み直すのを待つ
 function Set-Theme([string]$Theme) {
@@ -135,7 +146,8 @@ foreach ($pair in @(@("Notepad", "C:\Windows\System32\notepad.exe"), @("Notepad 
     $s = $ws.CreateShortcut((Join-Path $dir ($pair[0] + ".lnk"))); $s.TargetPath = $pair[1]; $s.Save()
 }
 
-# 後ろの窓を隠し, 初めて使う人の机の上に近づける
+# Actionsの環境が出す「System Properties」(ページングファイル)のダイアログを閉じ, 後ろの窓を隠して, 初めて使う人の机の上に近づける
+Get-Process SystemPropertiesPerformance, SystemPropertiesAdvanced -ErrorAction SilentlyContinue | Stop-Process -Force
 (New-Object -ComObject Shell.Application).MinimizeAll()
 Start-Sleep -Milliseconds 800
 
@@ -145,12 +157,15 @@ try {
     Check "起動して窓が出る" ([bool](Get-Launcher))
     Start-Sleep -Milliseconds 800
     Save-Screen "T01 初めての起動(ホットキーを聞く)" | Out-Null
+    $l = Get-Launcher
+    if ($l -and -not $l.Foreground) { [E2E]::Click($l.X + 400, $l.Y + 30, $false); Start-Sleep -Milliseconds 500 }
     [E2E]::Press($VK.F12, $VK.Ctrl)
     Start-Sleep -Milliseconds 1500
     Save-Screen "T02 ホットキーを押した(自動起動を聞く)" | Out-Null
     $box = Get-AppWindows | Where-Object { $_.ClassName -eq "#32770" } | Select-Object -First 1
     if ($box) { [E2E]::Press($VK.N); Start-Sleep -Milliseconds 800 }
     Save-Screen "T03 自動起動に答えたあと" | Out-Null
+    Check "ホットキーを登録できる" ((Get-Log) -match "Ctrl\+F12" -or [bool](Get-Launcher))
     Check "索引ができる" (Wait-Until { (Get-Log) -match "user index:" } 30000)
     Start-Sleep -Milliseconds 1500
     Close-Launcher
