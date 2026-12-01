@@ -767,7 +767,7 @@ try {
         # ダーク: 1行目の一致した字はクレイ色(画像で見る)
         $n = (Get-Log).Length
         $dark = Get-Content $cfg -Raw
-        $dark = if ($dark -match '(?m)^\[ui\]') { [regex]::Replace($dark, '(?m)^\[ui\][ \t]*$', "[ui]`ntheme = `"dark`"") } else { $dark.TrimEnd() + "`n[ui]`ntheme = `"dark`"`n" }
+        $dark = if ($dark -match '(?m)^\[ui\]') { [regex]::Replace($dark, '(?m)^\[ui\][ \t\r]*$', "[ui]`ntheme = `"dark`"") } else { $dark.TrimEnd() + "`n[ui]`ntheme = `"dark`"`n" }
         $dark | Set-Content -Encoding utf8NoBOM -NoNewline $cfg
         Wait-Until { (Get-LogSince $n) -match "config" } 6000 | Out-Null
         Start-Sleep -Milliseconds 800
