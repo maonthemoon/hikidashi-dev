@@ -1,10 +1,12 @@
 # Hikidashi.exeを本物のWindows(GitHub Actionsのwindows-latest)で動かし, 操作の結果を確かめる.
-#   pwsh -File tests\e2e\e2e.ps1 -Exe out\Hikidashi.exe
+#   pwsh -File tests\e2e\e2e.ps1 -Exe out\Hikidashi.exe [-Cases "2,5,14"]
 # %APPDATA%\Hikidashiを消して書き換え, キーとマウスを動かすので, 自分のPCでは動かさない.
-param([string]$Exe = "out\Hikidashi.exe")
+# -Cases: 空なら外のサービスに頼るケース(6 ChatGPT)を除いて全部, allなら全部, 番号を並べればその番号だけ(K97)
+param([string]$Exe = "out\Hikidashi.exe", [string]$Cases = "")
 
 . (Join-Path $PSScriptRoot "e2e-lib.ps1")
 Assert-E2EEnvironment
+Select-E2ECases $Cases -External @("6")
 
 # --- 準備: 前の状態を消し, ホットキーと「自動起動を聞いた」を書いておく(初めての起動の質問を出さない)
 $cfgDir = Join-Path $env:APPDATA "Hikidashi"

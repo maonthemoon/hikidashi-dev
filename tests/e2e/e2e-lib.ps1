@@ -168,6 +168,10 @@ foreach ($c in [char[]]"ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789") { $VK["$c"] = [by
 
 $script:E2EProc = $null
 $script:E2EFailed = 0
+$script:E2ECases = ""
+$script:E2EExternal = @()
+$script:E2ESeen = @()
+$script:E2ESkipped = 0
 $script:E2EShotNo = 0
 $script:E2EScreens = if ($env:E2E_SCREENS) { $env:E2E_SCREENS } else { Join-Path (Get-Location) "e2e-screens" }
 New-Item -ItemType Directory -Force -Path $script:E2EScreens | Out-Null
@@ -242,8 +246,29 @@ function Check([string]$Name, [bool]$Ok) {
     $script:E2EFailed++
 }
 
-# 1つの確認のまとまり. 例外が出ても次のまとまりに進む. Resetで次に持ち越さない状態に戻す
+# 回すケースを選ぶ(変えた所とその影響に絞るため). ケースはInvoke-Caseの名前の最初の語(例: "6 画像を貼る"の"6")で選ぶ.
+#   ""       : 外のサービスに頼るケース($External)を除いて全部
+#   "all"    : 全部
+#   "2,5,14" : その番号だけ(外のサービスに頼るケースも, 番号を書けば回す)
+function Select-E2ECases([string]$Cases, [string[]]$External = @()) {
+    $script:E2ECases = "$Cases".Trim()
+    $script:E2EExternal = $External
+    $what = if (-not $script:E2ECases) { "外のサービスに頼るもの(" + ($External -join ",") + ")を除いて全部" } elseif ($script:E2ECases -eq "all") { "全部" } else { $script:E2ECases }
+    Write-Host "--- 回すケース: $what"
+}
+function Test-E2ECase([string]$Name) {
+    $id = ($Name.Trim() -split '\s+')[0]
+    $c = $script:E2ECases
+    if (-not $c) { return -not ($script:E2EExternal -contains $id) }
+    if ($c -eq "all") { return $true }
+    return (@($c -split '[,\s]+') -contains $id)
+}
+
+# 1つの確認のまとまり. 例外が出ても次のまとまりに進む. Resetで次に持ち越さない状態に戻す.
+# Select-E2ECasesで選ばれていないケースは回さない
 function Invoke-Case([string]$Name, [scriptblock]$Body, [scriptblock]$Reset = $null) {
+    $script:E2ESeen += ($Name.Trim() -split '\s+')[0]
+    if (-not (Test-E2ECase $Name)) { $script:E2ESkipped++; return }
     try { & $Body }
     catch { Check "$Name (例外: $_)" $false }
     finally { if ($Reset) { try { & $Reset } catch { Write-Host "  戻せません: $_" } } }
@@ -253,6 +278,13 @@ function Invoke-Case([string]$Name, [scriptblock]$Body, [scriptblock]$Reset = $n
 function Complete-E2E([string[]]$Logs = @()) {
     try { Save-Screen "last" | Out-Null } catch { }
     if ($script:E2EProc -and -not $script:E2EProc.HasExited) { $script:E2EProc | Stop-Process -Force }
+    # 番号を書いて選んだのに, その番号のケースがない(書き間違い)ときは落とす. 何も回さずに合格にしないため
+    if ($script:E2ECases -and $script:E2ECases -ne "all") {
+        foreach ($id in @($script:E2ECases -split '[,\s]+' | Where-Object { $_ })) {
+            if ($script:E2ESeen -notcontains $id) { Check "ケース $id がない(選ぶ番号を確かめる)" $false }
+        }
+    }
+    if ($script:E2ESkipped -gt 0) { Write-Host "--- 選んでいないので回さなかったケース: $($script:E2ESkipped)件" }
     foreach ($log in $Logs) {
         if (Test-Path $log) { Write-Host "--- $log"; Get-Content $log }
     }

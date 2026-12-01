@@ -1,7 +1,7 @@
 # exeを作り, windows-latestで動かして確かめる(windows-e2eスキル).
 # 作業ブランチは wip/<内容> の名前でこの非公開リポジトリにだけ送り(公開リポジトリには送らない), 手で動かす:
 #   git push dev <ブランチ>:wip/<内容>
-#   gh workflow run e2e.yml -R maonthemoon/hikidashi-dev -f ref=wip/<内容>
+#   gh workflow run e2e.yml -R maonthemoon/hikidashi-dev -f ref=wip/<内容> [-f cases=2,5,14]
 # ref が wip/ で始まればこのリポジトリから, それ以外(main, タグ)は公開リポジトリから取る.
 # 画面の画像は非公開のこのリポジトリのartifactに残る.
 name: e2e
@@ -12,6 +12,9 @@ on:
       ref:
         description: wip/<内容>(このリポジトリ)か, 公開リポジトリのブランチかタグ
         default: main
+      cases:
+        description: 回すケース. 空なら外のサービスに頼るもの(6 ChatGPT)を除いて全部, allなら全部, 2,5,14ならその番号だけ
+        default: ""
 
 permissions:
   contents: read
@@ -61,7 +64,8 @@ jobs:
         shell: pwsh
         env:
           E2E_SCREENS: ${{ runner.temp }}\e2e-screens
-        run: ./tests/e2e/e2e.ps1 -Exe out/Hikidashi.exe
+          E2E_CASES: ${{ inputs.cases }}
+        run: ./tests/e2e/e2e.ps1 -Exe out/Hikidashi.exe -Cases "$env:E2E_CASES"
       - uses: actions/upload-artifact@v7
         if: always()
         with:
