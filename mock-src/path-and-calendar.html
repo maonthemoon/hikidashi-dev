@@ -20,6 +20,7 @@
   .row.is-sel { background: #dcd8ca; }
   .row.is-tall { height: 72px; }
   .row.is-past .nm b, .row.is-past .nm small { color: #a19f97; }
+  .hk.dark .row.is-past .nm b, .hk.dark .row.is-past .nm small { color: #6b6a64; }
   .ico { width: 28px; height: 28px; border-radius: 6px; display: grid; place-items: center; font-size: 13px; color: #5e5d59; border: 1.5px solid #8d8b84; flex: none; }
   .ico.xl { border: 0; background: #1d7044; color: #fff; font-weight: 700; }
   .ico.cal { border: 0; color: #b85a39; font-size: 17px; }
@@ -27,7 +28,7 @@
   .nm b { display: block; font-size: 15px; font-weight: 400; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .nm small { display: block; font-size: 13px; color: var(--app-text3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .nm small.wrap { white-space: normal; word-break: break-all; line-height: 1.35; }
-  .nm small .d1 { font-weight: 700; color: var(--app-text2); }
+  .nm small .d1 { font-weight: 700; }
   .nm small .d2 { color: var(--app-accent-text); }
   .kind { font-size: 13px; color: var(--app-text3); white-space: nowrap; }
   .sep { height: 26px; display: flex; align-items: end; padding: 0 20px 4px 60px; font-size: 12px; color: var(--app-text3); border-top: 1px solid var(--app-border-faint); }
@@ -39,6 +40,17 @@
   .tip { position: absolute; background: #30302e; color: #faf9f5; font-size: 12px; border-radius: 6px; padding: 5px 9px; white-space: nowrap; box-shadow: 0 4px 12px rgba(0,0,0,.2); }
   .ptr { position: absolute; width: 20px; height: 22px; }
   .spin { display: inline-block; width: 10px; height: 10px; border: 1.5px solid currentColor; border-right-color: transparent; border-radius: 50%; margin-right: 6px; vertical-align: -1px; }
+  .hk.dark { --app-bg: #1f1e1d; --app-subtle: #262624; --app-muted: #30302e; --app-text: #faf9f5; --app-text2: #d1cfc5; --app-text3: #9c9a92;
+             --app-border: #3d3d3a; --app-border-faint: #30302e; --app-accent: #d97757; --app-accent-text: #e8956f; }
+  .hk.dark .row.is-sel { background: #3d3d3a; }
+  .hk.dark .mode { border-color: #5e5d59; color: #9c9a92; }
+  .hk.dark .ico { color: #d1cfc5; border-color: #9c9a92; }
+  .desk.dark { background: #3a3835; }
+  .nm b .m { font-weight: 700; }
+  .nm b.n-dim { color: var(--app-text2); }
+  .nm b.n-dim .m { color: var(--app-text); }
+  .nm b.n-clay .m { color: var(--app-accent-text); }
+  .nm small .d3 { font-weight: 700; color: var(--app-text); }
   .fixed { margin: 0; padding-left: 1.2em; color: var(--pg-text2); }
   .fixed li { margin: 4px 0; }
   section.box { background: var(--pg-surface); border: 1px solid var(--pg-line); border-radius: 10px; padding: 14px 18px; }
@@ -48,15 +60,16 @@
 <main class="mk-page">
   <header class="mk-head">
     <h1>同じ名前のパスと予定の一覧のモック</h1>
-    <p>前半(場面1〜4)は, 同じ名前のファイルが並んだときのパスの見せ方です. 後半(場面5〜8)は, Outlookの予定の一覧です. 決めたいことは下の4つです. 案を選んでから再生するか, 場面の番号を押して見比べてください. 決めたら「回答をコピー」で貼り付けてください. パスと予定は架空です.</p>
+    <p>2回目の版です. 決めたいことは太字の見え方の2つで, 場面1〜4(同じ名前のファイル)で見られます. 「0. 見る画面」でライトとダークを切り替えて見比べてください(0は選ぶものではありません). 場面5〜8は, 前回決めた予定の一覧の形です. 決めたら「回答をコピー」で貼り付けてください. パスと予定は架空です. 会社PCにNoto Sans JPがなければ, 実物はYu Gothic UIで描くので, 太字の太さが少し違って見えます.</p>
   </header>
   <section class="box">
     <h2>決まっていること(このモックの前提)</h2>
     <ul class="fixed">
-      <li>パスの縮め方: 一覧に同じ名前が2行以上あるときだけ, それらのパスを見比べ, 全部に共通するフォルダー名を<code>…</code>にして, 違うフォルダー名と最後のフォルダー名を残す. 同じ名前がない行は今のまま.</li>
-      <li>パスの吹き出し: 2行目のパスを省略しているときだけ, マウスを乗せて少しすると, 省略しないパスを出す.</li>
+      <li>パスの縮め方: 一覧に同じ名前が2行以上あるときだけ, それらのパスを見比べ, 全部に共通するフォルダー名を<code>…</code>にして, 違うフォルダー名と最後のフォルダー名を残し, 違うフォルダー名を太字にする(前回の1のA). 同じ名前がない行(例の<code>report_draft.docx</code>)は今のまま.</li>
+      <li>パスの吹き出し: 2行目のパスを省略しているときだけ, マウスを乗せて少しすると, 省略しないパスを出す. キーボードで見る方法は足さない(前回の2のA).</li>
+      <li>ライトの1行目の一致した字は, 今のまま黒の太字(見やすいので変えない).</li>
       <li>予定: 起動していないOutlookは, 今どおり裏で起動して読む. 読んだ予定はファイルに残し, 次に<code>cal</code>を開いたときはまずそれを出して, 裏で読み直してから入れ替える(Hikidashiを起動し直した直後も). 読めなかったときも前の一覧を消さない. 読めなかったら5分待たず, 次に開いたときに読み直す.</li>
-      <li>予定: 何も打たないときは7日前から7日後まで出す(今は今日から7日間, 30件まで). 語で探す範囲は今どおり30日前から90日後まで. 終わった予定は薄く出す.</li>
+      <li>予定: 何も打たないときは7日前から7日後まで出す(今は今日から7日間, 30件まで). 語で探す範囲は14日前から14日後まで(今は30日前から90日後). 終わった予定は薄く出す. 並びは時刻の順で, 開くと今日の最初の予定が一番上(前回の3のA). 読み直し中と読めなかったときは一覧の下の行で知らせる(前回の4のA).</li>
     </ul>
   </section>
   <div id="mock"></div>
@@ -67,25 +80,19 @@
 (() => {
   const { parts, esc } = Mock;
   const groups = [
-    { key: "mark", title: "1. 違うフォルダー名の目立たせ方", options: [
-      { value: "bold", label: "A 太字", note: "違うフォルダー名を太字にする. 今の2行目の太字(一致した語)と同じ見せ方." },
-      { value: "color", label: "B クレイ色", note: "違うフォルダー名をクレイ色にする. 目立つが, 一覧の中でクレイ色は警告(kill)にも使っている." },
-      { value: "none", label: "C 目立たせない", note: "縮め方だけ変え, 字は今と同じ薄い色. 落ち着いているが, どこが違うかは読んで探す." },
+    { key: "theme", title: "0. 見る画面(選ぶものではない)", options: [
+      { value: "light", label: "ライト", note: "今のライトのテーマの色(theme.rsのLIGHT)." },
+      { value: "dark", label: "ダーク", note: "今のダークのテーマの色(theme.rsのDARK)." },
     ] },
-    { key: "full", title: "2. 省略しないパスの見方(吹き出しに足すもの)", options: [
-      { value: "tip", label: "A 吹き出しだけ", note: "マウスを乗せたときだけ見られる. キーボードだけでは見られない." },
-      { value: "wrap", label: "B 選んだ行を広げる", note: "↓で選んだ行は2行目を折り返してパスを全部出す(行が高くなり, 見える行が減る)." },
-      { value: "status", label: "C 下の行に出す", note: "選んだ行のパスを, 一覧の下の細い行(今の状態の行)に出す. 一覧は動かないが, 長いと下の行でも切れる." },
+    { key: "name", title: "1. ダークの1行目の一致した字(report)", options: [
+      { value: "bold", label: "A 今のまま", note: "一致した字を太字にするだけ. ダークでは白い字が太って見えやすく, 太字との差が小さい(今の見え方)." },
+      { value: "dim", label: "B ほかの字を少し暗く", note: "一致した字は白の太字, 一致しない字を少し暗い色(text_secondary)にする. 明るさの差で分かる. ライトは変えない." },
+      { value: "clay", label: "C 一致した字をクレイ色", note: "一致した字をクレイ色の太字にする. 一番目立つが, クレイ色はkillの警告にも使っている. ライトは変えない." },
     ] },
-    { key: "order", title: "3. 予定: 何も打たないときの並び", options: [
-      { value: "today", label: "A 今日の頭から", note: "時刻の順. 開くと今日の最初の予定が一番上で, 次の予定を選ぶ. 先週の予定は↑かスクロールで上に出る." },
-      { value: "next", label: "B 次の予定から", note: "時刻の順. 開くと次の予定が一番上(選ぶ). 今日の終わった予定と先週の予定は↑で上に出る." },
-      { value: "split", label: "C これからが先", note: "上にこれからの予定(時刻の順), 区切りの下に「Past 7 days」で終わった予定(新しい順). スクロールの向きが1つで済む." },
-    ] },
-    { key: "state", title: "4. 予定: 読み直し中, 読めなかったときの知らせ", options: [
-      { value: "status", label: "A 下の行", note: "一覧の下の細い行に Updating… / 読めなかったら Could not read Outlook · 09:12 の予定. 一覧の行は減らない." },
-      { value: "top", label: "B 一覧の先頭", note: "一覧の一番上に薄い1行(選べない). 気づきやすいが, 見える予定が1行減る." },
-      { value: "errOnly", label: "C 読めなかったときだけ", note: "読み直し中は何も出さず, 黙って入れ替える. 読めなかったときだけ下の行に出す." },
+    { key: "mark", title: "2. 2行目の違うフォルダー名の太字", options: [
+      { value: "bold", label: "A 2行目の色のまま", note: "2行目と同じ薄い色の太字. 落ち着いているが, ダークでは薄い色の太字が見分けにくい." },
+      { value: "strong", label: "B 1行目と同じ色", note: "太字にして, 色も1行目と同じ濃さ(ライトは黒, ダークは白)にする. 色の濃さでも分かる." },
+      { value: "color", label: "C クレイ色", note: "クレイ色の太字. 1.でCを選ぶと, 1行目と2行目の両方がクレイ色になる." },
     ] },
   ];
 
@@ -108,7 +115,7 @@
       const keep = i === 0 || i === p.length - 1 || differs;
       if (!keep) { gap = true; return; }
       if (gap) { out.push("…"); gap = false; }
-      out.push(differs ? (mark === "bold" ? `<span class="d1">${esc(c)}</span>` : mark === "color" ? `<span class="d2">${esc(c)}</span>` : esc(c)) : esc(c));
+      out.push(differs ? `<span class="${mark === "bold" ? "d1" : mark === "color" ? "d2" : "d3"}">${esc(c)}</span>` : esc(c));
     });
     return out.join("\\");
   }
@@ -130,28 +137,35 @@
   ];
 
   const initial = () => ({ part: "path", text: "", view: "", key: "", hover: -1, sel: 0, cal: "", up: false });
+  const DRAFT = { name: "report_draft.docx", sub: "C:\\Users\\me\\Documents\\下書き" };
+  // 1行目: 一致した字(report)を太字に. ダークのときだけ1.の案で見せ方を変える
+  function nameHtml(name, c) {
+    const cls = c.theme === "dark" && c.name === "dim" ? "n-dim" : c.theme === "dark" && c.name === "clay" ? "n-clay" : "";
+    return `<b class="${cls}"><span class="m">report</span>${esc(name.slice(6))}</b>`;
+  }
   const steps = [
-    { caption: "<strong>今の表示: <code>report.xlsx</code> と打つ.</strong> 同じ名前が4つ出るが, パスの真ん中(案件名, 年度)が <code>…</code> になり, どれも同じに見える.",
-      apply(S) { S.text = "report.xlsx"; S.view = "now"; } },
-    { caption: "<strong>新しい縮め方.</strong> 4つに共通するフォルダー名を <code>…</code> にし, 違う案件名, 年度, 最後のフォルダー名を残す. 1.の案で目立たせ方が変わる.",
+    { caption: "<strong>今の表示: <code>report</code> と打つ.</strong> 同じ名前が4つ出るが, パスの真ん中(案件名, 年度)が <code>…</code> になり, どれも同じに見える.",
+      apply(S) { S.text = "report"; S.view = "now"; } },
+    { caption: "<strong>新しい縮め方.</strong> 4つの <code>report.xlsx</code> に共通するフォルダー名を <code>…</code> にし, 違う案件名, 年度, 最後のフォルダー名を太字で残す. 名前が1つだけの <code>report_draft.docx</code> は今のまま. 1.と2.の案で太字の見え方が変わる.",
       apply(S) { S.view = "new"; } },
     { caption: "<strong>3行目のパスにマウスを乗せる.</strong> 少しすると, 省略しないパスが吹き出しで出る.",
       apply(S) { S.hover = 2; } },
-    { caption: "<strong>マウスを離し, <code>↓</code>で2行目を選ぶ.</strong> 2.の案で, キーボードでも省略しないパスを見られるかが変わる.",
+    { caption: "<strong>マウスを離し, <code>↓</code>で2行目を選ぶ.</strong> 選んだ行の背景の上でも太字が分かるか.",
       apply(S) { S.hover = -1; S.sel = 1; S.key = "↓"; } },
-    { caption: "<strong>Hikidashiを起動し直したあと, 初めて <code>cal</code> を開く.</strong> 前回読んだ予定をすぐ出し, 裏でOutlookを読み直す. 4.の案で知らせ方が変わる.",
+    { caption: "<strong>Hikidashiを起動し直したあと, 初めて <code>cal</code> を開く.</strong> 前回読んだ予定をすぐ出し, 裏でOutlookを読み直す. 読み直し中は下の行で知らせる.",
       apply(S) { S.part = "cal"; S.key = ""; S.text = ""; S.sel = 0; S.cal = "reading"; } },
     { caption: "<strong>読み終えた.</strong> 一覧を入れ替える. 明日の「評価の結果の共有」の場所が変わっていた. 選んでいる行はそのまま.",
       apply(S) { S.cal = "done"; } },
-    { caption: "<strong>先週の予定を見る: <code>↑</code>を何度か押す.</strong> 3.の案で, どこから上に見えるかが変わる(Cは下にある).",
+    { caption: "<strong>先週の予定を見る: <code>↑</code>を何度か押す.</strong> 今日の予定より上に, 終わった予定が薄く出る.",
       apply(S) { S.up = true; S.key = "↑ ↑ ↑"; } },
     { caption: "<strong>別の日, Outlookが読めなかった.</strong> 前に読めた一覧を消さずに出し, 読めなかったことと, いつの予定かを知らせる. 次に開いたときにまた読む.",
       apply(S) { S.up = false; S.key = ""; S.cal = "error"; } },
   ];
 
+  let THEME = "light";
   function launcher(chip, input, rowsHtml, status, list) {
     const body = input ? esc(input) + `<span class="caret"></span>` : `<span class="caret"></span>`;
-    return `<div class="hk"><div class="hk__input">${chip}<span>${body}</span></div><div class="list">${rowsHtml}${list || ""}</div>${status || ""}</div>`;
+    return `<div class="hk${THEME === "dark" ? " dark" : ""}"><div class="hk__input">${chip}<span>${body}</span></div><div class="list">${rowsHtml}${list || ""}</div>${status || ""}</div>`;
   }
 
   function pathScreen(S, c) {
@@ -159,10 +173,10 @@
       const sel = i === S.sel;
       const tall = S.view === "new" && sel && c.full === "wrap";
       const sub = S.view === "now" ? esc(nowShort(p)) : tall ? esc(p.join("\\")) : newShort(p, c.mark);
-      return `<div class="row${sel ? " is-sel" : ""}${tall ? " is-tall" : ""}"><span class="ico xl">X</span><span class="nm"><b>report.xlsx</b><small${tall ? ' class="wrap"' : ""}>${sub}</small></span><span class="kind">file</span></div>`;
-    }).join("");
+      return `<div class="row${sel ? " is-sel" : ""}${tall ? " is-tall" : ""}"><span class="ico xl">X</span><span class="nm">${nameHtml("report.xlsx", c)}<small${tall ? ' class="wrap"' : ""}>${sub}</small></span><span class="kind">file</span></div>`;
+    }).join("") + `<div class="row"><span class="ico">W</span><span class="nm">${nameHtml(DRAFT.name, c)}<small>${esc(DRAFT.sub)}</small></span><span class="kind">file</span></div>`;
     const status = S.view === "new" && c.full === "status" ? `<div class="status">${esc(FILES[S.sel].join("\\"))}\\report.xlsx</div>` : "";
-    let html = `<div class="desk"></div><div class="bar"></div>` + launcher(`<span class="mode">mode</span>`, S.text, rows, status);
+    let html = `<div class="desk${c.theme === "dark" ? " dark" : ""}"></div><div class="bar"></div>` + launcher(`<span class="mode">mode</span>`, S.text, rows, status);
     if (S.hover >= 0) {
       const y = 20 + 61 + 6 + S.hover * 52 + 36;
       html += `<div class="tip" style="left:230px;top:${y + 22}px">${esc(FILES[S.hover].join("\\"))}</div>`;
@@ -177,6 +191,7 @@
   }
 
   function calScreen(S, c) {
+    c = Object.assign({}, c, { order: "today", state: "status" });
     // 並べる順と, 初めに見える範囲
     let list;
     if (c.order === "split") list = EV.filter((e) => !e.past);
@@ -210,12 +225,13 @@
     const pos = c.order === "split" ? (S.up ? 0.55 : 0) : top / total;
     const bar = `<div class="scroll" style="top:${8 + pos * 400}px;height:${(visible / total) * 400}px"></div>`;
     const status = showStatus ? `<div class="status${err ? " is-err" : ""}">${msg}</div>` : "";
-    return `<div class="desk"></div><div class="bar"></div>` + launcher(`<span class="mode is-on">calendar</span>`, "", rowsHtml, status, bar);
+    return `<div class="desk${c.theme === "dark" ? " dark" : ""}"></div><div class="bar"></div>` + launcher(`<span class="mode is-on">calendar</span>`, "", rowsHtml, status, bar);
   }
 
   Mock.page({
-    id: "hikidashi-path-calendar", title: "同じ名前のパスと予定の一覧のモック", root: document.getElementById("mock"), W: 1000, H: 580, groups, steps, initial,
+    id: "hikidashi-path-calendar-2", title: "同じ名前のパスと予定の一覧のモック", root: document.getElementById("mock"), W: 1000, H: 580, groups, steps, initial,
     render(S, c, ctx) {
+      THEME = c.theme;
       ctx.layer("app").innerHTML = S.part === "path" ? pathScreen(S, c) : calScreen(S, c);
       ctx.layer("over").innerHTML = parts.keycap(S.key);
     },
