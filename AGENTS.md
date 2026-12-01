@@ -40,4 +40,5 @@ Windows向けの, 自分用に作り込みつつ人にも配るランチャー(�
 - v1の作業は, 非公開の`hikidashi-dev`の`wip/v1`ブランチにまとめる(`git push dev <ブランチ>:wip/v1`). 小さな作業は`wip/v1-<内容>`で作り, 済んだら`wip/v1`にmergeする. `wip/v1`は公開リポジトリの`main`にmergeせず, `origin`にpushしない. v1のコードにタグを打たない(試し版のタグは, 決まったら手順をここに書く).
 - v0.2系の直しとリリースは今までどおり`main`で行う. `main`の変更は`wip/v1`にmergeして取り込む. 逆向き(`wip/v1`から`main`)はv1.0.0を出すときだけ.
 - v0.2系の直しを取りこぼさないため: v0.2系をリリースしたら, 同じ作業の中で`main`を`wip/v1`にmergeし, `wip/v1`でe2eを回す. 衝突を直すときは, 直しの元のcommitと決定の番号を見て, v1の作りの中に同じ直しを入れ直す. v0.2系の直しにはできるだけe2eのケースを足す(v1で消えたら落ちるように). v1の試し版を出す前とv1の作業を始めるときに, `git log --oneline wip/v1..main`が空であることを確かめる.
+- v1の試し版は, 公開リポジトリにタグを打たず, `hikidashi-dev`の試し版のブランチ(例: `v1-preview`)の`bin\Hikidashi.exe`で会社PCに渡す(X8). 会社PCは別のフォルダーに`hikidashi-dev`をcloneして`git pull`する. 試し版(版に`-`が付く)は`%APPDATA%\Hikidashi-v1`を使い, v0.2系と同時に動く. 詳しくは`dev/docs/05_v1の拡張の設計.md`の10章.
 - `wip/v1`のe2eは`gh workflow run e2e.yml -R maonthemoon/hikidashi-dev -f ref=wip/v1`で回す.
