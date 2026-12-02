@@ -1,5 +1,6 @@
 //! 設定ファイル(`%APPDATA%\Hikidashi\config.toml`. K4). 書いていない項目は初期値を使う.
 
+use crate::router::RowKind;
 use serde::Deserialize;
 use std::collections::BTreeMap;
 
@@ -100,26 +101,30 @@ impl Default for Menu {
 
 impl Menu {
     /// その種類(`app`, `file`, `folder`)で項目を出すか
-    pub fn has(&self, kind: &str, item: &str) -> bool {
+    pub fn has(&self, kind: RowKind, item: &str) -> bool {
         let list = match kind {
-            "app" => &self.app,
-            "file" => &self.file,
-            _ => &self.folder,
+            RowKind::App => &self.app,
+            RowKind::File => &self.file,
+            RowKind::Folder => &self.folder,
+            RowKind::Url | RowKind::Text => return false,
         };
         list.iter().any(|s| s == item)
     }
 }
 
 /// 種類ごとに意味のある項目(K24). 設定画面の表の「—」はここにないもの
-pub fn menu_item_fits(kind: &str, item: &str) -> bool {
+pub fn menu_item_fits(kind: RowKind, item: &str) -> bool {
+    use RowKind::*;
+    if matches!(kind, Url | Text) {
+        return false;
+    }
     match item {
-        "new_window" => kind == "app",
-        "copy_file" => kind != "app",
-        "open_with" | "copy_wsl_path" => kind != "app",
+        "new_window" => kind == App,
+        "copy_file" | "open_with" | "copy_wsl_path" => kind != App,
         // 「プログラムから開く」「メールに添付」はファイルだけ
-        "choose_app" | "mail" => kind == "file",
-        "admin" => kind != "folder",
-        "explorer" => kind == "folder",
+        "choose_app" | "mail" => kind == File,
+        "admin" => kind != Folder,
+        "explorer" => kind == Folder,
         _ => true,
     }
 }
@@ -839,7 +844,7 @@ pub fn to_toml(c: &Config) -> String {
     line(&format!("clipboard_history = {}", c.search.clipboard_history));
     line("");
     if c.debug.search_log {
-        line("# Write search inputs and results to hikidashi.log.");
+        line("# Write search inputs, results and opened actions menus to hikidashi.log.");
         line("[debug]");
         line("search_log = true");
         line("");
@@ -1176,11 +1181,23 @@ mod tests {
     #[test]
     fn menu_items() {
         let m = Menu::default();
-        assert!(m.has("app", "admin"));
-        assert!(!m.has("folder", "reveal"));
-        assert!(menu_item_fits("folder", "explorer"));
-        assert!(!menu_item_fits("folder", "admin"));
-        assert!(!menu_item_fits("app", "copy_wsl_path"));
+        assert!(m.has(RowKind::App, "admin"));
+        assert!(!m.has(RowKind::Folder, "reveal"));
+        assert!(menu_item_fits(RowKind::Folder, "explorer"));
+        assert!(!menu_item_fits(RowKind::Folder, "admin"));
+        assert!(!menu_item_fits(RowKind::App, "copy_wsl_path"));
+    }
+
+    #[test]
+    fn menu_settings_are_selected_by_row_kind() {
+        use RowKind::*;
+        let c = Config::parse("[menu]\nfile = [\"choose_app\"]\nfolder = [\"explorer\"]\napp = [\"new_window\"]\n").unwrap();
+        for (kind, item) in [(File, "choose_app"), (Folder, "explorer"), (App, "new_window")] {
+            for row_kind in [File, Folder, App, Url, Text] {
+                assert_eq!(c.menu.has(row_kind, item), row_kind == kind);
+                assert_eq!(menu_item_fits(row_kind, item), row_kind == kind);
+            }
+        }
     }
 
     #[test]
@@ -1241,12 +1258,12 @@ mod tests {
     #[test]
     fn copy_file_is_in_the_default_menu() {
         let m = Menu::default();
-        assert!(m.has("file", "copy_file"));
-        assert!(m.has("folder", "copy_file"));
-        assert!(!m.has("app", "copy_file"));
-        assert!(menu_item_fits("file", "copy_file"));
-        assert!(menu_item_fits("folder", "copy_file"));
-        assert!(!menu_item_fits("app", "copy_file"));
+        assert!(m.has(RowKind::File, "copy_file"));
+        assert!(m.has(RowKind::Folder, "copy_file"));
+        assert!(!m.has(RowKind::App, "copy_file"));
+        assert!(menu_item_fits(RowKind::File, "copy_file"));
+        assert!(menu_item_fits(RowKind::Folder, "copy_file"));
+        assert!(!menu_item_fits(RowKind::App, "copy_file"));
         assert_eq!(MENU_ITEMS[0], "copy_file");
         let c = Config::parse("[menu]\nfile = [\"copy_file\", \"reveal\"]\n").unwrap();
         assert!(c.validate().is_ok());
@@ -1257,15 +1274,15 @@ mod tests {
         let m = Menu::default();
         for it in ["choose_app", "mail"] {
             assert!(MENU_ITEMS.contains(&it));
-            assert!(m.has("file", it));
-            assert!(!m.has("folder", it));
-            assert!(menu_item_fits("file", it));
-            assert!(!menu_item_fits("folder", it));
-            assert!(!menu_item_fits("app", it));
+            assert!(m.has(RowKind::File, it));
+            assert!(!m.has(RowKind::Folder, it));
+            assert!(menu_item_fits(RowKind::File, it));
+            assert!(!menu_item_fits(RowKind::Folder, it));
+            assert!(!menu_item_fits(RowKind::App, it));
         }
         // 既存の設定ファイルに書いてある一覧には, 新しい項目は勝手に足されない(copy_fileと同じ)
         let c = Config::parse("[menu]\nfile = [\"copy_file\"]\n").unwrap();
-        assert!(!c.menu.has("file", "mail"));
+        assert!(!c.menu.has(RowKind::File, "mail"));
         // 消した`share`(K68)は, 前の版の設定ファイルに書いてあっても読み飛ばす
         let c = Config::parse("[menu]\nfile = [\"copy_file\", \"share\", \"mail\"]\n").unwrap();
         assert_eq!(c.menu.file, vec!["copy_file", "mail"]);

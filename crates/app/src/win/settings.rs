@@ -11,6 +11,7 @@ use super::{actions, dark, mode_slots, paint, parts};
 use parts::{brush, drop_sel, s, set_drop, surface, tint, Btn, Deco, Kind};
 use hikidashi_core::builtin;
 use hikidashi_core::config::{self, parse_enter_key, Command, CommandKind, Config, Files, OpenWith, ENTER_KEY_CHOICES};
+use hikidashi_core::router::RowKind;
 use std::cell::RefCell;
 use std::sync::OnceLock;
 use windows::core::{w, PCWSTR};
@@ -143,7 +144,7 @@ const LANGS: [(&str, &str); 3] = [("auto", "Same as Windows"), ("ja", "日本語
 const THEMES: [(&str, &str); 3] = [("auto", "Same as Windows"), ("light", "Light"), ("dark", "Dark")];
 /// Tabのメニューの項目(`config::MENU_ITEMS`の順)と種類
 const MENU_LABELS: [&str; 10] = ["Copy file", "Open new window", "Open in another app", "Open the folder it is in", "Copy path", "Copy WSL path (only with WSL)", "Run as administrator", "Open in Explorer", "Open with... (list of apps)", "Attach to new mail (Outlook)"];
-const MENU_KINDS: [&str; 3] = ["app", "file", "folder"];
+const MENU_KINDS: [RowKind; 3] = [RowKind::App, RowKind::File, RowKind::Folder];
 /// Enterに修飾キーを足したときの操作(2026-11-24. 設定の`[keys]`の順)
 const KEY_LABELS: [&str; 5] = ["Ask ChatGPT", "Search Google", "Long question", "Run as admin", "Open in terminal"];
 const BROWSERS: [(&str, &str); 3] = [("default", "Windows default"), ("chrome", "Chrome"), ("edge", "Edge")];
@@ -1262,7 +1263,7 @@ fn build(hwnd: HWND, hinst: windows::Win32::Foundation::HINSTANCE, a: OpenArgs, 
             let l = p.m.label(label);
             surface(l, |p| p.card);
             p.at(l, PAD + 16, y + 10, BODY_W - 40 - CW * 3, 22);
-            for (k, kind) in MENU_KINDS.iter().enumerate() {
+            for (k, kind) in MENU_KINDS.into_iter().enumerate() {
                 let id = ID_MENU + (i * 3 + k) as i32;
                 if config::menu_item_fits(kind, name) {
                     let text = format!("{} ({})", tr(label), tr(["Apps", "Files", "Folders"][k]));
@@ -1541,7 +1542,7 @@ impl Settings {
         if let Some(names) = mode_slots::names(item(h, ID_MODE_SLOTS)) {
             c.ui.mode_buttons = names;
         }
-        for (k, kind) in MENU_KINDS.iter().enumerate() {
+        for (k, kind) in MENU_KINDS.into_iter().enumerate() {
             let list: Vec<String> = config::MENU_ITEMS
                 .iter()
                 .enumerate()

@@ -49,7 +49,7 @@ use hikidashi_core::learn::{History, Learn};
 use hikidashi_core::migemo::Dict;
 use hikidashi_core::modering::{self, RingKeyAction, RingKind};
 use hikidashi_core::pathlike;
-use hikidashi_core::router::{self, Action, Ctx, Env, FileScope, Mode, PathKind, Row, RowKind, Source, Sources};
+use hikidashi_core::router::{self, Action, Ctx, Env, FileScope, Mode, PathKind, Row, RowKind, RowLookup, Source, Sources};
 use hikidashi_core::search::Prepared;
 use hikidashi_core::searchlog::{self, Event as SearchEvent, Files as SearchFiles};
 use indexer::Shared;
@@ -293,6 +293,24 @@ thread_local! {
     static REQ_H: Cell<Option<i32>> = const { Cell::new(None) };
     /// 書く窓で処理したキーの文字(WM_CHAR)を捨てる
     static EAT_CHAR: Cell<bool> = const { Cell::new(false) };
+}
+
+impl RowLookup for App {
+    fn file_path(&self, table: usize, id: u32) -> Option<String> {
+        let table = self.tables.get(table)?;
+        ((id as usize) < table.len()).then(|| table.path(id))
+    }
+
+    fn item(&self, source: Source, index: usize) -> Option<Item> {
+        App::item(self, source, index)
+    }
+
+    fn clip_text(&self, id: u64) -> Option<String> {
+        match &self.clips.get(id)?.kind {
+            ClipKind::Text(text) => Some(text.clone()),
+            ClipKind::Files(_) => None,
+        }
+    }
 }
 
 /// 窓のプロシージャなどから`App`を使う. すでに使用中(呼び出しの途中で同じ窓にメッセージが来た)ならNone
@@ -2583,22 +2601,17 @@ impl App {
 
     /// 行が指すパス(ファイル, フォルダー, アプリのショートカット)
     fn row_path(&self, row: &Row) -> Option<String> {
-        self.action_path(&row.action)
-    }
-
-    fn action_path(&self, action: &Action) -> Option<String> {
-        match action {
-            Action::File { table, id } => self.tables.get(*table).map(|t| t.path(*id)),
-            Action::Path(p) => Some(p.clone()),
-            Action::BoxUrl { local: Some(p), .. } => Some(p.clone()),
-            Action::Item { source, index } => {
-                let it = self.item(*source, *index)?;
-                match it.kind {
-                    Kind::App if !it.target.starts_with("shell:") => Some(it.target),
-                    Kind::Window | Kind::Process if !it.args.is_empty() => Some(it.args),
-                    _ => None,
+        match row.kind {
+            // 探すフォルダーなどの項目は, Enterで項目のパスを開く.
+            Some(RowKind::File | RowKind::Folder) if !matches!(&row.action, Action::Item { .. }) => router::row_value(row, self),
+            Some(RowKind::App) => router::row_value(row, self).filter(|p| !p.starts_with("shell:")),
+            None => match &row.action {
+                Action::Item { source, index } => {
+                    let it = self.item_ref(*source, *index)?;
+                    (matches!(it.kind, Kind::Window | Kind::Process) && !it.args.is_empty()).then(|| it.args.clone())
                 }
-            }
+                _ => None,
+            },
             _ => None,
         }
     }
@@ -2606,11 +2619,12 @@ impl App {
     /// 行がフォルダーか(ファイルやフォルダーの行だけ)
     fn row_is_dir(&self, row: &Row) -> bool {
         match &row.action {
-            Action::File { table, id } => self.tables.get(*table).is_some_and(|t| t.is_dir(*id)),
+            // UNCやWSLのパスは種類を推定しているため, 実体を調べる.
             Action::Path(p) => Path::new(p).is_dir(),
-            Action::BoxUrl { local: Some(_), folder, .. } => *folder,
-            Action::Item { source, index } => self.item(*source, *index).is_some_and(|it| it.kind == Kind::Folder),
-            _ => false,
+            _ => match row.kind {
+                Some(RowKind::Folder) => true,
+                _ => false,
+            },
         }
     }
 
@@ -2920,15 +2934,18 @@ impl App {
                 }
             }
             Action::File { .. } | Action::Path(_) => {
-                let Some(p) = self.action_path(action) else { return };
+                let (p, is_dir) = match action {
+                    Action::File { table, id } => {
+                        let Some(p) = self.file_path(*table, *id) else { return };
+                        (p, Some(self.tables[*table].is_dir(*id)))
+                    }
+                    Action::Path(p) => (p.clone(), None),
+                    _ => unreachable!(),
+                };
                 if !Path::new(&p).exists() && !actions::is_wsl_path(&p) {
                     self.fail(format!("Not found: {p}"));
                     return;
                 }
-                let is_dir = match action {
-                    Action::File { table, id } => self.tables.get(*table).map(|t| t.is_dir(*id)),
-                    _ => None,
-                };
                 if admin {
                     actions::run_as_admin(&p, "")
                 } else {
@@ -2988,10 +3005,9 @@ impl App {
         use icons::glyph as g;
         let mi = |label: &str, glyph: char, act: MenuAct| MenuItem { label: label.into(), glyph, act };
         let mut items = Vec::new();
-        let path = self.row_path(&row);
-        match &row.action {
+        match (row.kind, &row.action) {
             // 拡張の行: Copy, urlがあれば Open in browser と Copy URL
-            _ if self.ext.view => {
+            (_, _) if self.ext.view => {
                 if let Some(c) = self.ext.copies.get(self.sel).filter(|c| !c.is_empty()) {
                     items.push(mi("Copy", g::COPY, MenuAct::CopyText(c.clone())));
                 }
@@ -3000,10 +3016,19 @@ impl App {
                     items.push(mi("Copy URL", g::COPY, MenuAct::CopyText(u.clone())));
                 }
             }
-            Action::File { .. } | Action::Path(_) | Action::BoxUrl { local: Some(_), .. } => {
+            // 探すフォルダーなどの項目には, ここでは操作を出さない.
+            (Some(RowKind::File | RowKind::Folder), Action::Item { .. }) => return,
+            (Some(kind @ (RowKind::File | RowKind::Folder)), _) => {
+                let path = self.row_path(&row);
                 let is_dir = self.row_is_dir(&row);
                 // 出すものは設定の`[menu]`で種類ごとに選ぶ(K24). Copy WSL pathはWSLが入っているときだけ
-                let kind = if is_dir { "folder" } else { "file" };
+                let kind = if matches!(&row.action, Action::Path(_)) {
+                    if is_dir { RowKind::Folder } else { RowKind::File }
+                } else if is_dir {
+                    RowKind::Folder
+                } else {
+                    kind
+                };
                 let on = |item: &str| self.config.menu.has(kind, item) && config::menu_item_fits(kind, item);
                 // ファイルそのものをコピー(Explorerでコピーしたのと同じ形). 先頭に出す
                 if on("copy_file") && path.is_some() {
@@ -3047,31 +3072,32 @@ impl App {
                     items.push(mi("Attach to new mail", g::FILE, MenuAct::Mail));
                 }
             }
-            Action::Item { source, index } => {
+            (Some(RowKind::App), _) => {
+                let path = self.row_path(&row);
+                let on = |item: &str| self.config.menu.has(RowKind::App, item);
+                if on("new_window") {
+                    items.push(mi("Open new window", g::OPEN, MenuAct::NewInstance));
+                }
+                if path.is_some() && on("reveal") {
+                    items.push(mi("Open file location", g::FOLDER, MenuAct::Reveal));
+                }
+                if path.is_some() && on("copy_path") {
+                    items.push(mi("Copy path", g::COPY, MenuAct::CopyPath));
+                }
+                if on("admin") {
+                    items.push(mi("Run as administrator", g::ADMIN, MenuAct::Admin));
+                }
+            }
+            (_, Action::Item { source, index }) => {
                 let Some(it) = self.item(*source, *index) else { return };
                 match it.kind {
-                    Kind::App => {
-                        let on = |item: &str| self.config.menu.has("app", item);
-                        if on("new_window") {
-                            items.push(mi("Open new window", g::OPEN, MenuAct::NewInstance));
-                        }
-                        if path.is_some() && on("reveal") {
-                            items.push(mi("Open file location", g::FOLDER, MenuAct::Reveal));
-                        }
-                        if path.is_some() && on("copy_path") {
-                            items.push(mi("Copy path", g::COPY, MenuAct::CopyPath));
-                        }
-                        if on("admin") {
-                            items.push(mi("Run as administrator", g::ADMIN, MenuAct::Admin));
-                        }
-                    }
                     Kind::Bookmark => {
                         items.push(mi("Open", g::GLOBE, MenuAct::Open));
                         items.push(mi("Copy URL", g::COPY, MenuAct::CopyText(it.target.clone())));
                     }
                     Kind::Process => {
                         items.push(mi("Kill", g::KILL, MenuAct::Kill));
-                        if path.is_some() {
+                        if self.row_path(&row).is_some() {
                             items.push(mi("Open file location", g::FOLDER, MenuAct::Reveal));
                             items.push(mi("Copy path", g::COPY, MenuAct::CopyPath));
                         }
@@ -3085,13 +3111,13 @@ impl App {
                     _ => {}
                 }
             }
-            Action::ChatGpt(q) | Action::Google { query: q, .. } => {
+            (_, Action::ChatGpt(q) | Action::Google { query: q, .. }) => {
                 items.push(mi("Ask ChatGPT", g::CHAT, MenuAct::ChatGpt));
                 items.push(mi("Search Google", g::GLOBE, MenuAct::Google));
                 items.push(mi("Copy text", g::COPY, MenuAct::CopyText(q.clone())));
             }
             // 保存した結果を見返している行
-            Action::Copy(s) if self.snap_view.is_some() => {
+            (_, Action::Copy(s)) if self.snap_view.is_some() => {
                 if !s.is_empty() {
                     items.push(mi("Copy", g::COPY, MenuAct::CopyText(s.clone())));
                 }
@@ -3099,49 +3125,45 @@ impl App {
                     items.push(mi("Copy all", g::COPY, MenuAct::CopyText(Snapshots::copy_all(&e.rows))));
                 }
             }
-            Action::Copy(s) => {
+            (_, Action::Copy(s)) => {
                 if !s.is_empty() {
                     items.push(mi("Copy", g::COPY, MenuAct::CopyText(s.clone())));
                 }
             }
             // 保存した結果の一覧の行
-            Action::SnapOpen(input) => {
+            (_, Action::SnapOpen(input)) => {
                 items.push(mi("Open", g::OPEN, MenuAct::SnapOpen(input.clone())));
                 if let Some(e) = self.snaps.get(input) {
                     items.push(mi("Copy all", g::COPY, MenuAct::CopyText(Snapshots::copy_all(&e.rows))));
                 }
                 items.push(mi("Delete", g::KILL, MenuAct::SnapDelete(input.clone())));
             }
-            Action::ScriptLine(l) => {
+            (_, Action::ScriptLine(l)) => {
                 items.push(mi("Copy line", g::COPY, MenuAct::CopyText(l.clone())));
                 items.push(mi("Copy all", g::COPY, MenuAct::CopyText(self.script_all.clone())));
             }
-            Action::Clip(id) => {
+            (_, Action::Clip(id)) => {
                 items.push(mi("Copy", g::COPY, MenuAct::ClipCopy(*id)));
                 items.push(mi("Delete from history", g::KILL, MenuAct::ClipDelete(*id)));
             }
-            Action::Appointment { copy, .. } => {
+            (_, Action::Appointment { copy, .. }) => {
                 items.push(mi("Open in Outlook", g::CALENDAR, MenuAct::Open));
                 items.push(mi("Copy", g::COPY, MenuAct::CopyText(copy.clone())));
             }
-            Action::Alias { .. } => {
+            (_, Action::Alias { .. }) => {
                 items.push(mi("Edit in settings", g::SETTING, MenuAct::EditAliases));
             }
-            Action::ScriptRun { .. } | Action::Fill(_) | Action::Manual(_) => {}
-            Action::BoxUrl { url, .. } => {
-                items.push(mi("Open in browser", g::GLOBE, MenuAct::Open));
-                items.push(mi("Copy URL", g::COPY, MenuAct::CopyText(url.clone())));
-            }
-            Action::OpenUrl(u) => {
+            (_, Action::BoxUrl { url: u, .. } | Action::OpenUrl(u)) => {
                 items.push(mi("Open in browser", g::GLOBE, MenuAct::Open));
                 items.push(mi("Copy URL", g::COPY, MenuAct::CopyText(u.clone())));
             }
-            Action::Run(_) => {}
+            (_, Action::ScriptRun { .. } | Action::Fill(_) | Action::Manual(_) | Action::Run(_) | Action::File { .. } | Action::Path(_)) => {}
         }
         if items.is_empty() {
             return;
         }
         let search_top = if self.config.debug.search_log {
+            storage::log(&searchlog::menu(&row, items.iter().map(|item| item.label.as_str())));
             searchlog::snapshot_top(&self.rows)
         } else {
             Vec::new()

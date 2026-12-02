@@ -1,6 +1,6 @@
 //! 検索の診断ログに書く行を作る.
 
-use crate::router::{Mode, Row};
+use crate::router::{Mode, Row, RowKind};
 use std::fmt::{self, Write};
 
 const TOP_LIMIT: usize = 10;
@@ -25,6 +25,12 @@ pub fn results(input: &str, mode: Mode, files: Files, rows: &[Row]) -> String {
     let mode = if mode == Mode::All { "all" } else { mode.label() };
     let top = rows.first().map_or("", |row| row.name.as_str());
     format!("search: {input:?} mode {mode} rows {} files {files} top {top:?}", rows.len())
+}
+
+pub fn menu<'a>(row: &Row, labels: impl Iterator<Item = &'a str>) -> String {
+    let kind = row.kind.map_or("none", RowKind::as_str);
+    let items = labels.collect::<Vec<_>>().join(" | ");
+    format!("menu: {:?} kind={kind} items={items}", row.name)
 }
 
 #[derive(Default)]
@@ -76,7 +82,7 @@ pub(crate) fn ranked_rows(rows: &[Row]) -> impl Iterator<Item = String> + '_ {
 mod tests {
     use super::*;
     use crate::catalog::Kind;
-    use crate::router::{Action, Icon, RowKind, ScoreParts};
+    use crate::router::{Action, Icon, ScoreParts};
 
     fn row() -> Row {
         Row {
@@ -102,6 +108,15 @@ mod tests {
         assert_eq!(results("", Mode::All, Files::NotSearched, &[]), r#"search: "" mode all rows 0 files not searched top """#);
         assert_eq!(results("  \"note\" ", Mode::All, Files::Waiting, &rows), r#"search: "  \"note\" " mode all rows 1 files waiting top "My \"notes\"""#);
         assert_eq!(results("notes", Mode::Box, Files::Arrived(12.5), &rows), r#"search: "notes" mode box rows 1 files arrived 12.5 ms top "My \"notes\"""#);
+    }
+
+    #[test]
+    fn menu_logs_the_row_name_kind_and_displayed_labels() {
+        let mut row = row();
+        let labels = ["Copy file", "Copy path"];
+        assert_eq!(menu(&row, labels.into_iter()), r#"menu: "My \"notes\"" kind=folder items=Copy file | Copy path"#);
+        row.kind = None;
+        assert_eq!(menu(&row, ["Kill"].into_iter()), r#"menu: "My \"notes\"" kind=none items=Kill"#);
     }
 
     #[test]
