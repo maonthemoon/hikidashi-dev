@@ -1034,6 +1034,62 @@ try {
         Check "21 落ちない" (-not $script:E2EProc.HasExited)
     } $reset
 
+    # X16(v1の11章の1): 行の種類と→のメニュー. [debug] search_logのとき, →のメニューを出すと
+    # `menu: "<名前>" kind=<種類> items=<項目を | でつないだもの>`の1行が出る(行の先頭は時刻). 項目は種類で分ける前(v0.2.27)と同じ
+    Invoke-Case "22 行の種類と→のメニュー" {
+        $base = "C:\e2e-roots\v1kind"
+        New-Item -ItemType Directory -Force -Path (Join-Path $base "v1kinddir") | Out-Null
+        "v1" | Set-Content (Join-Path $base "v1kindfile.txt")
+        $cfg = Join-Path $cfgDir "config.toml"
+        $orig = if (Test-Path $cfg) { Get-Content $cfg -Raw } else { "" }
+        $n = (Get-Log).Length
+        $line = "roots = ['%USERPROFILE%', '$base']"
+        $text = if ($orig -match '(?m)^\s*roots\s*=') { [regex]::Replace($orig, '(?m)^\s*roots\s*=.*$', $line.Replace('$', '$$')) } else { $orig.TrimEnd() + "`n[files]`n$line`n" }
+        ($text.TrimEnd() + "`n[debug]`nsearch_log = true`n") | Set-Content -Encoding utf8NoBOM -NoNewline $cfg
+        $ea = [regex]::Escape("user index: ${base}:")
+        Check "22 索引ができる" (Wait-Until { (Get-LogSince $n) -match $ea } 15000)
+        Check "22 設定を読める" (-not ((Get-LogSince $n) -match "config error"))
+        Start-Sleep -Milliseconds 800
+        # 打って→を押し, 出たmenu:の行を返す(出なければ空). メニューと窓はEscで閉じる
+        function Get-MenuLine([string]$Text, [string]$Shot) {
+            if (-not (Open-Launcher)) { return "" }
+            Clear-Input
+            [E2E]::Type($Text)
+            Start-Sleep -Milliseconds 1500
+            $m = (Get-Log).Length
+            [E2E]::Press($VK.Right)
+            Wait-Until { (Get-LogSince $m) -match "(?m)^\d+ menu: " } 3000 | Out-Null
+            Start-Sleep -Milliseconds 300
+            Save-Screen "22 $Shot" | Out-Null
+            $got = ([regex]::Match((Get-LogSince $m), '(?m)(?<=^\d+ )menu: [^\r\n]*')).Value
+            Write-Host "  $Shot -> $got"
+            [E2E]::Press($VK.Esc); Start-Sleep -Milliseconds 300
+            [E2E]::Press($VK.Esc)
+            Wait-Until { -not (Get-Launcher) } 3000 | Out-Null
+            Start-Sleep -Milliseconds 300
+            return $got
+        }
+        $wsl = '( \| Copy WSL path)?'
+        $l = Get-MenuLine "v1kindfile" "索引のファイル"
+        Check "22a 索引のファイルはfile, 項目は今と同じ" ($l -match ('^menu: "v1kindfile\.txt" kind=file items=Copy file \| Open with… \| Open folder \| Copy path' + $wsl + '$'))
+        $l = Get-MenuLine "v1kinddir" "索引のフォルダー"
+        Check "22b 索引のフォルダーはfolder, 項目は今と同じ" ($l -match ('^menu: "v1kinddir" kind=folder items=Copy file \| Copy path' + $wsl + '$'))
+        $l = Get-MenuLine "$base\v1kinddir" "貼ったパスのフォルダー"
+        Check "22c 貼ったパスのフォルダーはfolder" ($l -match ('^menu: "v1kinddir" kind=folder items=Copy file \| Copy path' + $wsl + '$'))
+        $l = Get-MenuLine "$base\v1kindfile.txt" "貼ったパスのファイル"
+        Check "22d 貼ったパスのファイルはfile" ($l -match ('^menu: "v1kindfile\.txt" kind=file items=Copy file \| Open with… \| Open folder \| Copy path' + $wsl + '$'))
+        $l = Get-MenuLine "a powershell" "アプリ"
+        Check "22e アプリはapp, 項目は今と同じ" ($l -match '^menu: "[^"]*PowerShell[^"]*" kind=app items=Open new window( \| Open file location \| Copy path)? \| Run as administrator$')
+        $l = Get-MenuLine "= 1+2" "計算の結果"
+        Check "22f 計算の結果はtext, 項目はCopy" ($l -match '^menu: "[^"]*" kind=text items=Copy$')
+        # 探すフォルダーの行(%APPDATA%)は, この段階ではメニューを出さない(ユーザー. 2026-12-02)
+        $l = Get-MenuLine "appdata" "探すフォルダー"
+        Check "22g %APPDATA%の行はメニューを出さない" ($l -eq "")
+        Restore-Config $orig
+        Start-Sleep -Milliseconds 1000
+        Check "22 落ちない" (-not $script:E2EProc.HasExited)
+    } $reset
+
     # K77: 検索の入力欄に画像を貼ると書く窓. 書く窓はほかの窓が前に出ても閉じず, Escで閉じ, 出し直すと文と画像を全部選んだ形
     Invoke-Case "8 書く窓はEscまで閉じない" {
         powershell.exe -NoProfile -STA -Command "Add-Type -AssemblyName System.Windows.Forms, System.Drawing; `$b = New-Object System.Drawing.Bitmap 320, 200; `$g = [System.Drawing.Graphics]::FromImage(`$b); `$g.Clear([System.Drawing.Color]::FromArgb(106, 155, 204)); [System.Windows.Forms.Clipboard]::SetImage(`$b)" | Out-Null
