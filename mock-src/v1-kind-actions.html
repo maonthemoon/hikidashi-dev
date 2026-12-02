@@ -79,6 +79,35 @@
   .ed__t { height: 28px; background: #f3f3f3; border-bottom: 1px solid #ddd; font: 12px "Noto Sans JP", sans-serif; display: flex; align-items: center; padding: 0 10px; color: #444; }
   .ed pre { margin: 0; padding: 10px 14px; white-space: pre; }
   .ed .c { color: #6a737d; }
+  .bd { position: absolute; left: 215px; top: 26px; width: 570px; background: var(--app-bg); border: 1px solid var(--app-border); border-radius: 8px; box-shadow: 0 16px 40px rgba(20,20,19,.28); color: var(--app-text); font-size: 13px; }
+  .bd__b { padding: 12px 18px 4px; display: grid; grid-template-columns: 96px 1fr; gap: 8px 12px; align-items: center; }
+  .bd__b > label { color: var(--app-text2); align-self: start; padding-top: 4px; }
+  .seg { display: inline-flex; border: 1px solid var(--app-border); border-radius: 6px; overflow: hidden; font-size: 12px; }
+  .seg span { padding: 3px 10px; border-right: 1px solid var(--app-border); background: #fff; }
+  .seg span:last-child { border-right: 0; }
+  .seg span.on { background: var(--app-muted); font-weight: 700; }
+  .radios { display: grid; gap: 3px; font-size: 12.5px; }
+  .radios span::before { content: "○ "; color: var(--app-text3); }
+  .radios span.on::before { content: "● "; color: var(--app-accent); }
+  .sub2 { display: grid; grid-template-columns: 92px 1fr; gap: 6px 8px; align-items: center; font-size: 12.5px; color: var(--app-text2); }
+  .ins { display: flex; gap: 4px; flex-wrap: wrap; }
+  .ins span { font-size: 11px; border: 1px solid var(--app-border); border-radius: 10px; padding: 0 7px; color: var(--app-text2); background: #fff; }
+  .behind { margin: 8px 18px 0; border: 1px solid var(--app-border-faint); border-radius: 6px; background: var(--app-subtle); padding: 7px 10px; }
+  .behind header { display: flex; justify-content: space-between; font-size: 11.5px; color: var(--app-text3); margin-bottom: 3px; }
+  .behind code { display: block; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--app-text); }
+  .behind code.edit { border: 1px solid var(--app-accent); border-radius: 4px; background: #fff; padding: 3px 6px; }
+  .behind .diff { background: #f6e2d8; border-radius: 3px; padding: 0 2px; }
+  .showcmd { margin: 8px 18px 0; font-size: 12px; color: var(--app-text2); }
+  .sent { padding: 16px 20px 6px; font-size: 15px; line-height: 2.3; }
+  .blank { border-bottom: 2px solid var(--app-accent); padding: 1px 6px; background: #fbf3ee; border-radius: 4px 4px 0 0; white-space: nowrap; }
+  .blank.empty { color: #a19f97; border-bottom-style: dashed; background: transparent; }
+  .blank.open { outline: 2px solid var(--app-accent); }
+  .tpl { padding: 12px 18px 4px; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .tpl div { border: 1px solid var(--app-border); border-radius: 8px; background: #fff; padding: 8px 10px; }
+  .tpl div.on { border-color: var(--app-accent); box-shadow: 0 0 0 1px var(--app-accent); }
+  .tpl b { display: block; font-size: 13px; }
+  .tpl small { font-size: 11.5px; color: var(--app-text3); }
+  .from { font-size: 11.5px; color: var(--app-text3); margin-left: 8px; }
   .fixed { margin: 0; padding-left: 1.2em; color: var(--pg-text2); }
   .fixed li { margin: 4px 0; }
   section.box { background: var(--pg-surface); border: 1px solid var(--pg-line); border-radius: 10px; padding: 14px 18px; }
@@ -134,6 +163,15 @@
       { value: "ui", label: "A 設定画面で足せる", note: "設定のActionsに一覧と Add を足す. config.toml を開かずに済む. 設定画面の作りが増える." },
       { value: "toml", label: "B config.tomlに書く", note: "設定画面は一覧を見せるだけで, Edit config.toml と AIに渡す説明のコピーを置く. 作りは小さい." },
     ] },
+    { key: "build", title: "6. 操作の組み立て方(コマンドを書かずに作る)", options: [
+      { value: "form", label: "A 上から欄を埋める", note: "何を動かすか, 何を渡すか, どう動かすかを選んでいく. 欄が多く見えるが, 迷わず上から埋められる." },
+      { value: "sentence", label: "B 文の空欄を選ぶ", note: "「フォルダーを選んだとき, WSLで copilot を動かし, 終わったら知らせる」の空欄を押して選ぶ. 読めば何が起きるか分かる. 細かい指定は入れにくい." },
+      { value: "template", label: "C ひな形を選んでから欄で直す", note: "よく使う形を先に選ぶと欄が埋まる. 直すところだけ触ればよい. 合うひな形がないときはAと同じ." },
+    ] },
+    { key: "cmd", title: "7. 後ろで動くコマンドの見せ方", options: [
+      { value: "always", label: "A いつも下に出す", note: "選んだ行に当てはめたコマンドを, 欄を変えるたびに出し直す. Edit as text で直接直せる." },
+      { value: "toggle", label: "B Show command を押したときだけ", note: "画面は短い. コマンドを気にしない人には見えない." },
+    ] },
   ];
 
   const initial = () => ({ part: "launch", text: "", rows: [], sel: 0, menu: null, hint: "", band: "", toast: null, running: false, key: "", dialog: false });
@@ -171,8 +209,14 @@
       apply(S) { S.key = ""; S.part = "desk"; S.menu = null; S.toast = { ok: false }; } },
     { caption: "<strong>操作を書く場所(5.).</strong> 設定画面のActions. Aは一覧と Add, Bは一覧を見せるだけで config.toml を開くボタン.",
       apply(S) { S.toast = null; S.part = "settings"; } },
-    { caption: "<strong>Aのとき: Add を押す.</strong> 名前, 種類, 拡張子, コマンド, 動かし方を入れる. Bのときは config.toml に同じことを書く.",
-      apply(S) { S.dialog = true; } },
+    { caption: "<strong>Add を押す(5.でA).</strong> コマンドを書かずに組み立てる(6.). 5.でBのときは config.toml に書く.",
+      apply(S) { S.dialog = true; S.build = "start"; } },
+    { caption: "<strong>「選んだフォルダーで, WSLの copilot に議事録を作らせ, 終わったら知らせる」を組む.</strong> 下に, いま選んでいる行(定例会議)に当てはめたときに動くコマンドが出る(7.).",
+      apply(S) { S.build = "filled"; } },
+    { caption: "<strong>動かし方を「ターミナルのウィンドウで開く」に変える.</strong> 後ろで動くコマンドの先頭に <code>wt.exe</code>(Windows Terminal)が付く.",
+      apply(S) { S.build = "term"; } },
+    { caption: "<strong>Edit as text を押す.</strong> 慣れた人は1行で直接直せる. 直したあとも上の欄に戻せないときは, 欄を灰色にして1行の方を使う.",
+      apply(S) { S.build = "text"; } },
   ];
 
   function rowHtml(r, sel) {
@@ -214,6 +258,37 @@
     if (t.ok) return `<div class="toast"><header><i>引</i>Hikidashi</header><b>議事録を作る · Finished in 2m 14s</b><p>Created ${esc(NOTE)}</p><div class="hint">Click to open</div></div>`;
     return `<div class="toast fail"><header><i>引</i>Hikidashi</header><b>議事録を作る · Failed (exit 1) after 18s</b><p>error: not logged in. Run "copilot login" first.</p><div class="hint">Click to see the output</div></div>`;
   }
+  const SAMPLE = "C:\\Users\\me\\Documents\\定例会議";
+  function builder(S, c) {
+    const term = S.build === "term" || S.build === "text";
+    const filled = S.build !== "start";
+    const how = ["Open in a terminal window", "Run hidden and notify me when it finishes", "Wait and show the output (up to 30 s)", "Just start it"];
+    const howOn = term ? 0 : filled ? 1 : 3;
+    const cmd = filled ? `${term ? `<span class="diff">wt.exe</span> ` : ""}wsl.exe --cd "${esc(SAMPLE)}" -- copilot -p "/minutes"` : "(choose what to run)";
+    const behind = c.cmd === "always" || S.build === "text"
+      ? `<div class="behind"><header><span>Behind the scenes · for 定例会議</span><span>${S.build === "text" ? "Back to the form" : "Edit as text"}</span></header><code class="${S.build === "text" ? "edit" : ""}">${cmd}</code></div>`
+      : `<div class="showcmd">Show command ▸</div>`;
+    const foot = `<div class="dlg__f"><span class="btn">Try on 定例会議</span><span style="flex:1"></span><span class="btn">Cancel</span><span class="btn pri">Add</span></div>`;
+    const head = (extra = "") => `<div class="dlg__t">Add action${extra}</div>`;
+    if (c.build === "template" && S.build === "start") {
+      const T = [["Open a terminal here", "Folders · Windows Terminal"], ["Run Copilot here (WSL)", "Folders · copilot in WSL"], ["Run a Python script with this file", "Files · choose a .py file"], ["Run a PowerShell script with this file", "Files · choose a .ps1 file"], ["Search the selected text on a site", "Text · a web page"], ["Start from scratch", "An empty form"]];
+      return `<div class="bd">${head()}<div class="tpl">${T.map((t, i) => `<div class="${i === 1 ? "on" : ""}"><b>${esc(t[0])}</b><small>${esc(t[1])}</small></div>`).join("")}</div>${foot.replace("Add</span></div>", "Next</span></div>").replace('<span class="btn">Try on 定例会議</span>', "")}</div>`;
+    }
+    if (c.build === "sentence") {
+      const b = (v, empty, open) => `<span class="blank${filled ? "" : " empty"}${open ? " open" : ""}">${esc(filled ? v : empty)} ▾</span>`;
+      return `<div class="bd">${head()}<div class="sent">When I pick a ${b("folder", "kind", false)}, run ${b('copilot -p "/minutes"', "what", !filled)} in ${b("WSL", "where", false)},<br>starting in ${b("that folder", "folder", false)}, and ${b(term ? "show it in a terminal window" : "notify me when it finishes", "how", S.build === "term")}.</div>
+        <div class="bd__b"><label>Name</label><div class="fld">${filled ? "議事録を作る" : ""}</div></div>${behind}${foot}</div>`;
+    }
+    const tag = c.build === "template" ? `<span class="from">from “Run Copilot here (WSL)”</span>` : "";
+    const gray = S.build === "text" ? ' style="opacity:.45"' : "";
+    return `<div class="bd">${head(tag)}<div class="bd__b"${gray}>
+      <label>Name</label><div class="fld">${filled ? "議事録を作る" : ""}</div>
+      <label>Shows on</label><div class="sub2" style="grid-template-columns: 150px 1fr"><div class="fld sel">Folders</div><span style="color:var(--app-text3)">Extensions: files only</span></div>
+      <label>Run</label><div style="display:grid;gap:6px"><div class="seg"><span>A program or script</span><span class="${filled ? "on" : ""}">A command in WSL</span><span>A web page</span></div>
+        <div class="sub2"><span>Command</span><div class="fld">${filled ? 'copilot -p "/minutes"' : ""}</div><span>Start in</span><div class="fld sel">${filled ? "The selected folder" : ""}</div><span></span><div class="ins"><span>+ path</span><span>+ WSL path</span><span>+ name</span><span>+ folder</span></div></div></div>
+      <label>How</label><div class="radios">${how.map((h, i) => `<span class="${i === howOn ? "on" : ""}">${esc(h)}</span>`).join("")}</div>
+    </div>${behind}${foot}</div>`;
+  }
   function settings(S, c) {
     const rows = [["WSLでCopilot", "Folders", 'wt.exe wsl.exe --cd "{wsl_path}" -- copilot'], ["議事録を作る", "Folders", 'wsl.exe --cd "{wsl_path}" -- copilot -p "/minutes"'], ["VSWRを見る", "Files (.s2p)", "s2p.js#vswr"]];
     const table = `<div class="tbl"><div class="h"><span>Name</span><span>For</span><span>Runs</span></div>${rows.map((r) => `<div><span>${esc(r[0])}</span><span>${esc(r[1])}</span><code>${esc(r[2])}</code></div>`).join("")}
@@ -247,15 +322,7 @@ js    = "s2p.js#vswr"
 [open.ext]
 s2p = "RF Viewer"</pre></div>`;
     }
-    return st + `<div class="dlg"><div class="dlg__t">Add action</div><div class="dlg__b">
-      <label>Name</label><div class="fld">議事録を作る</div>
-      <label>For</label><div class="fld sel">Folders</div>
-      <label>Extensions</label><div class="fld" style="color:#a19f97">Files only. e.g. s2p, csv</div>
-      <label>Run</label><div class="fld">wsl.exe --cd "{wsl_path}" -- copilot -p "/minutes"</div>
-      <small>{path}, {wsl_path}, {name}, {ext}, {folder} are replaced. Not run through cmd.exe.</small>
-      <label>How to run</label><div class="fld sel">Don't wait. Notify me when it finishes</div>
-      <small>Other choices: Just start it · Wait and show the output (up to 30 s)</small>
-    </div><div class="dlg__f"><span class="btn">Cancel</span><span class="btn pri">Add</span></div></div>`;
+    return st + builder(S, c);
   }
 
   Mock.page({
