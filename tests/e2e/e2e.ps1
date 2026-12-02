@@ -294,6 +294,15 @@ try {
         [E2E]::Type("k notepad")
         Start-Sleep -Milliseconds 800
         Save-Screen "9 k notepad" | Out-Null
+        if ($n -ge 2) {
+            # K103(R2): 2つ以上のプロセスは, 1回目のEnterでは終わらせず確かめる
+            $m = (Get-Log).Length
+            [E2E]::Press($VK.Enter)
+            Check "9 1回目のEnterでは確かめ(ログ)" (Wait-Until { (Get-LogSince $m) -match "kill: confirm notepad\.exe $n processes" } 3000)
+            Start-Sleep -Milliseconds 800
+            Check "9 1回目のEnterではメモ帳が残る" (@(Get-Process notepad -ErrorAction SilentlyContinue).Count -eq $n)
+            Save-Screen "9 1回目のEnter(確かめ)" | Out-Null
+        }
         [E2E]::Press($VK.Enter)
         Check "9 Enterでメモ帳が全部終わる" (Wait-Until { @(Get-Process notepad -ErrorAction SilentlyContinue).Count -eq 0 } 5000)
         $word = if ($n -eq 1) { "process" } else { "processes" }
@@ -363,7 +372,7 @@ try {
         $b = Open-ModeRing
         Check "11b 印のクリックで開く" ([bool]$b)
         if (-not $b) { return }
-        Check "11b ボタンの並び(Boxなし)" ((Join-Names $b) -eq "All|Files and folders|Calculator|ChatGPT|Calendar|More")
+        Check "11b ボタンの並び(BoxとOutlookなし. K103)" ((Join-Names $b) -eq "All|Files and folders|Calculator|ChatGPT|More")
         Write-Host ("  ボタン: " + (Join-Names $b))
         Save-Screen "11b 円弧のボタン" | Out-Null
         if ($b.Contains("Calculator")) {
@@ -515,7 +524,7 @@ try {
         if (Open-Launcher) {
             Clear-Input
             $b = Open-ModeRing
-            Check "12f ランチャーのボタンに反映" ((Join-Names $b) -eq "All|Calendar|Clipboard history|ChatGPT|Apps|More")
+            Check "12f ランチャーのボタンに反映(BoxとOutlookなし. K103)" ((Join-Names $b) -eq "All|Clipboard history|ChatGPT|Apps|More")
             Write-Host ("  ボタン: " + (Join-Names $b))
             Save-Screen "12f ランチャーのボタン" | Out-Null
             [E2E]::Press($VK.Esc)
@@ -705,6 +714,22 @@ try {
         Write-Host ("  " + ((($l -split "`n") | Where-Object { $_ -match "search" }) -join " / "))
         Check "16c Enterで開くとenterの行(1位を選んだ)" ($l -match 'search: enter "k93log" picked #1 ')
         Check "16c Enterのあとにも状態の行" ($l -match 'search state: dict ')
+        # K103(F2): ホームにあるNTUSER.DAT{…}などを出さない
+        Get-Process notepad -ErrorAction SilentlyContinue | Stop-Process -Force
+        Write-Host ("  ホームのNTUSER: " + ((@(Get-ChildItem -Force $env:USERPROFILE -Filter "NTUSER*" -ErrorAction SilentlyContinue) | Select-Object -First 3 | ForEach-Object { $_.Name }) -join ", "))
+        if (Open-Launcher) {
+            $n = (Get-Log).Length
+            Clear-Input
+            [E2E]::Type("ntuser")
+            Start-Sleep -Milliseconds 1200
+            [E2E]::Press($VK.Esc)
+            Wait-Until { -not (Get-Launcher) } 3000 | Out-Null
+            Start-Sleep -Milliseconds 500
+            $l = Get-LogSince $n
+            Write-Host ("  " + ((($l -split "`n") | Where-Object { $_ -match "search|^#" }) -join " / "))
+            Check "16d ntuserで検索した(ログ)" ($l -match 'search: "ntuser"')
+            Check "16d NTUSER.DATで始まる名前が出ない" (-not ($l -match '"NTUSER\.DAT'))
+        } else { Check "16d 窓が開く" $false }
         Get-Process notepad -ErrorAction SilentlyContinue | Stop-Process -Force
         Restore-Config $orig
         Start-Sleep -Milliseconds 1000
@@ -717,6 +742,9 @@ try {
         $dirs = @("ALPHA\2025\eval\result\weekly", "BRAVO\2025\eval\result\weekly", "ALPHA\2024\eval\result\weekly") | ForEach-Object { Join-Path $base $_ }
         foreach ($d in $dirs) { New-Item -ItemType Directory -Force -Path $d | Out-Null; "k102" | Set-Content (Join-Path $d "k102dup.txt") }
         "k102" | Set-Content (Join-Path $dirs[0] "k102solo.txt")
+        # K103(V3): 深さの違う同じ名前. 3つのweeklyの形は変わらない
+        New-Item -ItemType Directory -Force -Path (Join-Path $base "other") | Out-Null
+        "k103" | Set-Content (Join-Path $base "other\k102dup.txt")
         $cfg = Join-Path $cfgDir "config.toml"
         $orig = if (Test-Path $cfg) { Get-Content $cfg -Raw } else { "" }
         $n = (Get-Log).Length
@@ -761,6 +789,7 @@ try {
         Check "17a ALPHA 2025を残して縮める" ($l -match ($e + [regex]::Escape('ALPHA\2025\…\weekly  ')))
         Check "17a BRAVO 2025を残して縮める" ($l -match ($e + [regex]::Escape('BRAVO\2025\…\weekly  ')))
         Check "17a ALPHA 2024を残して縮める" ($l -match ($e + [regex]::Escape('ALPHA\2024\…\weekly  ')))
+        Check "17a 深さの違う行はotherだけ残す(K103)" ($l -match ($e + [regex]::Escape('other  ')))
         $opened = Open-Launcher
         Check "17d 窓が開く" $opened
         if (-not $opened) { Restore-Config $orig; return }
@@ -865,6 +894,146 @@ try {
         Check "18 落ちない" (-not $script:E2EProc.HasExited)
     } $reset
 
+    # K103(F1, トレイ): 初めての起動で, 自動起動の質問に答えたあと入力欄にフォーカスがある. トレイの吹き出しにホットキー
+    Invoke-Case "19 初めての起動のフォーカス" {
+        $state = Join-Path $cfgDir "state.txt"
+        $origState = Get-Content $state -Raw
+        Get-Process Hikidashi -ErrorAction SilentlyContinue | Stop-Process -Force
+        Start-Sleep -Milliseconds 500
+        "" | Set-Content -Encoding utf8NoBOM $state
+        $m = (Get-Log).Length
+        Start-App $Exe -ReadyWhen { [bool](Get-Launcher) } | Out-Null
+        Start-Sleep -Milliseconds 800
+        Save-Screen "19a 初めての起動(ホットキーを聞く)" | Out-Null
+        $l = Get-Launcher
+        if ($l -and -not $l.Foreground) { [E2E]::Click($l.X + 400, $l.Y + 30, $false); Start-Sleep -Milliseconds 500 }
+        [E2E]::Press($VK.F12, $VK.Ctrl)
+        $box = Wait-Until { [bool](Get-AppWindows | Where-Object { $_.ClassName -eq "#32770" }) } 5000
+        Check "19b 自動起動を聞く" $box
+        if ($box) { Start-Sleep -Milliseconds 500; [E2E]::Press($VK.N) }
+        Check "19b 質問が閉じる" (Wait-Until { -not (Get-AppWindows | Where-Object { $_.ClassName -eq "#32770" }) } 3000)
+        Start-Sleep -Milliseconds 800
+        Save-Screen "19c 答えたあと" | Out-Null
+        [E2E]::Press($VK.Esc)
+        Check "19c 答えたあとEscで隠れる(入力欄にフォーカス)" (Wait-Until { -not (Get-Launcher) } 3000)
+        Check "19d トレイの吹き出しに版とホットキー" (Wait-Until { (Get-LogSince $m) -match 'tray: tip "Hikidashi [0-9][^"]* \(Ctrl\+F12\)"' } 3000)
+        Write-Host ("  " + ((((Get-LogSince $m) -split "`n") | Where-Object { $_ -match "tray:" }) -join " / "))
+        if (-not ((Get-Content $state -Raw) -match "Ctrl\+F12")) { $origState | Set-Content -Encoding utf8NoBOM -NoNewline $state }
+        Check "19 落ちない" (-not $script:E2EProc.HasExited)
+    } $reset
+
+    # K103(G1, G3, G4, G7): 下の案内の行と左の印(画像で見る), WSLとBoxがないときの行(検索のログで見る)
+    Invoke-Case "20 案内の行と入っていないもの" {
+        $cfg = Join-Path $cfgDir "config.toml"
+        $orig = if (Test-Path $cfg) { Get-Content $cfg -Raw } else { "" }
+        $n = (Get-Log).Length
+        ($orig.TrimEnd() + "`n[debug]`nsearch_log = true`n") | Set-Content -Encoding utf8NoBOM -NoNewline $cfg
+        Wait-Until { (Get-LogSince $n) -match "config" } 6000 | Out-Null
+        Start-Sleep -Milliseconds 800
+        $opened = Open-Launcher
+        Check "20 窓が開く" $opened
+        if (-not $opened) { Restore-Config $orig; return }
+        Clear-Input
+        Start-Sleep -Milliseconds 600
+        Save-Screen "20a 空(All ▾と下の案内)" | Out-Null
+        [E2E]::Type("kaigi")
+        Start-Sleep -Milliseconds 1000
+        Save-Screen "20b kaigi(下の案内)" | Out-Null
+        Clear-Input
+        [E2E]::Type("= ")
+        Start-Sleep -Milliseconds 300
+        [E2E]::Type("1+2")
+        Start-Sleep -Milliseconds 800
+        Save-Screen "20c 計算(calc =の印と下の案内)" | Out-Null
+        Clear-Input; [E2E]::Press($VK.Back); Start-Sleep -Milliseconds 200
+        [E2E]::Type("k ")
+        Start-Sleep -Milliseconds 1500
+        Save-Screen "20d kill(kill kの印)" | Out-Null
+        Clear-Input; [E2E]::Press($VK.Back); Start-Sleep -Milliseconds 200
+        $wsl = (Get-Log) -match "wsl index: Some"
+        $n = (Get-Log).Length
+        [E2E]::Type("w ")
+        Start-Sleep -Milliseconds 1200
+        Save-Screen "20e w (WSL)" | Out-Null
+        $l = Get-LogSince $n
+        Write-Host ("  WSLの索引あり: $wsl / " + ((($l -split "`n") | Where-Object { $_ -match "search: " }) -join " / "))
+        Check "20e w の1行目(入っていないか, 打つ案内)" ($l -match 'mode wsl rows 1 [^\r\n]*top "(WSL is not installed|Type a name to search)"')
+        Clear-Input; [E2E]::Press($VK.Back); Start-Sleep -Milliseconds 200
+        $n = (Get-Log).Length
+        [E2E]::Type("bx ")
+        Start-Sleep -Milliseconds 1200
+        Save-Screen "20f bx (Boxなし)" | Out-Null
+        $l = Get-LogSince $n
+        Write-Host ("  " + ((($l -split "`n") | Where-Object { $_ -match "search: " }) -join " / "))
+        Check "20f bx の1行目はBox Drive was not found" ($l -match 'mode box rows 1 [^\r\n]*top "Box Drive was not found"')
+        [E2E]::Press($VK.Esc)
+        Wait-Until { -not (Get-Launcher) } 3000 | Out-Null
+        Restore-Config $orig
+        Start-Sleep -Milliseconds 1000
+        Check "20 落ちない" (-not $script:E2EProc.HasExited)
+    } $reset
+
+    # K103(V1, V2, V4): 同じ題名のブックマークにホスト(検索のログ). 選んだ行の縦棒とダークの選んだ行(画像で見る)
+    Invoke-Case "21 選んだ行と同じ題名のブックマーク" {
+        $bm = Join-Path $env:LOCALAPPDATA "Google\Chrome\User Data\Default"
+        New-Item -ItemType Directory -Force -Path $bm | Out-Null
+        $bmFile = Join-Path $bm "Bookmarks"
+        $origBm = if (Test-Path $bmFile) { Get-Content $bmFile -Raw } else { $null }
+        $kids = @(
+            @{ type = "url"; name = "Dashboard"; url = "https://team-a.example.com/dashboard"; id = "901"; date_added = "13300000000000000" },
+            @{ type = "url"; name = "Dashboard"; url = "https://team-b.example.com/dashboard"; id = "902"; date_added = "13300000000000000" }
+        )
+        $json = @{ version = 1; roots = @{
+            bookmark_bar = @{ type = "folder"; name = "Bookmarks bar"; id = "900"; children = $kids }
+            other = @{ type = "folder"; name = "Other bookmarks"; id = "903"; children = @() }
+            synced = @{ type = "folder"; name = "Mobile bookmarks"; id = "904"; children = @() } } }
+        ($json | ConvertTo-Json -Depth 8) | Set-Content -Encoding utf8NoBOM $bmFile
+        $cfg = Join-Path $cfgDir "config.toml"
+        $orig = if (Test-Path $cfg) { Get-Content $cfg -Raw } else { "" }
+        $n = (Get-Log).Length
+        ($orig.TrimEnd() + "`n[debug]`nsearch_log = true`n") | Set-Content -Encoding utf8NoBOM -NoNewline $cfg
+        Wait-Until { (Get-LogSince $n) -match "config" } 6000 | Out-Null
+        Start-Sleep -Milliseconds 800
+        $opened = Open-Launcher
+        Check "21 窓が開く" $opened
+        if (-not $opened) { Restore-Config $orig; return }
+        $n = (Get-Log).Length
+        Clear-Input
+        [E2E]::Type("dashboard")
+        Start-Sleep -Milliseconds 1200
+        [E2E]::Press($VK.Down)
+        Start-Sleep -Milliseconds 400
+        Save-Screen "21a 同じ題名のブックマーク(2行目を選んだ. ライト)" | Out-Null
+        [E2E]::Press($VK.Esc)
+        Wait-Until { -not (Get-Launcher) } 3000 | Out-Null
+        Start-Sleep -Milliseconds 500
+        $l = Get-LogSince $n
+        Write-Host ("  " + ((($l -split "`n") | Where-Object { $_ -match "^#\d" }) -join " / "))
+        Check "21a 1つ目のホスト" ($l -match '(?m)^#\d+ "Dashboard" [^\r\n]*team-a\.example\.com')
+        Check "21a 2つ目のホスト" ($l -match '(?m)^#\d+ "Dashboard" [^\r\n]*team-b\.example\.com')
+        # ダーク
+        $n = (Get-Log).Length
+        $dark = Get-Content $cfg -Raw
+        $dark = if ($dark -match '(?m)^\s*theme\s*=') { [regex]::Replace($dark, '(?m)^\s*theme\s*=.*$', "theme = `"dark`"") } elseif ($dark -match '(?m)^\[ui\]') { [regex]::Replace($dark, '(?m)^\[ui\][ \t\r]*$', "[ui]`ntheme = `"dark`"") } else { $dark.TrimEnd() + "`n[ui]`ntheme = `"dark`"`n" }
+        $dark | Set-Content -Encoding utf8NoBOM -NoNewline $cfg
+        Wait-Until { (Get-LogSince $n) -match "config" } 6000 | Out-Null
+        Start-Sleep -Milliseconds 800
+        Check "21b ダークの設定を読める" (-not ((Get-LogSince $n) -match "config error"))
+        if (Open-Launcher) {
+            Clear-Input
+            [E2E]::Type("dashboard")
+            Start-Sleep -Milliseconds 1200
+            [E2E]::Press($VK.Down)
+            Start-Sleep -Milliseconds 400
+            Save-Screen "21b 同じ題名のブックマーク(2行目を選んだ. ダーク)" | Out-Null
+            [E2E]::Press($VK.Esc)
+        } else { Check "21b 窓が開く" $false }
+        Restore-Config $orig
+        if ($null -ne $origBm) { $origBm | Set-Content -Encoding utf8NoBOM -NoNewline $bmFile } else { Remove-Item $bmFile -Force -ErrorAction SilentlyContinue }
+        Start-Sleep -Milliseconds 1000
+        Check "21 落ちない" (-not $script:E2EProc.HasExited)
+    } $reset
+
     # K77: 検索の入力欄に画像を貼ると書く窓. 書く窓はほかの窓が前に出ても閉じず, Escで閉じ, 出し直すと文と画像を全部選んだ形
     Invoke-Case "8 書く窓はEscまで閉じない" {
         powershell.exe -NoProfile -STA -Command "Add-Type -AssemblyName System.Windows.Forms, System.Drawing; `$b = New-Object System.Drawing.Bitmap 320, 200; `$g = [System.Drawing.Graphics]::FromImage(`$b); `$g.Clear([System.Drawing.Color]::FromArgb(106, 155, 204)); [System.Windows.Forms.Clipboard]::SetImage(`$b)" | Out-Null
@@ -894,31 +1063,36 @@ try {
         if (-not (Get-Launcher)) { return }
         [E2E]::Press($VK.Esc)
         Check "8d Escで書く窓が閉じる" (Wait-Until { -not (Get-Launcher) } 3000)
-        # 出し直すと, 文と画像を全部選んだ書く窓
+        # K103(R1): 出し直すと検索. 書きかけは残り, Shift+Enterで開く
+        $n = (Get-Log).Length
         $opened = Open-Launcher
         Check "8e 出し直せる" $opened
         if (-not $opened) { return }
+        Check "8e 検索で出る(書きかけは残る)" (Wait-Until { (Get-LogSince $n) -match "compose: draft kept, showing search" } 3000)
         Start-Sleep -Milliseconds 600
-        Save-Screen "8e 出し直した(文と画像を全部選んだ形)" | Out-Null
-        [E2E]::Press($VK.Right)
-        Start-Sleep -Milliseconds 400
-        Save-Screen "8f →で選ぶのをやめた(画像は付いたまま)" | Out-Null
+        Save-Screen "8e 出し直した(検索. 書きかけは残る)" | Out-Null
+        $n = (Get-Log).Length
+        [E2E]::Press($VK.Enter, $VK.Shift)
+        Check "8f Shift+Enterで書きかけを開く" (Wait-Until { (Get-LogSince $n) -match "compose: opened the draft \(\d+ chars, 1 images\)" } 3000)
+        Write-Host ("  " + ((((Get-LogSince $n) -split "`n") | Where-Object { $_ -match "compose:" }) -join " / "))
+        Start-Sleep -Milliseconds 500
+        Save-Screen "8f Shift+Enterで開いた(文と画像)" | Out-Null
         [E2E]::Press($VK.Esc)
         Wait-Until { -not (Get-Launcher) } 3000 | Out-Null
+        $n = (Get-Log).Length
         $opened = Open-Launcher
         if (-not $opened) { Check "8g 出し直せる" $false; return }
-        Start-Sleep -Milliseconds 600
-        [E2E]::Type("new question")
+        Start-Sleep -Milliseconds 500
+        [E2E]::Type("kaigi")
+        Start-Sleep -Milliseconds 800
+        Save-Screen "8g 出し直して打った(検索の一覧)" | Out-Null
+        Check "8g 打っても書く窓を開かない" (-not ((Get-LogSince $n) -match "compose: opened the draft"))
+        Clear-Input
+        $n = (Get-Log).Length
+        [E2E]::Type("c ")
+        Check "8h c だけで書きかけを開く" (Wait-Until { (Get-LogSince $n) -match "compose: opened the draft \(\d+ chars, 1 images\)" } 3000)
         Start-Sleep -Milliseconds 400
-        Save-Screen "8g 全部選んだ形で打った(前の文と画像が消える)" | Out-Null
-        [E2E]::Press($VK.Esc)
-        Wait-Until { -not (Get-Launcher) } 3000 | Out-Null
-        $opened = Open-Launcher
-        if (-not $opened) { Check "8h 出し直せる" $false; return }
-        Start-Sleep -Milliseconds 600
-        [E2E]::Press($VK.Back)
-        Start-Sleep -Milliseconds 400
-        Save-Screen "8h 全部選んだ形でBackspace(検索に戻る)" | Out-Null
+        Save-Screen "8h c で開いた" | Out-Null
         Check "8 落ちない" (-not $script:E2EProc.HasExited)
     } $reset
 
