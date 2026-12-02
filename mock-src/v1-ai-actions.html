@@ -102,7 +102,7 @@
       <li>AIに送るのは, 書いた文と, Hikidashiの操作の作り方の説明(仕様書)と, 選んだ行の種類(フォルダーなど)と拡張子だけ. フォルダーのパスやファイルの中身は送らない.</li>
       <li>作った操作を初めて動かすときは, スクリプトの中身を見せて確かめる(X15). 中身が変わったときも同じ.</li>
       <li>見た目は前のモックで決めたもの(X18): 足した操作は<code>Your actions</code>の小見出しの下, 終わりはWindowsの通知.</li>
-      <li>ChatGPTには自動で貼らず, 送らない. Hikidashiは頼む文(仕様書つき)をコピーしてChatGPTを開くだけで, 貼って送るのは使う人(<code>Ctrl+V</code>, <code>Enter</code>). 今の自動で送る仕組みは, 2回送ったり送れなかったりするため(2026-12-03). コピーした文は, ほかのAIにも貼れる.</li>
+      <li>ChatGPTは, 頼む文(仕様書つき)を入力欄に入れた状態で開く(<code>?q=</code>). Hikidashiは<code>Enter</code>を押さない. 送るのは使う人. 今の自動で送る仕組みは, 2回送ったり送れなかったりするため(2026-12-03). 長すぎてURLに入らないときだけ, コピーして開き, 使う人が貼る.</li>
       <li>回答(2026-12-03): 1=B, 2=A, 3=A, 4=A.</li>
     </ul>
   </section>
@@ -149,7 +149,7 @@ wt.exe wsl.exe --cd $Folder -- copilot`;
       apply(S, c) { S.text = "teirei"; S.rows = [FOLDER]; S.key = "→"; S.menu = { title: "定例会議", sel: 4, newRow: true }; } },
     { caption: "<strong>それを選んで <code>Enter</code>(1.でBなら, 設定画面の Create with AI).</strong> やりたいことを日本語で書く. 何を送るかは下に書いてある.",
       apply(S) { S.key = "Enter"; S.menu = null; S.ask = "選んだフォルダーで, WSLのCopilotと話せるようにしたい"; } },
-    { caption: "<strong><code>Enter</code> で頼む(2.).</strong> ChatGPTなら, 頼む文(仕様書つき)をコピーしてChatGPTを開くだけ. 貼って送るのは自分(<code>Ctrl+V</code>, <code>Enter</code>). Copilotなら, 裏で作らせて閉じる(場面9).",
+    { caption: "<strong><code>Enter</code> で頼む(2.).</strong> ChatGPTなら, 頼む文(仕様書つき)が入力欄に入った状態で開く. 送るのは自分(<code>Enter</code>). Copilotなら, 裏で作らせて閉じる(場面9).",
       apply(S) { S.key = "Enter"; S.ask = null; S.part = "browser"; S.browser = 1; } },
     { caption: "<strong>ChatGPTが答えた.</strong> 先頭の <code>@hikidashi</code> の行が, 名前とどの行に出すか. 答えのコピーボタンを押す.",
       apply(S) { S.key = ""; S.browser = 2; } },
@@ -185,7 +185,7 @@ wt.exe wsl.exe --cd $Folder -- copilot`;
         (showNew ? row("ai", "+", "New action for folders with AI…", "", "", sel === items.length, "short") : "") + `</div>`;
       foot = hintHtml("Enter Run · ← Back");
     } else if (S.ask) {
-      const keys = c.ai === "gpt" ? "Enter Copy and open ChatGPT · Shift+Enter New line · Esc Cancel" : c.ai === "copilot" ? "Enter Ask Copilot (WSL) · Shift+Enter New line · Esc Cancel" : "Enter Ask ChatGPT · Ctrl+Enter Ask Copilot (WSL) · Esc Cancel";
+      const keys = c.ai === "gpt" ? "Enter Open in ChatGPT · Shift+Enter New line · Esc Cancel" : c.ai === "copilot" ? "Enter Ask Copilot (WSL) · Shift+Enter New line · Esc Cancel" : "Enter Ask ChatGPT · Ctrl+Enter Ask Copilot (WSL) · Esc Cancel";
       body = `<div class="ask"><h5>New action for folders · What should it do?</h5><div class="body">${esc(S.ask)}<span class="caret"></span></div>
         <div class="note">Sent with it: how Hikidashi actions work (about 3,000 characters), and that it is for folders. Paths and file contents are not sent.</div></div>`;
       foot = hintHtml(keys);
@@ -206,7 +206,7 @@ wt.exe wsl.exe --cd $Folder -- copilot`;
     const ans = S.browser >= 2 ? `<div class="ans">フォルダーを選んで使う操作として, 次のPowerShellのスクリプトを作りました. コピーして保存してください.
       <pre><span class="cp${S.browser === 3 ? " hot" : ""}">${S.browser === 3 ? "Copied" : "Copy"}</span>${SCRIPT.replace(/class="c"/g, 'class="c"')}</pre>Windows TerminalとWSLにCopilot CLIが入っている必要があります.</div>` : `<div class="ans" style="color:#999">…</div>`;
     return `<div class="br"><div class="br__bar"><span style="color:#888">◀ ▶</span><span class="url">chatgpt.com</span></div><div class="chat">
-      <div class="bub">Hikidashiの操作(スクリプト)を作ってください. …(仕様書 約3,000字)…<br><br>種類: フォルダー<br>やりたいこと: 選んだフォルダーで, WSLのCopilotと話せるようにしたい<small>Hikidashiがコピーした文を, 自分で貼って送った</small></div>${ans}</div></div>`;
+      <div class="bub">Hikidashiの操作(スクリプト)を作ってください. …(仕様書 約3,000字)…<br><br>種類: フォルダー<br>やりたいこと: 選んだフォルダーで, WSLのCopilotと話せるようにしたい<small>Hikidashiが入力欄に入れ, 自分でEnterを押して送った</small></div>${ans}</div></div>`;
   }
   function settings(c) {
     return `<div class="st"><div class="st__title">Hikidashi Settings</div>
