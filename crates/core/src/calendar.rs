@@ -5,7 +5,7 @@
 //! そのまま秒にすれば夏時間の切り替わりをまたいでもずれない. 今の時刻はUTCのUNIX秒と, 現地時間とUTCの差(秒)で受け取る.
 
 use crate::fuzzy::lower_str;
-use crate::router::{Action, Icon, Row, MAX_ROWS};
+use crate::router::{Action, Icon, Row, RowKind, MAX_ROWS};
 use serde::{Deserialize, Serialize};
 
 /// 何も打っていないときに出す範囲と, Outlookから読む範囲(今日の前後の日数)
@@ -224,7 +224,8 @@ pub fn filter<'a>(events: &'a [Event], query: &str, now: u64, tz: i64) -> Vec<&'
 }
 
 fn row(name: String, sub: String, tag: &'static str, action: Action) -> Row {
-    Row { name, sub, sub_bold: vec![], sub_full_path: None, tag, positions: vec![], action, learn_key: None, warn: false, icon: Icon::Calendar, score: 0, parts: Default::default() }
+    let kind = matches!(&action, Action::Copy(s) if !s.is_empty()).then_some(RowKind::Text);
+    Row { name, sub, sub_bold: vec![], sub_full_path: None, tag, positions: vec![], action, kind, learn_key: None, warn: false, icon: Icon::Calendar, score: 0, parts: Default::default() }
 }
 
 /// 何もしない行(`Enter`を押しても何も起きない)
@@ -485,6 +486,7 @@ mod tests {
         assert_eq!(r.len(), 1);
         assert_eq!(r[0].name, "No appointments in the past 7 days or the next 7 days");
         assert_eq!(r[0].action, Action::Copy(String::new()));
+        assert_eq!(r[0].kind, None);
         assert_eq!(reading_row().name, "Reading Outlook…");
         let e = error_row("Outlook is not installed");
         assert_eq!((e.name.as_str(), e.sub.as_str(), e.warn), ("Outlook is not available", "Outlook is not installed", true));

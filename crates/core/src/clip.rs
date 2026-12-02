@@ -1,7 +1,7 @@
 //! クリップボードの履歴(`cb `). メモリにだけ置く. 読み書きと監視は画面の側(アプリ)が行い,
 //! ここは履歴の持ち方, 絞り込み, 行の文字(時刻の表示など)だけ.
 
-use crate::router::{Action, Icon, Row, MAX_ROWS};
+use crate::router::{Action, Icon, Row, RowKind, MAX_ROWS};
 
 /// 覚える件数の上限
 pub const MAX_ENTRIES: usize = 200;
@@ -178,7 +178,7 @@ pub fn rows(h: &ClipHistory, query: &str, now: u64, tz: i64, exists: impl Fn(&st
                     (name, format!("{head} · {when} · {parent}"), icon)
                 }
             };
-            Row { name, sub, sub_bold: vec![], sub_full_path: None, tag: "paste", positions: vec![], action: Action::Clip(e.id), learn_key: None, warn: false, icon, score: 0, parts: Default::default() }
+            Row { name, sub, sub_bold: vec![], sub_full_path: None, tag: "paste", positions: vec![], action: Action::Clip(e.id), kind: Some(RowKind::Text), learn_key: None, warn: false, icon, score: 0, parts: Default::default() }
         })
         .collect()
 }

@@ -76,7 +76,7 @@ pub(crate) fn ranked_rows(rows: &[Row]) -> impl Iterator<Item = String> + '_ {
 mod tests {
     use super::*;
     use crate::catalog::Kind;
-    use crate::router::{Action, Icon, ScoreParts};
+    use crate::router::{Action, Icon, RowKind, ScoreParts};
 
     fn row() -> Row {
         Row {
@@ -87,6 +87,7 @@ mod tests {
             tag: "folder",
             positions: vec![],
             action: Action::Path(r"C:\work\notes".into()),
+            kind: Some(RowKind::Folder),
             learn_key: None,
             warn: false,
             icon: Icon::Kind(Kind::Folder),

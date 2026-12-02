@@ -3,7 +3,7 @@
 use crate::catalog::Kind;
 use crate::learn::Learn;
 use crate::pathlike;
-use crate::router::{item_icon, Action, Ctx, Icon, Row, Source};
+use crate::router::{item_icon, item_row_kind, Action, Ctx, Icon, Row, RowKind, Source};
 use std::collections::{HashMap, HashSet};
 
 /// 出す件数の上限
@@ -52,6 +52,7 @@ fn rows_from(learn: &Learn, ctx: &Ctx, limit: usize) -> Vec<Row> {
                 tag: it.kind.tag(),
                 positions: vec![],
                 action: Action::Item { source: src, index },
+                kind: item_row_kind(it),
                 learn_key: Some(key),
                 warn: false,
                 icon: item_icon(it),
@@ -70,6 +71,7 @@ fn rows_from(learn: &Learn, ctx: &Ctx, limit: usize) -> Vec<Row> {
                 tag: if is_dir { "folder" } else { "file" },
                 positions: vec![],
                 action: Action::Path(full.clone()),
+                kind: Some(RowKind::for_path(is_dir)),
                 learn_key: Some(key),
                 warn: false,
                 icon: if is_dir { Icon::Kind(Kind::Folder) } else { Icon::Path(full) },

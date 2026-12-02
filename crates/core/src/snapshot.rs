@@ -3,7 +3,7 @@
 //! ここはデータの型, JSON, 足す・消す・置き換え, 一覧の行だけ.
 
 use crate::clip::ago;
-use crate::router::{Action, Icon, Row, MAX_ROWS};
+use crate::router::{Action, Icon, Row, RowKind, MAX_ROWS};
 use serde::{Deserialize, Serialize};
 
 /// 残す件数の上限(古いものから消す)
@@ -124,6 +124,7 @@ pub fn rows(s: &Snapshots, query: &str, now: u64, tz: i64) -> Vec<Row> {
             tag: "",
             positions: vec![],
             action: Action::Copy(String::new()),
+            kind: None,
             learn_key: None,
             warn: false,
             icon: Icon::Calc,
@@ -145,6 +146,7 @@ pub fn rows(s: &Snapshots, query: &str, now: u64, tz: i64) -> Vec<Row> {
                 tag: "open",
                 positions: vec![],
                 action: Action::SnapOpen(e.input.clone()),
+                kind: None,
                 learn_key: None,
                 warn: false,
                 icon: Icon::Calc,
@@ -184,6 +186,7 @@ pub fn view_rows(e: &Snapshot) -> Vec<Row> {
             tag: "copy",
             positions: vec![],
             action: Action::Copy(r.copy.clone()),
+            kind: Some(RowKind::Text),
             learn_key: None,
             warn: false,
             icon: Icon::Calc,
@@ -279,6 +282,7 @@ mod tests {
         assert_eq!(r.len(), 1);
         assert_eq!(r[0].name, "No saved results");
         assert_eq!(r[0].sub, "Press Ctrl+S on a result to save it");
+        assert_eq!(r[0].kind, None);
     }
 
     #[test]

@@ -2,7 +2,7 @@
 
 use crate::catalog::{Catalog, Kind};
 use crate::config::{Config, Prefix};
-use crate::router::{self, Action, Icon, Mode, Row, Source, Sym};
+use crate::router::{self, Action, Icon, Mode, Row, RowKind, Source, Sym};
 
 const COMMAND_ICON: Icon = Icon::Kind(Kind::Command);
 
@@ -29,6 +29,7 @@ pub struct Entry {
 
 impl Entry {
     fn new(name: &str, sub: &str, tag: &'static str, icon: Icon, action: Action, alias: &str) -> Self {
+        let kind = matches!(&action, Action::Copy(s) if !s.is_empty()).then_some(RowKind::Text);
         Self {
             row: Row {
                 name: name.to_string(),
@@ -38,6 +39,7 @@ impl Entry {
                 tag,
                 positions: vec![],
                 action,
+                kind,
                 learn_key: None,
                 warn: false,
                 icon,
@@ -529,6 +531,7 @@ mod tests {
         assert_eq!(names(&missing), ["No matching help"]);
         assert_eq!(missing[0].sub, "Clear the words after ? to see everything");
         assert_eq!(missing[0].action, Action::Copy(String::new()));
+        assert_eq!(missing[0].kind, None);
     }
 
     #[test]

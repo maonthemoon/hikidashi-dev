@@ -9,7 +9,7 @@ use hikidashi_core::config::{Config, OpenWith};
 use hikidashi_core::kill::{explorer_can_start, explorer_folder_pids, explorer_taskbar_returned, ExplorerAction};
 use hikidashi_core::manual;
 use hikidashi_core::openwith::{self, Target, ToolKind};
-use hikidashi_core::router::url_encode;
+use hikidashi_core::router::{google_url, url_encode};
 use std::ffi::OsString;
 use std::os::windows::{ffi::OsStringExt, io::{AsRawHandle, FromRawHandle, OwnedHandle}, process::CommandExt};
 use std::path::{Path, PathBuf};
@@ -934,7 +934,7 @@ fn press_enter() {
 }
 
 pub fn google(q: &str, cfg: &Config) -> Result<(), String> {
-    open_url(&cfg.google.url.replace("{q}", &url_encode(q)), cfg)
+    open_url(&google_url(q, &cfg.google), cfg)
 }
 
 /// 自作コマンドの実行(H2). cmd.exeに渡す(窓は出さない)

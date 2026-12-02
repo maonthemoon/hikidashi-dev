@@ -261,7 +261,8 @@ fn read_toml<T: serde::de::DeserializeOwned>(path: &Path) -> Result<T, String> {
     toml::from_str(&data).map_err(|e| format!("{}: {e}", path.display()))
 }
 
-fn load_dict(path: &Path) -> Result<Dict, String> {
+/// 検索の再現や計測に使う辞書を読む.
+pub fn load_dict(path: &Path) -> Result<Dict, String> {
     let bytes = fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
     let text = match String::from_utf8(bytes) {
         Ok(text) => text,
@@ -511,12 +512,13 @@ pub fn run(path: &Path, only: Option<&str>, show: Option<&str>, mut out: impl Wr
 mod tests {
     use super::*;
 
-    fn row(name: &str, sub: &str, tag: &'static str, action: Action) -> Row {
+    fn row(name: &str, sub: &str, tag: &'static str, action: Action, kind: Option<router::RowKind>) -> Row {
         Row {
             name: name.into(),
             sub: sub.into(),
             tag,
             action,
+            kind,
             sub_bold: vec![],
             sub_full_path: None,
             positions: vec![],
@@ -535,9 +537,9 @@ mod tests {
         let id = table.push(Some(root), "A", true, 0);
         let tables = [&table];
         let rows = [
-            row("A", r"D:\work", "folder", Action::File { table: 0, id }),
-            row("B", r"D:\work", "app", Action::Fill("B".into())),
-            row("A", r"D:\other", "file", Action::Path(r"D:\other\A".into())),
+            row("A", r"D:\work", "folder", Action::File { table: 0, id }, Some(router::RowKind::Folder)),
+            row("B", r"D:\work", "app", Action::Fill("B".into()), None),
+            row("A", r"D:\other", "file", Action::Path(r"D:\other\A".into()), Some(router::RowKind::File)),
         ];
         for (passes, fails) in [
             (r#"{rank = 1, name = "A", path = 'D:\work\A'}"#, r#"{rank = 1, name = "A", path = 'D:\other'}"#),

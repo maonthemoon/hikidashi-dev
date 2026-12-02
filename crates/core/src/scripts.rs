@@ -2,7 +2,7 @@
 //! 出力の行の読み取り. ファイルの読み込みとプロセスの実行は画面の側(アプリ)が行う.
 
 use crate::catalog::{Catalog, Item, Kind};
-use crate::router::{Action, Icon, Row, MAX_ROWS};
+use crate::router::{Action, Icon, Row, RowKind, MAX_ROWS};
 use crate::search::Prepared;
 
 /// 見出しを探す行数
@@ -160,7 +160,12 @@ fn starts_with_word<'a>(text: &'a str, name: &str) -> Option<&'a str> {
 }
 
 fn plain_row(name: &str, sub: &str, tag: &'static str, action: Action, icon: Icon, warn: bool) -> Row {
-    Row { name: name.to_string(), sub: sub.to_string(), sub_bold: vec![], sub_full_path: None, tag, positions: vec![], action, learn_key: None, warn, icon, score: 0, parts: Default::default() }
+    let kind = match &action {
+        Action::Copy(s) if !s.is_empty() => Some(RowKind::Text),
+        Action::ScriptLine(_) => Some(RowKind::Text),
+        _ => None,
+    };
+    Row { name: name.to_string(), sub: sub.to_string(), sub_bold: vec![], sub_full_path: None, tag, positions: vec![], action, kind, learn_key: None, warn, icon, score: 0, parts: Default::default() }
 }
 
 /// 引数を取る`run`のスクリプトの名前(キーワード, ファイル名, タイトル)のあとに文字があれば, 実行の行を作る
@@ -348,12 +353,12 @@ impl ListCache {
             .into_iter()
             .map(|(i, positions)| {
                 let e = &self.entries[i];
-                let (tag, icon) = match (&e.url, &e.path) {
-                    (Some(_), _) => ("url", Icon::Web),
-                    (None, Some(p)) => ("file", Icon::Path(p.clone())),
-                    _ => ("copy", Icon::Calc),
+                let (tag, icon, kind) = match (&e.url, &e.path) {
+                    (Some(_), _) => ("url", Icon::Web, RowKind::Url),
+                    (None, Some(p)) => ("file", Icon::Path(p.clone()), RowKind::File),
+                    _ => ("copy", Icon::Calc, RowKind::Text),
                 };
-                Row { name: e.title.clone(), sub: e.subtitle.clone(), sub_bold: vec![], sub_full_path: None, tag, positions, action: entry_action(e), learn_key: None, warn: false, icon, score: 0, parts: Default::default() }
+                Row { name: e.title.clone(), sub: e.subtitle.clone(), sub_bold: vec![], sub_full_path: None, tag, positions, action: entry_action(e), kind: Some(kind), learn_key: None, warn: false, icon, score: 0, parts: Default::default() }
             })
             .collect()
     }
@@ -441,6 +446,15 @@ mod tests {
         assert_eq!(list_target(&all, "wiki  foo"), Some((1, "foo")));
         assert_eq!(list_target(&all, "wiki"), None);
         assert_eq!(list_target(&all, "ff foo"), None);
+    }
+
+    #[test]
+    fn empty_copy_status_rows_have_no_kind() {
+        assert_eq!(running_row("Example").kind, None);
+        assert_eq!(loading_row().kind, None);
+        assert_eq!(error_row("unavailable").kind, None);
+        let (rows, _) = outcome_rows("Example", &RunOutcome { exit_code: Some(0), ..Default::default() });
+        assert_eq!(rows[0].kind, None);
     }
 
     #[test]

@@ -3,7 +3,7 @@
 
 use super::{clipboard, storage};
 use hikidashi_core::help;
-use hikidashi_core::router::{Action, Icon, Row};
+use hikidashi_core::router::{Action, Icon, Row, RowKind};
 use hikidashi_core::scripts as cscripts;
 use hikidashi_ext::{ExtHost, ExtMeta, ExtRow, Options, Seg};
 use std::collections::HashSet;
@@ -137,7 +137,7 @@ impl Ext {
         h.list()
             .into_iter()
             .filter(|m| m.calc && m.keyword.to_lowercase().starts_with(&t) && !taken.contains(&m.keyword.to_lowercase()))
-            .map(|m| Row { name: m.keyword.clone(), sub: m.title.clone(), sub_bold: vec![], sub_full_path: None, tag: "try", positions: vec![], action: Action::Fill(format!("{} ", m.keyword)), learn_key: None, warn: false, icon: Icon::Calc, score: 0, parts: Default::default() })
+            .map(|m| Row { name: m.keyword.clone(), sub: m.title.clone(), sub_bold: vec![], sub_full_path: None, tag: "try", positions: vec![], action: Action::Fill(format!("{} ", m.keyword)), kind: None, learn_key: None, warn: false, icon: Icon::Calc, score: 0, parts: Default::default() })
             .collect()
     }
 
@@ -292,12 +292,12 @@ impl Ext {
 
 /// 拡張の1行. urlが開けるものは`url`(Enterでブラウザー), それ以外は`copy`(Enterでコピー). 学習には残さない
 fn make_row(r: &ExtRow) -> Row {
-    let (tag, action, icon) = match (r.url.as_deref().filter(|u| url_ok(u)), &r.fill) {
-        (_, Some(t)) => ("try", Action::Fill(t.clone()), Icon::Calc),
-        (Some(u), None) => ("url", Action::OpenUrl(u.trim().to_string()), Icon::Web),
-        (None, None) => (if r.copy.is_empty() { "" } else { "copy" }, Action::Copy(r.copy.clone()), Icon::Calc),
+    let (tag, action, icon, kind) = match (r.url.as_deref().filter(|u| url_ok(u)), &r.fill) {
+        (_, Some(t)) => ("try", Action::Fill(t.clone()), Icon::Calc, None),
+        (Some(u), None) => ("url", Action::OpenUrl(u.trim().to_string()), Icon::Web, Some(RowKind::Url)),
+        (None, None) => (if r.copy.is_empty() { "" } else { "copy" }, Action::Copy(r.copy.clone()), Icon::Calc, Some(RowKind::Text)),
     };
-    Row { name: r.title.clone(), sub: r.subtitle.clone(), sub_bold: vec![], sub_full_path: None, tag, positions: vec![], action, learn_key: None, warn: false, icon, score: 0, parts: Default::default() }
+    Row { name: r.title.clone(), sub: r.subtitle.clone(), sub_bold: vec![], sub_full_path: None, tag, positions: vec![], action, kind, learn_key: None, warn: false, icon, score: 0, parts: Default::default() }
 }
 
 #[cfg(test)]

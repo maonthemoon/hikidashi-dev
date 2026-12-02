@@ -143,7 +143,7 @@ pub enum Action {
     /// マニュアルを指定のidで開く
     Manual(String),
     ChatGpt(String),
-    Google(String),
+    Google { query: String, config: config::Google },
     /// 自作コマンドのURL
     OpenUrl(String),
     /// 自作コマンドの実行
@@ -235,6 +235,32 @@ impl fmt::Display for ScoreParts {
     }
 }
 
+/// 行が開くものやコピーするものの種類.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RowKind {
+    File,
+    Folder,
+    App,
+    Url,
+    Text,
+}
+
+impl RowKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::File => "file",
+            Self::Folder => "folder",
+            Self::App => "app",
+            Self::Url => "url",
+            Self::Text => "text",
+        }
+    }
+
+    pub(crate) fn for_path(is_dir: bool) -> Self {
+        if is_dir { Self::Folder } else { Self::File }
+    }
+}
+
 /// 一覧の1行
 #[derive(Debug, Clone, PartialEq)]
 pub struct Row {
@@ -249,6 +275,7 @@ pub struct Row {
     /// 太字にする文字の位置(J7)
     pub positions: Vec<u32>,
     pub action: Action,
+    pub kind: Option<RowKind>,
     /// 選んだときに学習する鍵(B4)
     pub learn_key: Option<String>,
     /// 右端をクレイ色にする(kill. K9)
@@ -256,6 +283,28 @@ pub struct Row {
     pub icon: Icon,
     pub score: i32,
     pub parts: ScoreParts,
+}
+
+/// 行が参照する索引, 一覧, クリップボードの履歴から値を引く.
+pub trait RowLookup {
+    fn file_path(&self, table: usize, id: u32) -> Option<String>;
+    fn item(&self, source: Source, index: usize) -> Option<Item>;
+    fn clip_text(&self, id: u64) -> Option<String>;
+}
+
+/// 必要なときだけ行のパス, URL, コピーする文字を取り出す.
+pub fn row_value(row: &Row, lookup: &dyn RowLookup) -> Option<String> {
+    row.kind?;
+    match &row.action {
+        Action::File { table, id } => lookup.file_path(*table, *id),
+        Action::Item { source, index } => lookup.item(*source, *index).map(|it| it.target),
+        Action::Path(s) | Action::OpenUrl(s) | Action::Copy(s) | Action::ScriptLine(s) => Some(s.clone()),
+        Action::BoxUrl { url, local, .. } => Some(local.as_ref().unwrap_or(url).clone()),
+        Action::Google { query, config } => Some(google_url(query, config)),
+        Action::Clip(id) => lookup.clip_text(*id),
+        Action::ChatGpt(_) | Action::Run(_) | Action::Fill(_) | Action::Manual(_) | Action::SnapOpen(_)
+        | Action::ScriptRun { .. } | Action::Appointment { .. } | Action::Alias { .. } => None,
+    }
 }
 
 /// パスがあるかどうか
@@ -336,6 +385,17 @@ pub(crate) fn item_icon(it: &Item) -> Icon {
     }
 }
 
+pub(crate) fn item_row_kind(it: &Item) -> Option<RowKind> {
+    match it.kind {
+        Kind::App => Some(RowKind::App),
+        Kind::File => Some(RowKind::File),
+        Kind::Folder => Some(RowKind::Folder),
+        Kind::Bookmark => Some(RowKind::Url),
+        Kind::Command if it.args == "url" => Some(RowKind::Url),
+        Kind::Command | Kind::Window | Kind::Process | Kind::Setting | Kind::System => None,
+    }
+}
+
 /// コマンド(設定のページ, Windowsの操作, 自作コマンド)の名前か別名に, 打った文字がぴったり一致したときの加点.
 /// `lock`でLockをファイルより上に出す(C2).
 fn exact_command_bonus(it: &Item, query: &str) -> i32 {
@@ -365,6 +425,7 @@ pub(crate) fn catalog_row(src: Source, index: usize, it: &Item) -> Row {
         },
         positions: vec![],
         action: if alias_path { Action::Path(it.target.clone()) } else { Action::Item { source: src, index } },
+        kind: item_row_kind(it),
         learn_key: Some(it.learn_key()),
         warn: it.kind == Kind::Process,
         icon: item_icon(it),
@@ -419,6 +480,7 @@ fn path_row(p: Pasted, ctx: &Ctx) -> Row {
                 tag: "file",
                 positions: vec![],
                 action: Action::Path(raw),
+                kind: Some(RowKind::File),
                 learn_key: None,
                 warn: false,
                 icon: Icon::Kind(Kind::File),
@@ -434,6 +496,7 @@ fn path_row(p: Pasted, ctx: &Ctx) -> Row {
             tag: "url",
             positions: vec![],
             action: Action::OpenUrl(url),
+            kind: Some(RowKind::Url),
             learn_key: None,
             warn: false,
             icon: Icon::Web,
@@ -452,6 +515,7 @@ fn path_row(p: Pasted, ctx: &Ctx) -> Row {
                     tag: if is_dir { "folder" } else { "file" },
                     positions: vec![],
                     action: Action::BoxUrl { url, id, folder: is_dir, local: Some(local.clone()) },
+                    kind: Some(RowKind::for_path(is_dir)),
                     learn_key: None,
                     warn: false,
                     icon: if is_dir { Icon::Kind(Kind::Folder) } else { Icon::Path(local) },
@@ -467,6 +531,7 @@ fn path_row(p: Pasted, ctx: &Ctx) -> Row {
                 tag: "url",
                 positions: vec![],
                 action: Action::BoxUrl { url, id, folder, local: None },
+                kind: Some(RowKind::Url),
                 learn_key: None,
                 warn: false,
                 icon: Icon::Web,
@@ -493,6 +558,7 @@ fn path_like_row(full: String, kind: PathKind) -> Row {
         tag,
         positions: vec![],
         action: Action::Path(full.clone()),
+        kind: Some(RowKind::for_path(kind == PathKind::Dir)),
         learn_key: None,
         warn: false,
         icon: if kind == PathKind::Dir { Icon::Kind(Kind::Folder) } else { Icon::Path(full) },
@@ -556,14 +622,14 @@ fn command_with_arg(text: &str, cfg: &Config) -> Option<Row> {
         return None;
     }
     let title = c.title.clone().unwrap_or_else(|| c.name.clone());
-    let (action, tag, icon) = if let Some(u) = &c.url {
-        (Action::OpenUrl(config::fill_query(u, &url_encode(rest))), "url", Icon::Web)
+    let (action, tag, icon, kind) = if let Some(u) = &c.url {
+        (Action::OpenUrl(config::fill_query(u, &url_encode(rest))), "url", Icon::Web, Some(RowKind::Url))
     } else {
         let r = c.run.clone().unwrap_or_default();
         let cmd = if c.takes_query() { config::fill_query(&r, rest) } else { format!("{r} {rest}") };
-        (Action::Run(cmd), "run", Icon::Kind(Kind::Command))
+        (Action::Run(cmd), "run", Icon::Kind(Kind::Command), None)
     };
-    Some(Row { name: rest.to_string(), sub: title, sub_bold: vec![], sub_full_path: None, tag, positions: vec![], action, learn_key: None, warn: false, icon, score: 0, parts: Default::default() })
+    Some(Row { name: rest.to_string(), sub: title, sub_bold: vec![], sub_full_path: None, tag, positions: vec![], action, kind, learn_key: None, warn: false, icon, score: 0, parts: Default::default() })
 }
 
 /// `{q}`のある自作コマンドの行は, 名前の後ろの文字がないと開かない(K92).
@@ -578,8 +644,10 @@ fn wait_for_query(rows: &mut [Row], text: &str, cfg: &Config) {
         if waiting {
             r.sub = format!("Type what goes after {}", c.name);
             r.action = Action::Copy(String::new());
+            r.kind = None;
         } else {
             r.action = Action::Fill(format!("{} ", c.name));
+            r.kind = None;
         }
     }
 }
@@ -597,6 +665,10 @@ pub fn url_encode(s: &str) -> String {
     out
 }
 
+/// Google検索を開くURL. 設定のひな形に検索語を入れる.
+pub fn google_url(query: &str, config: &config::Google) -> String {
+    config.url.replace("{q}", &url_encode(query))
+}
 
 fn calc_rows(c: &calc::Calc) -> Vec<Row> {
     c.rows
@@ -609,6 +681,7 @@ fn calc_rows(c: &calc::Calc) -> Vec<Row> {
             tag: "copy",
             positions: vec![],
             action: Action::Copy(r.copy.clone()),
+            kind: Some(RowKind::Text),
             learn_key: None,
             warn: false,
             icon: Icon::Calc,
@@ -635,6 +708,7 @@ pub fn chatgpt_row(text: &str, cfg: &Config) -> Row {
         tag: "ChatGPT",
         positions: vec![],
         action: Action::ChatGpt(text.trim().to_string()),
+        kind: None,
         learn_key: None,
         warn: false,
         icon: Icon::ChatGpt,
@@ -644,7 +718,7 @@ pub fn chatgpt_row(text: &str, cfg: &Config) -> Row {
 }
 
 /// `g `のときの行: `Enter`でGoogle検索
-pub fn google_row(text: &str) -> Row {
+pub fn google_row(text: &str, cfg: &Config) -> Row {
     Row {
         name: text.trim().to_string(),
         sub: "Search Google".into(),
@@ -652,7 +726,8 @@ pub fn google_row(text: &str) -> Row {
         sub_full_path: None,
         tag: "Google",
         positions: vec![],
-        action: Action::Google(text.trim().to_string()),
+        action: Action::Google { query: text.trim().to_string(), config: cfg.google.clone() },
+        kind: Some(RowKind::Url),
         learn_key: None,
         warn: false,
         icon: Icon::Google,
@@ -706,6 +781,7 @@ fn child_rows(raw: &str, ctx: &Ctx) -> Vec<Row> {
                 tag: if is_dir { "folder" } else { "file" },
                 positions,
                 action: Action::Path(full.clone()),
+                kind: Some(RowKind::for_path(is_dir)),
                 learn_key: None,
                 warn: false,
                 icon: if is_dir { Icon::Kind(Kind::Folder) } else { Icon::Path(full) },
@@ -774,6 +850,7 @@ pub fn search_notice(mode: Mode, text: &str, available: bool) -> Option<Row> {
         tag: "",
         positions: vec![],
         action: Action::Copy(String::new()),
+        kind: None,
         learn_key: None,
         warn: false,
         icon: Icon::Symbol(Sym::Search),
@@ -1002,7 +1079,7 @@ fn build_normal(mode: Mode, text: &str, ctx: &Ctx, prep: &Prepared, file_hits: &
         return help::rows(ctx.config, &help::HelpSources { system: ctx.sources.system, apps: ctx.sources.apps, commands: ctx.sources.commands }, vec![], words);
     }
     if mode == Mode::Google {
-        return vec![google_row(text_trim)];
+        return vec![google_row(text_trim, ctx.config)];
     }
     if mode == Mode::ChatGpt {
         let mut r = chatgpt_row(text_trim, ctx.config);
@@ -1091,6 +1168,7 @@ fn build_normal(mode: Mode, text: &str, ctx: &Ctx, prep: &Prepared, file_hits: &
                 tag: kind.tag(),
                 positions: h.positions.clone(),
                 action: Action::File { table: *t, id: h.id },
+                kind: Some(RowKind::for_path(kind == Kind::Folder)),
                 learn_key: Some(key),
                 warn: false,
                 icon: if kind == Kind::Folder { Icon::Kind(Kind::Folder) } else { Icon::Path(path) },
@@ -1186,7 +1264,11 @@ mod tests {
             Some(pathlike::wsl_to_unc(p, "Ubuntu", Some("/home/me")))
         }
         fn box_path(&self, id: &str, folder: bool) -> Option<(String, bool)> {
-            (id == "123" && !folder).then(|| (r"C:\Users\me\Box\Team\plan.xlsx".to_string(), false))
+            match (id, folder) {
+                ("123", false) => Some((r"C:\Users\me\Box\Team\plan.xlsx".into(), false)),
+                ("123", true) => Some((r"C:\Users\me\Box\Team".into(), true)),
+                _ => None,
+            }
         }
         fn list_dir(&self, dir: &str) -> Vec<(String, bool)> {
             if dir == r"C:\Users\me\AppData\Roaming\" {
@@ -1208,6 +1290,26 @@ mod tests {
         folders: Catalog,
         table: FileTable,
         learn: Learn,
+    }
+
+    impl World {
+        fn sources(&self) -> Sources<'_> {
+            Sources { apps: &self.apps, bookmarks: &self.bms, processes: &self.procs, settings: &self.sets, system: &self.sys, commands: &self.cmds, folders: &self.folders }
+        }
+    }
+
+    impl RowLookup for World {
+        fn file_path(&self, table: usize, id: u32) -> Option<String> {
+            (table == 0 && (id as usize) < self.table.len()).then(|| self.table.path(id))
+        }
+
+        fn item(&self, source: Source, index: usize) -> Option<Item> {
+            self.sources().item(source, index).cloned()
+        }
+
+        fn clip_text(&self, id: u64) -> Option<String> {
+            (id == 1).then(|| "行1\n行2".into())
+        }
     }
 
     fn world() -> World {
@@ -1249,7 +1351,7 @@ mod tests {
         let tables = [&w.table];
         let ctx = Ctx {
             config: &w.cfg,
-            sources: Sources { apps: &w.apps, bookmarks: &w.bms, processes: &w.procs, settings: &w.sets, system: &w.sys, commands: &w.cmds, folders: &w.folders },
+            sources: w.sources(),
             tables: &tables,
             learn: &w.learn,
             now: 0,
@@ -1269,6 +1371,98 @@ mod tests {
 
     fn names(rows: &[Row]) -> Vec<&str> {
         rows.iter().map(|r| r.name.as_str()).collect()
+    }
+
+    #[test]
+    fn search_rows_expose_kind_and_value() {
+        let mut w = world();
+        w.cfg.google.url = "https://example.com/google?q={q}&lang=ja".into();
+        for (input, kind, value) in [
+            ("f proposal", RowKind::File, r"C:\Users\me\Documents\proposal.docx"),
+            ("f Documents", RowKind::Folder, r"C:\Users\me\Documents"),
+            (r"%USERPROFILE%\Documents", RowKind::Folder, r"C:\Users\me\Documents"),
+            (r"%USERPROFILE%\Documents\proposal.docx", RowKind::File, r"C:\Users\me\Documents\proposal.docx"),
+            (r"C:\Users\me\Missing", RowKind::File, r"C:\Users\me\Missing"),
+            ("b Project board", RowKind::Url, "https://example.com/board"),
+            ("a PowerPoint", RowKind::App, r"C:\ProgramData\Start Menu\PowerPoint.lnk"),
+            ("(3+4)/2", RowKind::Text, "3.5"),
+            ("g 雨 & wind", RowKind::Url, "https://example.com/google?q=%E9%9B%A8%20%26%20wind&lang=ja"),
+            ("https://example.com/", RowKind::Url, "https://example.com/"),
+            ("https://example.ent.box.com/file/123", RowKind::File, r"C:\Users\me\Box\Team\plan.xlsx"),
+            ("https://example.ent.box.com/folder/123", RowKind::Folder, r"C:\Users\me\Box\Team"),
+            ("https://example.ent.box.com/folder/999", RowKind::Url, "https://example.ent.box.com/folder/999"),
+        ] {
+            let (_, rows) = run(&w, input);
+            let row = &rows[0];
+            assert_eq!(row.kind, Some(kind), "{input}");
+            assert_eq!(row_value(row, &w).as_deref(), Some(value), "{input}");
+        }
+    }
+
+    #[test]
+    fn catalog_rows_use_item_kind_and_target() {
+        let mut w = world();
+        let cases = [
+            (Kind::App, "", Some("app")),
+            (Kind::File, "", Some("file")),
+            (Kind::Folder, "", Some("folder")),
+            (Kind::Bookmark, "", Some("url")),
+            (Kind::Command, "url", Some("url")),
+            (Kind::Command, "run", None),
+            (Kind::Window, "", None),
+            (Kind::Process, "", None),
+            (Kind::Setting, "", None),
+            (Kind::System, "", None),
+        ];
+        w.cmds = Catalog::new(cases.iter().map(|&(kind, args, _)| {
+            let mut item = Item::new(kind, "表示名", "説明", "target");
+            item.args = args.into();
+            item
+        }).collect());
+        for (index, (item, (kind, args, expected))) in w.cmds.items.iter().zip(cases).enumerate() {
+            let row = catalog_row(Source::Commands, index, item);
+            assert_eq!(row.kind.map(RowKind::as_str), expected, "{kind:?} {args}");
+            assert_eq!(row_value(&row, &w).as_deref(), expected.map(|_| "target"), "{kind:?} {args}");
+        }
+    }
+
+    #[test]
+    fn row_value_handles_text_and_unavailable_values() {
+        use crate::{clip, scripts};
+
+        let w = world();
+        let mut history = clip::ClipHistory::default();
+        history.add(clip::ClipKind::Text("行1\n行2".into()), 0).unwrap();
+        let clips = clip::rows(&history, "", 0, 0, |_| false);
+        assert_eq!(clips[0].kind, Some(RowKind::Text));
+        assert_eq!(row_value(&clips[0], &w).as_deref(), Some("行1\n行2"));
+
+        let output = scripts::RunOutcome { exit_code: Some(0), stdout: "行1\n行2".into(), ..Default::default() };
+        let (lines, _) = scripts::outcome_rows("Example", &output);
+        assert_eq!(lines[0].kind, Some(RowKind::Text));
+        assert_eq!(row_value(&lines[0], &w).as_deref(), Some("行1"));
+
+        let mut row = chatgpt_row("query", &w.cfg);
+        assert_eq!(row.kind, None);
+        assert_eq!(row_value(&row, &w), None);
+
+        for (action, kind, expected) in [
+            (Action::Clip(2), Some(RowKind::Text), None),
+            (Action::File { table: 1, id: 0 }, Some(RowKind::Folder), None),
+            (Action::Item { source: Source::Apps, index: 99 }, Some(RowKind::App), None),
+            (Action::Path(r"C:\work".into()), None, None),
+            (Action::Run("command".into()), None, None),
+            (Action::Fill("example".into()), None, None),
+            (Action::Manual("help".into()), None, None),
+            (Action::SnapOpen("query".into()), None, None),
+            (Action::ScriptRun { script: 0, arg: "query".into() }, None, None),
+            (Action::Appointment { entry_id: "id".into(), start: 0, ended: false, copy: "event".into() }, None, None),
+            (Action::Alias { keyword: "alias".into(), query: false, space: false, then: Box::new(Action::OpenUrl("https://example.com/".into())) }, None, None),
+        ] {
+            row.action = action;
+            row.kind = kind;
+            assert_eq!(row_value(&row, &w).as_deref(), expected, "{:?}", row.action);
+        }
     }
 
     #[test]
@@ -1720,7 +1914,7 @@ mod tests {
         let (m, rows) = run(&w, "g 明日の天気");
         assert_eq!(m, Mode::Google);
         assert_eq!(rows.len(), 1);
-        assert_eq!(rows[0].action, Action::Google("明日の天気".into()));
+        assert!(matches!(&rows[0].action, Action::Google { query, .. } if query == "明日の天気"));
         let (_, rows) = run(&w, "how to rename a git branch");
         assert_eq!(rows[0].sub, "No results · Enter to ask ChatGPT · Ctrl+Alt+Enter for Google");
 
@@ -1845,6 +2039,8 @@ mod tests {
             assert_eq!(rows[0].name, "Type a name to search");
             assert_eq!(rows[0].sub, sub);
             assert_eq!(rows[0].action, Action::Copy(String::new()));
+            assert_eq!(rows[0].kind, None);
+            assert_eq!(row_value(&rows[0], &w), None);
             assert!(search_notice(mode, "file", true).is_none());
         }
         for (mode, name, sub) in [
@@ -1856,7 +2052,29 @@ mod tests {
                 assert_eq!(row.name, name);
                 assert_eq!(row.sub, sub);
                 assert_eq!(row.action, Action::Copy(String::new()));
+                assert_eq!(row.kind, None);
+                assert_eq!(row_value(&row, &w), None);
             }
+        }
+    }
+
+    #[test]
+    fn empty_copy_guidance_rows_have_no_kind_or_value() {
+        use crate::scripts;
+
+        let w = world();
+        let (_, prompt) = run_query(&w, "f ", None);
+        let missing = search_notice(Mode::Wsl, "", false).unwrap();
+        let help = help::rows(&w.cfg, &help::HelpSources {
+            system: &w.sys,
+            apps: &w.apps,
+            commands: &w.cmds,
+        }, vec![], "zzz");
+        let script = scripts::running_row("Example");
+        for row in [&prompt[0], &missing, &help[0], &script] {
+            assert_eq!(row.action, Action::Copy(String::new()));
+            assert_eq!(row.kind, None);
+            assert_eq!(row_value(row, &w), None);
         }
     }
 
@@ -2006,10 +2224,12 @@ mod tests {
         let (_, rows) = run(&w, "mitsumori");
         assert_eq!((rows[0].name.as_str(), rows[0].tag), ("見積.xlsx", "file"));
         assert_eq!(rows[0].action, Action::Path(r"C:\work\見積.xlsx".into()));
+        assert_eq!(rows[0].kind, Some(RowKind::File));
         assert_eq!(rows[0].icon, Icon::Path(r"C:\work\見積.xlsx".into()));
         let (_, rows) = run(&w, "anken");
         assert_eq!((rows[0].name.as_str(), rows[0].tag), ("案件", "folder"));
         assert_eq!(rows[0].action, Action::Path(r"D:\案件\".into()));
+        assert_eq!(rows[0].kind, Some(RowKind::Folder));
         // 名前の後ろに文字があっても, コマンドの行にはしない
         let (_, rows) = run(&w, "mitsumori 2026");
         assert!(rows.iter().all(|r| !matches!(r.action, Action::Run(_))));
@@ -2045,6 +2265,8 @@ mod tests {
         let (_, rows) = run(&w, "tk ");
         assert_eq!((rows[0].name.as_str(), rows[0].sub.as_str()), ("tk", "Type what goes after tk"));
         assert_eq!(rows[0].action, Action::Copy(String::new()));
+        assert_eq!(rows[0].kind, None);
+        assert_eq!(row_value(&rows[0], &w), None);
         let (_, rows) = run(&w, "tk ABC-1");
         assert_eq!(rows[0].action, Action::OpenUrl("https://tk.example.com/browse/ABC-1".into()));
         // `run`の`{q}`も同じ
@@ -2165,7 +2387,7 @@ mod tests {
         assert_eq!(names(&rows), vec!["2024_budget.xlsx"]);
         assert_eq!(rows[0].tag, "file");
         let (_, rows) = run(&w, "g budget & ext:xlsx");
-        assert_eq!(rows[0].action, Action::Google("budget & ext:xlsx".into()));
+        assert!(matches!(&rows[0].action, Action::Google { query, .. } if query == "budget & ext:xlsx"));
         // 値のない`ext:`は普通の語
         let (_, rows) = run(&w, "ext:");
         assert!(rows.iter().all(|r| r.tag != "file"));

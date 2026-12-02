@@ -49,7 +49,7 @@ use hikidashi_core::learn::{History, Learn};
 use hikidashi_core::migemo::Dict;
 use hikidashi_core::modering::{self, RingKeyAction, RingKind};
 use hikidashi_core::pathlike;
-use hikidashi_core::router::{self, Action, Ctx, Env, FileScope, Mode, PathKind, Row, Source, Sources};
+use hikidashi_core::router::{self, Action, Ctx, Env, FileScope, Mode, PathKind, Row, RowKind, Source, Sources};
 use hikidashi_core::search::Prepared;
 use hikidashi_core::searchlog::{self, Event as SearchEvent, Files as SearchFiles};
 use indexer::Shared;
@@ -1223,6 +1223,7 @@ impl App {
                 tag: "copy",
                 positions: vec![],
                 action: Action::Copy(all.clone()),
+                kind: Some(RowKind::Text),
                 learn_key: None,
                 warn: false,
                 icon: router::Icon::Calc,
@@ -2950,7 +2951,7 @@ impl App {
                 Ok(())
             }
             Action::ChatGpt(q) => actions::ask_chatgpt(hwnd, q, &cfg),
-            Action::Google(q) => actions::google(q, &cfg),
+            Action::Google { query, .. } => actions::google(query, &cfg),
             Action::OpenUrl(u) => actions::open_url(u, &cfg),
             Action::Run(c) => actions::run_command(c),
         };
@@ -3084,7 +3085,7 @@ impl App {
                     _ => {}
                 }
             }
-            Action::ChatGpt(q) | Action::Google(q) => {
+            Action::ChatGpt(q) | Action::Google { query: q, .. } => {
                 items.push(mi("Ask ChatGPT", g::CHAT, MenuAct::ChatGpt));
                 items.push(mi("Search Google", g::GLOBE, MenuAct::Google));
                 items.push(mi("Copy text", g::COPY, MenuAct::CopyText(q.clone())));
