@@ -1009,8 +1009,8 @@ try {
         Start-Sleep -Milliseconds 500
         $l = Get-LogSince $n
         Write-Host ("  " + ((($l -split "`n") | Where-Object { $_ -match "^#\d" }) -join " / "))
-        Check "21a 1つ目のホスト" ($l -match '(?m)^#\d+ "Dashboard" [^\r\n]*team-a\.example\.com')
-        Check "21a 2つ目のホスト" ($l -match '(?m)^#\d+ "Dashboard" [^\r\n]*team-b\.example\.com')
+        Check "21a 1つ目のホスト" ($l -match '(?m)^#\d+ (bookmark )?"Dashboard" [^\r\n]*team-a\.example\.com')
+        Check "21a 2つ目のホスト" ($l -match '(?m)^#\d+ (bookmark )?"Dashboard" [^\r\n]*team-b\.example\.com')
         # ダーク
         $n = (Get-Log).Length
         $dark = Get-Content $cfg -Raw
