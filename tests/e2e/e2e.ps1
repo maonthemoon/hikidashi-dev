@@ -237,6 +237,9 @@ try {
 
     # 確認18のA6: Ctrl+Vで貼るとウィンドウが消えた. 設定画面を「閉じる」で閉じた直後と, 開かないときの両方で貼る
     Invoke-Case "7 Ctrl+Vで貼る" {
+        # 起動した直後に回すと, 初めての起動で出た窓をホットキーが閉じる(k105のe2e). 先に窓を閉じておく
+        Start-Sleep -Milliseconds 1500
+        & $reset
         Set-Clipboard -Value "mitsumori"
         $opened = Open-Launcher
         Check "7a 窓が開く" $opened
@@ -1145,7 +1148,8 @@ try {
         Start-Sleep -Milliseconds 300
         Save-Screen "6 書く窓(画像なし)" | Out-Null
         [E2E]::Press($VK.Enter)
-        Check "6 ?q=で開く" (Wait-Until { (Get-LogSince $n) -match [regex]::Escape("chatgpt: opened with ?q= (8 chars)") } 5000)
+        # ケース8の書きかけが残っていると`c `で書きかけが開き, 文字数は8より多くなる
+        Check "6 ?q=で開く" (Wait-Until { (Get-LogSince $n) -match "chatgpt: opened with \?q= \(\d+ chars\)" } 5000)
         Start-Sleep -Milliseconds 8000
         $l = Get-LogSince $n
         Write-Host ("  " + ((($l -split "`n") | Where-Object { $_ -match "chatgpt:" }) -join " / "))
