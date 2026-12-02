@@ -114,6 +114,7 @@
       <li>入力はスクリプトの先頭で宣言する. 例: <code># @hikidashi.argument comment</code>, 省いてよいものは <code># @hikidashi.argument to?</code>.</li>
       <li>スクリプトには, 選んだ行の値(パス)が1つ目, 入れた文字がその後ろの引数で, 宣言の順に渡る.</li>
       <li>11章の2で作るのは文字の入力だけ. 候補から選ぶ形(フォルダーの一覧, 前に使った値の一覧など)は11章の5(X21).</li>
+      <li>回答(2026-12-03): 1=A, 2=A, 3=A.</li>
       <li>Escで1つ前に戻る. 最初の入力でEscなら<code>→</code>のメニューに戻る. 日本語入力はいつもの入力欄と同じく使える.</li>
     </ul>
     <p style="margin:8px 0 0;font-size:13px;color:var(--pg-text2)">例に使うスクリプト(架空): <code>submit.ps1</code> 「コメントを付けて提出」. ファイルを共有フォルダーの提出の場所に写し, コメントを添える.</p>
@@ -200,6 +201,7 @@
 
   Mock.page({
     id: "hikidashi-v1-action-args", title: "動かすときの入力のモック", root: document.getElementById("mock"), W: 1000, H: 580, groups, steps, initial,
+    defaults: { how: "input", multi: "seq", prev: "ghost" },
     focus: (S, c, stage) => stage.querySelector(".dlg, .hk"),
     render(S, c, ctx) {
       let app = `<div class="desk"></div><div class="bar"></div><div class="tray">引</div><div class="clock">14:32</div>` + launcher(S, c);
