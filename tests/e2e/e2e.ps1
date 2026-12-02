@@ -21,6 +21,8 @@ function Get-Log { if (Test-Path $log) { Get-Content $log -Raw } else { "" } }
 # ランチャーの窓(見えているもの). 設定画面などはタイトルで分ける. パスの吹き出し(K102)は窓の種類で除く
 function Get-Launcher { Get-AppWindows | Where-Object { $_.Width -ge 300 -and $_.ClassName -ne "tooltips_class32" -and $_.Title -notlike "*settings*" -and $_.Title -notlike "*設定*" -and $_.Title -notlike "*mode buttons*" } | Select-Object -First 1 }
 function Open-Launcher {
+    # 起動した直後は窓が出ている(自動起動でないとき). そのままホットキーを押すと閉じるので, 先にEscで閉じる
+    if (Get-Launcher) { [E2E]::Press($VK.Esc); Wait-Until { -not (Get-Launcher) } 3000 | Out-Null }
     for ($i = 0; $i -lt 3; $i++) {
         [E2E]::Press($VK.F12, $VK.Ctrl)
         if (Wait-Until { [bool](Get-Launcher) } 3000) { return $true }
