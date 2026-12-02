@@ -100,6 +100,7 @@
       <li>「待たない」の終わりは, Hikidashiが起動したプログラムの終わりを見て知らせる. 終了コード0なら<code>Finished</code>, それ以外は<code>Failed</code>と, かかった時間. プログラムが最後に1行出していれば添え, パスならクリックで開く.</li>
       <li><code>%APPDATA%</code>などの探すフォルダーの行にも, ほかのフォルダーと同じメニューを出す(場面8. 今は出ない).</li>
       <li><code>Enter</code>で開くソフトは, 拡張子ごとに設定で変えられる(既定のアプリは変えない). 拡張は開き方を用意できるが, <code>Enter</code>になるのは使う人が選んだときだけ.</li>
+      <li>回答(2026-12-02): 1=B, 2=A, 3=A, 4=A, 5=A.</li>
     </ul>
   </section>
   <div id="mock"></div>
@@ -259,6 +260,7 @@ s2p = "RF Viewer"</pre></div>`;
 
   Mock.page({
     id: "hikidashi-v1-kind-actions", title: "種類ごとの操作のモック", root: document.getElementById("mock"), W: 1000, H: 580, groups, steps, initial,
+    defaults: { place: "head", start: "band", done: "toast", hint: "name", where: "ui" },
     render(S, c, ctx) {
       const tray = `<div class="bar"></div><div class="tray">引${S.running && c.start === "tray" ? `<span class="dot"></span>` : ""}</div><div class="clock">14:32</div>`;
       let app = `<div class="desk"></div>` + tray;
