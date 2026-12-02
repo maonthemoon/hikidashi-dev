@@ -52,7 +52,7 @@
   <div class="docs-layout">
     <aside class="docs-sidebar" id="docs-nav" aria-label="ドキュメントナビゲーション">
       <div class="nav-group">
-        <p class="nav-group__title">Hikidashi 0.1.0</p>
+        <p class="nav-group__title">Hikidashi 0.2.27</p>
         <ul class="nav-list">
           <li><a href="#main" aria-current="page">マニュアル</a></li>
           <li><a href="#about">Hikidashiとは</a></li>
@@ -111,7 +111,7 @@
 
     <main id="main" class="docs-main">
       <header class="docs-page-header">
-        <p class="docs-eyebrow">Hikidashi 0.1.0</p>
+        <p class="docs-eyebrow">Hikidashi 0.2.27</p>
         <h1>Hikidashiのマニュアル</h1>
         <p class="docs-desc">日本語のファイルも, もらったパスも, すぐ開くWindows用ランチャーの使い方です.</p>
       </header>
@@ -250,7 +250,7 @@ git clone https://github.com/maonthemoon/hikidashi.git</code></pre>
               <tr><td><code>file</code>, <code>folder</code></td><td>既定のアプリで開く. フォルダーはExplorerで開く</td></tr>
               <tr><td><code>bookmark</code></td><td>そのブックマークのブラウザー(ChromeかEdge)で開く</td></tr>
               <tr><td><code>setting</code>, <code>system</code></td><td>Windowsの設定のページを開く, スリープなどの操作をする</td></tr>
-              <tr><td><code>kill</code></td><td>確認なしにプロセスを終わらせる</td></tr>
+              <tr><td><code>kill</code></td><td>プロセスを終わらせる. <code>kill 2</code>のように数が付いた行は, 2つ以上をまとめて終わらせる</td></tr>
               <tr><td><code>close</code>, <code>restart</code></td><td>エクスプローラーのフォルダーのウィンドウを閉じる, エクスプローラーを起動し直す(<a href="#kill">プロセスを終わらせる</a>)</td></tr>
               <tr><td><code>copy</code></td><td>計算の結果などをコピーする</td></tr>
               <tr><td><code>ChatGPT</code></td><td>打った文字をChatGPTに送る</td></tr>
@@ -258,11 +258,12 @@ git clone https://github.com/maonthemoon/hikidashi.git</code></pre>
             </tbody>
           </table>
         </div>
-        <p>ウィンドウの一番下には, 索引を初めて作っている間の<code>Indexing your folder…</code>や, エラー(赤)が出ます.</p>
+        <p>ウィンドウの一番下には, 索引を初めて作っている間の<code>Indexing your folder…</code>や, エラー(赤)が出ます. ほかに出すものがないときは, そのとき使えるキーが薄く出ます. 何も打っていないときは<code>? Help · ↑ History</code>(<code>?</code>で使い方の一覧, <kbd>↑</kbd>で前に打った文字), 一覧が出ているときは<code>Enter Open · → Actions · Tab Complete</code>, 計算では<code>Enter Copy · Ctrl+S Save</code>, killでは<code>Enter End</code>です.</p>
+        <p>入力欄の左の印は, 今のモードと, そのモードに入るために打つ語です. たとえば<code>calc =</code>は計算のモードで, 次からは<code>= </code>と打てば入れます. 選んでいる行は, 左端にクレイ色の縦棒が付きます.</p>
 
         <h2 id="prefix">種類を絞る</h2>
         <p>先頭に1〜2文字と空白を打つと, その種類だけを探します. 入力欄の左に<code>file</code>などの印が出ます.</p>
-        <p>キーワードを覚えていなくても, マウスで選べます. 入力欄の左の印(絞っていないときは薄い点線の<code>mode</code>)をクリックすると, 印の左に丸いボタンが縦に並びます. 並びはいつも同じで, 一番上が<code>All</code>(全部を探す状態に戻す), その下に登録したモード(初めは<code>Files and folders</code>, <code>Box</code>, <code>Calculator</code>, <code>ChatGPT</code>, <code>Calendar</code>), 一番下が<code>More</code>(<code>?</code>の一覧)です. ボタンをクリックするとそのモードになり, 打ってあった文字はそのまま新しいモードで探し直します. <code>ChatGPT</code>は<code>c </code>と同じく書くウィンドウになります. 今のモードのボタンには<code>✓</code>が付きます. 選ばずに閉じるには, <kbd>Esc</kbd>を押すか, 印をもう一度クリックするか, 文字を打ちます(打った文字は入力欄に入ります). 画面の左に余白がないときは, ボタンはウィンドウの中に縦に並びます. Box Driveがないときの<code>Box</code>と, キーワードを空にしたモードは出ません. 出すモードは<a href="#settings">設定</a>の<code>Keywords</code>の<code>Mode buttons</code>で選べます.</p>
+        <p>キーワードを覚えていなくても, マウスで選べます. 入力欄の左の印(絞っていないときは<code>All ▾</code>)をクリックすると, 印の左に丸いボタンが縦に並びます. 並びはいつも同じで, 一番上が<code>All</code>(全部を探す状態に戻す), その下に登録したモード(初めは<code>Files and folders</code>, <code>Box</code>, <code>Calculator</code>, <code>ChatGPT</code>, <code>Calendar</code>), 一番下が<code>More</code>(<code>?</code>の一覧)です. ボタンをクリックするとそのモードになり, 打ってあった文字はそのまま新しいモードで探し直します. <code>ChatGPT</code>は<code>c </code>と同じく書くウィンドウになります. 今のモードのボタンには<code>✓</code>が付きます. 選ばずに閉じるには, <kbd>Esc</kbd>を押すか, 印をもう一度クリックするか, 文字を打ちます(打った文字は入力欄に入ります). 画面の左に余白がないときは, ボタンはウィンドウの中に縦に並びます. Box Driveがないときの<code>Box</code>, Outlookがないときの<code>Calendar</code>, キーワードを空にしたモードは出ません. 出すモードは<a href="#settings">設定</a>の<code>Keywords</code>の<code>Mode buttons</code>で選べます.</p>
         <div class="table-wrap">
           <table>
             <thead><tr><th>先頭</th><th>探すもの</th><th>例</th></tr></thead>
@@ -282,7 +283,7 @@ git clone https://github.com/maonthemoon/hikidashi.git</code></pre>
             </tbody>
           </table>
         </div>
-        <p><code>?</code>だけを打つと, 使えるキーワード(自作のコマンド, 拡張, スクリプトを含む)の一覧が出ます. 選んで<kbd>Enter</kbd>か<kbd>Tab</kbd>を押すと, そのキーワードに入ります. キーワードの行の右端には, 打つキーワードがタグで出ます(<code>cal</code>のあとの印は, 空白を打つという意味です. 続けて文字を打たないエイリアスには付きません). キーワードのあとには, Windowsの操作, 計算の例, 検索の書き方, キー操作も並び, 右端に種類(<code>system</code>, <code>calc</code>, <code>syntax</code>, <code>key</code>)が出ます. 行の左のアイコンは機能ごとに違います.</p>
+        <p><code>?</code>だけを打つと, 使えるキーワード(自作のコマンド, 拡張, スクリプトを含む)の一覧が出ます. 選んで<kbd>Enter</kbd>か<kbd>Tab</kbd>を押すと, そのキーワードに入ります. キーワードの行の右端には, 打つキーワードがタグで出ます(<code>cal</code>のあとの印は, 空白を打つという意味です. 続けて文字を打たないエイリアスには付きません). キーワードのあとには, キー操作, Windowsの操作, 計算の例, 検索の書き方も並び, 右端に種類(<code>system</code>, <code>calc</code>, <code>syntax</code>, <code>key</code>)が出ます. 行の左のアイコンは機能ごとに違います.</p>
         <p><code>? rf</code>, <code>? 計算</code>, <code>? kind</code>, <code>? ロック</code>のように, <code>?</code>と空白のあとに語を打つと絞れます. 計算の例と検索の書き方は<kbd>Enter</kbd>で入力欄に入り, そのまま数や名前を打ち直せます. キー操作の行は<kbd>Enter</kbd>でこのマニュアルのその説明を開きます. Windowsの操作は<kbd>Enter</kbd>でそのまま実行します.</p>
         <p>入力欄が空のときに<kbd>Backspace</kbd>を押すと, 印が消えて全部を探す状態に戻ります. プロセス, WSL, Boxは, 絞ったときだけ出ます. BoxとWSLはファイルが多く, ふだんの検索に混ぜると一覧が埋まるためです. 文字は<a href="#settings">設定</a>の<code>Keywords</code>で変えられます.</p>
 
@@ -315,7 +316,7 @@ git clone https://github.com/maonthemoon/hikidashi.git</code></pre>
             <thead><tr><th>キー</th><th>起きること</th></tr></thead>
             <tbody>
               <tr><td>ホットキー</td><td>ウィンドウを出す. 出ていれば隠す. 長い質問を書くウィンドウが出ていて, ほかのウィンドウを使っているときは, 隠さずに前に出す</td></tr>
-              <tr><td><kbd>Enter</kbd></td><td>選んだ行を開く. 一致がなければChatGPTに聞く</td></tr>
+              <tr><td><kbd>Enter</kbd></td><td>選んだ行を開く. 一致がなければChatGPTに聞く(2行目に<code>Enter to ask ChatGPT</code>と出る). ただし<code>1200*1.1</code>のような数字と記号だけの式は, 一致がなければ計算する</td></tr>
               <tr><td><kbd>Shift</kbd>+<kbd>Enter</kbd></td><td>改行して, 長い質問を書くウィンドウにする. 続けて<kbd>Enter</kbd>でChatGPTに送る(<a href="#longq">長い質問</a>)</td></tr>
               <tr><td><kbd>Ctrl</kbd>+<kbd>Enter</kbd></td><td>一致があっても, 打った文字をChatGPTに聞く</td></tr>
               <tr><td><kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Enter</kbd></td><td>打った文字をGoogleで検索する</td></tr>
@@ -328,6 +329,7 @@ git clone https://github.com/maonthemoon/hikidashi.git</code></pre>
               <tr><td>行をクリック</td><td>その行を開く(<kbd>Enter</kbd>と同じ). <kbd>→</kbd>の一覧の行も同じ. マウスを乗せた行が選ばれる</td></tr>
               <tr><td>入力欄が空で<kbd>↑</kbd></td><td>前に打った文字を呼び出す. 続けて<kbd>↑</kbd>でさらに前, <kbd>↓</kbd>で戻る(最大100件)</td></tr>
               <tr><td><kbd>Ctrl</kbd>+<kbd>Backspace</kbd></td><td>1語消す</td></tr>
+              <tr><td><kbd>Ctrl</kbd>+<kbd>S</kbd></td><td>計算などの結果を保存する(<a href="#snap">結果を保存する</a>)</td></tr>
               <tr><td><kbd>Esc</kbd></td><td>隠す. 入力は残る</td></tr>
             </tbody>
           </table>
@@ -406,14 +408,14 @@ git clone https://github.com/maonthemoon/hikidashi.git</code></pre>
             </tbody>
           </table>
         </div>
-        <p><kbd>Esc</kbd>(またはホットキー)で閉じて次に出すと, 書きかけの文と画像を全部選んだ形の書くウィンドウで出ます. 下の帯の画像の印も, 選んだ文字と同じ色になります. そのまま打つか貼ると, 前の文と画像は消えて新しく書き始めます(前の文は<kbd>Ctrl</kbd>+<kbd>↑</kbd>で呼び出せます). <kbd>→</kbd>, <kbd>←</kbd>やクリックで選ぶのをやめると, 文と画像はそのままで続きを書けます. <kbd>Enter</kbd>はそのまま送り, <kbd>Backspace</kbd>は文と画像を消して検索に戻ります. 送ったあとや, 文も画像もないときは, 次に出すと検索から始まります.</p>
+        <p><kbd>Esc</kbd>(またはホットキー)で閉じても, 書きかけの文と画像は残ります. 次に出したときは検索から始まり, 一番下に<code>Draft kept. Shift+Enter to continue writing</code>と出ます. 入力欄が空のまま<kbd>Shift</kbd>+<kbd>Enter</kbd>を押すか<code>c </code>と打つと, 文と画像ごと続きを書けます. 入力欄に文字を打ってから<kbd>Shift</kbd>+<kbd>Enter</kbd>を押すと, 前の書きかけは<kbd>Ctrl</kbd>+<kbd>↑</kbd>の履歴に移り, 新しく書き始めます. 送ったあとは書きかけは空になります.</p>
         <p>表は記号のまま並び, 画像, 数式, 図は出ません. ChatGPTには書いた文字(記号つき)をそのまま送ります. 画像を添付したときは, ChatGPTが前に出てページの準備を少し(2.5秒)待ってから, 入力欄に文字と画像を1枚ずつ貼り, 送信ボタンが押せるようになったら<kbd>Enter</kbd>を押します. 送信ボタンが見つからないときは, 1枚あたり3秒待ってから押します(待つ時間は<a href="#settings">設定</a>の<code>Web</code>の<code>Wait per image</code>). 待つ間はほかのアプリを使っていて構いません. 待ち終わったとき, キーボードとマウスが1.5秒止まるのを待ってからChatGPTのウィンドウを前に戻し, <kbd>Enter</kbd>を押します. ChatGPTが前に出ていなかったときは貼らず, 最後の画像をクリップボードに残します. 貼り付けで入れたときは, 送ったあとクリップボードを元の中身に戻します. 記号を隠さず薄く見せたいときは, <a href="#settings">設定</a>の<code>Web</code>で<code>Hide Markdown marks</code>をオフにします.</p>
 
         <h2 id="wsl">WSLのファイルを探す</h2>
-        <p><code>w </code>に続けて名前の一部を打つと, WSLのホームのファイルとフォルダーが出ます. 開き方はふだんのファイルと同じです. WSLの一覧は, 初めて<code>w </code>を打ったときと, 前に読んでから5分たっていたときに読み直します. 読んでいる間は一番下に<code>Reading WSL…</code>と出て, 前の一覧で探せます. WSLを使わない日はWSLを起こしません.</p>
+        <p><code>w </code>に続けて名前の一部を打つと, WSLのホームのファイルとフォルダーが出ます. 開き方はふだんのファイルと同じです. WSLの一覧は, 初めて<code>w </code>を打ったときと, 前に読んでから5分たっていたときに読み直します. 読んでいる間は一番下に<code>Reading WSL…</code>と出て, 前の一覧で探せます. WSLを使わない日はWSLを起こしません. WSLが入っていないPCでは, <code>w </code>と打つと<code>WSL is not installed</code>と出ます(Box Driveがないときの<code>bx </code>は<code>Box Drive was not found</code>).</p>
 
         <h2 id="kill">プロセスを終わらせる</h2>
-        <p><code>k </code>と打つと, 動いているソフトが1つ1行で出ます. 続けてソフトの名前, exe名, ウィンドウのタイトルの一部を打つと絞れます. <kbd>Enter</kbd>を押すと, そのソフトのプロセスを<strong>確認なしにすぐ全部終わらせます</strong>. ただし<code>k </code>だけを打ったときは, どの行も選ばれていない形で出るので, <kbd>Enter</kbd>を押しても何も終わりません(うっかり終わらせないため). <kbd>↓</kbd>かクリックで行を選んでから押します. 固まったExcelを落とすときなどに使います. 右端の<code>kill</code>がクレイ色なのは, ほかの行と違って開くのではなく終わらせることを示すためです.</p>
+        <p><code>k </code>と打つと, 動いているソフトが1つ1行で出ます. 続けてソフトの名前, exe名, ウィンドウのタイトルの一部を打つと絞れます. <kbd>Enter</kbd>を押すと, そのソフトのプロセスを全部終わらせます. 2つ以上のプロセスをまとめた行(右端が<code>kill 2</code>など)と, ウィンドウのないプロセスの行は, 1回目の<kbd>Enter</kbd>では終わらせず, 2行目が<code>Press Enter again to end 2 processes</code>になります. もう一度<kbd>Enter</kbd>を押すと終わります(保存していないメモ帳などをまとめて終わらせないため). <kbd>→</kbd>のメニューの<code>Kill</code>は1回で終わらせます. ただし<code>k </code>だけを打ったときは, どの行も選ばれていない形で出るので, <kbd>Enter</kbd>を押しても何も終わりません(うっかり終わらせないため). <kbd>↓</kbd>かクリックで行を選んでから押します. 固まったExcelを落とすときなどに使います. 右端の<code>kill</code>がクレイ色なのは, ほかの行と違って開くのではなく終わらせることを示すためです.</p>
         <ul>
           <li>同じexeのプロセスは, ウィンドウのあるなしにかかわらず1行にまとまります. 裏で動いているプロセス(Teamsの裏のプロセスや, ウィンドウを閉じたあとに残った<code>EXCEL.EXE</code>)も一緒に終わります.</li>
           <li>1行目はソフトの名前です. exeに書かれた説明をWindowsの言語で出すので, 日本語のWindowsではメモ帳は<code>メモ帳</code>と出ます. 説明が読めないものはexe名です.</li>
@@ -444,7 +446,7 @@ git clone https://github.com/maonthemoon/hikidashi.git</code></pre>
             <tbody>
               <tr><td><code>Lock</code></td><td>画面をロックする</td></tr>
               <tr><td><code>Sleep</code></td><td>スリープする</td></tr>
-              <tr><td><code>Empty Recycle Bin</code></td><td>ごみ箱を空にする</td></tr>
+              <tr><td><code>Empty Recycle Bin</code></td><td>ごみ箱を空にする. <kbd>Enter</kbd>を2回押したときだけ実行する(Windowsの確認は出ない)</td></tr>
               <tr><td><code>Restart</code>, <code>Shut down</code>, <code>Sign out</code></td><td><kbd>Enter</kbd>を2回押したときだけ実行する</td></tr>
               <tr><td><code>Turn off display</code></td><td>画面だけ消す</td></tr>
               <tr><td><code>Restart Hikidashi</code></td><td>Hikidashiを終えて起動し直す</td></tr>
@@ -606,7 +608,7 @@ export function search(query) {
         <p><code>Hikidashi.exe --query "kaigi"</code>を実行すると, その文字を入れてウィンドウが出ます. 動いていなければ起動します.</p>
 
         <h2 id="tray">タスクトレイのメニュー</h2>
-        <p>タスクトレイのアイコンをクリックすると, ウィンドウが出ます. 右クリックでメニューが出ます.</p>
+        <p>タスクトレイのアイコンをクリックすると, ウィンドウが出ます. 右クリックでメニューが出ます. アイコンにポインターを置くと, <code>Hikidashi 0.2.27 (Ctrl+Alt+Space)</code>のように版とホットキーが出ます.</p>
         <div class="table-wrap">
           <table>
             <thead><tr><th>メニュー</th><th>動き</th></tr></thead>
@@ -632,8 +634,8 @@ export function search(query) {
               <tr><td><code>General</code></td><td>Windowsの起動時に開始するか, 設定画面とトレイのメニューの言語(<code>Language</code>. 日本語, English, Windowsに合わせる), ウィンドウの色(<code>Theme</code>. Windowsのアプリのモードに合わせる, ライト, ダーク)</td></tr>
               <tr><td><code>Hotkeys</code></td><td>ホットキー(<code>Change</code>), 修飾キーを足した<kbd>Enter</kbd>で何をするか</td></tr>
               <tr><td><code>Keywords</code></td><td>種類を絞るキーワード. 空にするとその種類を使わない. 下の<code>Mode buttons</code>で, 入力欄の左の印をクリックしたときに出すモードを5個まで選ぶ(枠をクリックしてメニューから選ぶ, 右端の<code>×</code>で外す, ドラッグで並べ替える)</td></tr>
-              <tr><td><code>Search</code></td><td>最近使ったものを出すか, クリップボードの履歴, 検索するフォルダー, 除外するフォルダー(中も全部), 除外する名前(<code>node_modules</code>など. どこにあっても, WSLの中でも除外される. <code>*.tmp</code>のように<code>*</code>も使える). 除外する名前は<code>Restore defaults</code>で初めの一覧に戻る. BoxとWSLのホームは自動で見つける</td></tr>
-              <tr><td><code>Apps</code></td><td>中のexeをアプリとして出すフォルダー, <kbd>→</kbd>の「別のアプリで開く」の一覧(名前, exe, 渡し方. exeが空ならVS Code, WezTerm, Windows Terminalを名前から探す), <kbd>Alt</kbd>+<kbd>Enter</kbd>で使うターミナル</td></tr>
+              <tr><td><code>Search</code></td><td>最近使ったものを出すか, クリップボードの履歴, 検索するフォルダー(<code>Files and folders to search</code>), 中の<code>.exe</code>とショートカットをアプリとして出すフォルダー(<code>Folders with apps</code>. ホームの<code>.exe</code>が全部アプリに混ざらないよう, 検索するフォルダーとは分けてある), 除外するフォルダー(中も全部), 除外する名前(<code>node_modules</code>など. どこにあっても, WSLの中でも除外される. <code>*.tmp</code>のように<code>*</code>も使える). 除外する名前は<code>Restore defaults</code>で初めの一覧に戻る. BoxとWSLのホームは自動で見つける</td></tr>
+              <tr><td><code>Apps</code></td><td><kbd>→</kbd>の「別のアプリで開く」の一覧(名前, exe, 渡し方. exeが空ならVS Code, WezTerm, Windows Terminalを名前から探す), <kbd>Alt</kbd>+<kbd>Enter</kbd>で使うターミナル</td></tr>
               <tr><td><code>Actions</code></td><td><kbd>→</kbd>の操作の一覧に出すもの. 行が項目, 列がアプリ・ファイル・フォルダーのチェック</td></tr>
               <tr><td><code>Web</code></td><td>開くブラウザー(既定のブラウザー, Chrome, Edge), 新しいウィンドウか新しいタブか, ChromeとEdgeのプロフィール, ChatGPTへの渡し方, 画像1枚ごとの待ち(<code>Wait per image</code>)</td></tr>
               <tr><td><code>Aliases</code></td><td>短い語で開くもの. アプリ(<code>ppt</code>でPowerPointなど), Webページ(<code>jira ABC-123</code>など), コマンド, ファイル, フォルダー. <code>Add</code>, <code>Edit</code>(行のダブルクリックでも), <code>Remove</code></td></tr>
