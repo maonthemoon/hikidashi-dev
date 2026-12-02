@@ -1,0 +1,204 @@
+<title>UIレビュー1の見た目のモック</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700&family=Noto+Serif+JP:wght@700&display=swap">
+<link rel="stylesheet" href="mock-kit.css">
+<style>
+  /* 画面の中: 架空のデスクトップとHikidashiの窓(大きさはtheme.rsの値: 幅680, 入力欄60, 行52, 上下の余白6) */
+  .mk-layer--over { z-index: 10; }
+  .desk { position: absolute; inset: 0; background: var(--sc-wall); }
+  .desk.dark { background: #3a3835; }
+  .bar { position: absolute; left: 0; right: 0; bottom: 0; height: 40px; background: #f3efe7; border-top: 1px solid #dcd8ce; }
+  .hk { position: absolute; left: 160px; top: 20px; width: 680px; background: var(--app-bg); border: 1px solid var(--app-border); border-radius: 10px; overflow: hidden; color: var(--app-text);
+        box-shadow: 0 12px 32px rgba(20,20,19,.22); }
+  .hk__input { height: 60px; display: flex; align-items: center; padding: 0 20px; gap: 10px; font-size: 20px; border-bottom: 1px solid var(--app-border-faint); }
+  .hk__input .ph { color: #a19f97; }
+  .caret { display: inline-block; width: 1.5px; height: 24px; background: var(--app-text); vertical-align: -5px; margin-left: 1px; }
+  .chip { height: 26px; padding: 0 8px; border-radius: 6px; font-size: 13px; display: inline-flex; align-items: center; gap: 5px; flex: none; white-space: nowrap; }
+  .chip.dash { border: 1px dashed #b8b4aa; color: #8d8b84; }
+  .chip.all { border: 1px solid #b8b4aa; color: var(--app-text2); }
+  .chip.icon { border: 1px solid #b8b4aa; color: var(--app-text2); gap: 3px; }
+  .chip.on { background: var(--app-muted); color: var(--app-text); }
+  .chip .kw { color: #8d8b84; }
+  .list { padding: 6px 0; position: relative; }
+  .row { height: 52px; display: flex; align-items: center; padding: 0 20px; gap: 12px; position: relative; }
+  .row.is-sel { background: #e8e6dc; }
+  .row.is-sel.v-bar::before { content: ""; position: absolute; left: 6px; top: 10px; bottom: 10px; width: 3px; border-radius: 2px; background: var(--app-accent); }
+  .row.is-sel.v-dark { background: #d6d2c4; }
+  .ico { width: 28px; height: 28px; border-radius: 6px; display: grid; place-items: center; font-size: 13px; color: #5e5d59; border: 1.5px solid #8d8b84; flex: none; }
+  .ico.xl { border: 0; background: #1d7044; color: #fff; font-weight: 700; }
+  .ico.wd { border: 0; background: #2b579a; color: #fff; font-weight: 700; }
+  .ico.pp { border: 0; background: #c43e1c; color: #fff; font-weight: 700; }
+  .ico.calc { border: 0; color: #5e5d59; font-size: 17px; }
+  .ico.bm { border: 0; color: #5e5d59; font-size: 17px; }
+  .nm { flex: 1; min-width: 0; }
+  .nm b { display: block; font-size: 15px; font-weight: 400; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .nm b .m { font-weight: 700; }
+  .nm small { display: block; font-size: 13px; color: var(--app-text3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .nm small.warn { color: var(--app-accent-text); }
+  .kind { font-size: 13px; color: var(--app-text3); white-space: nowrap; }
+  .kind.warn { color: var(--app-accent-text); }
+  .status { height: 30px; background: var(--app-subtle); display: flex; align-items: center; padding: 0 20px; font-size: 13px; color: var(--app-text3); white-space: nowrap; overflow: hidden; gap: 14px; }
+  .status .k { color: var(--app-text2); }
+  .hk.dark { --app-bg: #1f1e1d; --app-subtle: #262624; --app-muted: #30302e; --app-text: #faf9f5; --app-text2: #d1cfc5; --app-text3: #9c9a92;
+             --app-border: #3d3d3a; --app-border-faint: #30302e; --app-accent: #d97757; --app-accent-text: #e8956f; }
+  .hk.dark .row.is-sel { background: #30302e; }
+  .hk.dark .row.is-sel.v-dark { background: #45443f; }
+  .hk.dark .chip.dash, .hk.dark .chip.all, .hk.dark .chip.icon { border-color: #5e5d59; color: #c2c0b6; }
+  .hk.dark .chip .kw, .hk.dark .hk__input .ph { color: #8d8b84; }
+  .hk.dark .ico { color: #d1cfc5; border-color: #9c9a92; }
+  .hk.dark .ico.calc, .hk.dark .ico.bm { color: #d1cfc5; }
+  .hk.dark .nm b .m { color: var(--app-accent-text); }
+  /* 設定画面(theme.rsの設定の色. 幅780) */
+  .st { position: absolute; left: 110px; top: 16px; width: 780px; height: 500px; background: var(--app-bg); border: 1px solid var(--app-border); border-radius: 8px; overflow: hidden; display: grid; grid-template-columns: 170px 1fr; grid-template-rows: 32px 1fr; box-shadow: 0 12px 32px rgba(20,20,19,.22); color: var(--app-text); }
+  .st__title { grid-column: 1 / -1; display: flex; align-items: center; padding: 0 12px; font-size: 12px; background: var(--app-bg); border-bottom: 1px solid var(--app-border-faint); }
+  .st__nav { background: var(--app-subtle); padding: 10px 8px; display: grid; align-content: start; gap: 2px; font-size: 14px; }
+  .st__nav span { padding: 7px 14px; border-radius: 8px; }
+  .st__nav span.on { background: var(--app-muted); font-weight: 700; position: relative; }
+  .st__nav span.on::before { content: ""; position: absolute; left: 4px; top: 9px; bottom: 9px; width: 3px; border-radius: 2px; background: var(--app-accent); }
+  .st__body { padding: 16px 24px; overflow: hidden; }
+  .st__body h3 { margin: 0 0 10px; font-size: 20px; }
+  .st__body h4 { margin: 14px 0 2px; font-size: 14px; }
+  .st__body p { margin: 0 0 6px; font-size: 12.5px; color: var(--app-text3); }
+  .lst { border: 1px solid var(--app-border); border-radius: 8px; background: #fff; }
+  .lst div { padding: 6px 12px; font-size: 13px; }
+  .lst div.empty { color: #a19f97; }
+  .lst footer { border-top: 1px solid var(--app-border-faint); background: var(--app-subtle); padding: 6px 8px; display: flex; gap: 6px; border-radius: 0 0 8px 8px; }
+  .lst footer span { font-size: 12px; border: 1px solid var(--app-border); border-radius: 6px; padding: 2px 12px; background: var(--app-bg); }
+  .new { outline: 2px solid var(--app-accent); outline-offset: 4px; border-radius: 6px; }
+  .st.dark { --app-bg: #1f1e1d; --app-subtle: #262624; --app-muted: #30302e; --app-text: #faf9f5; --app-text2: #d1cfc5; --app-text3: #9c9a92;
+             --app-border: #3d3d3a; --app-border-faint: #30302e; --app-accent: #d97757; }
+  .st.dark .lst { background: #262624; }
+  .st.dark .lst div.empty { color: #6b6a64; }
+  .fixed { margin: 0; padding-left: 1.2em; color: var(--pg-text2); }
+  .fixed li { margin: 4px 0; }
+  section.box { background: var(--pg-surface); border: 1px solid var(--pg-line); border-radius: 10px; padding: 14px 18px; }
+  section.box h2 { margin: 0 0 6px; font-size: 16px; }
+</style>
+
+<main class="mk-page">
+  <header class="mk-head">
+    <h1>UIレビュー1の見た目のモック</h1>
+    <p>UIレビュー1で選んだ直しのうち, 見た目が変わるものを先に確かめるためのモックです. 1〜4の案を選んで, 場面を進めて見てください. 「0. 見る画面」でライトとダークを切り替えられます(0は選ぶものではありません). 決めたら「回答をコピー」の中身を貼り付けてください. ファイル名などは架空です.</p>
+  </header>
+  <section class="box">
+    <h2>決まっていること(このモックの前提)</h2>
+    <ul class="fixed">
+      <li>ダークでは, 選んだ行でも1行目の一致した字をクレイ色にする(V2. 今は選んだ行だけ白).</li>
+      <li>長い名前は真ん中を<code>…</code>にし, 終わり(版と拡張子)を残す(V5. 場面2の3行目).</li>
+      <li>同じ題名のブックマークは, 2行目にホストを足す(V4. 場面4).</li>
+      <li>killで2つ以上のプロセスを終わらせる行は, <code>Enter</code>2回にし, 右端に数を出す(R2. 場面6).</li>
+      <li>WSLが入っていないときは, そう知らせる行を出す(G7. 場面7).</li>
+      <li>設定画面: 探すフォルダーとアプリのフォルダーを, Searchの区分に並べる. 一覧は2つのまま(T5. 場面8. 設定画面もライトとダークで変わる).</li>
+      <li>回答(2026-12-02): 1=A, 2=A, 3=A, 4=A.</li>
+    </ul>
+  </section>
+  <div id="mock"></div>
+</main>
+
+<script src="mock-kit.js"></script>
+<script>
+(() => {
+  const { parts, esc } = Mock;
+  const groups = [
+    { key: "theme", title: "0. 見る画面(選ぶものではない)", options: [
+      { value: "light", label: "ライト", note: "今のライトのテーマの色." },
+      { value: "dark", label: "ダーク", note: "今のダークのテーマの色." },
+    ] },
+    { key: "sel", title: "1. 選んだ行の見せ方(V1)", options: [
+      { value: "bar", label: "A 左端にクレイ色の縦棒", note: "設定画面の左の区分と同じ印. 地の色は今のまま. 色の付いた印は選んだ行だけなので, どこか一目で分かる." },
+      { value: "dark", label: "B 地の色を濃くする", note: "印は足さず, 選んだ行の地を今より濃くする. 文字の色との差が少し縮む." },
+      { value: "now", label: "C 今のまま", note: "地の色だけ. まわりとの差はライト1.19:1, ダーク1.26:1." },
+    ] },
+    { key: "hint", title: "2. 一番下のキーの案内(G1)", options: [
+      { value: "on", label: "A 下の行に薄く出す", note: "空のときは ? と ↑, 一覧のときは Enter, →, Tab. 窓が1行(30px)高くなる. ほかの知らせ(エラーなど)があるときはそちらを出す." },
+      { value: "off", label: "B 出さない(今のまま)", note: "窓は今の高さ. キーはマニュアルか ? の一覧で知る." },
+    ] },
+    { key: "chip", title: "3. 印に打つ語を添える(G3)", options: [
+      { value: "kw", label: "A 名前のあとに薄く打つ語", note: "calc =, calendar cal, kill k. 次から何を打てばよいか印で分かる. 印が少し長くなる." },
+      { value: "now", label: "B 今のまま(名前だけ)", note: "calc, calendar, kill. 打つ語は ? の一覧で見る." },
+    ] },
+    { key: "all", title: "4. 印のないときの印(G4)", options: [
+      { value: "all", label: "A All ▾", note: "今は全部を探していることと, 押すと選べることが分かる. 線を実線にして字を濃くする." },
+      { value: "icon", label: "B 虫眼鏡 ▾", note: "文字を使わない. 何を探しているかは伝わりにくい." },
+      { value: "now", label: "C 今のまま(点線の mode)", note: "押せることと意味が伝わりにくい, というのがレビューの指摘." },
+    ] },
+  ];
+
+  const initial = () => ({ part: "launch", chip: "all", text: "", rows: [], sel: 0, hint: "", status: "", key: "" });
+  const R = (ico, name, sub, kind, o = {}) => Object.assign({ ico, name, sub, kind }, o);
+  const KAIGI = [
+    R("wd", ["<span class=m>会議</span>", "_議事録.docx"], "C:\\Users\\me\\Documents\\会議資料\\2025年度", "file"),
+    R("xl", ["定例<span class=m>会議</span>", "_出席表.xlsx"], "C:\\Users\\me\\Documents\\会議資料", "file"),
+    R("pp", ["2025年度_第3四半期_開発部_定例<span class=m>会議</span>_資料_最終版_レビュー反…", "_v12.pptx"], "C:\\Users\\me\\Documents\\会議資料\\2025年度", "file"),
+    R("", ["<span class=m>会議</span>室の予約 - 社内ポータル", ""], "Chrome · Bookmarks bar", "bookmark", { icon: "☆", cls: "bm" }),
+  ];
+  const steps = [
+    { caption: "<strong>ホットキーで出す.</strong> 何も打っていないとき. 左の印(4.)と, 一番下の案内(2.)を見る.",
+      apply(S) { S.hint = "? Help · ↑ History"; } },
+    { caption: "<strong><code>kaigi</code> と打つ.</strong> 1行目が選ばれている(1.). 3行目の長い名前は真ん中を省き, 終わりの <code>_v12.pptx</code> を残す.",
+      apply(S) { S.text = "kaigi"; S.rows = KAIGI; S.hint = "Enter Open · → Actions · Tab Complete"; } },
+    { caption: "<strong><code>↓</code> を2回押す.</strong> 選んだ行が3行目に移る. 選んだ行がどこか, 一目で分かるか.",
+      apply(S) { S.sel = 2; S.key = "↓ ↓"; } },
+    { caption: "<strong><code>dashboard</code> と打つ.</strong> 同じ題名のブックマークが2つあるので, 2行目にホストを足して見分ける.",
+      apply(S) { S.key = ""; S.sel = 0; S.text = "dashboard"; S.rows = [
+        R("", ["<span class=m>Dashboard</span>", ""], "Chrome · Bookmarks bar · team-a.example.com", "bookmark", { icon: "☆", cls: "bm" }),
+        R("", ["<span class=m>Dashboard</span>", ""], "Chrome · Bookmarks bar · team-b.example.com", "bookmark", { icon: "☆", cls: "bm" }),
+        R("xl", ["<span class=m>dashboard</span>_集計.xlsx", ""], "C:\\Users\\me\\Documents\\報告", "file"),
+      ]; } },
+    { caption: "<strong><code>= </code> と打って <code>1200*1.1</code>.</strong> 計算のモードの印(3.)と, 下の案内(コピーと保存).",
+      apply(S) { S.chip = "calc"; S.text = "1200*1.1"; S.rows = [R("", ["1320", ""], "1200*1.1", "copy", { icon: "▦", cls: "calc" })]; S.hint = "Enter Copy · Ctrl+S Save"; } },
+    { caption: "<strong><code>k notepad</code> で <code>Enter</code> を1回.</strong> メモ帳が2つ動いているので, すぐには終わらせず, もう一度 <code>Enter</code> を待つ. 右端は <code>kill 2</code>.",
+      apply(S) { S.chip = "kill"; S.text = "notepad"; S.rows = [R("", ["<span class=m>Notepad</span>", ""], "Press Enter again to end 2 processes", "kill 2", { icon: "✎", warn: true })]; S.hint = "Enter End"; S.key = "Enter"; } },
+    { caption: "<strong><code>w </code> と打つ(WSLが入っていないPC).</strong> 何も出ないのではなく, 入っていないことを知らせる.",
+      apply(S) { S.key = ""; S.chip = "wsl"; S.text = ""; S.rows = [R("", ["WSL is not installed", ""], "Install WSL to search your WSL home", "", { icon: "!" })]; S.hint = ""; } },
+    { caption: "<strong>設定画面のSearchの区分.</strong> ファイルを探すフォルダーと, アプリのフォルダーを上下に並べる(枠で囲んだ所がAppsの区分から移すもの). 一覧は2つのまま.",
+      apply(S) { S.part = "settings"; } },
+  ];
+
+  const LABEL = { all: "All", calc: ["calc", "="], kill: ["kill", "k"], wsl: ["wsl", "w"] };
+  function chipHtml(S, c) {
+    if (S.chip === "all") {
+      if (c.all === "all") return `<span class="chip all">All ▾</span>`;
+      if (c.all === "icon") return `<span class="chip icon">⌕ ▾</span>`;
+      return `<span class="chip dash">mode</span>`;
+    }
+    const [name, kw] = LABEL[S.chip];
+    return `<span class="chip on">${name}${c.chip === "kw" ? ` <span class="kw">${kw}</span>` : ""}</span>`;
+  }
+  function rowHtml(r, sel, c) {
+    const cls = "row" + (sel ? " is-sel" : "") + (sel && c.sel === "bar" ? " v-bar" : "") + (sel && c.sel === "dark" ? " v-dark" : "");
+    const ico = r.ico ? `<span class="ico ${r.ico}">${{ wd: "W", xl: "X", pp: "P" }[r.ico]}</span>` : `<span class="ico ${r.cls || ""}">${r.icon || ""}</span>`;
+    return `<div class="${cls}">${ico}<span class="nm"><b>${r.name[0]}${esc(r.name[1])}</b><small class="${r.warn ? "warn" : ""}">${esc(r.sub)}</small></span><span class="kind${r.warn ? " warn" : ""}">${esc(r.kind)}</span></div>`;
+  }
+  function launcher(S, c) {
+    const dark = c.theme === "dark";
+    const input = S.text ? esc(S.text) + `<span class="caret"></span>` : (S.chip === "all" ? `<span class="caret"></span><span class="ph">Search apps, files, bookmarks, or paste a path</span>` : `<span class="caret"></span>`);
+    const rows = S.rows.map((r, i) => rowHtml(r, i === S.sel, c)).join("");
+    const hint = c.hint === "on" && S.hint ? `<div class="status">${S.hint.split(" · ").map((h) => { const [k, ...w] = h.split(" "); return `<span><span class="k">${esc(k)}</span> ${esc(w.join(" "))}</span>`; }).join("")}</div>` : "";
+    return `<div class="desk${dark ? " dark" : ""}"></div><div class="bar"></div><div class="hk${dark ? " dark" : ""}"><div class="hk__input">${chipHtml(S, c)}<span>${input}</span></div>${rows ? `<div class="list">${rows}</div>` : ""}${hint}</div>`;
+  }
+  function settings(c) {
+    const dark = c.theme === "dark";
+    return `<div class="desk${dark ? " dark" : ""}"></div><div class="bar"></div><div class="st${dark ? " dark" : ""}"><div class="st__title">Hikidashi Settings</div>
+      <nav class="st__nav"><span>General</span><span>Hotkeys</span><span>Keywords</span><span class="on">Search</span><span>Apps</span><span>Actions</span><span>Web</span><span>Aliases</span></nav>
+      <div class="st__body"><h3>Search</h3>
+        <h4>Files and folders to search</h4><p>Names of files and folders here are searched. Box and your WSL home are found automatically.</p>
+        <div class="lst"><div>C:\\Users\\me</div><div>\\\\nas01\\design</div><footer><span>Add</span><span>Remove</span></footer></div>
+        <div class="new"><h4>Folders with apps</h4><p>.exe files and shortcuts here are shown as apps, in addition to the Start menu.</p>
+        <div class="lst"><div>D:\\tools</div><footer><span>Add</span><span>Remove</span></footer></div></div>
+        <h4>Excluded folders</h4><p>Everything inside them is excluded too.</p>
+      </div></div>`;
+  }
+
+  Mock.page({
+    id: "hikidashi-ui-review1", title: "UIレビュー1の見た目のモック", root: document.getElementById("mock"), W: 1000, H: 580, groups, steps, initial,
+    defaults: { theme: "light", sel: "bar", hint: "on", chip: "kw", all: "all" },
+    render(S, c, ctx) {
+      ctx.layer("app").innerHTML = S.part === "settings" ? settings(c) : launcher(S, c);
+      ctx.layer("over").innerHTML = parts.keycap(S.key);
+    },
+  });
+})();
+</script>
