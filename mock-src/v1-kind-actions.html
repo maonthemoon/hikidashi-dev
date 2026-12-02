@@ -117,7 +117,7 @@
 <main class="mk-page">
   <header class="mk-head">
     <h1>種類ごとの操作のモック(v1の11章の2)</h1>
-    <p>ファイルやフォルダーの<code>→</code>のメニューに, 自分で操作を足せるようにします. 1〜5の案を選んで, 場面を進めて見てください. 決めたら「回答をコピー」の中身を貼り付けてください. フォルダー名, ファイル名, ツール名は架空です.</p>
+    <p>ファイルやフォルダーの<code>→</code>のメニューに, 自分で操作を足せるようにします. 1〜5の案を選んで, 場面を進めて見てください. 決めたら「回答をコピー」の中身を貼り付けてください. フォルダー名, ファイル名, ツール名は架空です. 携帯では画面を横にスクロールして見られます(場面を進めると, 見る所が真ん中に来ます).</p>
   </header>
   <section class="box">
     <h2>決まっていること(このモックの前提)</h2>
@@ -328,6 +328,7 @@ s2p = "RF Viewer"</pre></div>`;
   Mock.page({
     id: "hikidashi-v1-kind-actions", title: "種類ごとの操作のモック", root: document.getElementById("mock"), W: 1000, H: 580, groups, steps, initial,
     defaults: { place: "head", start: "band", done: "toast", hint: "name", where: "ui" },
+    focus: (S, c, stage) => stage.querySelector(".bd, .ed, .toast, .hk, .st"),
     render(S, c, ctx) {
       const tray = `<div class="bar"></div><div class="tray">引${S.running && c.start === "tray" ? `<span class="dot"></span>` : ""}</div><div class="clock">14:32</div>`;
       let app = `<div class="desk"></div>` + tray;
