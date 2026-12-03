@@ -51,22 +51,23 @@
   .cw__body { min-height: 120px; padding: 14px 20px; font-size: 16px; line-height: 1.7; white-space: pre-wrap; }
   .cw .status { height: 38px; white-space: pre; }
   .cw .status.is-wait { color: var(--app-accent-text); }
+  .ghost { position: absolute; left: 20px; bottom: 52px; border: 1.5px dashed #9c9a92; border-radius: 8px; padding: 6px 12px; font-size: 13px; color: #6b6a64; background: rgba(255,255,255,.5); }
   .task { position: absolute; bottom: 4px; height: 32px; width: 40px; border-radius: 6px; display: grid; place-items: center; font-size: 12px; color: #5e5d59; background: #e6e2d8; }
   .task.is-flash { background: #f3c9b5; box-shadow: inset 0 -3px 0 #c96442; }
 </style>
 <main class="mk-page">
   <header class="mk-head">
     <h1>書きながら裏でChatGPTを開くモック</h1>
-    <p>確認32のG5で「自分でChatGPTを開いて打つ方が早く感じる」となったのは, 打ち終わってからChatGPTのページの読み込みを待つためでした. そこで, 書いている間に裏でChatGPTを開いておき, <code>Enter</code>でそのタブの入力欄に文を貼ります. Actionsで試し, ChromeとEdgeで書く窓が前のまま打て, <code>Enter</code>のあと貼れることは確かめました. 決めたいのは, いつ開き始めるか, やめたときのタブ, 読み込みが間に合わなかったときの3つです. 案を選んでから場面を進めて見比べ, 決めたら「回答をコピー」で貼り付けてください. ブラウザーと会話の中身は架空のものです.</p>
+    <p>確認32のG5で「自分でChatGPTを開いて打つ方が早く感じる」となったのは, 打ち終わってからChatGPTのページの読み込みを待つためでした. そこで, 書いている間にChatGPTを見えないウィンドウで開いておき, <code>Enter</code>でそのウィンドウを出して入力欄に文を貼ります. Actionsで試し, ChromeとEdgeで, 開いている間はブラウザーが画面にもタスクバーにも出ず, 書く窓が前のまま打て, <code>Enter</code>のあと文が入ったChatGPTが出ることは確かめました. 決めたいのは, いつ開き始めるか, やめたときのタブ, 読み込みが間に合わなかったときの3つです. 案を選んでから場面を進めて見比べ, 決めたら「回答をコピー」で貼り付けてください. ブラウザーと会話の中身は架空のものです.</p>
   </header>
   <section class="box">
     <h2>決まっていること(このモックの前提)</h2>
     <ul class="fixed">
       <li>Hikidashiは<code>Enter</code>も送信ボタンも押さない. 送るのは自分の<code>Enter</code>(K105のまま).</li>
-      <li>裏で開いている間も書く窓は前のままで, 打った文字は書く窓に入る. ブラウザーは書く窓の後ろに出て, タスクバーのボタンが光る.</li>
+      <li>ChatGPTはブラウザーの新しいウィンドウで開き, 出たらすぐ隠す(画面にもタスクバーにも出ない). ふだん使っているブラウザーのウィンドウには触らない. 書く窓は前のままで, 打った文字は書く窓に入る.</li>
       <li>貼るので文の長さの上限はない(およそ1,300字より長い文もそのまま入る). 貼り終えたらクリップボードを元に戻す.</li>
       <li>入力欄が見つからないなどで貼れなかったら, 文をコピーしてChatGPTを前に出し, 下の帯で<code>Ctrl+V</code>で貼るよう知らせる.</li>
-      <li>裏で開いたタブには, 新しいチャットのページを開く(<code>?q=</code>は使わない).</li>
+      <li>隠したウィンドウには, 新しいチャットのページを開く(<code>?q=</code>は使わない). <code>Enter</code>で出したウィンドウは, ふつうのブラウザーのウィンドウとして残る.</li>
     </ul>
   </section>
   <div id="mock"></div>
@@ -78,12 +79,12 @@
   const { parts, esc } = Mock;
   const groups = [
     { key: "when", title: "1. いつChatGPTを開き始めるか", options: [
-      { value: "compose", label: "A 書く窓を出したときだけ", note: "ふだんの検索でブラウザーが動かない. 1行の質問(検索で一致がない文をEnter)は今どおり?q=で開くので, 読み込みを待つ." },
-      { value: "row", label: "B 検索でChatGPTの行が1番目になったときも", note: "1行の質問も待たない. 打ち間違いなどで一致がないだけでも, 裏でタブが開く." },
+      { value: "compose", label: "A 書く窓を出したときだけ", note: "ふだんの検索では何も開かない. 1行の質問(検索で一致がない文をEnter)は今どおり?q=で開くので, 読み込みを待つ." },
+      { value: "row", label: "B 検索でChatGPTの行が1番目になったときも", note: "1行の質問も待たない. 打ち間違いなどで一致がないだけでも, 見えないウィンドウでChatGPTを読み込む." },
     ] },
-    { key: "esc", title: "2. 書く窓をEscで閉じて質問をやめたときのタブ", options: [
-      { value: "keep", label: "A 残して次に使い回す", note: "次に書く窓を出したときは, 新しく開かずにそのタブを使う(読み込み済みなので速い). 使わなかったChatGPTのタブが1つ残る." },
-      { value: "close", label: "B 閉じる", note: "タブが残らない. 閉じるために一瞬ブラウザーが前に出る. 次はまた読み込みから." },
+    { key: "esc", title: "2. 書く窓をEscで閉じて質問をやめたときの隠したウィンドウ", options: [
+      { value: "keep", label: "A 隠したまま残して次に使い回す", note: "次に書く窓を出したときは, 読み込み済みのウィンドウを使うので速い. 見えないウィンドウがブラウザーの中に1つ残り続ける." },
+      { value: "close", label: "B 閉じる", note: "隠したまま閉じるので, 画面には何も出ない. 次はまた読み込みから(書いている間に済むことが多い)." },
     ] },
     { key: "slow", title: "3. Enterを押したとき, まだ読み込み中だったら", options: [
       { value: "go", label: "A すぐChatGPTを前に出し, 読み込み終わったら貼る", note: "書く窓はすぐ閉じる. 読み込みの残りは, ChatGPTの画面で待つ." },
@@ -99,20 +100,20 @@
   const initial = () => ({ hk: "", cw: null, cwStatus: "", tabs: [], browserFront: false, flash: false, key: "", note: "", pasted: "" });
   const gpt = (S) => S.tabs.find((t) => t.t === "ChatGPT");
   const steps = [
-    { caption: "<strong><code>Alt+Space</code>で出して, 一致がない文を打つ.</strong> ChatGPTの行が1番目になる. 1.の案で, ここで裏にタブを開くかが変わる.",
-      apply(S, c) { S.key = "Alt+Space"; S.hk = Q1; if (c.when === "row") { S.tabs = [{ t: "ChatGPT", state: "loading" }]; S.flash = true; S.note = "裏でChatGPTを開き始めた"; } } },
-    { caption: "<strong>打ち直して<code>c </code>で書く窓を出す.</strong> 1.がAなら, ここで裏にChatGPTのタブを開き始める. Bなら前の場面のタブを使う.",
-      apply(S) { S.key = ""; S.hk = ""; S.cw = ""; if (!gpt(S)) S.tabs = [{ t: "ChatGPT", state: "loading" }]; S.flash = true; S.note = "裏でChatGPTを開き始めた. 書く窓は前のまま"; } },
-    { caption: "<strong>書く窓に質問を書く.</strong> 書いている間に, 裏のタブの読み込みが終わる.",
-      apply(S) { S.cw = Q2; gpt(S).state = "ready"; S.note = "裏のタブは読み込み済み"; } },
+    { caption: "<strong><code>Alt+Space</code>で出して, 一致がない文を打つ.</strong> ChatGPTの行が1番目になる. 1.の案で, ここで見えないウィンドウでChatGPTを開き始めるかが変わる.",
+      apply(S, c) { S.key = "Alt+Space"; S.hk = Q1; if (c.when === "row") { S.tabs = [{ t: "ChatGPT", state: "loading" }]; S.flash = true; S.note = "見えないウィンドウでChatGPTを開き始めた"; } } },
+    { caption: "<strong>打ち直して<code>c </code>で書く窓を出す.</strong> 1.がAなら, ここで見えないウィンドウでChatGPTを開き始める. Bなら前の場面のウィンドウを使う.",
+      apply(S) { S.key = ""; S.hk = ""; S.cw = ""; if (!gpt(S)) S.tabs = [{ t: "ChatGPT", state: "loading" }]; S.flash = true; S.note = "見えないウィンドウでChatGPTを開き始めた"; } },
+    { caption: "<strong>書く窓に質問を書く.</strong> 書いている間に, 見えないウィンドウの読み込みが終わる. 画面には書く窓しかない.",
+      apply(S) { S.cw = Q2; gpt(S).state = "ready"; S.note = "見えないウィンドウは読み込み済み"; } },
     { caption: "<strong><code>Enter</code>を押す.</strong> 書く窓が閉じ, ChatGPTが前に出て, 入力欄に文が入る. 送るのは自分の<code>Enter</code>.",
       apply(S) { S.key = "Enter"; S.cw = null; S.browserFront = true; S.flash = false; gpt(S).state = "pasted"; S.pasted = Q2; S.note = "読み込みを待たずに入った"; } },
-    { caption: "<strong>別のとき: 書く窓を出したが, 書かずに<code>Esc</code>で閉じた.</strong> 2.の案で, 裏のタブを残すか閉じるかが変わる.",
+    { caption: "<strong>別のとき: 書く窓を出したが, 書かずに<code>Esc</code>で閉じた.</strong> 2.の案で, 隠したウィンドウを残すか閉じるかが変わる.",
       apply(S, c) { S.key = "Esc"; S.browserFront = false; S.pasted = ""; S.tabs = [{ t: "メール", state: "ready" }, { t: "ChatGPT", state: "ready" }]; S.cw = null;
-        if (c.esc === "close") { S.tabs = [{ t: "メール", state: "ready" }]; S.note = "裏のタブを閉じた"; } else S.note = "裏のタブは残した(読み込み済み)"; } },
-    { caption: "<strong>あとで, また<code>c </code>で書く窓を出す.</strong> 2.がAなら残したタブを使うので, もう読み込み済み. Bなら新しく開いて読み込みから.",
+        if (c.esc === "close") { S.tabs = [{ t: "メール", state: "ready" }]; S.note = "隠したまま閉じた"; } else S.note = "隠したまま残した(読み込み済み)"; } },
+    { caption: "<strong>あとで, また<code>c </code>で書く窓を出す.</strong> 2.がAなら残したウィンドウを使うので, もう読み込み済み. Bなら新しく開いて読み込みから.",
       apply(S, c) { S.key = ""; S.cw = ""; S.flash = true;
-        if (c.esc === "close") { S.tabs.push({ t: "ChatGPT", state: "loading" }); S.note = "新しく開いて読み込み中"; } else S.note = "残したタブを使う. 読み込み済み"; } },
+        if (c.esc === "close") { S.tabs.push({ t: "ChatGPT", state: "loading" }); S.note = "新しく開いて読み込み中(見えない)"; } else S.note = "残したウィンドウを使う. 読み込み済み"; } },
     { caption: "<strong>回線が遅い日: 読み込みが終わる前に<code>Enter</code>を押した.</strong> 3.の案で, すぐChatGPTを前に出すか, 書く窓で待つかが変わる.",
       apply(S, c) { S.key = "Enter"; S.tabs = [{ t: "メール", state: "ready" }, { t: "ChatGPT", state: "loading" }];
         if (c.slow === "go") { S.cw = null; S.browserFront = true; S.flash = false; S.note = "ChatGPTを前に出した. 読み込みを待っている"; }
@@ -128,16 +129,13 @@
     return `<div class="pg">${side}<div class="chat"><div class="hello">何を聞きますか?</div>${inb}</div></div>`;
   }
   function browser(S) {
-    if (!S.tabs.length) return "";
     const g = gpt(S);
-    const active = g || S.tabs[0];
-    const tabs = S.tabs.map((t) => tab(t.t, t === active)).join("");
-    let page = MAIL, url = "mail.example/inbox";
-    if (g) {
-      url = "chatgpt.example/";
-      page = g.state === "loading" ? `<div class="pg"><div class="loading">読み込んでいます…</div></div>` : chatPage(g.state === "pasted" ? S.pasted : "");
+    if (!g) return "";
+    if (!S.browserFront) {
+      return `<div class="ghost">見えないウィンドウ: ChatGPT ${g.state === "loading" ? "読み込み中" : "読み込み済み"}</div>`;
     }
-    return `<div class="br" style="${S.browserFront ? "z-index:3" : ""}"><div class="br__tabs">${tabs}</div><div class="br__url"><span>${esc(url)}</span></div>${page}</div>`;
+    const page = g.state === "loading" ? `<div class="pg"><div class="loading">読み込んでいます…</div></div>` : chatPage(g.state === "pasted" ? S.pasted : "");
+    return `<div class="br" style="z-index:3"><div class="br__tabs">${tab("ChatGPT", true)}</div><div class="br__url"><span>chatgpt.example/</span></div>${page}</div>`;
   }
   function launcher(text) {
     return `<div class="hk" style="z-index:4"><div class="hk__input"><span>${esc(text)}<span class="caret"></span></span></div><div class="row"><span class="ico">?</span><span class="nm"><b>${esc(text)}</b><small>No results · Enter to ask ChatGPT</small></span></div><div class="status">Enter  Ask ChatGPT</div></div>`;
@@ -154,7 +152,7 @@
       html += browser(S);
       if (S.hk) html += launcher(S.hk);
       if (S.cw !== null) html += compose(S);
-      if (S.tabs.length) html += `<div class="task${S.flash ? " is-flash" : ""}" style="left:480px">Web</div>`;
+      if (S.browserFront) html += `<div class="task" style="left:480px">Web</div>`;
       if (S.note) html += `<div class="note" style="z-index:5">${esc(S.note)}</div>`;
       ctx.layer("app").innerHTML = html;
       ctx.layer("over").innerHTML = parts.keycap(S.key);
