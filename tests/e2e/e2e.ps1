@@ -1,20 +1,20 @@
 # Hikidashi.exeを本物のWindows(GitHub Actionsのwindows-latest)で動かし, 操作の結果を確かめる.
 #   pwsh -File tests\e2e\e2e.ps1 -Exe out\Hikidashi.exe [-Cases "2,5,14"]
 # %APPDATA%\Hikidashiを消して書き換え, キーとマウスを動かすので, 自分のPCでは動かさない.
-# -Cases: 空なら外のサービスに頼るケース(6 ChatGPT)を除いて全部, allなら全部, 番号を並べればその番号だけ(K97)
+# -Cases: 空なら外のサービスに頼るケース(6, 23 ChatGPT)を除いて全部, allなら全部, 番号を並べればその番号だけ(K97)
 param([string]$Exe = "out\Hikidashi.exe", [string]$Cases = "")
 
 . (Join-Path $PSScriptRoot "e2e-lib.ps1")
 Assert-E2EEnvironment
-Select-E2ECases $Cases -External @("6")
+Select-E2ECases $Cases -External @("6", "23")
 
 # --- 準備: 前の状態を消し, ホットキーと「自動起動を聞いた」を書いておく(初めての起動の質問を出さない)
 $cfgDir = Join-Path $env:APPDATA "Hikidashi"
 Remove-Item $cfgDir -Recurse -Force -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force -Path $cfgDir | Out-Null
 "hotkey = Ctrl+F12`nautostart_asked = true`n" | Set-Content -Encoding utf8NoBOM (Join-Path $cfgDir "state.txt")
-# ChatGPTには送らない(ログインしていない. 貼るところまでを見る)
-"[chatgpt]`nsend_enter = false`n" | Set-Content -Encoding utf8NoBOM (Join-Path $cfgDir "config.toml")
+# ChatGPTには送らない(ログインしていない. 貼って入ったのを確かめるところまでを見る. K108)
+"[chatgpt]`nauto_send = false`n" | Set-Content -Encoding utf8NoBOM (Join-Path $cfgDir "config.toml")
 $log = Join-Path $cfgDir "hikidashi.log"
 function Get-Log { if (Test-Path $log) { Get-Content $log -Raw } else { "" } }
 
@@ -76,6 +76,29 @@ function Select-RingButton($b, [string]$Name, [string]$Expect) {
     return (Wait-Until { (Get-LogSince $n) -match [regex]::Escape($Expect) } 3000)
 }
 function Restore-Config([string]$Text) { $Text | Set-Content -Encoding utf8NoBOM -NoNewline (Join-Path $cfgDir "config.toml") }
+# config.tomlの終わりに足し, 読み直すのを待つ. 足す前の中身を返す(Restore-Configで戻す)
+function Add-Config([string]$Text) {
+    $cfg = Join-Path $cfgDir "config.toml"
+    $orig = if (Test-Path $cfg) { Get-Content $cfg -Raw } else { "" }
+    $n = (Get-Log).Length
+    ($orig.TrimEnd() + "`n" + $Text) | Set-Content -Encoding utf8NoBOM -NoNewline $cfg
+    Wait-Until { (Get-LogSince $n) -match "config" } 6000 | Out-Null
+    Start-Sleep -Milliseconds 800
+    return $orig
+}
+# K108: Chromeを閉じてから, 起動しておく(ふだんの使い方. 初めての起動の案内を出さない). 前のケースの隠したウィンドウも消える
+$chromeExe = "C:\Program Files\Google\Chrome\Application\chrome.exe"
+function Start-WarmChrome {
+    Get-Process chrome -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+    Start-Sleep -Seconds 2
+    Start-Process $chromeExe -ArgumentList "--no-first-run", "--no-default-browser-check", "--hide-crash-restore-bubble", "about:blank" | Out-Null
+    Start-Sleep -Seconds 6
+}
+# タイトルにChatGPTを含む, 見えているブラウザーのウィンドウ
+function Get-GptWindows { @(Get-Process chrome, msedge -ErrorAction SilentlyContinue | ForEach-Object { [E2E]::Windows($_.Id) } | Where-Object { $_.Title -like "*ChatGPT*" }) }
+# ChatGPTへ聞いた処理の終わりのログ(K108の4〜7のどれか)
+$gptEnd = "chatgpt: (paste only|the input box does not match|could not paste|sent \(|could not confirm sending|not sending, ChatGPT)"
+function Show-GptLog([string]$l) { Write-Host ("  " + ((($l -split "`n") | Where-Object { $_ -match "chatgpt:|compose:" } | ForEach-Object { $_.Trim() }) -join " / ")) }
 $reset = { for ($i = 0; $i -lt 3 -and (Get-AppWindows).Count -gt 0; $i++) { [E2E]::Press($VK.Esc); Start-Sleep -Milliseconds 300 } }
 
 try {
@@ -601,7 +624,7 @@ try {
         $cfg = Join-Path $cfgDir "config.toml"
         $orig = if (Test-Path $cfg) { Get-Content $cfg -Raw } else { "" }
         $n = (Get-Log).Length
-        ($orig.TrimEnd() + "`n[[command]]`nname = `"k91file`"`nfile = '$file'`n[[command]]`nname = `"k91web`"`ntitle = `"Search k91`"`nurl = `"https://example.com/?q={q}`"`n") | Set-Content -Encoding utf8NoBOM -NoNewline $cfg
+        ($orig.TrimEnd() + "`n[[command]]`nname = `"k91file`"`nfile = '$file'`n[[command]]`nname = `"k91web`"`ntitle = `"Search k91`"`nurl = `"https://example.com/?q={q}`"`n[debug]`nsearch_log = true`n") | Set-Content -Encoding utf8NoBOM -NoNewline $cfg
         Wait-Until { (Get-LogSince $n) -match "config" } 6000 | Out-Null
         Start-Sleep -Milliseconds 800
         Check "14 設定を読める" (-not ((Get-LogSince $n) -match "config error"))
@@ -616,6 +639,17 @@ try {
         [E2E]::Type("alias")
         Start-Sleep -Milliseconds 1200
         Save-Screen "14b alias" | Out-Null
+        # K109: 前の版のtitle(表示名)は読み捨てる. 1行目は登録した語, 2行目は開くものだけ(Search k91は出ない. 画像で見る)
+        $n = (Get-Log).Length
+        [E2E]::Type(" k91web")
+        Start-Sleep -Milliseconds 800
+        Save-Screen "14c alias k91web(2行目にSearch k91が出ない)" | Out-Null
+        $l = Get-LogSince $n
+        Write-Host ("  " + ((($l -split "`n") | Where-Object { $_ -match "search: " } | Select-Object -Last 1)))
+        Check "14c エイリアスの行の1行目は登録した語" ($l -match 'search: "[^"\r\n]*k91web" [^\r\n]*top "k91web"')
+        Clear-Input
+        [E2E]::Type("alias")
+        Start-Sleep -Milliseconds 800
         [E2E]::Type(" k91file")
         Start-Sleep -Milliseconds 800
         Save-Screen "14d 絞った" | Out-Null
@@ -972,6 +1006,15 @@ try {
         Check "20c Ctrl+Sで保存" (Wait-Until { (Get-LogSince $n) -match 'snapshot: saved "(= )?1\+2" \(\d+ rows\)' } 3000)
         Start-Sleep -Milliseconds 300
         Save-Screen "20c 保存した(下の帯に結果)" | Out-Null
+        # K110: snap の一覧の1行目は「入力 → 1行目の結果」
+        Clear-Input; [E2E]::Press($VK.Back); Start-Sleep -Milliseconds 200
+        $n = (Get-Log).Length
+        [E2E]::Type("snap ")
+        Start-Sleep -Milliseconds 1000
+        Save-Screen "20h snap(1行目に結果)" | Out-Null
+        $l = Get-LogSince $n
+        Write-Host ("  " + ((($l -split "`n") | Where-Object { $_ -match "search: " }) -join " / "))
+        Check "20h snap の1行目は 1+2 → 3" ($l -match 'mode snap rows \d+ [^\r\n]*top "1\+2 \u2192 3"')
         Clear-Input; [E2E]::Press($VK.Back); Start-Sleep -Milliseconds 200
         [E2E]::Type("zzqqxx")
         Start-Sleep -Milliseconds 1000
@@ -1079,6 +1122,13 @@ try {
         Write-Host ("  " + ((((Get-LogSince $n) -split "`n") | Where-Object { $_ -match "compose:" }) -join " / "))
         Check "8a Shift+Enterで書く窓になる" $composed
         if (-not $composed) { return }
+        # K108: ブラウザーが既定(default)で, 既定のブラウザーがChromeでもEdgeでもない環境では先読みしない
+        $progId = (Get-ItemProperty "HKCU:\Software\Microsoft\Windows\Shell\Associations\UrlAssociations\https\UserChoice" -ErrorAction SilentlyContinue).ProgId
+        Write-Host "  既定のブラウザー: '$progId'"
+        if ("$progId" -notmatch "^(chrome|msedge)") {
+            Start-Sleep -Milliseconds 500
+            Check "8a 既定のブラウザーがChromeでもEdgeでもなければ先読みしない" (-not ((Get-LogSince $n) -match "chatgpt: preloading"))
+        }
         Start-Sleep -Milliseconds 500
         Save-Screen "8a Shift+Enterで書く窓(文を引き継ぐ)" | Out-Null
         # ほかの窓(メモ帳)を前に出しても, 書く窓は見えたまま
@@ -1128,36 +1178,95 @@ try {
         Check "8 落ちない" (-not $script:E2EProc.HasExited)
     } $reset
 
-    # K105: ChatGPTへは?q=で入力欄に文を入れて開くだけ. Enterも貼り付けもしない. 書く窓に画像は付かない
-    Invoke-Case "6 ChatGPTは?q=で開くだけ" {
-        # Edgeの初回の案内を出さない(Actionsの使い捨ての環境だけ)
-        $edge = "HKLM:\SOFTWARE\Policies\Microsoft\Edge"
-        New-Item -Path $edge -Force | Out-Null
-        foreach ($n in "HideFirstRunExperience", "BrowserSignin") { New-ItemProperty -Path $edge -Name $n -Value $(if ($n -eq "BrowserSignin") { 0 } else { 1 }) -PropertyType DWord -Force | Out-Null }
-        # クリップボードに画像を入れる(STAが要るのでWindows PowerShellで)
-        powershell.exe -NoProfile -STA -Command "Add-Type -AssemblyName System.Windows.Forms, System.Drawing; `$b = New-Object System.Drawing.Bitmap 320, 200; `$g = [System.Drawing.Graphics]::FromImage(`$b); `$g.Clear([System.Drawing.Color]::FromArgb(217, 119, 87)); [System.Windows.Forms.Clipboard]::SetImage(`$b)" | Out-Null
+    # K108: 書く窓を出したら, ChatGPTを見えないウィンドウで先に読み込む. Enterで出して貼り, 入ったのを確かめる(auto_send = falseなので送らない)
+    Invoke-Case "6 ChatGPTを見えないウィンドウで先に読み込む" {
+        Start-WarmChrome
+        $orig = Add-Config "[browser]`nbrowser = `"chrome`"`n"
         $opened = Open-Launcher
         Check "6 窓が開く" $opened
-        if (-not $opened) { return }
+        if (-not $opened) { Restore-Config $orig; return }
         Clear-Input
         $n = (Get-Log).Length
         [E2E]::Type("c ")
-        Start-Sleep -Milliseconds 800
-        [E2E]::Press($VK.V, $VK.Ctrl)
-        Start-Sleep -Milliseconds 800
-        Check "6 画像は付かない" (-not ((Get-LogSince $n) -match "compose: attached an image"))
-        [E2E]::Type("e2e test")
-        Start-Sleep -Milliseconds 300
-        Save-Screen "6 書く窓(画像なし)" | Out-Null
+        Wait-Until { (Get-LogSince $n) -match "compose: (shown|opened the draft)" } 3000 | Out-Null
+        # 隠すのは起動から150〜360ms後(試し). その間も打ち続け, 全部書く窓に入るかを見る
+        foreach ($ch in "e2e test".ToCharArray()) { [E2E]::Type([string]$ch); Start-Sleep -Milliseconds 60 }
+        Check "6a c で先読みを始める" (Wait-Until { (Get-LogSince $n) -match "chatgpt: preloading in a hidden window" } 3000)
+        Check "6a 見えないウィンドウに隠す" (Wait-Until { (Get-LogSince $n) -match "chatgpt: hid the preloaded window after \d+ ms" } 10000)
+        # ケース8の書きかけが残っていると`c `で書きかけが開き, その後ろに打った8文字が付く
+        $draft = [regex]::Match((Get-LogSince $n), "compose: opened the draft \((\d+) chars\)")
+        $want = 8 + $(if ($draft.Success) { [int]$draft.Groups[1].Value } else { 0 })
+        Check "6b 隠したまま読み込む" (Wait-Until { (Get-LogSince $n) -match "chatgpt: the hidden window is ready after \d+ ms" } 20000)
+        Show-GptLog (Get-LogSince $n)
+        Check "6b ChatGPTのウィンドウは見えない" ((Get-GptWindows).Count -eq 0)
+        $l = Get-Launcher
+        Check "6b 書く窓が前のまま" ([bool]($l -and $l.Foreground))
+        Save-Screen "6b 書く窓(ChatGPTは隠れている)" | Out-Null
+        $n = (Get-Log).Length
         [E2E]::Press($VK.Enter)
-        # ケース8の書きかけが残っていると`c `で書きかけが開き, 文字数は8より多くなる
-        Check "6 ?q=で開く" (Wait-Until { (Get-LogSince $n) -match "chatgpt: opened with \?q= \(\d+ chars\)" } 5000)
-        Start-Sleep -Milliseconds 8000
+        Wait-Until { (Get-LogSince $n) -match $gptEnd } 30000 | Out-Null
+        Start-Sleep -Milliseconds 500
         $l = Get-LogSince $n
-        Write-Host ("  " + ((($l -split "`n") | Where-Object { $_ -match "chatgpt:" }) -join " / "))
-        Check "6 Enterを送らない" (-not ($l -match "chatgpt: sent Enter"))
-        Check "6 貼り付けない" (-not ($l -match "chatgpt: pasted"))
-        Save-Screen "6 ChatGPT" | Out-Null
+        Show-GptLog $l
+        Check "6c 読み込んだウィンドウを出す" ($l -match [regex]::Escape("chatgpt: showing the preloaded window (ready)"))
+        Check "6c 打った文字が全部入って貼る($want 文字)" ($l -match "chatgpt: pasted $want chars after \d+ ms")
+        Check "6c 入力欄に入ったのを確かめる" ($l -match [regex]::Escape("chatgpt: the input box has the question ($want chars)"))
+        Check "6c auto_send = falseなら貼るだけ" ($l -match [regex]::Escape("chatgpt: paste only (auto_send is off)"))
+        Check "6c Enterを送らない" (-not ($l -match "chatgpt: sent Enter"))
+        Check "6c ChatGPTが前にある" (@(Get-GptWindows | Where-Object { $_.Foreground }).Count -gt 0)
+        Save-Screen "6c ChatGPTに貼った" | Out-Null
+        # 書く窓をEscで閉じても, 隠したウィンドウは残して次に使い回す
+        $opened = Open-Launcher
+        Check "6d 窓が開く" $opened
+        if (-not $opened) { Restore-Config $orig; return }
+        Clear-Input
+        $n = (Get-Log).Length
+        [E2E]::Type("c ")
+        Check "6d c でもう一度先読みする" (Wait-Until { (Get-LogSince $n) -match "chatgpt: hid the preloaded window after \d+ ms" } 10000)
+        [E2E]::Press($VK.Esc)
+        Wait-Until { -not (Get-Launcher) } 3000 | Out-Null
+        $opened = Open-Launcher
+        Check "6e 窓が開く" $opened
+        if (-not $opened) { Restore-Config $orig; return }
+        Clear-Input
+        $n = (Get-Log).Length
+        [E2E]::Type("c ")
+        Check "6e Escのあとの c は隠したウィンドウを使い回す" (Wait-Until { (Get-LogSince $n) -match [regex]::Escape("chatgpt: reusing the hidden window") } 3000)
+        Check "6e 新しく開かない" (-not ((Get-LogSince $n) -match "chatgpt: preloading"))
+        Show-GptLog (Get-LogSince $n)
+        Restore-Config $orig
+        Check "6 落ちない" (-not $script:E2EProc.HasExited)
+    } $reset
+
+    # K108(1=B): 書く窓でなくても, 検索で1番目がChatGPTの行になったら先読みを始める
+    Invoke-Case "23 検索の行から先読み" {
+        Start-WarmChrome
+        $orig = Add-Config "[browser]`nbrowser = `"chrome`"`n[debug]`nsearch_log = true`n"
+        $opened = Open-Launcher
+        Check "23 窓が開く" $opened
+        if (-not $opened) { Restore-Config $orig; return }
+        Clear-Input
+        $q = "e2e question text"
+        $n = (Get-Log).Length
+        [E2E]::Type($q)
+        Check "23a 検索の行から先読みを始める" (Wait-Until { (Get-LogSince $n) -match "chatgpt: preloading in a hidden window" } 3000)
+        $l = Get-LogSince $n
+        Write-Host ("  " + ((($l -split "`n") | Where-Object { $_ -match "search: " } | Select-Object -Last 1)))
+        Check "23a 書く窓は出さない" (-not ($l -match "compose: (shown|opened the draft)"))
+        Check "23a 隠したまま読み込む" (Wait-Until { (Get-LogSince $n) -match "chatgpt: the hidden window is ready after \d+ ms" } 20000)
+        Check "23a ChatGPTのウィンドウは見えない" ((Get-GptWindows).Count -eq 0)
+        Save-Screen "23a 検索(ChatGPTの行. 隠して読み込み済み)" | Out-Null
+        $n = (Get-Log).Length
+        [E2E]::Press($VK.Enter)
+        Wait-Until { (Get-LogSince $n) -match $gptEnd } 30000 | Out-Null
+        Start-Sleep -Milliseconds 500
+        $l = Get-LogSince $n
+        Show-GptLog $l
+        Check "23b 読み込んだウィンドウを出す" ($l -match "chatgpt: showing the preloaded window \((ready|loading)\)")
+        Check "23b 入力欄に入ったのを確かめる" ($l -match [regex]::Escape("chatgpt: the input box has the question ($($q.Length) chars)"))
+        Save-Screen "23b ChatGPTに貼った" | Out-Null
+        Restore-Config $orig
+        Check "23 落ちない" (-not $script:E2EProc.HasExited)
     } $reset
 }
 catch {
