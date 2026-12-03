@@ -1,0 +1,344 @@
+<title>種類ごとの操作のモック(v1の11章の2)</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700&family=Noto+Serif+JP:wght@700&display=swap">
+<link rel="stylesheet" href="mock-kit.css">
+<style>
+  /* 画面の中: 架空のデスクトップとHikidashiの窓(大きさはtheme.rsの値: 幅680, 入力欄60, 行52, 上下の余白6, メニューの題28, 下の行30) */
+  .mk-layer--over { z-index: 10; }
+  .desk { position: absolute; inset: 0; background: var(--sc-wall); }
+  .bar { position: absolute; left: 0; right: 0; bottom: 0; height: 40px; background: #f3efe7; border-top: 1px solid #dcd8ce; }
+  .tray { position: absolute; right: 70px; bottom: 9px; width: 22px; height: 22px; border-radius: 5px; background: #cc785c; color: #fff; font-size: 12px; display: grid; place-items: center; }
+  .tray .dot { position: absolute; right: -3px; top: -3px; width: 9px; height: 9px; border-radius: 50%; background: #2f6fd6; border: 2px solid #f3efe7; }
+  .clock { position: absolute; right: 14px; bottom: 12px; font-size: 12px; color: #5e5d59; }
+  .hk { position: absolute; left: 160px; top: 20px; width: 680px; background: var(--app-bg); border: 1px solid var(--app-border); border-radius: 10px; overflow: hidden; color: var(--app-text);
+        box-shadow: 0 12px 32px rgba(20,20,19,.22); }
+  .hk__input { height: 60px; display: flex; align-items: center; padding: 0 20px; gap: 10px; font-size: 20px; border-bottom: 1px solid var(--app-border-faint); }
+  .hk__input .ph { color: #a19f97; }
+  .caret { display: inline-block; width: 1.5px; height: 24px; background: var(--app-text); vertical-align: -5px; margin-left: 1px; }
+  .chip { height: 26px; padding: 0 8px; border-radius: 6px; font-size: 13px; display: inline-flex; align-items: center; gap: 5px; flex: none; white-space: nowrap; border: 1px solid #b8b4aa; color: var(--app-text2); }
+  .list { padding: 6px 0; position: relative; }
+  .row { height: 52px; display: flex; align-items: center; padding: 0 20px; gap: 12px; position: relative; }
+  .row.is-sel { background: #e8e6dc; }
+  .row.is-sel::before { content: ""; position: absolute; left: 6px; top: 10px; bottom: 10px; width: 3px; border-radius: 2px; background: var(--app-accent); }
+  .ico { width: 28px; height: 28px; border-radius: 6px; display: grid; place-items: center; font-size: 13px; color: #5e5d59; border: 1.5px solid #8d8b84; flex: none; }
+  .ico.g { border: 0; font-size: 17px; }
+  .ico.fd { border: 0; background: #e8c468; color: #6b5313; }
+  .ico.xl { border: 0; background: #1d7044; color: #fff; font-weight: 700; }
+  .ico.rf { border: 0; background: #6a9bcc; color: #fff; font-weight: 700; font-size: 11px; }
+  .ico.ok { border: 0; background: #e3eedf; color: #2e6b3a; }
+  .nm { flex: 1; min-width: 0; }
+  .nm b { display: block; font-size: 15px; font-weight: 400; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .nm b .m { font-weight: 700; }
+  .nm small { display: block; font-size: 13px; color: var(--app-text3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .kind { font-size: 13px; color: var(--app-text3); white-space: nowrap; }
+  .mtitle { height: 28px; display: flex; align-items: flex-end; padding: 0 20px; font-size: 13px; color: var(--app-text3); }
+  .sep { height: 1px; background: var(--app-border-faint); margin: 4px 20px; }
+  .mhead { height: 24px; display: flex; align-items: flex-end; padding: 0 20px 2px; font-size: 12px; color: var(--app-text3); letter-spacing: .02em; }
+  .mine { font-size: 12px; color: var(--app-text3); }
+  .status { height: 30px; background: var(--app-subtle); display: flex; align-items: center; padding: 0 20px; font-size: 13px; color: var(--app-text3); white-space: nowrap; overflow: hidden; gap: 14px; }
+  .status .k { color: var(--app-text2); }
+  .status.go { color: var(--app-text); }
+  /* Windowsの通知(右下). 形は一般的なもの */
+  .toast { position: absolute; right: 12px; bottom: 52px; width: 364px; background: #f9f9f9; border: 1px solid #d9d9d9; border-radius: 8px; box-shadow: 0 8px 24px rgba(0,0,0,.18); padding: 12px 14px; color: #1b1b1b; font-size: 13px; }
+  .toast header { display: flex; gap: 8px; align-items: center; font-size: 12px; color: #5c5c5c; margin-bottom: 8px; }
+  .toast header i { width: 16px; height: 16px; border-radius: 4px; background: #cc785c; color: #fff; font-style: normal; font-size: 10px; display: grid; place-items: center; }
+  .toast b { display: block; font-size: 14px; margin-bottom: 3px; }
+  .toast p { margin: 0; color: #3b3b3b; word-break: break-all; }
+  .toast .hint { margin-top: 6px; font-size: 12px; color: #5c5c5c; }
+  .toast.fail b { color: #a4262c; }
+  /* 設定画面(theme.rsの設定の色. 幅780) */
+  .st { position: absolute; left: 110px; top: 16px; width: 780px; height: 500px; background: var(--app-bg); border: 1px solid var(--app-border); border-radius: 8px; overflow: hidden; display: grid; grid-template-columns: 170px 1fr; grid-template-rows: 32px 1fr; box-shadow: 0 12px 32px rgba(20,20,19,.22); color: var(--app-text); }
+  .st__title { grid-column: 1 / -1; display: flex; align-items: center; padding: 0 12px; font-size: 12px; border-bottom: 1px solid var(--app-border-faint); }
+  .st__nav { background: var(--app-subtle); padding: 10px 8px; display: grid; align-content: start; gap: 2px; font-size: 14px; }
+  .st__nav span { padding: 7px 14px; border-radius: 8px; }
+  .st__nav span.on { background: var(--app-muted); font-weight: 700; position: relative; }
+  .st__nav span.on::before { content: ""; position: absolute; left: 4px; top: 9px; bottom: 9px; width: 3px; border-radius: 2px; background: var(--app-accent); }
+  .st__body { padding: 16px 24px; overflow: hidden; font-size: 13px; }
+  .st__body h3 { margin: 0 0 8px; font-size: 20px; }
+  .st__body h4 { margin: 12px 0 2px; font-size: 14px; }
+  .st__body p { margin: 0 0 6px; font-size: 12.5px; color: var(--app-text3); }
+  .tbl { border: 1px solid var(--app-border); border-radius: 8px; background: #fff; }
+  .tbl div { display: grid; grid-template-columns: 150px 90px 1fr; padding: 5px 12px; font-size: 12.5px; gap: 8px; white-space: nowrap; overflow: hidden; }
+  .tbl div.h { color: var(--app-text3); border-bottom: 1px solid var(--app-border-faint); }
+  .tbl div code { font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; }
+  .tbl footer { border-top: 1px solid var(--app-border-faint); background: var(--app-subtle); padding: 6px 8px; display: flex; gap: 6px; border-radius: 0 0 8px 8px; }
+  .btn { font-size: 12px; border: 1px solid var(--app-border); border-radius: 6px; padding: 2px 12px; background: var(--app-bg); display: inline-block; }
+  .btn.pri { background: var(--app-accent); border-color: var(--app-accent); color: #fff; }
+  .checks { border: 1px solid var(--app-border); border-radius: 8px; background: #fff; padding: 4px 12px; font-size: 12.5px; color: var(--app-text3); }
+  .dlg { position: absolute; left: 270px; top: 70px; width: 500px; background: var(--app-bg); border: 1px solid var(--app-border); border-radius: 8px; box-shadow: 0 16px 40px rgba(20,20,19,.28); color: var(--app-text); font-size: 13px; }
+  .dlg__t { height: 32px; display: flex; align-items: center; padding: 0 12px; font-size: 12px; border-bottom: 1px solid var(--app-border-faint); }
+  .dlg__b { padding: 14px 18px; display: grid; grid-template-columns: 110px 1fr; gap: 9px 12px; align-items: center; }
+  .dlg__b label { color: var(--app-text2); }
+  .fld { border: 1px solid var(--app-border); border-radius: 6px; background: #fff; padding: 4px 8px; font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .fld.sel::after { content: " ▾"; color: var(--app-text3); float: right; }
+  .dlg__b small { grid-column: 2; color: var(--app-text3); font-size: 11.5px; margin-top: -5px; }
+  .dlg__f { display: flex; justify-content: flex-end; gap: 8px; padding: 10px 18px 14px; }
+  .ed { position: absolute; left: 180px; top: 40px; width: 640px; height: 470px; background: #fff; border: 1px solid #d0d0d0; border-radius: 6px; box-shadow: 0 12px 32px rgba(20,20,19,.22); font: 12.5px/1.6 ui-monospace, Consolas, monospace; color: #222; overflow: hidden; }
+  .ed__t { height: 28px; background: #f3f3f3; border-bottom: 1px solid #ddd; font: 12px "Noto Sans JP", sans-serif; display: flex; align-items: center; padding: 0 10px; color: #444; }
+  .ed pre { margin: 0; padding: 10px 14px; white-space: pre; }
+  .ed .c { color: #6a737d; }
+  .bd { position: absolute; left: 215px; top: 26px; width: 570px; background: var(--app-bg); border: 1px solid var(--app-border); border-radius: 8px; box-shadow: 0 16px 40px rgba(20,20,19,.28); color: var(--app-text); font-size: 13px; }
+  .bd__b { padding: 12px 18px 4px; display: grid; grid-template-columns: 96px 1fr; gap: 8px 12px; align-items: center; }
+  .bd__b > label { color: var(--app-text2); align-self: start; padding-top: 4px; }
+  .seg { display: inline-flex; border: 1px solid var(--app-border); border-radius: 6px; overflow: hidden; font-size: 12px; }
+  .seg span { padding: 3px 10px; border-right: 1px solid var(--app-border); background: #fff; }
+  .seg span:last-child { border-right: 0; }
+  .seg span.on { background: var(--app-muted); font-weight: 700; }
+  .radios { display: grid; gap: 3px; font-size: 12.5px; }
+  .radios span::before { content: "○ "; color: var(--app-text3); }
+  .radios span.on::before { content: "● "; color: var(--app-accent); }
+  .sub2 { display: grid; grid-template-columns: 92px 1fr; gap: 6px 8px; align-items: center; font-size: 12.5px; color: var(--app-text2); }
+  .ins { display: flex; gap: 4px; flex-wrap: wrap; }
+  .ins span { font-size: 11px; border: 1px solid var(--app-border); border-radius: 10px; padding: 0 7px; color: var(--app-text2); background: #fff; }
+  .behind { margin: 8px 18px 0; border: 1px solid var(--app-border-faint); border-radius: 6px; background: var(--app-subtle); padding: 7px 10px; }
+  .behind header { display: flex; justify-content: space-between; font-size: 11.5px; color: var(--app-text3); margin-bottom: 3px; }
+  .behind code { display: block; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--app-text); }
+  .behind code.edit { border: 1px solid var(--app-accent); border-radius: 4px; background: #fff; padding: 3px 6px; }
+  .behind .diff { background: #f6e2d8; border-radius: 3px; padding: 0 2px; }
+  .showcmd { margin: 8px 18px 0; font-size: 12px; color: var(--app-text2); }
+  .sent { padding: 16px 20px 6px; font-size: 15px; line-height: 2.3; }
+  .blank { border-bottom: 2px solid var(--app-accent); padding: 1px 6px; background: #fbf3ee; border-radius: 4px 4px 0 0; white-space: nowrap; }
+  .blank.empty { color: #a19f97; border-bottom-style: dashed; background: transparent; }
+  .blank.open { outline: 2px solid var(--app-accent); }
+  .tpl { padding: 12px 18px 4px; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .tpl div { border: 1px solid var(--app-border); border-radius: 8px; background: #fff; padding: 8px 10px; }
+  .tpl div.on { border-color: var(--app-accent); box-shadow: 0 0 0 1px var(--app-accent); }
+  .tpl b { display: block; font-size: 13px; }
+  .tpl small { font-size: 11.5px; color: var(--app-text3); }
+  .from { font-size: 11.5px; color: var(--app-text3); margin-left: 8px; }
+  .fixed { margin: 0; padding-left: 1.2em; color: var(--pg-text2); }
+  .fixed li { margin: 4px 0; }
+  section.box { background: var(--pg-surface); border: 1px solid var(--pg-line); border-radius: 10px; padding: 14px 18px; }
+  section.box h2 { margin: 0 0 6px; font-size: 16px; }
+</style>
+
+<main class="mk-page">
+  <header class="mk-head">
+    <h1>種類ごとの操作のモック(v1の11章の2)</h1>
+    <p>ファイルやフォルダーの<code>→</code>のメニューに, 自分で操作を足せるようにします. 1〜5の案を選んで, 場面を進めて見てください. 決めたら「回答をコピー」の中身を貼り付けてください. フォルダー名, ファイル名, ツール名は架空です. 携帯では画面を横にスクロールして見られます(場面を進めると, 見る所が真ん中に来ます).</p>
+  </header>
+  <section class="box">
+    <h2>決まっていること(このモックの前提)</h2>
+    <ul class="fixed">
+      <li>足した操作は, 本体の操作(Copy path など)の後に並ぶ. 本体の操作の並びと文言は今のまま.</li>
+      <li>操作は種類(file, folder, app, url, text)ごとに書く. <code>ext</code>を書くと, その拡張子のファイルにだけ出る(場面6と7. <code>.s2p</code>だけに<code>VSWRを見る</code>).</li>
+      <li>コマンドはシェル(<code>cmd.exe</code>)を通さずに動かす. パスに<code>&amp;</code>があっても, その後ろが別のコマンドとして動かない.</li>
+      <li>動かし方は3つ. 「起動するだけ」(既定. 例: Windows Terminalを開く), 「待たない」(閉じて, 終わったら知らせる. 例: 議事録を作る), 「出力を待つ」(今のスクリプトと同じく30秒まで待って一覧に出す).</li>
+      <li>「待たない」の終わりは, Hikidashiが起動したプログラムの終わりを見て知らせる. 終了コード0なら<code>Finished</code>, それ以外は<code>Failed</code>と, かかった時間. プログラムが最後に1行出していれば添え, パスならクリックで開く.</li>
+      <li><code>%APPDATA%</code>などの探すフォルダーの行にも, ほかのフォルダーと同じメニューを出す(場面8. 今は出ない).</li>
+      <li><code>Enter</code>で開くソフトは, 拡張子ごとに設定で変えられる(既定のアプリは変えない). 拡張は開き方を用意できるが, <code>Enter</code>になるのは使う人が選んだときだけ.</li>
+      <li>回答(2026-12-02): 1=B, 2=A, 3=A, 4=A, 5=A.</li>
+    </ul>
+  </section>
+  <div id="mock"></div>
+</main>
+
+<script src="mock-kit.js"></script>
+<script>
+(() => {
+  const { parts, esc } = Mock;
+  const groups = [
+    { key: "place", title: "1. 足した操作のメニューでの見せ方", options: [
+      { value: "line", label: "A 区切りの線のあとに並べる", note: "本体の操作と自分の操作の境が分かる. 線の分だけ少し高くなる." },
+      { value: "head", label: "B 小見出し(Your actions)を付ける", note: "どれが自分で足したものか一番はっきりする. 1行分高くなる." },
+      { value: "flat", label: "C 区切らずに続ける", note: "一番短い. どれが自分で足したものかは名前で見分ける." },
+    ] },
+    { key: "start", title: "2. 「待たない」操作を始めたとき", options: [
+      { value: "band", label: "A 下の行にStartedを出してから閉じる", note: "始まったことを0.8秒見せて閉じる. 押せたかどうか迷わない. 閉じるのが少し遅れる." },
+      { value: "close", label: "B すぐ閉じる", note: "ほかの行で Enter を押したときと同じ. 始まったかは終わりの知らせまで分からない." },
+      { value: "tray", label: "C すぐ閉じ, トレイのアイコンに動いている印", note: "閉じたあとも, 動いている間は右下のアイコンに青い点が付く. 終わると消える." },
+    ] },
+    { key: "done", title: "3. 終わったときの知らせ方", options: [
+      { value: "toast", label: "A Windowsの通知", note: "右下に出て, 通知センターに残る. クリックで作ったファイルを開く. 集中モードのときは出ない." },
+      { value: "row", label: "B 次に開いたとき一番上の行", note: "Windowsの通知は使わない. 気づくのは次にHikidashiを開いたとき." },
+      { value: "both", label: "C 両方", note: "通知で気づき, 見逃しても次に開いたときに行で分かる." },
+    ] },
+    { key: "hint", title: "4. Enterで別のソフトが開くファイルの, 下の案内", options: [
+      { value: "name", label: "A 開くソフトの名前を出す", note: "Enter Open in RF Viewer. 既定のアプリでないことが, 押す前に分かる." },
+      { value: "plain", label: "B 今のまま(Enter Open)", note: "案内は短いまま. どのソフトで開くかは設定を見て知る." },
+    ] },
+    { key: "where", title: "5. 操作を書く場所", options: [
+      { value: "ui", label: "A 設定画面で足せる", note: "設定のActionsに一覧と Add を足す. config.toml を開かずに済む. 設定画面の作りが増える." },
+      { value: "toml", label: "B config.tomlに書く", note: "設定画面は一覧を見せるだけで, Edit config.toml と AIに渡す説明のコピーを置く. 作りは小さい." },
+    ] },
+    { key: "build", title: "6. 操作の組み立て方(コマンドを書かずに作る)", options: [
+      { value: "form", label: "A 上から欄を埋める", note: "何を動かすか, 何を渡すか, どう動かすかを選んでいく. 欄が多く見えるが, 迷わず上から埋められる." },
+      { value: "sentence", label: "B 文の空欄を選ぶ", note: "「フォルダーを選んだとき, WSLで copilot を動かし, 終わったら知らせる」の空欄を押して選ぶ. 読めば何が起きるか分かる. 細かい指定は入れにくい." },
+      { value: "template", label: "C ひな形を選んでから欄で直す", note: "よく使う形を先に選ぶと欄が埋まる. 直すところだけ触ればよい. 合うひな形がないときはAと同じ." },
+    ] },
+    { key: "cmd", title: "7. 後ろで動くコマンドの見せ方", options: [
+      { value: "always", label: "A いつも下に出す", note: "選んだ行に当てはめたコマンドを, 欄を変えるたびに出し直す. Edit as text で直接直せる." },
+      { value: "toggle", label: "B Show command を押したときだけ", note: "画面は短い. コマンドを気にしない人には見えない." },
+    ] },
+  ];
+
+  const initial = () => ({ part: "launch", text: "", rows: [], sel: 0, menu: null, hint: "", band: "", toast: null, running: false, key: "", dialog: false });
+  const R = (ico, name, sub, kind, o = {}) => Object.assign({ ico, name, sub, kind }, o);
+  const FOLDER = R("fd", ["<span class=m>定例</span>", "会議"], "C:\\Users\\me\\Documents", "folder", { icon: "▭" });
+  const CORE_FOLDER = [["⧉", "Copy file"], ["⧉", "Copy path"], ["⧉", "Copy WSL path"]];
+  const MINE_FOLDER = [[">_", "WSLでCopilot"], ["✎", "議事録を作る"]];
+  const S2P = R("rf", ["<span class=m>ant_meas</span>", "_0412.s2p"], "C:\\Users\\me\\Documents\\測定\\アンテナ", "file", { label: "S2P" });
+  const XLSX = R("xl", ["<span class=m>ant_meas</span>", "_まとめ.xlsx"], "C:\\Users\\me\\Documents\\測定\\アンテナ", "file", { label: "X" });
+  const CORE_FILE = [["⧉", "Copy file"], ["↗", "Open with…"], ["▭", "Open folder"], ["⧉", "Copy path"], ["⧉", "Copy WSL path"]];
+  const NOTE = "C:\\Users\\me\\Documents\\定例会議\\議事録_20261202.md";
+  const steps = [
+    { caption: "<strong><code>teirei</code> と打つ.</strong> 1行目は「定例会議」のフォルダー.",
+      apply(S) { S.text = "teirei"; S.rows = [FOLDER, R("wd", ["<span class=m>定例</span>", "会議_出席表.docx"], "C:\\Users\\me\\Documents\\定例会議", "file", { label: "W" })]; S.hint = "Enter Open · → Actions · Tab Complete"; } },
+    { caption: "<strong><code>→</code> を押す.</strong> 本体の操作のあとに, 自分で足した2つ(WSLでCopilot, 議事録を作る)が並ぶ(1.).",
+      apply(S) { S.key = "→"; S.menu = { title: "定例会議", core: CORE_FOLDER, mine: MINE_FOLDER, sel: 0 }; } },
+    { caption: "<strong><code>↓</code> で「議事録を作る」を選んで <code>Enter</code>.</strong> 「待たない」操作なので, Hikidashiは閉じ, 作業は裏で続く(2.).",
+      apply(S) { S.key = "↓ ↓ ↓ ↓ Enter"; S.menu.sel = 4; S.band = "Started · 議事録を作る · You will be notified when it finishes"; } },
+    { caption: "<strong>閉じたあと.</strong> 議事録を作っている間, ほかの作業ができる.",
+      apply(S) { S.key = ""; S.part = "desk"; S.menu = null; S.running = true; } },
+    { caption: "<strong>2分14秒後に終わった.</strong> 知らせ方(3.). 通知のクリックで, 作った議事録のファイルを開く.",
+      apply(S) { S.running = false; S.toast = { ok: true }; } },
+    { caption: "<strong>次にホットキーで開いたとき.</strong> 3.でB, Cを選ぶと, 一番上に結果の行が出る. <code>Enter</code>で作ったファイルを開き, 一度見たら消える.",
+      apply(S) { S.toast = null; S.part = "launch"; S.text = ""; S.menu = null; S.band = ""; S.rows = []; S.hint = "? Help · ↑ History"; S.next = true; } },
+    { caption: "<strong><code>ant_meas</code> と打つ.</strong> <code>.s2p</code>は設定でRF Viewer(架空の社内ツール)で開くことにしてある. 下の案内(4.).",
+      apply(S) { S.next = false; S.text = "ant_meas"; S.rows = [S2P, XLSX]; S.hint = "Enter Open · → Actions · Tab Complete"; S.hintRF = true; } },
+    { caption: "<strong><code>→</code> を押す.</strong> <code>ext = [\"s2p\"]</code>と書いた「VSWRを見る」は, <code>.s2p</code>のファイルにだけ出る.",
+      apply(S) { S.key = "→"; S.menu = { title: "ant_meas_0412.s2p", core: CORE_FILE, mine: [["∿", "VSWRを見る"]], sel: 0 }; } },
+    { caption: "<strong><code>←</code> で戻り, <code>↓</code> で <code>.xlsx</code> を選んで <code>→</code>.</strong> こちらには出ない.",
+      apply(S) { S.key = "← ↓ →"; S.sel = 1; S.hintRF = false; S.menu = { title: "ant_meas_まとめ.xlsx", core: CORE_FILE, mine: [], sel: 0 }; } },
+    { caption: "<strong><code>appdata</code> と打って <code>→</code>.</strong> 探すフォルダーの行にも, フォルダーのメニューと自分の操作が出る(今は何も出ない).",
+      apply(S) { S.key = "→"; S.text = "appdata"; S.sel = 0; S.rows = [R("fd", ["%<span class=m>APPDATA</span>%", ""], "C:\\Users\\me\\AppData\\Roaming", "folder", { icon: "▭" })];
+        S.menu = { title: "%APPDATA%", core: CORE_FOLDER, mine: MINE_FOLDER, sel: 0 }; } },
+    { caption: "<strong>失敗したとき</strong>(例: Copilotにログインしていない). <code>Failed</code>と終了コード, 最後の1行. クリックで出力の全体(ログのファイル)を開く.",
+      apply(S) { S.key = ""; S.part = "desk"; S.menu = null; S.toast = { ok: false }; } },
+    { caption: "<strong>操作を書く場所(5.).</strong> 設定画面のActions. Aは一覧と Add, Bは一覧を見せるだけで config.toml を開くボタン.",
+      apply(S) { S.toast = null; S.part = "settings"; } },
+    { caption: "<strong>Add を押す(5.でA).</strong> コマンドを書かずに組み立てる(6.). 5.でBのときは config.toml に書く.",
+      apply(S) { S.dialog = true; S.build = "start"; } },
+    { caption: "<strong>「選んだフォルダーで, WSLの copilot に議事録を作らせ, 終わったら知らせる」を組む.</strong> 下に, いま選んでいる行(定例会議)に当てはめたときに動くコマンドが出る(7.).",
+      apply(S) { S.build = "filled"; } },
+    { caption: "<strong>動かし方を「ターミナルのウィンドウで開く」に変える.</strong> 後ろで動くコマンドの先頭に <code>wt.exe</code>(Windows Terminal)が付く.",
+      apply(S) { S.build = "term"; } },
+    { caption: "<strong>Edit as text を押す.</strong> 慣れた人は1行で直接直せる. 直したあとも上の欄に戻せないときは, 欄を灰色にして1行の方を使う.",
+      apply(S) { S.build = "text"; } },
+  ];
+
+  function rowHtml(r, sel) {
+    const ico = `<span class="ico ${r.ico}">${esc(r.label || r.icon || "")}</span>`;
+    return `<div class="row${sel ? " is-sel" : ""}">${ico}<span class="nm"><b>${r.name[0]}${esc(r.name[1])}</b><small>${esc(r.sub)}</small></span><span class="kind">${esc(r.kind)}</span></div>`;
+  }
+  function hintHtml(text) {
+    return `<div class="status">${text.split(" · ").map((h) => { const [k, ...w] = h.split(" "); return `<span><span class="k">${esc(k)}</span> ${esc(w.join(" "))}</span>`; }).join("")}</div>`;
+  }
+  function menuHtml(m, c) {
+    const item = ([g, label], i, mine) => `<div class="row${i === m.sel ? " is-sel" : ""}"><span class="ico g">${esc(g)}</span><span class="nm"><b>${esc(label)}</b></span>${mine && c.place === "flat" ? "" : ""}</div>`;
+    let html = `<div class="mtitle">Actions: ${esc(m.title)}</div><div class="list">` + m.core.map((x, i) => item(x, i, false)).join("");
+    if (m.mine.length) {
+      if (c.place === "line") html += `<div class="sep"></div>`;
+      if (c.place === "head") html += `<div class="sep"></div><div class="mhead">Your actions</div>`;
+      html += m.mine.map((x, i) => item(x, m.core.length + i, true)).join("");
+    }
+    return html + `</div>`;
+  }
+  function launcher(S, c) {
+    let body = "";
+    let foot = "";
+    if (S.menu) {
+      body = menuHtml(S.menu, c);
+      foot = S.band && c.start === "band" ? `<div class="status go">${esc(S.band)}</div>` : hintHtml("Enter Run · ← Back");
+    } else {
+      let rows = S.rows;
+      if (S.next && c.done !== "toast") rows = [R("ok", ["議事録を作る", " · Finished in 2m 14s"], "Created " + NOTE, "done", { icon: "✓" })];
+      body = rows.length ? `<div class="list">${rows.map((r, i) => rowHtml(r, i === S.sel)).join("")}</div>` : "";
+      let hint = S.hint;
+      if (S.next && c.done !== "toast") hint = "Enter Open file · Del Dismiss · ? Help";
+      if (S.hintRF && c.hint === "name") hint = "Enter Open in RF Viewer · → Actions · Tab Complete";
+      foot = hint ? hintHtml(hint) : "";
+    }
+    const input = S.text ? esc(S.text) + `<span class="caret"></span>` : `<span class="caret"></span><span class="ph">Search apps, files, bookmarks, or paste a path</span>`;
+    return `<div class="hk"><div class="hk__input"><span class="chip">All ▾</span><span>${input}</span></div>${body}${foot}</div>`;
+  }
+  function toastHtml(t) {
+    if (t.ok) return `<div class="toast"><header><i>引</i>Hikidashi</header><b>議事録を作る · Finished in 2m 14s</b><p>Created ${esc(NOTE)}</p><div class="hint">Click to open</div></div>`;
+    return `<div class="toast fail"><header><i>引</i>Hikidashi</header><b>議事録を作る · Failed (exit 1) after 18s</b><p>error: not logged in. Run "copilot login" first.</p><div class="hint">Click to see the output</div></div>`;
+  }
+  const SAMPLE = "C:\\Users\\me\\Documents\\定例会議";
+  function builder(S, c) {
+    const term = S.build === "term" || S.build === "text";
+    const filled = S.build !== "start";
+    const how = ["Open in a terminal window", "Run hidden and notify me when it finishes", "Wait and show the output (up to 30 s)", "Just start it"];
+    const howOn = term ? 0 : filled ? 1 : 3;
+    const cmd = filled ? `${term ? `<span class="diff">wt.exe</span> ` : ""}wsl.exe --cd "${esc(SAMPLE)}" -- copilot -p "/minutes"` : "(choose what to run)";
+    const behind = c.cmd === "always" || S.build === "text"
+      ? `<div class="behind"><header><span>Behind the scenes · for 定例会議</span><span>${S.build === "text" ? "Back to the form" : "Edit as text"}</span></header><code class="${S.build === "text" ? "edit" : ""}">${cmd}</code></div>`
+      : `<div class="showcmd">Show command ▸</div>`;
+    const foot = `<div class="dlg__f"><span class="btn">Try on 定例会議</span><span style="flex:1"></span><span class="btn">Cancel</span><span class="btn pri">Add</span></div>`;
+    const head = (extra = "") => `<div class="dlg__t">Add action${extra}</div>`;
+    if (c.build === "template" && S.build === "start") {
+      const T = [["Open a terminal here", "Folders · Windows Terminal"], ["Run Copilot here (WSL)", "Folders · copilot in WSL"], ["Run a Python script with this file", "Files · choose a .py file"], ["Run a PowerShell script with this file", "Files · choose a .ps1 file"], ["Search the selected text on a site", "Text · a web page"], ["Start from scratch", "An empty form"]];
+      return `<div class="bd">${head()}<div class="tpl">${T.map((t, i) => `<div class="${i === 1 ? "on" : ""}"><b>${esc(t[0])}</b><small>${esc(t[1])}</small></div>`).join("")}</div>${foot.replace("Add</span></div>", "Next</span></div>").replace('<span class="btn">Try on 定例会議</span>', "")}</div>`;
+    }
+    if (c.build === "sentence") {
+      const b = (v, empty, open) => `<span class="blank${filled ? "" : " empty"}${open ? " open" : ""}">${esc(filled ? v : empty)} ▾</span>`;
+      return `<div class="bd">${head()}<div class="sent">When I pick a ${b("folder", "kind", false)}, run ${b('copilot -p "/minutes"', "what", !filled)} in ${b("WSL", "where", false)},<br>starting in ${b("that folder", "folder", false)}, and ${b(term ? "show it in a terminal window" : "notify me when it finishes", "how", S.build === "term")}.</div>
+        <div class="bd__b"><label>Name</label><div class="fld">${filled ? "議事録を作る" : ""}</div></div>${behind}${foot}</div>`;
+    }
+    const tag = c.build === "template" ? `<span class="from">from “Run Copilot here (WSL)”</span>` : "";
+    const gray = S.build === "text" ? ' style="opacity:.45"' : "";
+    return `<div class="bd">${head(tag)}<div class="bd__b"${gray}>
+      <label>Name</label><div class="fld">${filled ? "議事録を作る" : ""}</div>
+      <label>Shows on</label><div class="sub2" style="grid-template-columns: 150px 1fr"><div class="fld sel">Folders</div><span style="color:var(--app-text3)">Extensions: files only</span></div>
+      <label>Run</label><div style="display:grid;gap:6px"><div class="seg"><span>A program or script</span><span class="${filled ? "on" : ""}">A command in WSL</span><span>A web page</span></div>
+        <div class="sub2"><span>Command</span><div class="fld">${filled ? 'copilot -p "/minutes"' : ""}</div><span>Start in</span><div class="fld sel">${filled ? "The selected folder" : ""}</div><span></span><div class="ins"><span>+ path</span><span>+ WSL path</span><span>+ name</span><span>+ folder</span></div></div></div>
+      <label>How</label><div class="radios">${how.map((h, i) => `<span class="${i === howOn ? "on" : ""}">${esc(h)}</span>`).join("")}</div>
+    </div>${behind}${foot}</div>`;
+  }
+  function settings(S, c) {
+    const rows = [["WSLでCopilot", "Folders", 'wt.exe wsl.exe --cd "{wsl_path}" -- copilot'], ["議事録を作る", "Folders", 'wsl.exe --cd "{wsl_path}" -- copilot -p "/minutes"'], ["VSWRを見る", "Files (.s2p)", "s2p.js#vswr"]];
+    const table = `<div class="tbl"><div class="h"><span>Name</span><span>For</span><span>Runs</span></div>${rows.map((r) => `<div><span>${esc(r[0])}</span><span>${esc(r[1])}</span><code>${esc(r[2])}</code></div>`).join("")}
+      <footer>${c.where === "ui" ? `<span class="btn">Add</span><span class="btn">Edit</span><span class="btn">Remove</span><span class="btn">Move up</span>` : `<span class="btn">Edit config.toml</span><span class="btn">Copy instructions for AI</span>`}</footer></div>`;
+    const st = `<div class="st"><div class="st__title">Hikidashi Settings</div>
+      <nav class="st__nav"><span>General</span><span>Hotkeys</span><span>Keywords</span><span>Search</span><span>Apps</span><span class="on">Actions</span><span>Web</span><span>Aliases</span></nav>
+      <div class="st__body"><h3>Actions</h3>
+        <h4>Built-in actions</h4><p>Choose what appears when you press the right arrow key on a row.</p>
+        <div class="checks">Copy file · Open new window · Open in … · Open folder · Copy path · … (the table you have now)</div>
+        <h4>Your actions</h4><p>${c.where === "ui" ? "Shown after the built-in actions. Add an action for files, folders, apps, URLs, or text." : "Shown after the built-in actions. Write them in config.toml under [[kind.folder.actions]] and so on."}</p>
+        ${table}
+      </div></div>`;
+    if (!S.dialog) return st;
+    if (c.where === "toml") {
+      return st + `<div class="ed"><div class="ed__t">config.toml - Notepad</div><pre><span class="c"># 自分の操作. 本体の操作の後に並ぶ</span>
+[[kind.folder.actions]]
+title = "WSLでCopilot"
+run   = ["wt.exe", "wsl.exe", "--cd", "{wsl_path}", "--", "copilot"]
+
+[[kind.folder.actions]]
+title = "議事録を作る"
+run   = ["wsl.exe", "--cd", "{wsl_path}", "--", "copilot", "-p", "/minutes"]
+wait  = "none"     <span class="c"># 待たない. 終わったら知らせる</span>
+
+[[kind.file.actions]]
+title = "VSWRを見る"
+ext   = ["s2p"]
+js    = "s2p.js#vswr"
+
+<span class="c"># Enterで開くソフト(拡張子ごと)</span>
+[open.ext]
+s2p = "RF Viewer"</pre></div>`;
+    }
+    return st + builder(S, c);
+  }
+
+  Mock.page({
+    id: "hikidashi-v1-kind-actions", title: "種類ごとの操作のモック", root: document.getElementById("mock"), W: 1000, H: 580, groups, steps, initial,
+    defaults: { place: "head", start: "band", done: "toast", hint: "name", where: "ui" },
+    focus: (S, c, stage) => stage.querySelector(".bd, .ed, .toast, .hk, .st"),
+    render(S, c, ctx) {
+      const tray = `<div class="bar"></div><div class="tray">引${S.running && c.start === "tray" ? `<span class="dot"></span>` : ""}</div><div class="clock">14:32</div>`;
+      let app = `<div class="desk"></div>` + tray;
+      if (S.part === "launch") app += launcher(S, c);
+      if (S.part === "settings") app += settings(S, c);
+      if (S.toast && c.done !== "row") app += toastHtml(S.toast);
+      if (S.toast && c.done === "row") app += `<div class="toast" style="background:transparent;border:1px dashed #b8b4aa;box-shadow:none;color:#5e5d59">3.でBのときは通知を出さない. 次に開いたときに一番上の行で知らせる.</div>`;
+      ctx.layer("app").innerHTML = app;
+      ctx.layer("over").innerHTML = parts.keycap(S.key);
+    },
+  });
+})();
+</script>

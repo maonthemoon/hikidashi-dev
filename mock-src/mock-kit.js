@@ -12,18 +12,34 @@
   };
 
   // 画面: 決まった大きさ(W×H)で描き, 置き場所の幅に合わせて縮める
+  // 狭い画面(携帯)では0.8倍より小さくせず, 横にスクロールして見る. 字が読めなくなるため
+  const MIN_SCALE = 0.8;
   function screen(el, W, H) {
     el.classList.add("mk-screen");
-    el.innerHTML = `<div class="mk-stage" style="width:${W}px;height:${H}px"></div>`;
-    const stage = el.firstChild;
+    el.innerHTML = `<div class="mk-sizer"><div class="mk-stage" style="width:${W}px;height:${H}px"></div></div>`;
+    const sizer = el.firstChild;
+    const stage = sizer.firstChild;
     const fit = () => {
-      const k = el.clientWidth / W;
-      el.style.height = Math.round(H * k) + "px";
+      const k = Math.max(el.clientWidth / W, MIN_SCALE);
+      const pan = el.clientWidth / W < MIN_SCALE;
+      el.classList.toggle("is-pan", pan);
+      sizer.style.width = Math.round(W * k) + "px";
+      sizer.style.height = Math.round(H * k) + "px";
       stage.style.transform = `scale(${k})`;
+      stage.dataset.k = k;
     };
     new ResizeObserver(fit).observe(el);
     fit();
     return stage;
+  }
+  // 横にスクロールしているとき, 見てほしい部品(画面の中の要素)が真ん中に来るようにする
+  function focus(stage, target) {
+    const el = stage.closest(".mk-screen");
+    if (!el || !el.classList.contains("is-pan") || !target) return;
+    const k = +stage.dataset.k || 1;
+    // 見せたい部品が画面より広いときは, 左端をそろえる(題と欄の名前が見えるように)
+    const left = target.offsetLeft * k, w = target.offsetWidth * k;
+    el.scrollLeft = Math.max(0, w > el.clientWidth ? left - 8 : left + w / 2 - el.clientWidth / 2);
   }
 
   // 案の選択
@@ -90,6 +106,7 @@
       const prev = cur > 0 ? stateAt(cur - 1) : null, S = stateAt(cur);
       ctx.flash = animate && prev ? (cfg.diff ? cfg.diff(prev, S) : {}) : {};
       render(S, choice, ctx);
+      focus(stage, cfg.focus ? cfg.focus(S, choice, stage) : stage.querySelector("[data-focus]"));
       caption.innerHTML = steps[cur].caption;
       dots.querySelectorAll(".mk-dot").forEach((d, k) => { d.classList.toggle("is-cur", k === cur); d.classList.toggle("is-done", k < cur); });
       if (cfg.after) cfg.after(S, choice, ctx);

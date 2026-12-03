@@ -1,0 +1,246 @@
+<title>AIで操作を作るモック(v1の11章の2)</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700&family=Noto+Serif+JP:wght@700&display=swap">
+<link rel="stylesheet" href="mock-kit.css">
+<style>
+  /* 画面の中: 架空のデスクトップとHikidashiの窓(大きさはtheme.rsの値: 幅680, 入力欄60, 行52, 上下の余白6, メニューの題28, 下の行30) */
+  .mk-layer--over { z-index: 10; }
+  .desk { position: absolute; inset: 0; background: var(--sc-wall); }
+  .bar { position: absolute; left: 0; right: 0; bottom: 0; height: 40px; background: #f3efe7; border-top: 1px solid #dcd8ce; }
+  .tray { position: absolute; right: 70px; bottom: 9px; width: 22px; height: 22px; border-radius: 5px; background: #cc785c; color: #fff; font-size: 12px; display: grid; place-items: center; }
+  .clock { position: absolute; right: 14px; bottom: 12px; font-size: 12px; color: #5e5d59; }
+  .hk { position: absolute; left: 160px; top: 20px; width: 680px; background: var(--app-bg); border: 1px solid var(--app-border); border-radius: 10px; overflow: hidden; color: var(--app-text); box-shadow: 0 12px 32px rgba(20,20,19,.22); }
+  .hk__input { height: 60px; display: flex; align-items: center; padding: 0 20px; gap: 10px; font-size: 20px; border-bottom: 1px solid var(--app-border-faint); }
+  .caret { display: inline-block; width: 1.5px; height: 24px; background: var(--app-text); vertical-align: -5px; margin-left: 1px; }
+  .chip { height: 26px; padding: 0 8px; border-radius: 6px; font-size: 13px; display: inline-flex; align-items: center; flex: none; white-space: nowrap; border: 1px solid #b8b4aa; color: var(--app-text2); }
+  .list { padding: 6px 0; }
+  .row { height: 52px; display: flex; align-items: center; padding: 0 20px; gap: 12px; position: relative; }
+  .row.short { height: 44px; }
+  .row.is-sel { background: #e8e6dc; }
+  .row.is-sel::before { content: ""; position: absolute; left: 6px; top: 10px; bottom: 10px; width: 3px; border-radius: 2px; background: var(--app-accent); }
+  .row.new b { color: var(--app-accent-text); }
+  .ico { width: 28px; height: 28px; border-radius: 6px; display: grid; place-items: center; font-size: 13px; color: #5e5d59; border: 1.5px solid #8d8b84; flex: none; }
+  .ico.g { border: 0; font-size: 17px; }
+  .ico.fd { border: 0; background: #e8c468; color: #6b5313; }
+  .ico.ai { border: 0; background: #f3e1d8; color: #a8522f; font-size: 15px; }
+  .nm { flex: 1; min-width: 0; }
+  .nm b { display: block; font-size: 15px; font-weight: 400; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .nm b .m { font-weight: 700; }
+  .nm small { display: block; font-size: 13px; color: var(--app-text3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .kind { font-size: 13px; color: var(--app-text3); white-space: nowrap; }
+  .mtitle { height: 28px; display: flex; align-items: flex-end; padding: 0 20px; font-size: 13px; color: var(--app-text3); }
+  .sep { height: 1px; background: var(--app-border-faint); margin: 4px 20px; }
+  .mhead { height: 24px; display: flex; align-items: flex-end; padding: 0 20px 2px; font-size: 12px; color: var(--app-text3); }
+  .status { height: 30px; background: var(--app-subtle); display: flex; align-items: center; padding: 0 20px; font-size: 13px; color: var(--app-text3); white-space: nowrap; overflow: hidden; gap: 14px; }
+  .status .k { color: var(--app-text2); }
+  .status.go { color: var(--app-text); }
+  /* 頼む文を書く所(書く窓と同じ作り. compose) */
+  .ask { padding: 12px 20px 10px; }
+  .ask h5 { margin: 0 0 6px; font-size: 13px; font-weight: 400; color: var(--app-text3); }
+  .ask .body { min-height: 96px; font-size: 15px; line-height: 1.6; }
+  .ask .note { margin-top: 8px; font-size: 12px; color: var(--app-text3); }
+  .code { margin: 6px 20px 10px; padding: 8px 12px; border: 1px solid var(--app-border-faint); border-radius: 6px; background: var(--app-subtle); font: 12px/1.55 ui-monospace, Consolas, monospace; white-space: pre; overflow: hidden; color: var(--app-text); }
+  .code .c { color: #7a776e; }
+  .warnline { padding: 8px 20px 0; font-size: 13px; color: var(--app-accent-text); }
+  /* ブラウザー(一般的な形) */
+  .br { position: absolute; left: 70px; top: 14px; width: 860px; height: 500px; background: #fff; border: 1px solid #cfcfcf; border-radius: 8px; overflow: hidden; box-shadow: 0 12px 32px rgba(20,20,19,.22); font-size: 13px; color: #222; }
+  .br__bar { height: 34px; background: #ececec; border-bottom: 1px solid #d6d6d6; display: flex; align-items: center; gap: 8px; padding: 0 12px; }
+  .br__bar .url { flex: 1; height: 22px; background: #fff; border-radius: 11px; display: flex; align-items: center; padding: 0 12px; color: #555; font-size: 12px; }
+  .chat { padding: 14px 60px; display: grid; gap: 12px; }
+  .bub { justify-self: end; max-width: 520px; background: #f0f0f0; border-radius: 14px; padding: 9px 14px; line-height: 1.55; }
+  .bub small { display: block; color: #777; font-size: 11.5px; margin-top: 4px; }
+  .ans { line-height: 1.6; }
+  .ans pre { margin: 6px 0; background: #1f1f1f; color: #eaeaea; border-radius: 8px; padding: 30px 14px 10px; font: 12px/1.55 ui-monospace, Consolas, monospace; position: relative; white-space: pre; overflow: hidden; }
+  .ans pre .c { color: #8fbf8f; }
+  .ans pre .cp { position: absolute; right: 10px; top: 6px; font: 11.5px "Noto Sans JP", sans-serif; color: #ddd; border: 1px solid #555; border-radius: 5px; padding: 1px 8px; }
+  .ans pre .cp.hot { background: #cc785c; border-color: #cc785c; color: #fff; }
+  /* Windowsの通知(右下) */
+  .toast { position: absolute; right: 12px; bottom: 52px; width: 380px; background: #f9f9f9; border: 1px solid #d9d9d9; border-radius: 8px; box-shadow: 0 8px 24px rgba(0,0,0,.18); padding: 12px 14px; color: #1b1b1b; font-size: 13px; }
+  .toast header { display: flex; gap: 8px; align-items: center; font-size: 12px; color: #5c5c5c; margin-bottom: 8px; }
+  .toast header i { width: 16px; height: 16px; border-radius: 4px; background: #cc785c; color: #fff; font-style: normal; font-size: 10px; display: grid; place-items: center; }
+  .toast b { display: block; font-size: 14px; margin-bottom: 3px; }
+  .toast p { margin: 0; color: #3b3b3b; word-break: break-all; }
+  .toast .acts { display: flex; gap: 6px; margin-top: 10px; }
+  .toast .acts span { flex: 1; text-align: center; border: 1px solid #ccc; border-radius: 5px; padding: 4px; background: #fff; font-size: 12.5px; }
+  .toast .acts span.pri { background: #cc785c; border-color: #cc785c; color: #fff; }
+  /* 設定画面 */
+  .st { position: absolute; left: 110px; top: 16px; width: 780px; height: 500px; background: var(--app-bg); border: 1px solid var(--app-border); border-radius: 8px; overflow: hidden; display: grid; grid-template-columns: 170px 1fr; grid-template-rows: 32px 1fr; box-shadow: 0 12px 32px rgba(20,20,19,.22); color: var(--app-text); }
+  .st__title { grid-column: 1 / -1; display: flex; align-items: center; padding: 0 12px; font-size: 12px; border-bottom: 1px solid var(--app-border-faint); }
+  .st__nav { background: var(--app-subtle); padding: 10px 8px; display: grid; align-content: start; gap: 2px; font-size: 14px; }
+  .st__nav span { padding: 7px 14px; border-radius: 8px; }
+  .st__nav span.on { background: var(--app-muted); font-weight: 700; position: relative; }
+  .st__nav span.on::before { content: ""; position: absolute; left: 4px; top: 9px; bottom: 9px; width: 3px; border-radius: 2px; background: var(--app-accent); }
+  .st__body { padding: 16px 24px; overflow: hidden; font-size: 13px; }
+  .st__body h3 { margin: 0 0 8px; font-size: 20px; }
+  .st__body h4 { margin: 12px 0 2px; font-size: 14px; }
+  .st__body p { margin: 0 0 6px; font-size: 12.5px; color: var(--app-text3); }
+  .tbl { border: 1px solid var(--app-border); border-radius: 8px; background: #fff; }
+  .tbl div { display: grid; grid-template-columns: 170px 110px 1fr; padding: 5px 12px; font-size: 12.5px; gap: 8px; white-space: nowrap; overflow: hidden; }
+  .tbl div.h { color: var(--app-text3); border-bottom: 1px solid var(--app-border-faint); }
+  .tbl footer { border-top: 1px solid var(--app-border-faint); background: var(--app-subtle); padding: 6px 8px; display: flex; gap: 6px; border-radius: 0 0 8px 8px; }
+  .btn { font-size: 12px; border: 1px solid var(--app-border); border-radius: 6px; padding: 2px 12px; background: var(--app-bg); display: inline-block; }
+  .btn.pri { background: var(--app-accent); border-color: var(--app-accent); color: #fff; }
+  .fld { display: inline-block; border: 1px solid var(--app-border); border-radius: 6px; background: #fff; padding: 2px 8px; font-size: 13px; }
+  .fixed { margin: 0; padding-left: 1.2em; color: var(--pg-text2); }
+  .fixed li { margin: 4px 0; }
+  section.box { background: var(--pg-surface); border: 1px solid var(--pg-line); border-radius: 10px; padding: 14px 18px; }
+  section.box h2 { margin: 0 0 6px; font-size: 16px; }
+</style>
+
+<main class="mk-page">
+  <header class="mk-head">
+    <h1>AIで操作を作るモック(v1の11章の2)</h1>
+    <p>やりたいことを日本語で書くと, ChatGPTかCopilotがスクリプトを作り, Hikidashiがスクリプトのフォルダーに入れて<code>→</code>のメニューに出すまでの流れです. 1〜4の案を選んで, 場面を進めて見てください. 決めたら「回答をコピー」の中身を貼り付けてください. フォルダー名などは架空です. 携帯では画面を横にスクロールして見られます.</p>
+  </header>
+  <section class="box">
+    <h2>決まっていること(このモックの前提)</h2>
+    <ul class="fixed">
+      <li>種類ごとの操作は, スクリプトのフォルダーのスクリプトか, URLのどちらか(X19). コマンドを1行で書く欄はない.</li>
+      <li>スクリプトには, 選んだ行の値(パスなど)が1つ目の引数で渡る. 名前, 待たない, 動かすときの入力などは, スクリプトの先頭の<code>@hikidashi.*</code>の行で宣言する.</li>
+      <li>AIに送るのは, 書いた文と, Hikidashiの操作の作り方の説明(仕様書)と, 選んだ行の種類(フォルダーなど)と拡張子だけ. フォルダーのパスやファイルの中身は送らない.</li>
+      <li>作った操作を初めて動かすときは, スクリプトの中身を見せて確かめる(X15). 中身が変わったときも同じ.</li>
+      <li>見た目は前のモックで決めたもの(X18): 足した操作は<code>Your actions</code>の小見出しの下, 終わりはWindowsの通知.</li>
+      <li>ChatGPTは, 頼む文(仕様書つき)を入力欄に入れた状態で開く(<code>?q=</code>). Hikidashiは<code>Enter</code>を押さない. 送るのは使う人. 今の自動で送る仕組みは, 2回送ったり送れなかったりするため(2026-12-03). 長すぎてURLに入らないときだけ, コピーして開き, 使う人が貼る.</li>
+      <li>回答(2026-12-03): 1=B, 2=A, 3=A, 4=A.</li>
+    </ul>
+  </section>
+  <div id="mock"></div>
+</main>
+
+<script src="mock-kit.js"></script>
+<script>
+(() => {
+  const { parts, esc } = Mock;
+  const groups = [
+    { key: "entry", title: "1. 作り始める所", options: [
+      { value: "menu", label: "A →のメニューの一番下", note: "使いたい行を選んだまま始められる. 種類(フォルダーなど)と拡張子をHikidashiが知っているので, 頼む文が短くて済む." },
+      { value: "settings", label: "B 設定画面のActionsだけ", note: "メニューは今のまま短い. 始めるには設定を開き, どの種類の操作かを選ぶ." },
+      { value: "both", label: "C 両方", note: "メニューからも設定からも始められる. 設定からは種類を選ぶ." },
+    ] },
+    { key: "ai", title: "2. 頼む先", options: [
+      { value: "gpt", label: "A ChatGPT", note: "今のChatGPTに送る仕組みでブラウザーに貼って送る. 答えのスクリプトをHikidashiに戻す手間が1つ要る(3.)." },
+      { value: "copilot", label: "B WSLのCopilot", note: "Copilotがスクリプトのフォルダーにファイルを直接書く. 戻す手間がない. 対話なしで動かせるかは未確認. WSLとCopilotがない人は使えない." },
+      { value: "both", label: "C 両方(Enter と Ctrl+Enter)", note: "Enter でChatGPT, Ctrl+Enter でCopilot. 入っていない方は出さない." },
+    ] },
+    { key: "back", title: "3. ChatGPTの答えの受け取り方", options: [
+      { value: "watch", label: "A コピーに気づいて通知", note: "答えのコピーボタンを押すと, Hikidashiが@hikidashiの行を見つけて「保存しますか」と通知する. ブラウザーから離れずに済む." },
+      { value: "paste", label: "B Hikidashiに戻って貼る", note: "コピーしてからHikidashiを開き Ctrl+V. 一番上に「操作として保存」の行が出る. クリップボードを見張らない." },
+    ] },
+    { key: "bind", title: "4. メニューへのつなぎ方", options: [
+      { value: "header", label: "A スクリプトの先頭の宣言で", note: "AIが @hikidashi.for folder と書く. 保存するとすぐフォルダーのメニューに出る. 種類を変えるときはスクリプトを直す(AIに頼み直す)." },
+      { value: "pick", label: "B 保存するときに選ぶ", note: "保存の画面で Folders ▾ などを選ぶ. スクリプトには書かない. 同じスクリプトを別の種類にも付けられる." },
+    ] },
+  ];
+
+  const initial = () => ({ part: "launch", text: "", rows: [], sel: 0, menu: null, ask: null, browser: 0, toast: null, band: "", hint: "", key: "", saved: false, confirm: false, settings: false });
+  const FOLDER = { ico: "fd", icon: "▭", name: ["<span class=m>定例</span>", "会議"], sub: "C:\\Users\\me\\Documents", kind: "folder" };
+  const CORE = [["⧉", "Copy file"], ["⧉", "Copy path"], ["⧉", "Copy WSL path"]];
+  const MINE = [["✎", "議事録を作る"]];
+  const SCRIPT = `<span class="c"># @hikidashi.title ここでCopilotと話す</span>
+<span class="c"># @hikidashi.for folder</span>
+<span class="c"># @hikidashi.file copilot-here.ps1</span>
+<span class="c"># 選んだフォルダーでWindows Terminalを開き, WSLのCopilotを起動する</span>
+param([string]$Folder)
+wt.exe wsl.exe --cd $Folder -- copilot`;
+  const steps = [
+    { caption: "<strong><code>teirei</code> と打ち, フォルダーで <code>→</code>.</strong> 1.でA, Cなら, メニューの一番下に「New action for folders with AI…」が出る.",
+      apply(S, c) { S.text = "teirei"; S.rows = [FOLDER]; S.key = "→"; S.menu = { title: "定例会議", sel: 4, newRow: true }; } },
+    { caption: "<strong>それを選んで <code>Enter</code>(1.でBなら, 設定画面の Create with AI).</strong> やりたいことを日本語で書く. 何を送るかは下に書いてある.",
+      apply(S) { S.key = "Enter"; S.menu = null; S.ask = "選んだフォルダーで, WSLのCopilotと話せるようにしたい"; } },
+    { caption: "<strong><code>Enter</code> で頼む(2.).</strong> ChatGPTなら, 頼む文(仕様書つき)が入力欄に入った状態で開く. 送るのは自分(<code>Enter</code>). Copilotなら, 裏で作らせて閉じる(場面9).",
+      apply(S) { S.key = "Enter"; S.ask = null; S.part = "browser"; S.browser = 1; } },
+    { caption: "<strong>ChatGPTが答えた.</strong> 先頭の <code>@hikidashi</code> の行が, 名前とどの行に出すか. 答えのコピーボタンを押す.",
+      apply(S) { S.key = ""; S.browser = 2; } },
+    { caption: "<strong>Hikidashiが受け取る(3.).</strong> Aならコピーに気づいて通知. Bならホットキーで開いて <code>Ctrl+V</code>. どちらも, 保存すると <code>scripts\\copilot-here.ps1</code> になる(4.).",
+      apply(S) { S.browser = 3; } },
+    { caption: "<strong>保存した.</strong> すぐ使える. 保存した場所はスクリプトのフォルダー.",
+      apply(S) { S.part = "desk"; S.browser = 0; S.saved = true; S.toast = "saved"; S.text = ""; S.rows = []; S.hint = ""; } },
+    { caption: "<strong>もう一度フォルダーで <code>→</code>.</strong> Your actions に「ここでCopilotと話す」が増えている.",
+      apply(S) { S.toast = null; S.part = "launch"; S.text = "teirei"; S.rows = [FOLDER]; S.key = "→"; S.menu = { title: "定例会議", sel: 4, newRow: true, added: true }; } },
+    { caption: "<strong>選んで <code>Enter</code>(初めて動かす).</strong> AIが作ったものをそのまま動かさず, 中身を見せて確かめる. もう一度 <code>Enter</code> で動く.",
+      apply(S) { S.key = "Enter"; S.menu = null; S.confirm = true; } },
+    { caption: "<strong>2.でB, Cのとき: Copilotに頼んだ場合.</strong> Copilotがファイルを書くので, コピーも貼り付けもない. 書き終わると通知が出て, すぐメニューに出る.",
+      apply(S) { S.confirm = false; S.part = "desk"; S.key = ""; S.toast = "copilot"; } },
+  ];
+
+  function hintHtml(text) {
+    return `<div class="status">${text.split(" · ").map((h) => { const [k, ...w] = h.split(" "); return `<span><span class="k">${esc(k)}</span> ${esc(w.join(" "))}</span>`; }).join("")}</div>`;
+  }
+  function row(ico, icon, name, sub, kind, sel, cls = "") {
+    return `<div class="row${sel ? " is-sel" : ""} ${cls}"><span class="ico ${ico}">${esc(icon)}</span><span class="nm"><b>${name}</b>${sub ? `<small>${esc(sub)}</small>` : ""}</span><span class="kind">${esc(kind)}</span></div>`;
+  }
+  function launcher(S, c) {
+    let body = "", foot = "";
+    if (S.menu) {
+      const mine = S.menu.added ? MINE.concat([["›_", "ここでCopilotと話す"]]) : MINE;
+      const showNew = c.entry !== "settings";
+      const items = CORE.map((x) => x).concat(mine);
+      let sel = S.menu.added ? CORE.length + mine.length - 1 : (showNew ? items.length : 0);
+      body = `<div class="mtitle">Actions: ${esc(S.menu.title)}</div><div class="list">` +
+        CORE.map((x, i) => row("g", x[0], esc(x[1]), "", "", i === sel)).join("") +
+        `<div class="sep"></div><div class="mhead">Your actions</div>` +
+        mine.map((x, i) => row("g", x[0], esc(x[1]), "", "", CORE.length + i === sel, "short" + (S.menu.added && i === mine.length - 1 ? " new" : ""))).join("") +
+        (showNew ? row("ai", "+", "New action for folders with AI…", "", "", sel === items.length, "short") : "") + `</div>`;
+      foot = hintHtml("Enter Run · ← Back");
+    } else if (S.ask) {
+      const keys = c.ai === "gpt" ? "Enter Open in ChatGPT · Shift+Enter New line · Esc Cancel" : c.ai === "copilot" ? "Enter Ask Copilot (WSL) · Shift+Enter New line · Esc Cancel" : "Enter Ask ChatGPT · Ctrl+Enter Ask Copilot (WSL) · Esc Cancel";
+      body = `<div class="ask"><h5>New action for folders · What should it do?</h5><div class="body">${esc(S.ask)}<span class="caret"></span></div>
+        <div class="note">Sent with it: how Hikidashi actions work (about 3,000 characters), and that it is for folders. Paths and file contents are not sent.</div></div>`;
+      foot = hintHtml(keys);
+    } else if (S.confirm) {
+      body = `<div class="list">${row("g", "›_", "ここでCopilotと話す", "Press Enter again to run it. This is the first time it runs.", "script", true)}</div><div class="warnline">scripts\\copilot-here.ps1 — made by ChatGPT on 2026-12-02</div><div class="code">${SCRIPT}</div>`;
+      foot = hintHtml("Enter Run · E Edit · Esc Cancel");
+    } else if (S.browser === 3 && c.back === "paste") {
+      body = `<div class="list">${row("ai", "+", "Save as an action: ここでCopilotと話す", c.bind === "header" ? "copilot-here.ps1 · Shown on folders" : "copilot-here.ps1", c.bind === "header" ? "new" : "", true)}</div>` +
+        (c.bind === "pick" ? `<div style="padding:0 20px 10px;font-size:13px;color:var(--app-text2)">Show on <span class="fld">Folders ▾</span></div>` : "");
+      foot = hintHtml("Enter Save · Esc Cancel");
+    } else {
+      body = S.rows.length ? `<div class="list">${S.rows.map((r, i) => row(r.ico, r.icon, r.name[0] + esc(r.name[1]), r.sub, r.kind, i === S.sel)).join("")}</div>` : "";
+    }
+    const input = S.browser === 3 && c.back === "paste" ? "" : esc(S.text);
+    return `<div class="hk"><div class="hk__input"><span class="chip">All ▾</span><span>${input}${S.ask || S.confirm ? "" : `<span class="caret"></span>`}</span></div>${body}${foot}</div>`;
+  }
+  function browser(S, c) {
+    const ans = S.browser >= 2 ? `<div class="ans">フォルダーを選んで使う操作として, 次のPowerShellのスクリプトを作りました. コピーして保存してください.
+      <pre><span class="cp${S.browser === 3 ? " hot" : ""}">${S.browser === 3 ? "Copied" : "Copy"}</span>${SCRIPT.replace(/class="c"/g, 'class="c"')}</pre>Windows TerminalとWSLにCopilot CLIが入っている必要があります.</div>` : `<div class="ans" style="color:#999">…</div>`;
+    return `<div class="br"><div class="br__bar"><span style="color:#888">◀ ▶</span><span class="url">chatgpt.com</span></div><div class="chat">
+      <div class="bub">Hikidashiの操作(スクリプト)を作ってください. …(仕様書 約3,000字)…<br><br>種類: フォルダー<br>やりたいこと: 選んだフォルダーで, WSLのCopilotと話せるようにしたい<small>Hikidashiが入力欄に入れ, 自分でEnterを押して送った</small></div>${ans}</div></div>`;
+  }
+  function settings(c) {
+    return `<div class="st"><div class="st__title">Hikidashi Settings</div>
+      <nav class="st__nav"><span>General</span><span>Hotkeys</span><span>Keywords</span><span>Search</span><span>Apps</span><span class="on">Actions</span><span>Web</span><span>Aliases</span></nav>
+      <div class="st__body"><h3>Actions</h3><h4>Your actions</h4><p>Scripts in the scripts folder that are shown on rows. Made with AI or written by you.</p>
+      <div class="tbl"><div class="h"><span>Name</span><span>Shown on</span><span>Script</span></div><div><span>議事録を作る</span><span>Folders</span><span>minutes.py</span></div>
+      <footer><span class="btn pri">Create with AI…</span><span class="btn">Open scripts folder</span><span class="btn">Remove</span></footer></div>
+      <p style="margin-top:10px">Create with AI asks which rows it is for (Folders, Files, Apps, URLs, Text), then what it should do.</p></div></div>`;
+  }
+  function toastHtml(S, c) {
+    if (S.toast === "saved") return "";
+    if (S.toast === "copilot") return `<div class="toast"><header><i>引</i>Hikidashi</header><b>Copilot made an action · ここでCopilotと話す</b><p>Saved to scripts\\copilot-here.ps1. Shown on folders.</p><div class="acts"><span>Show the script</span></div></div>`;
+    return "";
+  }
+
+  Mock.page({
+    id: "hikidashi-v1-ai-actions", title: "AIで操作を作るモック", root: document.getElementById("mock"), W: 1000, H: 580, groups, steps, initial,
+    defaults: { entry: "settings", ai: "gpt", back: "watch", bind: "header" },
+    focus: (S, c, stage) => stage.querySelector(".toast, .hk, .br, .st"),
+    render(S, c, ctx) {
+      let app = `<div class="desk"></div><div class="bar"></div><div class="tray">引</div><div class="clock">14:32</div>`;
+      if (S.part === "launch") app += (c.entry === "settings" && S.ask) ? settings(c) + launcher(S, c).replace('class="hk"', 'class="hk" style="top:120px"') : launcher(S, c);
+      if (S.part === "browser") {
+        app += browser(S, c);
+        if (S.browser === 3) {
+          if (c.back === "watch") app += `<div class="toast"><header><i>引</i>Hikidashi</header><b>Save as an action? · ここでCopilotと話す</b><p>copilot-here.ps1${c.bind === "header" ? " · Shown on folders" : ""}</p>${c.bind === "pick" ? `<p style="margin-top:6px">Show on <span class="fld" style="background:#fff">Folders ▾</span></p>` : ""}<div class="acts"><span class="pri">Save</span><span>Not now</span></div></div>`;
+          else app += launcher(S, c);
+        }
+      }
+      if (S.part === "desk" && S.saved && S.toast === "saved") app += `<div class="toast"><header><i>引</i>Hikidashi</header><b>Saved · ここでCopilotと話す</b><p>scripts\\copilot-here.ps1. Press → on a folder to use it.</p></div>`;
+      app += toastHtml(S, c);
+      ctx.layer("app").innerHTML = app;
+      ctx.layer("over").innerHTML = parts.keycap(S.key);
+    },
+  });
+})();
+</script>

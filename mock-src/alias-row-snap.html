@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>エイリアスの行と保存の表示のモック</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700&family=Noto+Serif+JP:wght@700&display=swap">
+<link rel="stylesheet" href="mock-kit.css">
+<style>
+  /* 画面の中: 架空のデスクトップとHikidashiの窓(大きさはtheme.rsの値: 幅680, 入力欄60, 行52, 上下の余白6) */
+  .mk-layer--over { z-index: 10; }
+  .desk { position: absolute; inset: 0; background: var(--sc-wall); }
+  .bar { position: absolute; left: 0; right: 0; bottom: 0; height: 40px; background: #f3efe7; border-top: 1px solid #dcd8ce; }
+  .hk { position: absolute; left: 160px; top: 30px; width: 680px; background: var(--app-bg); border: 1px solid var(--app-border); border-radius: 10px; overflow: hidden; color: var(--app-text);
+        box-shadow: 0 12px 32px rgba(20,20,19,.22); }
+  .hk__input { height: 60px; display: flex; align-items: center; padding: 0 20px; gap: 10px; font-size: 20px; border-bottom: 1px solid var(--app-border-faint); }
+  .caret { display: inline-block; width: 1.5px; height: 24px; background: var(--app-text); vertical-align: -5px; margin-left: 1px; }
+  .ph { color: #9c9a92; }
+  .mode { height: 26px; padding: 0 8px; border-radius: 6px; border: 1px dashed #b8b4aa; font-size: 13px; display: grid; place-items: center; flex: none; color: #6b6a64; }
+  .list { padding: 6px 0; }
+  .row { height: 52px; display: flex; align-items: center; padding: 0 20px; gap: 12px; }
+  .row.is-sel { background: #dcd8ca; }
+  .ico { width: 28px; height: 28px; border-radius: 6px; display: grid; place-items: center; font-size: 13px; color: #5e5d59; border: 1.5px solid #8d8b84; flex: none; }
+  .ico.app { border: 0; color: #fff; font-weight: 700; }
+  .nm { flex: 1; min-width: 0; }
+  .nm b { display: block; font-size: 15px; font-weight: 400; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .nm small { display: block; font-size: 13px; color: var(--app-text3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .nm strong { font-weight: 700; }
+  .kind { font-size: 13px; color: var(--app-accent-text); white-space: nowrap; }
+  .kw { font-size: 13px; padding: 2px 8px; border-radius: 6px; background: var(--app-muted); font-family: "Noto Sans Mono", ui-monospace, monospace; white-space: nowrap; }
+  .sp { color: #9c9a92; }
+  .status { height: 30px; background: var(--app-subtle); display: flex; align-items: center; padding: 0 20px; font-size: 13px; color: var(--app-text3); }
+  .set { position: absolute; left: 120px; top: 30px; width: 760px; height: 480px; background: var(--app-bg); border: 1px solid var(--app-border); border-radius: 10px; overflow: hidden; display: grid; grid-template-columns: 170px 1fr; box-shadow: 0 12px 32px rgba(20,20,19,.22); color: var(--app-text); }
+  .set__nav { background: var(--app-subtle); padding: 18px 0; font-size: 14px; }
+  .set__nav div { padding: 8px 20px; }
+  .set__nav .on { background: #dcd8ca; font-weight: 700; }
+  .set__body { padding: 20px 24px; font-size: 14px; }
+  .set__body h3 { margin: 0 0 12px; font-size: 18px; }
+  .set__row { display: grid; grid-template-columns: 110px 1fr; gap: 12px; padding: 10px 12px; border: 1px solid var(--app-border-faint); border-radius: 8px; margin-bottom: 8px; }
+  .set__row.is-open { border-color: #c96442; box-shadow: 0 0 0 2px rgba(201,100,66,.25); }
+  .set__row code { font-size: 13px; }
+  .fixed { margin: 0; padding-left: 1.2em; color: var(--pg-text2); }
+  .fixed li { margin: 4px 0; }
+  section.box { background: var(--pg-surface); border: 1px solid var(--pg-line); border-radius: 10px; padding: 14px 18px; }
+  section.box h2 { margin: 0 0 6px; font-size: 16px; }
+</style>
+
+<main class="mk-page">
+  <header class="mk-head">
+    <h1>エイリアスの行と保存の表示のモック</h1>
+    <p>決めたいことは2つです. 1つ目は, 登録したエイリアスの語を打ったときに出る行の形です. 今は, フォルダーのエイリアス<code>proj</code>を打つと, 行の名前がフォルダー名の<code>hikidashi</code>になります. 2つ目は, 計算の結果を<code>Ctrl+S</code>で保存したときの下の帯の文です. 今は入力だけが出て, 結果が出ません. 案を選んでから場面を進めて見比べ, 決めたら「回答をコピー」で貼り付けてください. エイリアスと計算の中身は例です.</p>
+  </header>
+  <section class="box">
+    <h2>決まっていること(このモックの前提)</h2>
+    <ul class="fixed">
+      <li>エイリアスの語を打ったときの行の<code>Enter</code>と<code>→</code>のメニューは今のまま(開く, 動かす). 変えるのは見え方だけ.</li>
+      <li><code>alias</code>(<code>エイリアス</code>)と打ったときの一覧と, <code>?</code>の一覧のエイリアスの行も, 選んだ形にそろえる.</li>
+      <li>保存の中身(入力と全部の行)と<code>snap </code>の一覧は今のまま. 変えるのは保存した直後の下の帯の文だけ.</li>
+    </ul>
+  </section>
+  <div id="mock"></div>
+</main>
+
+<script src="mock-kit.js"></script>
+<script>
+(() => {
+  const { parts, esc } = Mock;
+  const groups = [
+    { key: "row", title: "1. エイリアスの語を打ったときの行", options: [
+      { value: "now", label: "今 (比べる用)", note: "1行目は表示名かファイル・フォルダーの名前. 打った語は行のどこにも出ない." },
+      { value: "word", label: "A 語が名前", note: "1行目は打った語(proj). 2行目に開くもの. 表示名があれば2行目の先頭. 何を開くかは2行目を読む." },
+      { value: "arrow", label: "B 語 → 名前", note: "1行目は「proj → hikidashi」. 語と開くものの名前が1行で分かる. 2行目はパス." },
+      { value: "zsh", label: "C .zshrcの形", note: "1行目は「alias proj='D:\\project\\hikidashi'」. 書いた設定がそのまま見える. 長いパスは後ろが切れる. 2行目は表示名と種類." },
+    ] },
+    { key: "scope", title: "2. 1.の形にするエイリアス", options: [
+      { value: "all", label: "A 全部", note: "ファイル, フォルダー, Webページ, コマンド, アプリの別名(ppt)の全部を同じ形にする. アプリの別名も行の名前が ppt になる." },
+      { value: "notapp", label: "B アプリの別名は今のまま", note: "アプリの別名(ppt)だけは, 今どおり1行目がアプリの名前(PowerPoint), 2行目が「ppt · パス」. アプリの検索の結果に混ざって出るため." },
+    ] },
+    { key: "snap", title: "3. 保存したときの下の帯", options: [
+      { value: "first", label: "A 1行目の結果", note: "Saved: vswr 1.5 → 13.98 dB. 短い. ほかの行(|Γ|など)は出ない." },
+      { value: "count", label: "B 1行目の結果と行の数", note: "Saved: vswr 1.5 → 13.98 dB (+3 rows). 全部の行を保存したことが分かる." },
+      { value: "all", label: "C 全部の結果", note: "Saved: vswr 1.5 → 13.98 dB, 0.200, 4.00 %, 0.18 dB. 入らない分は「…」で切る." },
+    ] },
+  ];
+
+  // 例のエイリアス. 2行目(今)は今の作りの値
+  const AL = {
+    proj: { kind: "folder", ic: "▭", name: "hikidashi", path: "D:\\project\\hikidashi", title: "" },
+    mitsumori: { kind: "file", ic: "▤", name: "見積テンプレート.xlsx", path: "C:\\Users\\me\\Documents\\見積テンプレート.xlsx", title: "" },
+    dot: { kind: "run", ic: "›_", name: "Open dotfile", path: "code C:\\dot", title: "Open dotfile" },
+    ppt: { kind: "app", ic: "P", app: true, name: "PowerPoint", path: "C:\\Program Files\\Microsoft Office\\root\\Office16\\POWERPNT.EXE", title: "" },
+  };
+  const OTHER = {
+    proj: [{ name: "project-notes.md", sub: "C:\\Users\\me\\Documents", kind: "file", ic: "▤" }],
+    mitsumori: [{ name: "見積_2026-11.pdf", sub: "C:\\Users\\me\\Downloads", kind: "file", ic: "▤" }],
+    dot: [{ name: "dotnet", sub: "C:\\Program Files\\dotnet", kind: "folder", ic: "▭" }],
+    ppt: [{ name: "ppt_template.potx", sub: "C:\\Users\\me\\Documents", kind: "file", ic: "▤" }],
+  };
+  const CALC = [
+    { name: "13.98 dB", sub: "Return loss" },
+    { name: "0.200", sub: "|Γ| (reflection coefficient)" },
+    { name: "4.00 %", sub: "Reflected power" },
+    { name: "0.18 dB", sub: "Mismatch loss" },
+  ];
+
+  const initial = () => ({ text: "", key: "", saved: false });
+  const steps = [
+    { caption: "<strong>フォルダーのエイリアス <code>proj</code> を打つ.</strong> 設定は <code>proj</code> → <code>D:\\project\\hikidashi</code>(表示名なし).", apply(S) { S.text = "proj"; } },
+    { caption: "<strong>ファイルのエイリアス <code>mitsumori</code> を打つ.</strong> 設定は <code>mitsumori</code> → 見積テンプレート.xlsx.", apply(S) { S.text = "mitsumori"; } },
+    { caption: "<strong>コマンドのエイリアス <code>dot</code> を打つ.</strong> 設定は <code>dot</code> → <code>code C:\\dot</code>, 表示名 <code>Open dotfile</code>.", apply(S) { S.text = "dot"; } },
+    { caption: "<strong>アプリの別名 <code>ppt</code> を打つ.</strong> 設定は <code>[alias] ppt = \"PowerPoint\"</code>. 2.の案で変わる.", apply(S) { S.text = "ppt"; } },
+    { caption: "<strong><code>= vswr 1.5</code> を打つ.</strong> 計算の結果が4行出る.", apply(S) { S.text = "= vswr 1.5"; } },
+    { caption: "<strong><code>Ctrl+S</code> で保存する.</strong> 下の帯の文が3.の案で変わる. 今は <code>Saved: = vswr 1.5</code> で, 結果が出ない.", apply(S) { S.key = "Ctrl+S"; S.saved = true; } },
+  ];
+
+  function row(ico, name, sub, right, sel, isApp) {
+    const ic = isApp ? `<span class="ico app" style="background:#c43e1c">P</span>` : `<span class="ico">${ico}</span>`;
+    return `<div class="row${sel ? " is-sel" : ""}">${ic}<span class="nm"><b>${name}</b><small>${sub}</small></span><span class="kind">${right}</span></div>`;
+  }
+  function aliasRow(word, c) {
+    const a = AL[word];
+    let style = c.row;
+    if (a.app && c.scope === "notapp") style = "now";
+    let name, sub;
+    if (style === "now") {
+      name = esc(a.name);
+      sub = a.app ? `${esc(word)} · ${esc(a.path)}` : esc(a.path);
+    } else if (style === "word") {
+      name = `<strong>${esc(word)}</strong>`;
+      sub = a.app ? `PowerPoint · ${esc(a.path)}` : (a.title ? `${esc(a.title)} · ${esc(a.path)}` : esc(a.path));
+    } else if (style === "arrow") {
+      name = `<strong>${esc(word)}</strong> → ${esc(a.name)}`;
+      sub = esc(a.path);
+    } else {
+      const v = a.app ? a.name : a.path;
+      name = `alias <strong>${esc(word)}</strong>='${esc(v)}'`;
+      sub = a.app ? `App · ${esc(a.path)}` : (a.title ? `${esc(a.title)} · ${a.kind}` : a.kind);
+    }
+    return row(a.ic, name, sub, a.kind, true, a.app);
+  }
+  function launcher(input, rowsHtml, status) {
+    const body = input ? esc(input) + `<span class="caret"></span>` : `<span class="caret"></span><span class="ph">Search apps, files, and the web</span>`;
+    return `<div class="hk"><div class="hk__input"><span>${body}</span></div>${rowsHtml ? `<div class="list">${rowsHtml}</div>` : ""}${status ? `<div class="status">${status}</div>` : ""}</div>`;
+  }
+  function snapText(c) {
+    const first = CALC[0].name;
+    if (c.snap === "first") return `Saved: vswr 1.5 → ${first}`;
+    if (c.snap === "count") return `Saved: vswr 1.5 → ${first} (+${CALC.length - 1} rows)`;
+    return `Saved: vswr 1.5 → ${CALC.map((r) => r.name).join(", ")}`;
+  }
+
+  Mock.page({
+    id: "hikidashi-alias-row-snap", defaults: { row: "word" }, title: "エイリアスの行と保存の表示のモック", root: document.getElementById("mock"), W: 1000, H: 580, groups, steps, initial,
+    render(S, c, ctx) {
+      let html = `<div class="desk"></div><div class="bar"></div>`;
+      if (AL[S.text]) {
+        const rows = aliasRow(S.text, c) + OTHER[S.text].map((o) => row(o.ic, esc(o.name), esc(o.sub), o.kind, false)).join("");
+        html += launcher(S.text, rows, "Enter  Open     →  Actions");
+      } else if (S.text.startsWith("=")) {
+        const rows = CALC.map((r, i) => row("=", esc(r.name), esc(r.sub), "copy", i === 0)).join("");
+        const st = S.saved ? `<span style="color:var(--app-text)">${esc(snapText(c))}</span>` : "Enter  Copy     Ctrl+S  Save";
+        html += launcher("= vswr 1.5", rows, st);
+      } else {
+        html += launcher("", "", "");
+      }
+      ctx.layer("app").innerHTML = html;
+      ctx.layer("over").innerHTML = parts.keycap(S.key);
+    },
+  });
+})();
+</script>
