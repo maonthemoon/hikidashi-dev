@@ -41,7 +41,7 @@
     row("doc:clay", "会議資料_11月.pptx", DOCS + "\\プロジェクトA", "file", [0, 1]),
     row("folder", "会議", DOCS, "folder", [0, 1]),
   ];
-  const chatRow = (q) => row("chat", q, "No results · Ctrl+Alt+Enter for Google", "ChatGPT");
+  const chatRow = (q) => row("chat", q, "No results · Enter to ask ChatGPT · Ctrl+Alt+Enter for Google", "ChatGPT");
   const calc = (v, note) => row("calc", v, note, "copy");
 
   // 計算のモードに入ったときの例(Hikidashiでは7行. デモは5行)
@@ -63,14 +63,14 @@
     {
       id: "chat",
       tab: "ChatGPTに聞く",
-      caption: "<strong>見つからなければ, そのままChatGPTへ.</strong> 一致がなければ, 打った文を送ります. Googleは<kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Enter</kbd>.",
-      steps: [{ key: "半角/全角" }, { ime: [["Dohertyと", "Dohertyと"], ["ETの", "ETの"], ["ちがいは", "違いは"]], rows: (q) => (q.length < 3 ? [] : [chatRow(q)]) }, { key: "Enter" }, { open: { kind: "chat", q: "DohertyとETの違いは" } }],
+      caption: "<strong>見つからなければ, そのままChatGPTへ.</strong> 一致がなければ, 打った文を入れてChatGPTを開きます. 送るのは自分の<kbd>Enter</kbd>. Googleは<kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Enter</kbd>.",
+      steps: [{ key: "半角/全角" }, { ime: [["Dohertyと", "Dohertyと"], ["ETの", "ETの"], ["ちがいは", "違いは"]], rows: (q) => (q.length < 3 ? [] : [chatRow(q)]) }, { key: "Enter" }, { open: { kind: "chat", q: "DohertyとETの違いは", draft: true } }, { key: "Enter" }, { open: { kind: "chat", q: "DohertyとETの違いは" } }],
     },
     {
       id: "long",
       tab: "長い質問",
       caption: "<strong>続きの長い質問は, 整えて見ながら書く.</strong> <code>c </code>か<kbd>Shift</kbd>+<kbd>Enter</kbd>で書くウィンドウ. Markdownの印は, 書き終えた行から隠れて整います.",
-      steps: [{ type: "c", rows: () => [] }, { key: "Space" }, { compose: ["## PAの方式の選び方", "**端末用**のPAで, 平均出力の効率を上げたいです.", "- バックオフは`8dB`", "- DohertyとET, どちらが向いていますか?"] }, { key: "Enter" }, { open: { kind: "chat", long: true } }],
+      steps: [{ type: "c", rows: () => [] }, { key: "Space" }, { compose: ["## PAの方式の選び方", "**端末用**のPAで, 平均出力の効率を上げたいです.", "- バックオフは`8dB`", "- DohertyとET, どちらが向いていますか?"] }, { key: "Enter" }, { open: { kind: "chat", long: true, draft: true } }, { key: "Enter" }, { open: { kind: "chat", long: true } }],
     },
     {
       id: "app",
@@ -134,7 +134,7 @@
   function showCompose(lines, current) {
     const n = lines.join("\n").replace(/\*\*|`|^## |^- /gm, "").length + current.length;
     win.className = "win";
-    win.innerHTML = `<div class="compose__band"><span class="win__chip">ChatGPT</span><span class="keys">Enter  Send     Shift+Enter  New line     Esc  Back</span></div>` +
+    win.innerHTML = `<div class="compose__band"><span class="win__chip">ChatGPT</span><span class="keys">Enter  Open ChatGPT     Shift+Enter  New line     Esc  Close</span></div>` +
       `<div class="compose__body">${lines.map((l) => mdLine(l, false)).join("")}${mdLine(current, true)}</div>` +
       `<div class="compose__status"><span>Ctrl+↑  Earlier questions</span><span>${n} chars</span></div>`;
     win.hidden = false;
@@ -186,7 +186,10 @@
       : `<div class="ap-bot"><p>Dohertyは負荷変調で, ETは電源電圧を包絡線に合わせて, バックオフの効率を上げます.</p></div>`;
     return `<div class="ap-btabs"><div class="ap-btab"><i></i>ChatGPT</div><div class="ap-bplus">+</div><span style="flex:1"></span>${CTL.replace("ap-title__ctl", "ap-title__ctl")}</div>` +
       `<div class="ap-addr"><span>&#x2190;</span><span>&#x2192;</span><span>&#x21BB;</span><div class="ap-addr__box"><b>${esc(url.split("/?")[0])}</b>${esc("/?" + url.split("/?")[1])}</div></div>` +
-      `<div class="ap-chat"><div class="ap-chat__flow">${user}${bot}</div><div class="ap-ask">Ask anything</div></div>`;
+      // draft: ?q=で開いた直後. 文は入力欄に入ったままで, 送るのは使う人のEnter(K105)
+      (o.draft
+        ? `<div class="ap-chat"><div class="ap-chat__flow"></div><div class="ap-ask" style="color:var(--app-text);display:block;line-height:38px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(q)}</div></div>`
+        : `<div class="ap-chat"><div class="ap-chat__flow">${user}${bot}</div><div class="ap-ask">Ask anything</div></div>`);
   }
   function showOpened(o) {
     opened.innerHTML = openedHtml(o);
