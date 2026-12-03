@@ -246,6 +246,8 @@ pub enum RowKind {
 }
 
 impl RowKind {
+    pub const ALL: [Self; 5] = [Self::File, Self::Folder, Self::App, Self::Url, Self::Text];
+
     pub fn as_str(self) -> &'static str {
         match self {
             Self::File => "file",

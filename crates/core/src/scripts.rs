@@ -42,16 +42,96 @@ pub enum ScriptMode {
     List,
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum ScriptWait {
+    Start,
+    None,
+    #[default]
+    Output,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ActionTarget {
+    pub kind: RowKind,
+    /// 小文字で, 先頭の`.`なし. 空ならその種類のすべての行に出す
+    pub extensions: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ActionArgument {
+    pub name: String,
+    pub optional: bool,
+}
+
 /// 先頭の見出し
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Header {
     pub title: Option<String>,
     pub keyword: Option<String>,
-    /// 引数を取る(値は案内の語. 空のこともある)
+    /// キーワードの引数を取る(値は案内の語. 空のこともある)
     pub argument: Option<String>,
     /// `run`か`list`(書いていなければNone)
     pub mode: Option<String>,
     pub refresh: Option<String>,
+    pub python: Option<String>,
+    pub file: Option<String>,
+    keyword_declared: bool,
+    action_targets: Vec<String>,
+    action_arguments: Vec<String>,
+    waits: Vec<String>,
+}
+
+impl Header {
+    pub fn action_target(&self) -> Result<Option<ActionTarget>, String> {
+        let value = match self.action_targets.as_slice() {
+            [] => return Ok(None),
+            [value] => value,
+            _ => return Err("@hikidashi.for can appear only once".into()),
+        };
+        let mut fields = value.split_whitespace();
+        let word = fields.next().unwrap_or_default();
+        let kind = RowKind::ALL.into_iter().find(|k| k.as_str() == word)
+            .ok_or_else(|| format!("unknown kind \"{word}\" in @hikidashi.for (use file, folder, app, url or text)"))?;
+        let extensions: Vec<_> = fields.map(normalize_extension).collect();
+        if kind != RowKind::File && !extensions.is_empty() {
+            return Err("only file can have extensions in @hikidashi.for".into());
+        }
+        if extensions.iter().any(String::is_empty) {
+            return Err("empty extension in @hikidashi.for".into());
+        }
+        Ok(Some(ActionTarget { kind, extensions }))
+    }
+
+    fn arguments(&self) -> Result<Vec<ActionArgument>, String> {
+        if self.action_arguments.len() > 5 {
+            return Err("an action script can have up to 5 @hikidashi.argument lines".into());
+        }
+        self.action_arguments.iter().map(|value| {
+            let optional = value.strip_suffix('?');
+            let name = optional.unwrap_or(value).trim_end();
+            if name.is_empty() {
+                return Err("@hikidashi.argument needs a name".into());
+            }
+            Ok(ActionArgument { name: name.to_string(), optional: optional.is_some() })
+        }).collect()
+    }
+
+    fn script_wait(&self) -> Result<ScriptWait, String> {
+        let mut wait = ScriptWait::default();
+        for value in &self.waits {
+            wait = match value.as_str() {
+                "start" => ScriptWait::Start,
+                "none" => ScriptWait::None,
+                "output" => ScriptWait::Output,
+                _ => return Err(format!("unknown wait \"{value}\" in @hikidashi.wait (use start, none or output)")),
+            };
+        }
+        Ok(wait)
+    }
+}
+
+pub(crate) fn normalize_extension(ext: &str) -> String {
+    ext.strip_prefix('.').unwrap_or(ext).to_lowercase()
 }
 
 /// 先頭の30行から`@hikidashi.<名前> <値>`を読む. コメントの記号は問わず, 行のどこにあってもよい
@@ -68,12 +148,24 @@ pub fn parse_header(text: &str) -> Header {
         let value = value.trim_end_matches("#>").trim_end_matches("*/").trim().to_string();
         match name.to_ascii_lowercase().as_str() {
             "title" if !value.is_empty() => h.title = Some(value),
-            "keyword" if !value.is_empty() => h.keyword = Some(value),
-            "argument" => h.argument = Some(value),
+            "keyword" => {
+                h.keyword_declared = true;
+                if !value.is_empty() {
+                    h.keyword = Some(value);
+                }
+            }
+            "argument" => h.action_arguments.push(value),
             "mode" if !value.is_empty() => h.mode = Some(value.to_ascii_lowercase()),
             "refresh" if !value.is_empty() => h.refresh = Some(value),
+            "for" => h.action_targets.push(value),
+            "wait" => h.waits.push(value),
+            "python" if !value.is_empty() => h.python = Some(value),
+            "file" if !value.is_empty() => h.file = Some(value),
             _ => {}
         }
+    }
+    if h.action_targets.is_empty() {
+        h.argument = h.action_arguments.pop();
     }
     h
 }
@@ -105,6 +197,10 @@ pub struct Script {
     pub title: String,
     pub keyword: Option<String>,
     pub argument: Option<String>,
+    pub action_target: Option<ActionTarget>,
+    pub action_arguments: Vec<ActionArgument>,
+    pub wait: ScriptWait,
+    pub python: Option<String>,
     pub mode: ScriptMode,
     pub refresh_secs: u64,
     pub lang: Lang,
@@ -117,6 +213,17 @@ impl Script {
         let lang = Lang::of(name).ok_or_else(|| format!("{name}: not a script"))?;
         let stem = name.rsplit_once('.').map(|(s, _)| s).unwrap_or(name).to_string();
         let h = parse_header(text);
+        let at_file = |error| format!("{name}: {error}");
+        let action_target = h.action_target().map_err(at_file)?;
+        let action_arguments = if action_target.is_some() {
+            if h.keyword_declared {
+                return Err(format!("{name}: an action script cannot have @hikidashi.keyword"));
+            }
+            h.arguments().map_err(at_file)?
+        } else {
+            vec![]
+        };
+        let wait = h.script_wait().map_err(at_file)?;
         let mode = match h.mode.as_deref() {
             None | Some("run") => ScriptMode::Run,
             Some("list") => ScriptMode::List,
@@ -129,7 +236,11 @@ impl Script {
             None => DEFAULT_REFRESH_SECS,
             Some(r) => parse_refresh(r).ok_or_else(|| format!("{name}: bad @hikidashi.refresh \"{r}\" (use 30m or 2h)"))?,
         };
-        Ok(Script { path: path.to_string(), stem: stem.clone(), title: h.title.unwrap_or(stem), keyword: h.keyword, argument: h.argument, mode, refresh_secs, lang })
+        Ok(Script {
+            path: path.to_string(), stem: stem.clone(), title: h.title.unwrap_or(stem),
+            keyword: h.keyword, argument: h.argument, action_target, action_arguments, wait, python: h.python,
+            mode, refresh_secs, lang,
+        })
     }
 }
 
@@ -138,7 +249,7 @@ pub fn run_items(scripts: &[Script]) -> Vec<Item> {
     scripts
         .iter()
         .enumerate()
-        .filter(|(_, s)| s.mode == ScriptMode::Run)
+        .filter(|(_, s)| s.mode == ScriptMode::Run && s.action_target.is_none())
         .map(|(i, s)| {
             let mut it = Item::new(Kind::Command, s.title.clone(), s.path.clone(), s.path.clone());
             it.keys = s.keyword.iter().cloned().chain(std::iter::once(s.stem.clone())).collect();
@@ -446,6 +557,58 @@ mod tests {
         assert_eq!(list_target(&all, "wiki  foo"), Some((1, "foo")));
         assert_eq!(list_target(&all, "wiki"), None);
         assert_eq!(list_target(&all, "ff foo"), None);
+    }
+
+    #[test]
+    fn action_script_reads_kinds_extensions_and_ordered_arguments() {
+        for kind in RowKind::ALL {
+            let source = format!("# @hikidashi.for {}\n", kind.as_str());
+            let script = Script::from_source("action.ps1", &source).unwrap();
+            assert_eq!(script.action_target, Some(ActionTarget { kind, extensions: vec![] }));
+        }
+        let source = "# @hikidashi.argument Output folder\n# @hikidashi.for file .S2P s2p\n# @hikidashi.argument Note?\n";
+        let script = Script::from_source("action.ps1", source).unwrap();
+        assert_eq!(script.action_target, Some(ActionTarget { kind: RowKind::File, extensions: vec!["s2p".into(), "s2p".into()] }));
+        assert_eq!(script.action_arguments, [
+            ActionArgument { name: "Output folder".into(), optional: false },
+            ActionArgument { name: "Note".into(), optional: true },
+        ]);
+        assert_eq!(script.argument, None);
+        assert!(run_items(std::slice::from_ref(&script)).is_empty());
+        assert!(arg_row(&[script], "action value").is_none());
+    }
+
+    #[test]
+    fn action_script_rejects_invalid_declarations() {
+        let bad = |source| Script::from_source(r"C:\scripts\action.ps1", source).unwrap_err();
+        assert_eq!(bad("# @hikidashi.for unknown"), "action.ps1: unknown kind \"unknown\" in @hikidashi.for (use file, folder, app, url or text)");
+        assert_eq!(bad("# @hikidashi.for file\n# @hikidashi.keyword test"), "action.ps1: an action script cannot have @hikidashi.keyword");
+        assert_eq!(bad("# @hikidashi.keyword\n# @hikidashi.for text"), "action.ps1: an action script cannot have @hikidashi.keyword");
+        assert!(bad("# @hikidashi.for file\n# @hikidashi.for file").contains("only once"));
+        assert!(bad("# @hikidashi.for folder txt").contains("only file"));
+        let args = "# @hikidashi.argument Name\n".repeat(6);
+        let source = format!("# @hikidashi.for file\n{args}");
+        assert!(Script::from_source("action.ps1", &source).unwrap_err().contains("up to 5"));
+    }
+
+    #[test]
+    fn script_wait_and_python_apply_with_or_without_action_target() {
+        let script = Script::from_source("simple.py", "").unwrap();
+        assert_eq!(script.wait, ScriptWait::Output);
+        assert_eq!(script.python, None);
+        for (value, wait) in [("start", ScriptWait::Start), ("none", ScriptWait::None), ("output", ScriptWait::Output)] {
+            let action = format!("# @hikidashi.for text\n# @hikidashi.wait {value}\n# @hikidashi.python C:\\My Tools\\venv\\python.exe");
+            let script = Script::from_source("action.py", &action).unwrap();
+            assert_eq!(script.wait, wait);
+            assert_eq!(script.python.as_deref(), Some(r"C:\My Tools\venv\python.exe"));
+        }
+        assert!(Script::from_source("action.py", "# @hikidashi.wait later").is_err());
+        assert!(Script::from_source("action.py", "# @hikidashi.wait").is_err());
+
+        let script = Script::from_source("simple.py", "# @hikidashi.keyword test\n# @hikidashi.python python.exe\n# @hikidashi.argument First\n# @hikidashi.argument Last?").unwrap();
+        assert_eq!(script.argument.as_deref(), Some("Last?"));
+        assert!(script.action_arguments.is_empty());
+        assert_eq!(script.python.as_deref(), Some("python.exe"));
     }
 
     #[test]

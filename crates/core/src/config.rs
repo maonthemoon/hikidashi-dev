@@ -1,6 +1,6 @@
 //! 設定ファイル(`%APPDATA%\Hikidashi\config.toml`. K4). 書いていない項目は初期値を使う.
 
-use crate::router::RowKind;
+use crate::router::{url_encode, RowKind};
 use serde::{de::IgnoredAny, Deserialize};
 use std::collections::BTreeMap;
 
@@ -26,6 +26,9 @@ pub struct Config {
     pub tools: Tools,
     /// 操作のメニュー(→)の「〜で開く」(Q5). 入っているものだけ出す
     pub open_with: Vec<OpenWith>,
+    pub open: Open,
+    pub actions: Actions,
+    pub kind: KindSettings,
     /// 操作のメニュー(→)に出すもの(種類ごと. K24)
     pub menu: Menu,
     /// 設定画面とトレイの言語(K24)
@@ -38,6 +41,109 @@ pub struct Config {
     pub hotkeys: Hotkeys,
     /// 拡張ごとの設定(`[ext.mipi] masked_write = "…"`. K52). 中身は拡張に渡すだけ
     pub ext: BTreeMap<String, BTreeMap<String, String>>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize, PartialEq)]
+#[serde(default, deny_unknown_fields)]
+pub struct Open {
+    pub folder: String,
+    #[serde(deserialize_with = "open_extensions")]
+    pub ext: BTreeMap<String, String>,
+}
+
+fn open_extensions<'de, D: serde::Deserializer<'de>>(d: D) -> Result<BTreeMap<String, String>, D::Error> {
+    let extensions = BTreeMap::<String, String>::deserialize(d)?;
+    validate_open_extensions(&extensions).map_err(serde::de::Error::custom)?;
+    Ok(extensions)
+}
+
+fn validate_open_extensions(extensions: &BTreeMap<String, String>) -> Result<(), String> {
+    if let Some(ext) = extensions.keys().find(|s| s.is_empty() || s.contains('.') || s.chars().any(char::is_whitespace) || **s != s.to_lowercase()) {
+        return Err(format!("Invalid extension \"{ext}\" in [open.ext] (use lowercase with no dot)"));
+    }
+    Ok(())
+}
+
+#[derive(Debug, Clone, Default, Deserialize, PartialEq)]
+#[serde(default, deny_unknown_fields)]
+pub struct Actions {
+    pub builtin: Vec<String>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize, PartialEq)]
+#[serde(default, deny_unknown_fields)]
+pub struct KindSettings {
+    pub file: KindSettingsEntry,
+    pub folder: KindSettingsEntry,
+    pub app: KindSettingsEntry,
+    pub url: KindSettingsEntry,
+    pub text: KindSettingsEntry,
+}
+
+impl KindSettings {
+    pub fn get(&self, kind: RowKind) -> &KindSettingsEntry {
+        match kind {
+            RowKind::File => &self.file,
+            RowKind::Folder => &self.folder,
+            RowKind::App => &self.app,
+            RowKind::Url => &self.url,
+            RowKind::Text => &self.text,
+        }
+    }
+
+    fn invalid_url(&self) -> Option<(RowKind, usize, String)> {
+        for kind in RowKind::ALL {
+            for (index, action) in self.get(kind).actions.iter().enumerate() {
+                if let Err(error) = fill_action_url(kind, &action.url, "") {
+                    return Some((kind, index, error));
+                }
+            }
+        }
+        None
+    }
+}
+
+#[derive(Debug, Clone, Default, Deserialize, PartialEq)]
+#[serde(default, deny_unknown_fields)]
+pub struct KindSettingsEntry {
+    pub actions: Vec<UrlAction>,
+}
+
+#[derive(Debug, Clone, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct UrlAction {
+    pub title: String,
+    pub url: String,
+}
+
+/// 行の値(パス, URL, または文字)を, その種類で使える差し込み欄に入れる.
+pub fn fill_action_url(kind: RowKind, template: &str, value: &str) -> Result<String, String> {
+    if !(template.starts_with("http://") || template.starts_with("https://")) {
+        return Err("Action URL must start with http:// or https://".into());
+    }
+    let (name, parent) = crate::pathlike::split_name(value);
+    let folder = match value.as_bytes().get(parent.len()) {
+        // 直下のファイルでは `C:\` や `/` の区切りも親の一部.
+        Some(b'\\' | b'/') if parent.is_empty() || (parent.len() == 2 && parent.ends_with(':')) => &value[..parent.len() + 1],
+        _ => parent,
+    };
+    let mut out = String::new();
+    let mut rest = template;
+    while let Some(i) = rest.find(['{', '}']) {
+        out.push_str(&rest[..i]);
+        let (field, next) = rest[i..].strip_prefix('{').and_then(|s| s.split_once('}'))
+            .ok_or("Unmatched brace in action URL")?;
+        let part = match (kind, field) {
+            (RowKind::File | RowKind::Folder | RowKind::App, "path") | (RowKind::Url, "url") | (RowKind::Text, "text") => value,
+            (RowKind::File | RowKind::Folder | RowKind::App, "name") => name,
+            (RowKind::File | RowKind::Folder | RowKind::App, "folder") => folder,
+            _ => return Err(format!("Unknown placeholder \"{{{field}}}\" in {} action URL", kind.as_str())),
+        };
+        out.push_str(&url_encode(part));
+        rest = next;
+    }
+    out.push_str(rest);
+    Ok(out)
 }
 
 #[derive(Debug, Clone, Default, Deserialize, PartialEq)]
@@ -478,6 +584,9 @@ impl Default for Config {
             keys: Keys::default(),
             tools: Tools::default(),
             open_with: crate::openwith::defaults(),
+            open: Open::default(),
+            actions: Actions::default(),
+            kind: KindSettings::default(),
             menu: Menu::default(),
             ui: Ui::default(),
             search: Search::default(),
@@ -572,16 +681,42 @@ impl Default for Tools {
 #[derive(Debug, Clone, PartialEq)]
 pub struct ConfigError(pub String);
 
+impl ConfigError {
+    fn at(src: &str, offset: Option<usize>, message: &str) -> Self {
+        Self(match offset {
+            Some(n) => {
+                let line = src.as_bytes()[..n.min(src.len())].iter().filter(|&&b| b == b'\n').count() + 1;
+                format!("config.toml line {line}: {message}")
+            }
+            None => format!("config.toml: {message}"),
+        })
+    }
+}
+
+/// TOMLとしては読めるURLの間違いには, 該当するURLの行を付ける.
+fn action_url_offset(src: &str, kind: RowKind, index: usize) -> Option<usize> {
+    #[derive(Deserialize)]
+    struct Locations { kind: BTreeMap<String, KindLocations> }
+    #[derive(Deserialize)]
+    struct KindLocations {
+        #[serde(default)]
+        actions: Vec<ActionLocation>,
+    }
+    #[derive(Deserialize)]
+    struct ActionLocation { url: toml::Spanned<String> }
+
+    let locations: Locations = toml::from_str(src).ok()?;
+    Some(locations.kind.get(kind.as_str())?.actions.get(index)?.url.span().start)
+}
+
 impl Config {
     pub fn parse(src: &str) -> Result<Config, ConfigError> {
         let mut c = toml::from_str::<Config>(src).map_err(|e| {
-            let line = e.span().map(|s| src.get(..s.start.min(src.len())).unwrap_or(src).matches('\n').count() + 1);
-            let msg = e.message().to_string();
-            ConfigError(match line {
-                Some(l) => format!("config.toml line {l}: {msg}"),
-                None => format!("config.toml: {msg}"),
-            })
+            ConfigError::at(src, e.span().map(|s| s.start), e.message())
         })?;
+        if let Some((kind, index, error)) = c.kind.invalid_url() {
+            return Err(ConfigError::at(src, action_url_offset(src, kind, index), &error));
+        }
         crate::modering::validate_buttons(&c.ui.mode_buttons).map_err(ConfigError)?;
         c.migrate();
         Ok(c)
@@ -813,6 +948,27 @@ pub fn to_toml(c: &Config) -> String {
         line(&format!("args = {}", q(&ow.args)));
     }
     line("");
+    line("[open]");
+    line("# App from [[open_with]] used when pressing Enter on a folder. Leave empty for Explorer.");
+    line(&format!("folder = {}", q(&c.open.folder)));
+    line("[open.ext]");
+    line("# Apps from [[open_with]] used when pressing Enter on files. Use lowercase extensions without a dot.");
+    for (ext, app) in &c.open.ext {
+        line(&format!("{} = {}", key(ext), q(app)));
+    }
+    line("");
+    line("[actions]");
+    line("# Built-in actions to show. Add 'wsl_here' to enable Open WSL here on folders.");
+    line(&format!("builtin = {}", list(&c.actions.builtin)));
+    line("");
+    for kind in RowKind::ALL {
+        for action in &c.kind.get(kind).actions {
+            line(&format!("[[kind.{}.actions]]", kind.as_str()));
+            line(&format!("title = {}", q(&action.title)));
+            line(&format!("url = {}", q(&action.url)));
+            line("");
+        }
+    }
     line("# What the actions menu (the right arrow key) shows for apps, files and folders. Items: copy_file (copy the file itself), new_window (apps), open_with (\"Open in ...\"),");
     line("# reveal (open the folder it is in), copy_path, copy_wsl_path (only when WSL is installed), admin, explorer (folders),");
     line("# choose_app (\"Open with...\" list of apps), mail (attach to a new Outlook mail). These two are for files only.");
@@ -866,6 +1022,10 @@ fn has_space(s: &str) -> bool {
 impl Config {
     /// 設定画面で保存する前の確かめ. 問題があれば画面に出す文(英語)
     pub fn validate(&self) -> Result<(), String> {
+        validate_open_extensions(&self.open.ext)?;
+        if let Some((_, _, error)) = self.kind.invalid_url() {
+            return Err(error);
+        }
         let p = &self.prefix;
         let prefixes = [("Apps", &p.app), ("Files", &p.file), ("Bookmarks", &p.bookmark), ("Kill", &p.kill), ("WSL", &p.wsl), ("Box", &p.boxdrive), ("Google", &p.google), ("ChatGPT", &p.chatgpt), ("Clipboard", &p.clipboard), ("Calc", &p.calc)];
         for (i, (label, v)) in prefixes.iter().enumerate() {
@@ -1060,6 +1220,54 @@ mod tests {
         assert!(c.validate().is_ok());
         c.tools.terminal = "nope".into();
         assert!(c.validate().is_err());
+    }
+
+    #[test]
+    fn enter_and_builtin_actions_round_trip() {
+        let defaults = Config::default();
+        assert!(defaults.open.folder.is_empty());
+        assert!(defaults.open.ext.is_empty());
+        assert!(defaults.actions.builtin.is_empty());
+        let source = "[open]\nfolder = 'Windows Terminal'\n[open.ext]\ns2p = 'Missing app'\n[actions]\nbuiltin = ['wsl_here']\n";
+        let c = Config::parse(source).unwrap();
+        assert_eq!(c.open.folder, "Windows Terminal");
+        assert_eq!(c.open.ext.get("s2p").map(String::as_str), Some("Missing app"));
+        assert_eq!(c.actions.builtin, ["wsl_here"]);
+        assert!(c.validate().is_ok());
+        assert_eq!(Config::parse(&to_toml(&c)).unwrap(), c);
+        assert!(Config::parse("[open.ext]\n'.S2P' = 'Missing app'\n").unwrap_err().0.starts_with("config.toml line "));
+    }
+
+    #[test]
+    fn kind_url_actions_round_trip_and_encode_values() {
+        let source = "[[kind.file.actions]]\ntitle = 'Send report'\nurl = 'https://example.com/?p={path}&n={name}&f={folder}'";
+        let c = Config::parse(source).unwrap();
+        let action = &c.kind.file.actions[0];
+        assert_eq!(action.title, "Send report");
+        assert_eq!(fill_action_url(RowKind::File, &action.url, r"C:\A & B\猫.s2p").unwrap(),
+            "https://example.com/?p=C%3A%5CA%20%26%20B%5C%E7%8C%AB.s2p&n=%E7%8C%AB.s2p&f=C%3A%5CA%20%26%20B");
+        assert_eq!(fill_action_url(RowKind::Folder, "https://example.com/{folder}?n={name}", r"C:\reports\").unwrap(),
+            "https://example.com/C%3A%5C?n=reports");
+        assert_eq!(fill_action_url(RowKind::App, "https://example.com/{name}", r"C:\A\my app.exe").unwrap(), "https://example.com/my%20app.exe");
+        assert_eq!(fill_action_url(RowKind::Url, "https://example.com/?q={url}", "https://x/?q=猫&x=1").unwrap(),
+            "https://example.com/?q=https%3A%2F%2Fx%2F%3Fq%3D%E7%8C%AB%26x%3D1");
+        assert_eq!(fill_action_url(RowKind::Text, "http://example.com/?q={text}", "{url}& ").unwrap(), "http://example.com/?q=%7Burl%7D%26%20");
+        assert_eq!(Config::parse(&to_toml(&c)).unwrap(), c);
+    }
+
+    #[test]
+    fn invalid_kind_urls_report_the_url_line() {
+        for (url, message) in [
+            ("https://example.com/{x}", "Unknown placeholder \"{x}\""),
+            ("https://example.com/{text}", "Unknown placeholder \"{text}\""),
+            ("https://example.com/{url", "Unmatched brace"),
+            ("file:///example/{url}", "Action URL must start with http:// or https://"),
+        ] {
+            let cfg = format!("[kind.folder]\n[[kind.url.actions]]\ntitle = 'First'\nurl = 'https://example.com/{{url}}'\n[[kind.url.actions]]\ntitle = '猫'\nurl = '{url}'\n");
+            let error = Config::parse(&cfg).unwrap_err().0;
+            assert!(error.starts_with("config.toml line 7: ") && error.contains(message), "{error}");
+        }
+        assert!(Config::parse("[[kind.unknown.actions]]\ntitle = 'Example'\nurl = 'https://example.com/'").is_err());
     }
 
     #[test]
