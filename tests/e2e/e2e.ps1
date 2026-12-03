@@ -92,7 +92,10 @@ function Start-WarmChrome {
     Get-Process chrome -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
     Start-Sleep -Seconds 2
     Start-Process $chromeExe -ArgumentList "--no-first-run", "--no-default-browser-check", "--hide-crash-restore-bubble", "about:blank" | Out-Null
-    Start-Sleep -Seconds 6
+    # 起動に6秒より長くかかると, about:blankのウィンドウが先読みの後に出て, それを先読みのウィンドウとして隠してしまう(T1の2往復目で起きた). 出るまで待つ
+    $up = Wait-Until { @(Get-Process chrome -ErrorAction SilentlyContinue | ForEach-Object { [E2E]::Windows($_.Id) } | Where-Object { $_.Title -like "about:blank*" }).Count -gt 0 } 30000
+    Write-Host "  Chromeのabout:blankのウィンドウ: $up"
+    Start-Sleep -Seconds 2
 }
 # タイトルにChatGPTを含む, 見えているブラウザーのウィンドウ
 function Get-GptWindows { @(Get-Process chrome, msedge -ErrorAction SilentlyContinue | ForEach-Object { [E2E]::Windows($_.Id) } | Where-Object { $_.Title -like "*ChatGPT*" }) }
