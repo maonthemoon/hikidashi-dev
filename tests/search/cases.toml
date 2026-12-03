@@ -105,10 +105,10 @@ expect = [{ absent = "定例会議_20261201.xlsx" }]
 
 [[case]]
 id = "nodict-command-exact"
-spec = "5章 C2, 8章 K71"
+spec = "5章 C2, 8章 K71, K109(1行目は登録した語)"
 input = "mitsumori"
 dict = false
-expect = [{ rank = 1, name = "見積_v3(エイリアス)" }]
+expect = [{ rank = 1, name = "mitsumori" }]
 
 [[case]]
 id = "fuzzy-skip"
@@ -317,9 +317,9 @@ expect = [{ within = 8, name = "見積(1).xlsx" }]
 
 [[case]]
 id = "command-first-word-with-condition"
-spec = "6.12 K70(最初の語が自作コマンド)"
+spec = "6.12 K70(最初の語が自作コマンド), K109(1行目は登録した語)"
 input = "gs in:title"
-expect = [{ rank = 1, name = "in:title", path = "Google検索" }]
+expect = [{ rank = 1, name = "gs", path = "https://www.google.com/search?q=in%3Atitle" }]
 
 # ============================================================
 # コマンドのぴったり一致と自作コマンド(5章 C2, 6.9 K92)
@@ -334,42 +334,42 @@ expect = [{ rank = 1, name = "ping" }, { tag = "run", name = "ping" }]
 # 仕様に書いていない: url の自作コマンドの行の名前. ?やaliasの一覧と同じく title を名前にすると読む
 [[case]]
 id = "cmd-url-exact"
-spec = "5章 C2, 6.9"
+spec = "5章 C2, 6.9, K109(1行目は登録した語)"
 input = "gs"
-expect = [{ rank = 1, name = "Google検索" }, { tag = "run", name = "Google検索" }]
+expect = [{ rank = 1, name = "gs" }, { tag = "run", name = "gs" }]
 
 # 仕様に書いていない: url の自作コマンドの行の名前. title を名前にすると読む
 [[case]]
 id = "cmd-exact-over-folder"
-spec = "5章 C2"
+spec = "5章 C2, K109(1行目は登録した語)"
 input = "repos"
-expect = [{ order = ["GitHubを検索", "reports"] }]
+expect = [{ order = ["repos", "reports"] }]
 
 [[case]]
 id = "cmd-file-alias-exact"
-spec = "5章 C2, 8章 K71"
+spec = "5章 C2, 8章 K71, K109(1行目は登録した語)"
 input = "mitsumori"
-expect = [{ rank = 1, name = "見積_v3(エイリアス)", path = 'D:\work\見積\見積_v3.xlsx' }, { tag = "file", name = "見積_v3(エイリアス)" }]
+expect = [{ rank = 1, name = "mitsumori", path = 'D:\work\見積\見積_v3.xlsx' }, { tag = "file", name = "mitsumori" }]
 
 [[case]]
 id = "cmd-file-alias-no-title"
-spec = "5章 C2, 8章 K71(titleがなければファイル名)"
+spec = "5章 C2, 8章 K71(titleがなければファイル名), K109(1行目は登録した語)"
 input = "houkoku"
-expect = [{ rank = 1, name = "報告書.pdf", path = 'D:\work\報告書.pdf' }]
+expect = [{ rank = 1, name = "houkoku", path = 'D:\work\報告書.pdf' }]
 
 # 仕様に書いていない: 続きを打ったときの行の名前. title を名前にすると読む
 [[case]]
 id = "cmd-url-with-arg"
-spec = "6.9(後ろに文字を打てば1位)"
+spec = "6.9(後ろに文字を打てば1位), K109(1行目は登録した語)"
 input = "gs 天気"
-expect = [{ rank = 1, name = "天気", path = "Google検索" }]
+expect = [{ rank = 1, name = "gs", path = "https://www.google.com/search?q=%E5%A4%A9%E6%B0%97" }]
 
 # 仕様に書いていない: 続きを打ったときの行の名前. title を名前にすると読む
 [[case]]
 id = "cmd-optional-q-with-arg"
-spec = "6.9 K92({q?})"
+spec = "6.9 K92({q?}), K109(1行目は登録した語)"
 input = "repos abc"
-expect = [{ rank = 1, name = "abc", path = "GitHubを検索" }]
+expect = [{ rank = 1, name = "repos", path = "https://github.com/search?q=admin%3A%40me+abc" }]
 
 [[case]]
 id = "app-alias-ppt"
@@ -438,9 +438,9 @@ expect = [{ within = 11, name = "ping" }]
 
 [[case]]
 id = "alias-list-app-before-command"
-spec = "8章 K91([alias]のあと[[command]])"
+spec = "8章 K91([alias]のあと[[command]]), K109(1行目は登録した語)"
 input = "alias"
-expect = [{ order = ["tm → タスクマネージャー", "見積_v3(エイリアス)"] }]
+expect = [{ order = ["tm → タスクマネージャー", "mitsumori"] }]
 
 # [alias]の中の並びは名前の順(K95 Q2)
 [[case]]
@@ -458,9 +458,9 @@ expect = [{ rank = 1, name = "np → メモ帳" }]
 
 [[case]]
 id = "alias-list-filter"
-spec = "8章 K91(alias mitsu)"
+spec = "8章 K91(alias mitsu), K109(1行目は登録した語)"
 input = "alias mitsu"
-expect = [{ rank = 1, name = "見積_v3(エイリアス)" }]
+expect = [{ rank = 1, name = "mitsumori" }]
 
 [[case]]
 id = "alias-list-no-match"
