@@ -1196,9 +1196,9 @@ try {
         foreach ($ch in "e2e test".ToCharArray()) { [E2E]::Type([string]$ch); Start-Sleep -Milliseconds 60 }
         Check "6a c で先読みを始める" (Wait-Until { (Get-LogSince $n) -match "chatgpt: preloading in a hidden window" } 3000)
         Check "6a 見えないウィンドウに隠す" (Wait-Until { (Get-LogSince $n) -match "chatgpt: hid the preloaded window after \d+ ms" } 10000)
-        # ケース8の書きかけが残っていると`c `で書きかけが開き, その後ろに打った8文字が付く
+        # ケース8の書きかけが残っていると`c `で書きかけが開き, 次の行に打った8文字が付く(貼る文は改行も1文字に数える)
         $draft = [regex]::Match((Get-LogSince $n), "compose: opened the draft \((\d+) chars\)")
-        $want = 8 + $(if ($draft.Success) { [int]$draft.Groups[1].Value } else { 0 })
+        $want = 8 + $(if ($draft.Success) { [int]$draft.Groups[1].Value + 1 } else { 0 })
         Check "6b 隠したまま読み込む" (Wait-Until { (Get-LogSince $n) -match "chatgpt: the hidden window is ready after \d+ ms" } 20000)
         Show-GptLog (Get-LogSince $n)
         Check "6b ChatGPTのウィンドウは見えない" ((Get-GptWindows).Count -eq 0)
