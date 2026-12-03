@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>開いてあるChatGPTのタブに貼るモック</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700&family=Noto+Serif+JP:wght@700&display=swap">
+<link rel="stylesheet" href="mock-kit.css">
+<style>
+  /* 画面の中: 架空のデスクトップ, 架空のブラウザー, Hikidashiの窓(幅680, 入力欄60, 行52) */
+  .mk-layer--over { z-index: 10; }
+  .desk { position: absolute; inset: 0; background: var(--sc-wall); }
+  .bar { position: absolute; left: 0; right: 0; bottom: 0; height: 40px; background: #f3efe7; border-top: 1px solid #dcd8ce; }
+  .br { position: absolute; left: 40px; top: 20px; width: 920px; height: 500px; background: #fff; border: 1px solid #cfcbc0; border-radius: 8px; overflow: hidden; box-shadow: 0 8px 24px rgba(20,20,19,.15); color: #2b2a27; }
+  .br__tabs { height: 36px; background: #e9e6de; display: flex; align-items: flex-end; gap: 4px; padding: 0 10px; }
+  .tab { height: 28px; padding: 0 14px; border-radius: 8px 8px 0 0; font-size: 13px; display: flex; align-items: center; gap: 6px; color: #6b6a64; max-width: 220px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tab.on { background: #fff; color: #2b2a27; }
+  .tab.new { outline: 2px solid #c96442; outline-offset: -2px; }
+  .br__url { height: 34px; border-bottom: 1px solid #e3e0d8; display: flex; align-items: center; padding: 0 14px; font-size: 13px; color: #6b6a64; }
+  .br__url span { background: #f1efe9; border-radius: 14px; padding: 4px 14px; flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .pg { position: absolute; left: 0; right: 0; top: 70px; bottom: 0; }
+  .side { position: absolute; left: 0; top: 0; bottom: 0; width: 170px; background: #f6f4ef; padding: 14px 12px; font-size: 13px; color: #5e5d59; }
+  .side div { padding: 6px 8px; border-radius: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .side .cur { background: #e6e2d8; color: #2b2a27; }
+  .chat { position: absolute; left: 170px; right: 0; top: 0; bottom: 0; padding: 18px 60px; font-size: 14px; }
+  .q { margin-left: auto; width: fit-content; max-width: 70%; background: #efece4; border-radius: 14px; padding: 8px 14px; margin-bottom: 10px; }
+  .a { max-width: 85%; margin-bottom: 14px; line-height: 1.7; color: #3d3c38; }
+  .hello { text-align: center; font-size: 22px; margin-top: 80px; color: #3d3c38; }
+  .inbox { position: absolute; left: 60px; right: 60px; bottom: 22px; min-height: 52px; border: 1px solid #cfcbc0; border-radius: 22px; padding: 14px 18px; font-size: 14px; background: #fff; }
+  .inbox.is-hot { border-color: #c96442; box-shadow: 0 0 0 3px rgba(201,100,66,.2); }
+  .inbox .ph { color: #9c9a92; }
+  .loading { position: absolute; inset: 0; display: grid; place-items: center; color: #9c9a92; font-size: 15px; background: #fff; }
+  .mail { position: absolute; inset: 0; padding: 20px 30px; font-size: 14px; color: #5e5d59; }
+  .mail div { padding: 10px 0; border-bottom: 1px solid #eee; }
+  .hk { position: absolute; left: 160px; top: 90px; width: 680px; background: var(--app-bg); border: 1px solid var(--app-border); border-radius: 10px; overflow: hidden; color: var(--app-text); box-shadow: 0 12px 32px rgba(20,20,19,.22); }
+  .hk__input { height: 60px; display: flex; align-items: center; padding: 0 20px; font-size: 20px; border-bottom: 1px solid var(--app-border-faint); }
+  .caret { display: inline-block; width: 1.5px; height: 24px; background: var(--app-text); vertical-align: -5px; margin-left: 1px; }
+  .row { height: 52px; display: flex; align-items: center; padding: 0 20px; gap: 12px; background: #dcd8ca; margin: 6px 0; }
+  .ico { width: 28px; height: 28px; border-radius: 6px; display: grid; place-items: center; font-size: 13px; color: #5e5d59; border: 1.5px solid #8d8b84; flex: none; }
+  .nm { flex: 1; min-width: 0; }
+  .nm b { display: block; font-size: 15px; font-weight: 400; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .nm small { display: block; font-size: 13px; color: var(--app-text3); }
+  .status { height: 30px; background: var(--app-subtle); display: flex; align-items: center; padding: 0 20px; font-size: 13px; color: var(--app-text3); }
+  .note { position: absolute; right: 50px; bottom: 60px; background: #2b2a27; color: #fff; font-size: 13px; padding: 6px 12px; border-radius: 6px; }
+  .fixed { margin: 0; padding-left: 1.2em; color: var(--pg-text2); }
+  .fixed li { margin: 4px 0; }
+  section.box { background: var(--pg-surface); border: 1px solid var(--pg-line); border-radius: 10px; padding: 14px 18px; }
+  section.box h2 { margin: 0 0 6px; font-size: 16px; }
+</style>
+
+<main class="mk-page">
+  <header class="mk-head">
+    <h1>開いてあるChatGPTのタブに貼るモック</h1>
+    <p>確認32のG5で「自分でChatGPTを開いて打つ方が早く感じる」となったのは, 毎回新しいタブでChatGPTのページを読み込むのを待つためでした. そこで, ChatGPTのタブがすでに開いていれば, そのタブに切り替えて入力欄に文を貼るようにします(ページを読み込まない). 決めたいのは, そのタブのどこに貼るかと, ChatGPTのタブが後ろに隠れているときの動きです. 案を選んでから場面を進めて見比べ, 決めたら「回答をコピー」で貼り付けてください. ブラウザーと会話の中身は架空のものです.</p>
+  </header>
+  <section class="box">
+    <h2>決まっていること(このモックの前提)</h2>
+    <ul class="fixed">
+      <li>Hikidashiは<code>Enter</code>も送信ボタンも押さない. 送るのは自分の<code>Enter</code>(K105のまま).</li>
+      <li>ChatGPTのタブが1つもなければ, 今どおり新しいタブで<code>?q=</code>を開く.</li>
+      <li>開いてあるタブに貼るときは文の長さの上限がない(およそ1,300字より長い文も, コピーせずにそのまま貼る).</li>
+      <li>貼るためにクリップボードを使い, 貼り終えたら元の中身に戻す.</li>
+      <li>入力欄に書きかけの文があれば消さず, その後ろに貼る.</li>
+      <li>入力欄が見つからない, 貼れないなどで失敗したら, 新しいタブで<code>?q=</code>を開く(今の動き).</li>
+    </ul>
+  </section>
+  <div id="mock"></div>
+</main>
+
+<script src="mock-kit.js"></script>
+<script>
+(() => {
+  const { parts, esc } = Mock;
+  const groups = [
+    { key: "where", title: "1. 開いてあるChatGPTのタブのどこに貼るか", options: [
+      { value: "newchat", label: "A 新しいチャットにして貼る", note: "質問ごとに会話が分かれる(今の?q=と同じ). ページは読み込まない. 前の会話は左の一覧に残る." },
+      { value: "continue", label: "B 開いている会話の続きに貼る", note: "いちばん早い. 続けて聞くときに便利. 関係ない質問も前の会話に入る." },
+    ] },
+    { key: "hidden", title: "2. ChatGPTのタブが別のタブの後ろにあるとき", options: [
+      { value: "find", label: "A そのタブを探して切り替える", note: "ChatGPTのタブがどこにあっても使い回す. タブを探す分, 少し時間がかかる." },
+      { value: "front", label: "B 前に出ているタブだけを見る", note: "ChatGPTのタブが前に出ていなければ, 新しいタブで?q=を開く(読み込みを待つ). タブが増える." },
+    ] },
+  ];
+
+  const OLDURL = "chatgpt.example/c/特性インピーダンスの式";
+  const Q = "VSWR 1.5のときのリターンロスは?";
+  const OLD = { q: "マイクロストリップの特性インピーダンスの式は?", a: "代表的な近似式は Hammerstad の式です. 基板の比誘電率 εr, 線路幅 W, 基板の厚さ h から…" };
+
+  const initial = () => ({ scene: "front", text: "", hk: false, done: false, key: "" });
+  const steps = [
+    { caption: "<strong>ChatGPTのタブが前に出ている.</strong> 前に聞いた会話が開いたまま.", apply(S) { S.scene = "front"; } },
+    { caption: "<strong><code>Alt+Space</code>で出して質問を打つ.</strong> 一致がないのでChatGPTの行になる.", apply(S) { S.hk = true; S.text = Q; S.key = "Alt+Space"; } },
+    { caption: "<strong><code>Enter</code>を押す.</strong> 開いてあるタブの入力欄に文が入る. ページは読み込まない. 1.の案で, 新しいチャットか会話の続きかが変わる.", apply(S) { S.key = "Enter"; S.hk = false; S.done = true; } },
+    { caption: "<strong>次は, ChatGPTのタブが後ろにある場合.</strong> メールのタブが前に出ている.", apply(S) { S.scene = "behind"; S.done = false; S.text = ""; S.key = ""; } },
+    { caption: "<strong>質問を打って<code>Enter</code>.</strong> 2.の案で, 後ろのタブに切り替えて貼るか, 新しいタブを開くかが変わる.", apply(S) { S.text = Q; S.key = "Enter"; S.done = true; } },
+    { caption: "<strong>2.でBのとき, 新しいタブが読み込み終わったところ.</strong> 文は?q=で入る(今と同じ). Aのときは前の場面のまま.", apply(S) { S.loaded = true; S.key = ""; } },
+    { caption: "<strong>ChatGPTのタブが1つもない場合.</strong> どの案でも, 今どおり新しいタブで?q=を開く.", apply(S) { S.scene = "none"; S.done = false; S.loaded = false; S.text = ""; } },
+    { caption: "<strong>質問を打って<code>Enter</code>.</strong> 新しいタブが開き, 読み込みが終わると文が入る.", apply(S) { S.text = Q; S.key = "Enter"; S.done = true; } },
+  ];
+
+  const tab = (t, on, isNew) => `<div class="tab${on ? " on" : ""}${isNew ? " new" : ""}">${esc(t)}</div>`;
+  function chatPage({ fresh, convo, input, hot }) {
+    const side = `<div class="side"><div>+ 新しいチャット</div><div class="${fresh ? "" : "cur"}">特性インピーダンスの式</div><div>Sパラメーターの読み方</div></div>`;
+    const body = fresh ? `<div class="hello">何を聞きますか?</div>` : `<div class="q">${esc(convo.q)}</div><div class="a">${esc(convo.a)}</div>`;
+    const inb = `<div class="inbox${hot ? " is-hot" : ""}">${input ? esc(input) + `<span class="caret"></span>` : `<span class="ph">質問してみましょう</span>`}</div>`;
+    return `<div class="pg">${side}<div class="chat">${body}${inb}</div></div>`;
+  }
+  function browser(tabs, url, page) {
+    return `<div class="br"><div class="br__tabs">${tabs}</div><div class="br__url"><span>${esc(url)}</span></div>${page}</div>`;
+  }
+  const mailPage = `<div class="pg"><div class="mail"><div>週報の提出について</div><div>来週の打ち合わせの時間</div><div>評価ボードの貸し出し</div></div></div>`;
+  const loadingPage = `<div class="pg"><div class="loading">読み込んでいます…</div></div>`;
+  const urlQ = "chatgpt.example/?q=" + encodeURIComponent(Q).slice(0, 40) + "…";
+
+  function launcher(text) {
+    return `<div class="hk"><div class="hk__input"><span>${esc(text)}<span class="caret"></span></span></div><div class="row"><span class="ico">?</span><span class="nm"><b>${esc(text)}</b><small>No results · Enter to ask ChatGPT</small></span></div><div class="status">Enter  Ask ChatGPT</div></div>`;
+  }
+
+  function pasted(c) {
+    const fresh = c.where === "newchat";
+    return chatPage({ fresh, convo: OLD, input: Q, hot: true });
+  }
+
+  Mock.page({
+    id: "hikidashi-chatgpt-reuse-tab", title: "開いてあるChatGPTのタブに貼るモック", root: document.getElementById("mock"), W: 1000, H: 580, groups, steps, initial,
+    render(S, c, ctx) {
+      let html = `<div class="desk"></div><div class="bar"></div>`;
+      let note = "";
+      if (S.scene === "front") {
+        const page = S.done ? pasted(c) : chatPage({ fresh: false, convo: OLD });
+        html += browser(tab("ChatGPT", true) + tab("メール", false), S.done && c.where === "newchat" ? "chatgpt.example/" : OLDURL, page);
+        if (S.done) note = c.where === "newchat" ? "新しいチャットにして貼った. 送るのは自分のEnter" : "会話の続きの入力欄に貼った. 送るのは自分のEnter";
+      } else if (S.scene === "behind") {
+        if (!S.done) {
+          html += browser(tab("ChatGPT", false) + tab("メール", true), "mail.example/inbox", mailPage);
+        } else if (c.hidden === "find") {
+          html += browser(tab("ChatGPT", true) + tab("メール", false), c.where === "newchat" ? "chatgpt.example/" : OLDURL, pasted(c));
+          note = "後ろのChatGPTのタブに切り替えて貼った";
+        } else {
+          const page = S.loaded ? chatPage({ fresh: true, input: Q, hot: true }) : loadingPage;
+          html += browser(tab("ChatGPT", false) + tab("メール", false) + tab("ChatGPT", true, true), urlQ, page);
+          note = S.loaded ? "新しいタブが読み込み終わって文が入った" : "新しいタブでChatGPTのページを読み込み中(待つ)";
+        }
+      } else {
+        if (!S.done) html += browser(tab("メール", true), "mail.example/inbox", mailPage);
+        else html += browser(tab("メール", false) + tab("ChatGPT", true, true), urlQ, chatPage({ fresh: true, input: Q, hot: true }));
+        if (S.done) note = "新しいタブで?q=を開いた(今と同じ)";
+      }
+      if (S.text && !S.done) html += launcher(S.text);
+      if (note) html += `<div class="note">${esc(note)}</div>`;
+      ctx.layer("app").innerHTML = html;
+      ctx.layer("over").innerHTML = parts.keycap(S.key);
+    },
+  });
+})();
+</script>
