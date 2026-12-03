@@ -21,6 +21,8 @@ function Get-Log { if (Test-Path $log) { Get-Content $log -Raw } else { "" } }
 # ランチャーの窓(見えているもの). 設定画面などはタイトルで分ける. パスの吹き出し(K102)は窓の種類で除く
 function Get-Launcher { Get-AppWindows | Where-Object { $_.Width -ge 300 -and $_.ClassName -ne "tooltips_class32" -and $_.Title -notlike "*settings*" -and $_.Title -notlike "*設定*" -and $_.Title -notlike "*mode buttons*" } | Select-Object -First 1 }
 function Open-Launcher {
+    # 起動した直後は窓が出ている(自動起動でないとき). そのままホットキーを押すと閉じるので, 先にEscで閉じる
+    if (Get-Launcher) { [E2E]::Press($VK.Esc); Wait-Until { -not (Get-Launcher) } 3000 | Out-Null }
     for ($i = 0; $i -lt 3; $i++) {
         [E2E]::Press($VK.F12, $VK.Ctrl)
         if (Wait-Until { [bool](Get-Launcher) } 3000) { return $true }
@@ -207,21 +209,39 @@ try {
     } $reset
 
     # K71: ファイルのエイリアスの行と, →のメニュー(画像で見る)
+    # K107: エイリアスの語を打つと, 行の1行目(名前)は登録した語
     Invoke-Case "5 ファイルのエイリアス" {
+        $cfg = Join-Path $cfgDir "config.toml"
+        $orig = if (Test-Path $cfg) { Get-Content $cfg -Raw } else { "" }
+        $n = (Get-Log).Length
+        ($orig.TrimEnd() + "`n[debug]`nsearch_log = true`n") | Set-Content -Encoding utf8NoBOM -NoNewline $cfg
+        Wait-Until { (Get-LogSince $n) -match "config" } 6000 | Out-Null
+        Start-Sleep -Milliseconds 800
         $opened = Open-Launcher
         Check "5 窓が開く" $opened
-        if (-not $opened) { return }
+        if (-not $opened) { Restore-Config $orig; return }
         Clear-Input
+        $n = (Get-Log).Length
         [E2E]::Type("mitsumori")
         Start-Sleep -Milliseconds 800
         Save-Screen "5 mitsumori" | Out-Null
+        $l = Get-LogSince $n
+        Write-Host ("  " + ((($l -split "`n") | Where-Object { $_ -match "search: " } | Select-Object -Last 1) -join ""))
+        Check "5 1行目の名前は登録した語" ($l -match 'search: "mitsumori" [^\r\n]*top "mitsumori"')
         [E2E]::Press($VK.Right)
         Start-Sleep -Milliseconds 600
         Save-Screen "5 →のメニュー" | Out-Null
+        [E2E]::Press($VK.Esc)
+        Wait-Until { -not (Get-Launcher) } 3000 | Out-Null
+        Restore-Config $orig
+        Start-Sleep -Milliseconds 1000
     } $reset
 
     # 確認18のA6: Ctrl+Vで貼るとウィンドウが消えた. 設定画面を「閉じる」で閉じた直後と, 開かないときの両方で貼る
     Invoke-Case "7 Ctrl+Vで貼る" {
+        # 起動した直後に回すと, 初めての起動で出た窓をホットキーが閉じる(k105のe2e). 先に窓を閉じておく
+        Start-Sleep -Milliseconds 1500
+        & $reset
         Set-Clipboard -Value "mitsumori"
         $opened = Open-Launcher
         Check "7a 窓が開く" $opened
@@ -838,7 +858,9 @@ try {
             @{ subject = "k102 ended"; location = "Room B"; start = (& $sec $endedStart); end = (& $sec $endedEnd); all_day = $false; entry_id = "e2" },
             @{ subject = "k102 next"; location = "Room C"; start = (& $sec $now.AddMinutes(60)); end = (& $sec $now.AddMinutes(120)); all_day = $false; entry_id = "e3" },
             @{ subject = "k102 tomorrow"; location = "Room D"; start = (& $sec $today.AddDays(1).AddHours(10)); end = (& $sec $today.AddDays(1).AddHours(11)); all_day = $false; entry_id = "e4" },
-            @{ subject = "k102 later"; location = "Room E"; start = (& $sec $today.AddDays(3).AddHours(10)); end = (& $sec $today.AddDays(3).AddHours(11)); all_day = $false; entry_id = "e5" }
+            @{ subject = "k102 later"; location = "Room E"; start = (& $sec $today.AddDays(3).AddHours(10)); end = (& $sec $today.AddDays(3).AddHours(11)); all_day = $false; entry_id = "e5" },
+            @{ subject = "k106 in 10 days"; location = "Room F"; start = (& $sec $today.AddDays(10).AddHours(10)); end = (& $sec $today.AddDays(10).AddHours(11)); all_day = $false; entry_id = "e6" },
+            @{ subject = "k106 10 days ago"; location = "Room G"; start = (& $sec $today.AddDays(-10).AddHours(10)); end = (& $sec $today.AddDays(-10).AddHours(11)); all_day = $false; entry_id = "e7" }
         )
         $readAt = [DateTimeOffset]::UtcNow.AddHours(-1).ToUnixTimeSeconds()
         # 予定を持っていない状態から始めるため, 止めてファイルを置き, 起動し直す
@@ -854,8 +876,8 @@ try {
         $n = (Get-Log).Length
         Clear-Input
         [E2E]::Type("cal ")
-        Check "18a 前の予定を読む" (Wait-Until { (Get-LogSince $n) -match "calendar: loaded 5 appointments from the cache" } 5000)
-        Check "18a 開いた位置(今日の頭が上, 次の予定を選ぶ)" (Wait-Until { (Get-LogSince $n) -match [regex]::Escape("calendar: showing 5 rows (top 1, selected 2)") } 5000)
+        Check "18a 前の予定を読む" (Wait-Until { (Get-LogSince $n) -match "calendar: loaded 7 appointments from the cache" } 5000)
+        Check "18a 開いた位置(今日の頭が上, 次の予定を選ぶ)" (Wait-Until { (Get-LogSince $n) -match [regex]::Escape("calendar: showing 6 rows (top 1, selected 2)") } 5000)
         Check "18b 読み直して読めなかった" (Wait-Until { (Get-LogSince $n) -match $fail } 15000)
         Start-Sleep -Milliseconds 3000
         $l = Get-LogSince $n
@@ -945,6 +967,15 @@ try {
         [E2E]::Type("1+2")
         Start-Sleep -Milliseconds 800
         Save-Screen "20c 計算(calc =の印と下の案内)" | Out-Null
+        $n = (Get-Log).Length
+        [E2E]::Press($VK.S, $VK.Ctrl)
+        Check "20c Ctrl+Sで保存" (Wait-Until { (Get-LogSince $n) -match 'snapshot: saved "(= )?1\+2" \(\d+ rows\)' } 3000)
+        Start-Sleep -Milliseconds 300
+        Save-Screen "20c 保存した(下の帯に結果)" | Out-Null
+        Clear-Input; [E2E]::Press($VK.Back); Start-Sleep -Milliseconds 200
+        [E2E]::Type("zzqqxx")
+        Start-Sleep -Milliseconds 1000
+        Save-Screen "20g 一致なし(下の案内はAsk ChatGPT)" | Out-Null
         Clear-Input; [E2E]::Press($VK.Back); Start-Sleep -Milliseconds 200
         [E2E]::Type("k ")
         Start-Sleep -Milliseconds 1500
@@ -1036,19 +1067,20 @@ try {
 
     # K77: 検索の入力欄に画像を貼ると書く窓. 書く窓はほかの窓が前に出ても閉じず, Escで閉じ, 出し直すと文と画像を全部選んだ形
     Invoke-Case "8 書く窓はEscまで閉じない" {
-        powershell.exe -NoProfile -STA -Command "Add-Type -AssemblyName System.Windows.Forms, System.Drawing; `$b = New-Object System.Drawing.Bitmap 320, 200; `$g = [System.Drawing.Graphics]::FromImage(`$b); `$g.Clear([System.Drawing.Color]::FromArgb(106, 155, 204)); [System.Windows.Forms.Clipboard]::SetImage(`$b)" | Out-Null
         $opened = Open-Launcher
         Check "8a 窓が開く" $opened
         if (-not $opened) { return }
         Clear-Input
         [E2E]::Type("what is this")
         Start-Sleep -Milliseconds 300
-        [E2E]::Press($VK.V, $VK.Ctrl)
-        $composed = Wait-Until { (Get-Log) -match "compose: image pasted in the search box" } 3000
-        Check "8a 検索の入力欄で画像を貼ると書く窓になる" $composed
+        $n = (Get-Log).Length
+        [E2E]::Press($VK.Enter, $VK.Shift)
+        $composed = Wait-Until { (Get-LogSince $n) -match [regex]::Escape("compose: shown (12 chars)") } 3000
+        Write-Host ("  " + ((((Get-LogSince $n) -split "`n") | Where-Object { $_ -match "compose:" }) -join " / "))
+        Check "8a Shift+Enterで書く窓になる" $composed
         if (-not $composed) { return }
         Start-Sleep -Milliseconds 500
-        Save-Screen "8a 検索に画像を貼った(文を引き継いだ書く窓)" | Out-Null
+        Save-Screen "8a Shift+Enterで書く窓(文を引き継ぐ)" | Out-Null
         # ほかの窓(メモ帳)を前に出しても, 書く窓は見えたまま
         $np = Start-Process notepad -PassThru
         Wait-Until { -not (Get-Launcher).Foreground } 5000 | Out-Null
@@ -1073,10 +1105,10 @@ try {
         Save-Screen "8e 出し直した(検索. 書きかけは残る)" | Out-Null
         $n = (Get-Log).Length
         [E2E]::Press($VK.Enter, $VK.Shift)
-        Check "8f Shift+Enterで書きかけを開く" (Wait-Until { (Get-LogSince $n) -match "compose: opened the draft \(\d+ chars, 1 images\)" } 3000)
+        Check "8f Shift+Enterで書きかけを開く" (Wait-Until { (Get-LogSince $n) -match "compose: opened the draft \(\d+ chars\)" } 3000)
         Write-Host ("  " + ((((Get-LogSince $n) -split "`n") | Where-Object { $_ -match "compose:" }) -join " / "))
         Start-Sleep -Milliseconds 500
-        Save-Screen "8f Shift+Enterで開いた(文と画像)" | Out-Null
+        Save-Screen "8f Shift+Enterで開いた(文だけ)" | Out-Null
         [E2E]::Press($VK.Esc)
         Wait-Until { -not (Get-Launcher) } 3000 | Out-Null
         $n = (Get-Log).Length
@@ -1090,14 +1122,14 @@ try {
         Clear-Input
         $n = (Get-Log).Length
         [E2E]::Type("c ")
-        Check "8h c だけで書きかけを開く" (Wait-Until { (Get-LogSince $n) -match "compose: opened the draft \(\d+ chars, 1 images\)" } 3000)
+        Check "8h c だけで書きかけを開く" (Wait-Until { (Get-LogSince $n) -match "compose: opened the draft \(\d+ chars\)" } 3000)
         Start-Sleep -Milliseconds 400
         Save-Screen "8h c で開いた" | Out-Null
         Check "8 落ちない" (-not $script:E2EProc.HasExited)
     } $reset
 
-    # K76: 画像つきの質問. ChatGPTを開いてから入力欄をUI Automationで選び, 文と画像を貼る(Enterは押さない設定)
-    Invoke-Case "6 ChatGPTに画像" {
+    # K105: ChatGPTへは?q=で入力欄に文を入れて開くだけ. Enterも貼り付けもしない. 書く窓に画像は付かない
+    Invoke-Case "6 ChatGPTは?q=で開くだけ" {
         # Edgeの初回の案内を出さない(Actionsの使い捨ての環境だけ)
         $edge = "HKLM:\SOFTWARE\Policies\Microsoft\Edge"
         New-Item -Path $edge -Force | Out-Null
@@ -1108,20 +1140,23 @@ try {
         Check "6 窓が開く" $opened
         if (-not $opened) { return }
         Clear-Input
+        $n = (Get-Log).Length
         [E2E]::Type("c ")
         Start-Sleep -Milliseconds 800
         [E2E]::Press($VK.V, $VK.Ctrl)
-        Check "6 画像が付く" (Wait-Until { (Get-Log) -match "compose: attached an image" } 3000)
+        Start-Sleep -Milliseconds 800
+        Check "6 画像は付かない" (-not ((Get-LogSince $n) -match "compose: attached an image"))
         [E2E]::Type("e2e test")
         Start-Sleep -Milliseconds 300
-        Save-Screen "6 書く窓に画像" | Out-Null
+        Save-Screen "6 書く窓(画像なし)" | Out-Null
         [E2E]::Press($VK.Enter)
-        $done = Wait-Until { (Get-Log) -match "chatgpt: (pasted \d+ image|images not pasted)" } 90000
-        Check "6 画像を貼るところまで進む" $done
-        Write-Host ("  " + (((Get-Log) -split "`n") | Where-Object { $_ -match "chatgpt:" }) -join " / ")
-        Check "6 入力欄を選べた" ((Get-Log) -match "chatgpt: focused the input box")
-        Check "6 画像を貼った" ((Get-Log) -match "chatgpt: pasted 1 image")
-        Start-Sleep -Milliseconds 4000
+        # ケース8の書きかけが残っていると`c `で書きかけが開き, 文字数は8より多くなる
+        Check "6 ?q=で開く" (Wait-Until { (Get-LogSince $n) -match "chatgpt: opened with \?q= \(\d+ chars\)" } 5000)
+        Start-Sleep -Milliseconds 8000
+        $l = Get-LogSince $n
+        Write-Host ("  " + ((($l -split "`n") | Where-Object { $_ -match "chatgpt:" }) -join " / "))
+        Check "6 Enterを送らない" (-not ($l -match "chatgpt: sent Enter"))
+        Check "6 貼り付けない" (-not ($l -match "chatgpt: pasted"))
         Save-Screen "6 ChatGPT" | Out-Null
     } $reset
 }
