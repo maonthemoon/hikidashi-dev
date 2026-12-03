@@ -1,0 +1,309 @@
+<title>MIPIの計算の出力のモック</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700&family=Noto+Serif+JP:wght@700&display=swap">
+<link rel="stylesheet" href="mock-kit.css">
+<style>
+  /* 画面の中: 架空のデスクトップとHikidashiの窓(大きさはtheme.rsの値: 幅680, 入力欄60, 行52, 下の帯30, 字13) */
+  .mk-layer--over { z-index: 10; }
+  .desk { position: absolute; inset: 0; background: var(--sc-wall); }
+  .bar { position: absolute; left: 0; right: 0; bottom: 0; height: 40px; background: #f3efe7; border-top: 1px solid #dcd8ce; }
+  .hk { position: absolute; left: 160px; top: 24px; width: 680px; border-radius: 10px; overflow: hidden; box-shadow: 0 12px 32px rgba(20,20,19,.22);
+        font-family: "Segoe UI", "Noto Sans JP", sans-serif; }
+  .hk__input { height: 60px; display: flex; align-items: center; padding: 0 20px; font-size: 20px; white-space: nowrap; overflow: hidden; }
+  .caret { display: inline-block; width: 1.5px; height: 24px; vertical-align: -5px; margin-left: 1px; }
+  .list { padding: 6px; }
+  .row { height: 52px; display: flex; align-items: center; padding: 0 12px; gap: 12px; border-radius: 8px; position: relative; }
+  .ico { width: 24px; height: 24px; display: grid; place-items: center; font-size: 15px; flex: none; }
+  .nm { flex: 1; min-width: 0; }
+  .nm b { display: block; font-size: 15px; font-weight: 400; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .nm small { display: block; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; }
+  .band { display: flex; align-items: stretch; height: 42px; padding-left: 0; }
+  .seg { box-sizing: border-box; border-radius: 6px; padding: 0 6px; display: flex; flex-direction: column; justify-content: center; align-items: center; font-size: 13px; line-height: 17px; white-space: nowrap; }
+  .seg i { font-style: normal; }
+  .status { height: 30px; display: flex; align-items: center; padding: 0 20px; font-size: 13px; white-space: nowrap; overflow: hidden; }
+  .status b { font-weight: 400; }
+  .guide { font-family: "Segoe UI", sans-serif; letter-spacing: .02em; }
+  .guide span { padding: 1px 5px; border-radius: 4px; }
+  .menu { position: absolute; width: 230px; border-radius: 8px; padding: 4px; font-size: 14px; box-shadow: 0 8px 20px rgba(20,20,19,.18); z-index: 3; }
+  .menu div { height: 34px; display: flex; align-items: center; padding: 0 10px; border-radius: 6px; gap: 10px; white-space: nowrap; }
+  .clip { position: absolute; left: 160px; top: 470px; width: 680px; font-size: 13px; padding: 8px 14px; border-radius: 8px; background: rgba(20,20,19,.78); color: #fff; font-family: ui-monospace, monospace; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .fixed { margin: 0; padding-left: 1.2em; color: var(--pg-text2); }
+  .fixed li { margin: 4px 0; }
+  section.box { background: var(--pg-surface); border: 1px solid var(--pg-line); border-radius: 10px; padding: 14px 18px; }
+  section.box h2 { margin: 0 0 6px; font-size: 16px; }
+</style>
+
+<main class="mk-page">
+  <header class="mk-head">
+    <h1>MIPIの計算の出力のモック</h1>
+    <p><code>mipi</code>の出力の見た目を決めるためのページです. 決めたいことは下の4つで, 5.は色をダークでも見るための切り替えです. 案を選んでから再生するか, 場面の番号を押して見比べてください. 決めたら「回答をコピー」で貼り付けてください. 値はどれも例です.</p>
+  </header>
+  <section class="box">
+    <h2>決まっていること(このモックの前提)</h2>
+    <ul class="fixed">
+      <li>ビット列を読み解くときは, 帯と, まとめの1行(上の段が内容, 下の段が長さとパリティ)にする. フレームごとの行はなくす. 長さの誤りは今と同じく別の行.</li>
+      <li>ビット列を作るときは, 種類(<code>w0 w r ew er ewl erl mw</code>)を必ず最初に書く. そのあとはビットの並びの順(例: <code>er</code>は sa bc addr data…). 名前(<code>sa=</code>など)は付けても省いてもよく, 混ぜてもよい. 名前で飛ばせるのは, 省いてよい欄(読みのbc, データ)だけ.</li>
+      <li><code>bc</code>は信号のBCのビットの値(バイト数−1). 値はどれも16進で, <code>0x</code>は付けても付けなくてもよい.</li>
+      <li>ビット列を作ったときは, 種類やSA, アドレスを繰り返さない(打った値なので).</li>
+      <li>レジスターの名前(<code>PM_TRIG</code>など)は消す.</li>
+    </ul>
+  </section>
+  <div id="mock"></div>
+</main>
+
+<script src="mock-kit.js"></script>
+<script>
+(() => {
+  const { parts, esc } = Mock;
+  const groups = [
+    { key: "guide", title: "1. 打っている途中の案内", options: [
+      { value: "row", label: "A 一覧の先頭の行", note: "1行目に「er  SA [BC] ADDR DATA…」と出し, 今の欄を強調. 2行目に欄の説明とTabで入る名前. 目に入りやすいが, 一覧の1行を使う." },
+      { value: "status", label: "B 下の帯", note: "窓の下の帯(Enterなどの案内を出す所)に出す. 一覧を使わないが, 字が小さく目の端になる." },
+      { value: "band", label: "C 帯の形で見せる", note: "これから作る帯を先に描き, 打った欄は値で埋め, まだの欄は点線の箱. 今の欄は枠を色で. 並びとビットの位置が一緒に分かるが, 行が少し込み入る." },
+    ] },
+    { key: "made", title: "2. ビット列を作ったときの出力", options: [
+      { value: "bits", label: "A 帯 + ビット列の行", note: "帯の下に, フレームごとに空白で区切ったビット列の行. その行でEnterで(空白なしで)コピー. 長さもその行に出る." },
+      { value: "band", label: "B 帯だけ", note: "帯の行でEnterでコピー. 行が少なく済むが, コピーされる文字は画面に文字として出ない(長さは下の帯に出す)." },
+    ] },
+    { key: "copy", title: "3. 読み解いたときのEnterとコピー", options: [
+      { value: "text", label: "A Enterで内容の文", note: "Enterで「Register Write · SA 0x6 · 0x1C ← 0x38」をコピー. 1フレームの値はコピーできなくなる(今のフレームの行の代わりはない)." },
+      { value: "menu", label: "B Enterで内容の文, →で選ぶ", note: "Enterは内容の文. →のメニューに, ビット列とフレームごとの値も並べて選べる. 今のフレームの行でできたことが残る. 拡張の仕組みに, 1行で複数のコピーを持つ形を足す." },
+    ] },
+    { key: "color", title: "4. 帯の色", options: [
+      { value: "now", label: "A 今の色", note: "SAとADDRはクレイ色の濃淡, DATAは薄い緑, CMDとBCとPは同じ灰. Pが目立たず, SAとADDRは似た色." },
+      { value: "frame", label: "B フレームごとに1色", note: "コマンドフレーム=クレイ, アドレス=青, データ=緑, マスク=紫. 同じフレームの中のPだけ同じ色を濃く. どこからどこまでが1フレームかが分かりやすい. 欄の見分けは名前で." },
+      { value: "field", label: "C 欄ごとに別の色", note: "SA, CMD, BC, ADDR, DATAで色を分け, Pは濃い灰. 欄の見分けはつくが, 色が多く, ダークでは濁りやすい." },
+      { value: "quiet", label: "D 色は控えめ, Pだけ目立たせる", note: "箱はどれも薄い灰で, Pだけクレイ色. フレームの境目は間隔で見せる. 落ち着くが, DATAとADDRの見分けは名前だけ." },
+    ] },
+    { key: "theme", title: "5. テーマ(見比べ用)", options: [
+      { value: "light", label: "ライト", note: "アプリのライトのテーマの色." },
+      { value: "dark", label: "ダーク", note: "アプリのダークのテーマの色. 4.の色がダークでどう見えるかを見る." },
+    ] },
+  ];
+
+  // アプリの色(crates/app/src/win/theme.rs)
+  const PAL = {
+    light: { bg: "#FAF9F5", subtle: "#F0EEE6", muted: "#E8E6DC", text: "#141413", text2: "#3D3D3A", text3: "#5E5D59", border: "#D1CFC5", faint: "#E8E6DC", accent: "#D97757", accentText: "#A9472A", danger: "#BF4D43", sel: "#DCD8CA", okBg: "#E1EAD2", blue: "#2C84DB", purple: "#8A6BBE", teal: "#2E8B83", gold: "#C9A227" },
+    dark: { bg: "#1F1E1D", subtle: "#262624", muted: "#30302E", text: "#FAF9F5", text2: "#D1CFC5", text3: "#9C9A92", border: "#3D3D3A", faint: "#30302E", accent: "#D97757", accentText: "#E8956F", danger: "#E07A70", sel: "#3D3D3A", okBg: "#35412A", blue: "#5DA3E8", purple: "#A58BD6", teal: "#4FB3A9", gold: "#D9B54A" },
+  };
+  const hx = (c) => [1, 3, 5].map((i) => parseInt(c.substr(i, 2), 16));
+  const mix = (a, b, t) => "#" + hx(a).map((v, i) => Math.round(v + (hx(b)[i] - v) * t).toString(16).padStart(2, "0")).join("");
+
+  // 箱の色. kind: sa cmd bc addr data mask p b ssc. frame: cmd addr data mask
+  function segColor(g, scheme, p) {
+    const k = g.kind;
+    if (k === "b" || k === "ssc") return { fill: p.bg, edge: p.border };
+    if (scheme === "now") {
+      return { fill: { sa: mix(p.bg, p.accent, 0.30), addr: mix(p.bg, p.accent, 0.16), data: p.okBg, mask: mix(p.bg, p.text, 0.22) }[k] || mix(p.bg, p.text, 0.10) };
+    }
+    if (scheme === "frame") {
+      const base = { cmd: p.accent, addr: p.blue, data: "#6E9A3C", mask: p.purple }[g.frame];
+      return { fill: mix(p.bg, base, k === "p" ? 0.42 : 0.20) };
+    }
+    if (scheme === "field") {
+      return { fill: { sa: mix(p.bg, p.accent, 0.30), cmd: mix(p.bg, p.blue, 0.22), bc: mix(p.bg, p.teal, 0.25), addr: mix(p.bg, p.gold, 0.32), data: p.okBg, mask: mix(p.bg, p.purple, 0.24), p: mix(p.bg, p.text, 0.32) }[k] };
+    }
+    return { fill: k === "p" ? mix(p.bg, p.accent, 0.38) : mix(p.bg, p.text, 0.07) };
+  }
+
+  // ---- ビットの計算(mipi.jsと同じ: 奇数パリティ, コマンドフレームはSAを含む) ----
+  const bin = (n, w) => n.toString(2).padStart(w, "0");
+  const parity = (s) => (s.split("").filter((c) => c === "1").length % 2 === 0 ? "1" : "0");
+  const H = (n) => n.toString(16).toUpperCase().padStart(2, "0");
+
+  // 種類と値(未入力はundefined)から, フレームの並びを作る. 未入力の欄は bits=null
+  const ORDER = { w: ["sa", "addr", "data"], er: ["sa", "bc", "addr", "data"], ew: ["sa", "bc", "addr", "data"] };
+  const NAMES = { w: "Register Write", er: "Extended Register Read", ew: "Extended Register Write" };
+  function build(cmd, v) {
+    const F = [];
+    const frame = (frameKind, segs) => {
+      const known = segs.every((s) => s.bits !== null);
+      const body = known ? segs.map((s) => s.bits).join("") : "";
+      F.push({ type: "f", frame: frameKind, segs: segs.map((s) => ({ ...s, frame: frameKind })).concat([{ label: "P", bits: known ? (v.badP === F.length ? (parity(body) === "1" ? "0" : "1") : parity(body)) : null, kind: "p", frame: frameKind }]), bad: v.badP === F.length });
+    };
+    const B = () => F.push({ type: "b", segs: [{ label: "B", bits: "0", kind: "b" }] });
+    const sa = { label: "SA", bits: v.sa === undefined ? null : bin(v.sa, 4), kind: "sa", key: "sa" };
+    const data = v.data || [];
+    const dataFrames = (n) => {
+      if (n === undefined) { F.push({ type: "f", frame: "data", more: true, segs: [{ label: "DATA…", bits: null, kind: "data", key: "data", frame: "data" }] }); return; }
+      for (let i = 0; i < n; i++) frame("data", [{ label: "DATA", bits: data[i] === undefined ? null : bin(data[i], 8), kind: "data", key: "data" }]);
+    };
+    if (cmd === "w") {
+      frame("cmd", [sa, { label: "CMD", bits: "010", kind: "cmd" }, { label: "ADDR", bits: v.addr === undefined ? null : bin(v.addr, 5), kind: "addr", key: "addr" }]);
+      dataFrames(data.length ? data.length : 1);
+      B();
+    } else {
+      const bc = v.bc !== undefined ? v.bc : data.length ? data.length - 1 : undefined;
+      frame("cmd", [sa, { label: "CMD", bits: cmd === "er" ? "0010" : "0000", kind: "cmd" }, { label: "BC", bits: bc === undefined ? null : bin(bc, 4), kind: "bc", key: "bc" }]);
+      frame("addr", [{ label: "ADDRESS", bits: v.addr === undefined ? null : bin(v.addr, 8), kind: "addr", key: "addr" }]);
+      if (cmd === "er") {
+        B();
+        if (data.length || !v.cmdOnly) dataFrames(data.length ? data.length : bc === undefined ? undefined : bc + 1);
+        if (data.length) B();
+      } else {
+        dataFrames(data.length ? data.length : bc === undefined ? undefined : bc + 1);
+        B();
+      }
+    }
+    return F;
+  }
+  const bitsOf = (F) => F.map((f) => f.segs.map((s) => s.bits || "").join("")).join("");
+  const grouped = (F) => F.map((f) => f.segs.map((s) => s.bits || "").join(" ")).join("  ");
+
+  // 帯の行(1行目はデータ3つまで, 次から6つずつ. 今のmipi.jsと同じ)
+  function bandRows(F, opt) {
+    const rows = [];
+    let cur = [{ label: "SSC", bits: "", kind: "ssc" }];
+    let n = 0, max = 3;
+    for (const f of F) {
+      if (f.frame === "data" && !f.more && n === max) { rows.push(cur); cur = []; n = 0; max = 6; }
+      if (f.frame === "data") n++;
+      f.segs.forEach((s, i) => cur.push({ ...s, gap: i === 0 && cur.length > 0, bad: f.bad }));
+    }
+    rows.push(cur);
+    return rows;
+  }
+  function bandHtml(segs, c, p, current) {
+    return `<div class="band">` + segs.map((g) => {
+      const col = segColor(g, c.color, p);
+      const empty = g.bits === null;
+      const isCur = current && g.key === current;
+      let border = col.edge ? `1px solid ${col.edge}` : "1px solid transparent";
+      if (g.bad) border = `2px solid ${p.danger}`;
+      if (empty) border = isCur ? `2px dashed ${p.accent}` : `1px dashed ${p.text3}`;
+      const fill = empty ? p.bg : col.fill;
+      const label = `<i style="color:${isCur ? p.accentText : p.text2}">${esc(g.label)}</i>`;
+      const bits = g.bits === "" ? "" : `<i style="color:${p.text}">${empty ? "&nbsp;" : esc(g.bits)}</i>`;
+      const w = empty ? `min-width:${g.kind === "sa" ? 40 : g.kind === "bc" ? 40 : g.kind === "data" ? 70 : 60}px;` : "";
+      return `<div class="seg" style="margin-left:${g.gap ? 8 : 2}px;background:${fill};border:${border};${w}">${label}${bits}</div>`;
+    }).join("") + `</div>`;
+  }
+
+  // ---- 窓 ----
+  function row(p, html, sel) {
+    return `<div class="row" style="${sel ? `background:${p.sel}` : ""}">${html}</div>`;
+  }
+  const textRow = (p, ico, title, sub, opt = {}) => `<span class="ico" style="color:${opt.bad ? p.danger : p.text3}">${ico}</span><span class="nm"><b style="color:${opt.bad ? p.danger : p.text}">${title}</b>${sub ? `<small style="color:${p.text3}">${sub}</small>` : ""}</span>`;
+  function launcher(p, input, rowsHtml, status) {
+    const caret = `<span class="caret" style="background:${p.text}"></span>`;
+    return `<div class="hk" style="background:${p.bg};border:1px solid ${p.border};color:${p.text}">` +
+      `<div class="hk__input" style="border-bottom:1px solid ${p.faint}"><span>${esc(input)}${caret}</span></div>` +
+      (rowsHtml ? `<div class="list">${rowsHtml}</div>` : "") +
+      (status ? `<div class="status" style="background:${p.subtle};color:${p.text3}">${status}</div>` : "") + `</div>`;
+  }
+  const keyHint = (p, pairs) => pairs.map(([k, d]) => `<b style="color:${p.text2}">${k}</b>&nbsp;${d}`).join(" · ");
+  function guideLine(p, cmd, current, filled) {
+    const order = ORDER[cmd];
+    return `<span class="guide"><span style="color:${p.text2}">${cmd}</span>` + order.map((k) => {
+      const lab = k === "data" ? "DATA…" : k.toUpperCase();
+      if (k === current) return ` <span style="background:${mix(p.bg, p.accent, 0.22)};color:${p.accentText};font-weight:600">${lab}</span>`;
+      return ` <span style="color:${filled.includes(k) ? p.text3 : p.text2}">${lab}</span>`;
+    }).join("") + `</span>`;
+  }
+  const HELP = { sa: "SA · Slave address (hex, 0 to F)", bc: "BC · Byte count − 1 (hex, 0 to F)", addr: "ADDR · Register address (hex, 00 to FF)", data: "DATA · Read data (hex, optional)" };
+
+  // ---- 場面 ----
+  const W_ = { cmd: "w", v: { sa: 6, addr: 0x1c, data: [0x38] } };
+  const initial = () => ({ scene: "", key: "" });
+  const steps = [
+    { caption: "<strong>ビット列を読み解く.</strong> 帯の下に, まとめの1行だけ. 4.の色と5.のテーマで帯の色を見比べる.", apply(S) { S.scene = "dec"; } },
+    { caption: "<strong>まとめの行で <code>Enter</code>.</strong> 3.の案でコピーされるもの. 下の黒い帯は, クリップボードに入った文字(説明のための表示).", apply(S) { S.scene = "dec-enter"; S.key = "Enter"; } },
+    { caption: "<strong>まとめの行で <code>→</code>.</strong> 操作のメニュー. 3.のBでは, ビット列とフレームごとの値も選べる.", apply(S) { S.scene = "dec-menu"; S.key = "→"; } },
+    { caption: "<strong>パリティが違うビット列.</strong> 違うフレームの箱を赤い枠に. 下の段で, どのフレームのPが何であるべきかを出す.", apply(S) { S.scene = "dec-bad"; S.key = ""; } },
+    { caption: "<strong>データが多いビット列(Extended Register Write, 4バイト).</strong> 帯は2行に分かれる.", apply(S) { S.scene = "dec-long"; } },
+    { caption: "<strong><code>mipi </code> と打つ.</strong> 種類の一覧(今と同じ). <code>Tab</code>で選んだ種類が入る.", apply(S) { S.scene = "list"; } },
+    { caption: "<strong><code>er</code> を選んで <code>Tab</code>.</strong> 入力欄は <code>mipi er </code>. 次に打つのはSA. 1.の案で案内の出方が変わる.", apply(S) { S.scene = "g-sa"; S.key = "Tab"; } },
+    { caption: "<strong><code>6 </code> と打つ.</strong> SAが埋まり, 次はBC.", apply(S) { S.scene = "g-bc"; S.key = ""; } },
+    { caption: "<strong>(名前を付ける人は) <code>Tab</code>.</strong> 次の欄の名前 <code>bc=</code> が入る. 名前を付けない人はそのまま値を打てばよい.", apply(S) { S.scene = "g-bc-name"; S.key = "Tab"; } },
+    { caption: "<strong><code>3 1C</code> と打つ.</strong> 4バイト読むコマンドの側(データの前のBまで)ができる. 読んだデータは続けて打ってもよい.", apply(S) { S.scene = "g-data"; S.key = ""; } },
+    { caption: "<strong>続けて <code> FFFFFFFF</code> と打つ.</strong> 読んだデータまで入ったビット列. 2.の案で出方が変わる.", apply(S) { S.scene = "made-er"; } },
+    { caption: "<strong>名前なしで短く: <code>mipi w 6 1C 38</code>.</strong> 並びは sa addr data.", apply(S) { S.scene = "made-w"; } },
+    { caption: "<strong>BCとデータの数が合わない: <code>mipi er 6 4 1C FFFFFFFF</code>.</strong> BC=4は5バイトなので誤り.", apply(S) { S.scene = "made-bad"; } },
+  ];
+
+  function decodeRows(p, c, F, title, sub, sel = 0) {
+    const bands = bandRows(F).map((segs) => row(p, bandHtml(segs, c, p), false)).join("");
+    return bands + row(p, textRow(p, "≋", title, sub), sel === 1);
+  }
+
+  function render(S, c, ctx) {
+    const p = PAL[c.theme];
+    let html = `<div class="desk"></div><div class="bar"></div>`;
+    let over = "";
+    const wF = build("w", W_.v);
+    const wTitle = "Register Write · SA 0x6 · 0x1C ← 0x38";
+    const dec = (F, title, sub, input, extra) => launcher(p, input, decodeRows(p, c, F, title, sub) + (extra || ""), keyHint(p, [["Enter", "Copy"], ["→", "Actions"]]));
+    const decInput = "mipi " + grouped(wF).replace(/ {2}/g, " ");
+    if (S.scene === "dec") html += dec(wF, wTitle, `${bitsOf(wF).length} bits · parity OK`, decInput);
+    else if (S.scene === "dec-enter") {
+      html += dec(wF, wTitle, `${bitsOf(wF).length} bits · parity OK`, decInput);
+      over = `<div class="clip">Copied: ${esc(wTitle)}</div>`;
+    } else if (S.scene === "dec-menu") {
+      html += dec(wF, wTitle, `${bitsOf(wF).length} bits · parity OK`, decInput);
+      const items = c.copy === "menu"
+        ? ["Copy  " + wTitle.slice(0, 22) + "…", "Copy bits  " + bitsOf(wF).slice(0, 12) + "…", "Copy command frame", "Copy data  0x38"]
+        : ["Copy"];
+      over = `<div class="menu" style="left:${160 + 400}px;top:${24 + 60 + 6 + 52 + 40}px;width:${c.copy === "menu" ? 270 : 150}px;background:${p.bg};border:1px solid ${p.border};color:${p.text}">` +
+        items.map((t, i) => `<div style="${i === 0 ? `background:${p.sel}` : ""}">${esc(t)}</div>`).join("") + `</div>`;
+    } else if (S.scene === "dec-bad") {
+      const F = build("w", { ...W_.v, badP: 1 });
+      html += dec(F, wTitle, "23 bits · parity NG · Data frame: P should be 0", "mipi " + grouped(F).replace(/ {2}/g, " "));
+    } else if (S.scene === "dec-long") {
+      const F = build("ew", { sa: 6, addr: 0x40, data: [0x12, 0x34, 0x56, 0x78] });
+      html += dec(F, "Extended Register Write · SA 0x6 · 0x40 ← 0x12 0x34 0x56 0x78", `${bitsOf(F).length} bits · parity OK`, "mipi " + bitsOf(F));
+    } else if (S.scene === "list") {
+      const L = [["w0", "Register 0 Write", "sa data"], ["w", "Register Write", "sa addr data"], ["r", "Register Read", "sa addr data"], ["ew", "Extended Register Write", "sa bc addr data…"], ["er", "Extended Register Read", "sa bc addr data…"], ["ewl", "Extended Register Write Long", "sa bc addr data…"]];
+      html += launcher(p, "mipi ", L.map((x, i) => row(p, textRow(p, "≋", x[0], `${x[1]} · ${x[2]}`), i === 4)).join(""), keyHint(p, [["Tab", "Fill"], ["Enter", "Fill"]]));
+    } else if (S.scene.startsWith("g-")) {
+      const st = {
+        "g-sa": { input: "mipi er ", v: {}, cur: "sa", filled: [], tab: "sa=" },
+        "g-bc": { input: "mipi er 6 ", v: { sa: 6 }, cur: "bc", filled: ["sa"], tab: "bc=" },
+        "g-bc-name": { input: "mipi er 6 bc=", v: { sa: 6 }, cur: "bc", filled: ["sa"], tab: "" },
+        "g-data": { input: "mipi er 6 bc=3 1C", v: { sa: 6, bc: 3, addr: 0x1c, cmdOnly: true }, cur: "data", filled: ["sa", "bc", "addr"], tab: "" },
+      }[S.scene];
+      const F = build("er", st.v);
+      const done = S.scene === "g-data";
+      const help = HELP[st.cur] + (st.tab ? ` · Tab: ${st.tab}` : "");
+      const outRows = done ? madeRows(p, c, F, "(command only)") : "";
+      if (c.guide === "row") {
+        html += launcher(p, st.input, row(p, textRow(p, "›", guideLine(p, "er", st.cur, st.filled), esc(help)), !done) + outRows, done ? madeStatus(p, c, F) : keyHint(p, [["Tab", "Fill name"]]));
+      } else if (c.guide === "status") {
+        html += launcher(p, st.input, outRows, `${guideLine(p, "er", st.cur, st.filled)}&nbsp;&nbsp;<span style="color:${p.text3}">${esc(help)}</span>`);
+      } else {
+        // 帯の形: 作る前の帯を描く. 埋まった所は値, まだは点線
+        const G = build("er", { ...st.v, cmdOnly: false });
+        const bands = bandRows(G).map((segs) => row(p, bandHtml(segs, c, p, st.cur), false)).join("");
+        const tail = done ? madeTail(p, c, F, "(command only)") : "";
+        html += launcher(p, st.input, bands + row(p, textRow(p, "›", esc(help), ""), !done) + tail, done ? madeStatus(p, c, F) : keyHint(p, [["Tab", "Fill name"]]));
+      }
+    } else if (S.scene === "made-er") {
+      const F = build("er", { sa: 6, bc: 3, addr: 0x1c, data: [0xff, 0xff, 0xff, 0xff] });
+      html += launcher(p, "mipi er 6 bc=3 1C FFFFFFFF", madeRows(p, c, F, ""), madeStatus(p, c, F));
+    } else if (S.scene === "made-w") {
+      html += launcher(p, "mipi w 6 1C 38", madeRows(p, c, wF, ""), madeStatus(p, c, wF));
+    } else if (S.scene === "made-bad") {
+      html += launcher(p, "mipi er 6 4 1C FFFFFFFF", row(p, textRow(p, "!", "BC 4 is 5 bytes, but data is 4 bytes", "BC is the byte count − 1. For 4 bytes, type 3", { bad: true }), true), "");
+    }
+    ctx.layer("app").innerHTML = html;
+    ctx.layer("over").innerHTML = over + parts.keycap(S.key);
+  }
+  // 作ったときの行
+  function madeTail(p, c, F, note) {
+    if (c.made === "band") return "";
+    return row(p, textRow(p, "≋", `<span style="font-family:ui-monospace,monospace;font-size:14px">${esc(grouped(F))}</span>`, `${bitsOf(F).length} bits ${note}`.trim()), true);
+  }
+  function madeRows(p, c, F, note) {
+    const bands = bandRows(F).map((segs, i) => row(p, bandHtml(segs, c, p), c.made === "band" && i === 0)).join("");
+    return bands + madeTail(p, c, F, note);
+  }
+  function madeStatus(p, c, F) {
+    return c.made === "band" ? keyHint(p, [["Enter", `Copy ${bitsOf(F).length} bits`]]) : keyHint(p, [["Enter", "Copy"]]);
+  }
+
+  Mock.page({
+    id: "hikidashi-mipi-output", title: "MIPIの計算の出力のモック", root: document.getElementById("mock"), W: 1000, H: 580, groups, steps, initial, render,
+  });
+})();
+</script>
