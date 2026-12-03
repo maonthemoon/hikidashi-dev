@@ -86,6 +86,30 @@ function Add-Config([string]$Text) {
     Start-Sleep -Milliseconds 800
     return $orig
 }
+# 設定の表(例: [browser])の中の値を書き換えて, 待つ. 表がなければ終わりに足す. 設定画面で保存すると全部の表が書き出されるので,
+# Add-Configで同じ表を足すとduplicate keyで読めなくなる(K108のケース6, 23で起きた). 引数は"表|行"(例: "browser|browser = ""chrome""")
+function Merge-Config([string[]]$Specs) {
+    $cfg = Join-Path $cfgDir "config.toml"
+    $orig = if (Test-Path $cfg) { Get-Content $cfg -Raw } else { "" }
+    $lines = [System.Collections.Generic.List[string]]::new()
+    foreach ($l in ($orig.TrimEnd() -split "`r?`n")) { $lines.Add($l) }
+    foreach ($spec in $Specs) {
+        $section, $line = $spec -split "\|", 2
+        $key = ($line -split "=", 2)[0].Trim()
+        $start = -1
+        for ($i = 0; $i -lt $lines.Count; $i++) { if ($lines[$i].Trim() -eq "[$section]") { $start = $i; break } }
+        if ($start -lt 0) { $lines.Add("[$section]"); $lines.Add($line); continue }
+        $end = $lines.Count
+        for ($i = $start + 1; $i -lt $lines.Count; $i++) { if ($lines[$i] -match '^\s*\[') { $end = $i; break } }
+        for ($i = $end - 1; $i -gt $start; $i--) { if ($lines[$i] -match ('^\s*' + [regex]::Escape($key) + '\s*=')) { $lines.RemoveAt($i) } }
+        $lines.Insert($start + 1, $line)
+    }
+    $n = (Get-Log).Length
+    (($lines -join "`n") + "`n") | Set-Content -Encoding utf8NoBOM -NoNewline $cfg
+    Wait-Until { (Get-LogSince $n) -match "config" } 6000 | Out-Null
+    Start-Sleep -Milliseconds 800
+    return $orig
+}
 # K108: Chromeを閉じてから, 起動しておく(ふだんの使い方. 初めての起動の案内を出さない). 前のケースの隠したウィンドウも消える
 $chromeExe = "C:\Program Files\Google\Chrome\Application\chrome.exe"
 function Start-WarmChrome {
@@ -1184,7 +1208,7 @@ try {
     # K108: 書く窓を出したら, ChatGPTを見えないウィンドウで先に読み込む. Enterで出して貼り, 入ったのを確かめる(auto_send = falseなので送らない)
     Invoke-Case "6 ChatGPTを見えないウィンドウで先に読み込む" {
         Start-WarmChrome
-        $orig = Add-Config "[browser]`nbrowser = `"chrome`"`n"
+        $orig = Merge-Config @("browser|browser = `"chrome`"")
         $opened = Open-Launcher
         Check "6 窓が開く" $opened
         if (-not $opened) { Restore-Config $orig; return }
@@ -1244,7 +1268,7 @@ try {
     # K108(1=B): 書く窓でなくても, 検索で1番目がChatGPTの行になったら先読みを始める
     Invoke-Case "23 検索の行から先読み" {
         Start-WarmChrome
-        $orig = Add-Config "[browser]`nbrowser = `"chrome`"`n[debug]`nsearch_log = true`n"
+        $orig = Merge-Config @("browser|browser = `"chrome`"", "debug|search_log = true")
         $opened = Open-Launcher
         Check "23 窓が開く" $opened
         if (-not $opened) { Restore-Config $orig; return }
