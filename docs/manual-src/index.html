@@ -278,7 +278,7 @@ git clone https://github.com/maonthemoon/hikidashi.git</code></pre>
               <tr><td><code>c </code></td><td>ChatGPTに聞く長い質問のウィンドウをすぐ開く(<a href="#longq">長い質問</a>)</td><td><code>c </code></td></tr>
               <tr><td><code>cb </code></td><td>クリップボードの履歴(<a href="#clip">クリップボードの履歴</a>)</td><td><code>cb 見積</code></td></tr>
               <tr><td><code>= </code></td><td>計算(<a href="#calc">計算</a>)</td><td><code>= 0x1F</code></td></tr>
-              <tr><td><code>snap </code></td><td><kbd>Ctrl</kbd>+<kbd>S</kbd>で保存した結果(<a href="#snap">結果を保存する</a>)</td><td><code>snap vswr</code></td></tr>
+              <tr><td><code>snap </code></td><td><kbd>Ctrl</kbd>+<kbd>S</kbd>で保存した計算の結果(<a href="#snap">結果を保存する</a>)</td><td><code>snap vswr</code></td></tr>
               <tr><td><code>cal </code></td><td>Outlookの予定(<a href="#cal">Outlookの予定</a>)</td><td><code>cal 定例</code></td></tr>
             </tbody>
           </table>
@@ -381,12 +381,14 @@ git clone https://github.com/maonthemoon/hikidashi.git</code></pre>
         <h2 id="web">ChatGPT, Google, ブックマーク</h2>
         <div class="demo" data-scenes="chat"></div>
         <ul>
-          <li><strong>ChatGPT</strong>: ふだんブラウザーで使っているChatGPTに聞きます(APIキーは要りません). 一致が1つもないときは, 右端が<code>ChatGPT</code>の1行だけが出ます. <kbd>Enter</kbd>でブラウザーに<code>chatgpt.com</code>を開き, 打った文字を入力欄に入れます. 送るのは自分です. 文を確かめて<kbd>Enter</kbd>を押します(Hikidashiは<kbd>Enter</kbd>を押しません). 一致があるときは, <kbd>Ctrl</kbd>+<kbd>Enter</kbd>で同じように開けます. 画像は渡せません. 画像を付けたいときは, 開いたChatGPTに自分で貼ります.</li>
+          <li><strong>ChatGPT</strong>: ふだんブラウザーで使っているChatGPTに聞きます(APIキーは要りません). 一致が1つもないときは, 右端が<code>ChatGPT</code>の1行だけが出ます. <kbd>Enter</kbd>でChatGPTのウィンドウが出て, 打った文字が入力欄に貼られ, 送られます. 一致があるときは, <kbd>Ctrl</kbd>+<kbd>Enter</kbd>で同じように聞けます. 画像は渡せません. 画像を付けたいときは, 開いたChatGPTに自分で貼ります.</li>
           <li><strong>Google</strong>: 先頭に<code>g </code>を打って<kbd>Enter</kbd>か, <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Enter</kbd>で, 打った文字をGoogleで検索します. どのキーに何をさせるかは, <a href="#settings">設定</a>の<code>Hotkeys</code>で変えられます.</li>
           <li><strong>ブックマーク</strong>: ChromeとEdgeのブックマークを名前で探します(ある方だけ). 2行目の頭に<code>Chrome ·</code>か<code>Edge ·</code>が出て, 開くとそのブラウザーで開きます. ブックマークを足したら, 次にウィンドウを出したときに読み直します.</li>
         </ul>
         <p>どれも, 初めはWindowsの既定のブラウザーで開きます. <a href="#settings">設定</a>の<code>Web</code>で, ChromeかEdgeに決めたり, 新しいウィンドウで開くか新しいタブで開くかを選んだりできます. ChromeとEdgeは, そこで決めたプロフィールで開きます.</p>
-        <p>ChatGPTのアカウントによっては, 文を入れて開いたとたんにChatGPTが自分で送ることがあります. 入力欄に文が入らないときや, 送られてしまうのを避けたいときは, <a href="#settings">設定</a>の<code>Web</code>で, <code>How to open ChatGPT</code>を<code>Copy, then open</code>にします. 打った文字をコピーしてChatGPTを開くので, 貼り付けて送ります.</p>
+        <p>ブラウザーがChromeかEdgeなら, Hikidashiは長い質問を書き始めたときや, 一致がなくChatGPTの行が1番目になったときに, ChatGPTを見えないウィンドウで開いておきます. <kbd>Enter</kbd>を押したときには読み込みが済んでいるので, ページを待たずに聞けます. 聞かずにやめたときは, 見えないまま残しておき, 次に聞くときに使います. Hikidashiを終えると閉じます.</p>
+        <p>Hikidashiが送るのは, 入力欄に打った文が入ったのを確かめてからで, <kbd>Enter</kbd>を押すのは1回だけです. 確かめられなかったときは, 貼ったまま止めるので, 文を見て自分で送ります. 送るのは自分にしたいときは, <a href="#settings">設定</a>の<code>Web</code>で<code>Send automatically</code>を外します. 貼るところまでで止まります.</p>
+        <p>ChromeとEdge以外のブラウザーでは, 打った文字を入力欄に入れたChatGPTを開くだけで, 送るのは自分です. ChatGPTのアカウントによっては, 文を入れて開いたとたんにChatGPTが自分で送ることがあります. 入力欄に文が入らないときや, 送られてしまうのを避けたいときは, <code>How to open ChatGPT</code>を<code>Copy, then open</code>にします. 打った文字をコピーしてChatGPTを開くので, 貼り付けて送ります.</p>
 
         <h3 id="longq">長い質問</h3>
         <div class="demo" data-scenes="long"></div>
@@ -395,7 +397,7 @@ git clone https://github.com/maonthemoon/hikidashi.git</code></pre>
           <table>
             <thead><tr><th>キー</th><th>起きること</th></tr></thead>
             <tbody>
-              <tr><td><kbd>Enter</kbd></td><td>ChatGPTを開く. 1行の質問と同じく, 開いたChatGPTの入力欄に書いた文が入ります. 送るのは自分です. とても長いとき(日本語でおよそ1,300字より長いとき)は文をコピーしてChatGPTを開くので, 入力欄に貼ります. そのときは下の帯に<code>Too long for a link. Enter copies it and opens ChatGPT</code>と前もって出ます</td></tr>
+              <tr><td><kbd>Enter</kbd></td><td>ChatGPTに聞く. 1行の質問と同じく, 書いた文をChatGPTの入力欄に貼って送ります(<a href="#web">ChatGPT</a>). ChromeとEdge以外のブラウザーで, とても長いとき(日本語でおよそ1,300字より長いとき)は文をコピーしてChatGPTを開くので, 入力欄に貼ります. そのときは下の帯に<code>Too long for a link. Enter copies it and opens ChatGPT</code>と前もって出ます</td></tr>
               <tr><td><kbd>Shift</kbd>+<kbd>Enter</kbd></td><td>改行. 箇条書き(<code>- </code>, <code>1. </code>, <code>- [ ] </code>, <code>&gt; </code>)の行なら, 次の行に印が付きます. 印だけの行で押すと箇条書きを終えます</td></tr>
               <tr><td><kbd>Tab</kbd>, <kbd>Shift</kbd>+<kbd>Tab</kbd></td><td>箇条書きの行を字下げする, 戻す</td></tr>
               <tr><td><kbd>Ctrl</kbd>+<kbd>B</kbd>, <kbd>Ctrl</kbd>+<kbd>I</kbd></td><td>選んだ文字を太字(<code>**</code>), 斜体(<code>*</code>)にする</td></tr>
@@ -524,7 +526,7 @@ git clone https://github.com/maonthemoon/hikidashi.git</code></pre>
 
         <h2 id="snap">結果を保存する</h2>
         <p>計算, 拡張(<code>mipi</code>など), スクリプトの結果が出ているときに<kbd>Ctrl</kbd>+<kbd>S</kbd>を押すと, 打った文字と結果の行をまとめて保存します. 下の帯に<code>Saved: vswr 1.5 → 13.98 dB (+3 rows)</code>のように, 打った文字, 1行目の結果, 残りの行の数が出ます. 同じ文字をもう一度保存すると, 新しい方に置き換わります(100件まで).</p>
-        <p><code>snap </code>と打つと, 保存したものが新しい順に出ます. 続けて打つと絞れます. <kbd>Enter</kbd>で保存したときの結果をそのまま出し, その中で<kbd>Enter</kbd>を押すとその行をコピーします. 入力欄が空のときの<kbd>Backspace</kbd>で一覧に戻ります. <kbd>→</kbd>では<code>Copy all</code>(全部の行をコピー)と<code>Delete</code>(消す)を選べます.</p>
+        <p><code>snap </code>と打つと, 保存したものが新しい順に出ます. 1行目は<code>vswr 1.5 → 13.98 dB</code>のように, 打った文字と1行目の結果です. 続けて打つと, 打った文字と結果で絞れます. <kbd>Enter</kbd>で保存したときの結果をそのまま出し, その中で<kbd>Enter</kbd>を押すとその行をコピーします. 入力欄が空のときの<kbd>Backspace</kbd>で一覧に戻ります. <kbd>→</kbd>では<code>Copy all</code>(全部の行をコピー)と<code>Delete</code>(消す)を選べます.</p>
 
         <h2 id="cal">Outlookの予定</h2>
         <p><code>cal </code>と打つと, Outlookの予定表から7日前から14日後までの予定が, 始まりの時刻の順に出ます. 開いたときは今日の最初の予定が一番上に見え, 次の予定(今かかっている予定を含む)が選ばれています. 先週の予定は<kbd>↑</kbd>かスクロールで見られます. 終わった予定は薄い色で出ます. 語を打つと, 件名と場所にその語を含む予定を前後14日から探します. <kbd>Enter</kbd>でOutlookでその予定を開き, <kbd>→</kbd>の<code>Copy</code>で<code>11/27 (Fri) 10:00-11:00 定例 @ 会議室A</code>の形の1行をコピーします.</p>
@@ -544,12 +546,10 @@ ppt = "PowerPoint"
 
 [[command]]
 name = "jira"
-title = "Open Jira issue"
 url = "https://jira.example.com/browse/{q}"
 
 [[command]]
 name = "dot"
-title = "Open dotfile in VS Code"
 run = 'code "C:\Users\me\project\work\dotfile"'
 
 [[command]]
@@ -558,15 +558,14 @@ file = 'C:\Users\me\Documents\見積.xlsx'
 
 [[command]]
 name = "kaigi"
-title = "会議のフォルダー"
 folder = 'C:\Users\me\Documents\会議'</code></pre>
         </div>
         <ul>
           <li><strong>アプリ</strong>: <code>ppt</code>と打つとPowerPointが出ます. 2行目に何で一致したかが出ます. アプリはexeの名前(<code>winword</code>など)でも探せます.</li>
-          <li><strong><code>url</code>のコマンド</strong>: <code>jira ABC-123</code>と打つと, <code>{q}</code>に<code>ABC-123</code>を入れたページを開く行が1位に出ます. 右端は<code>url</code>です. <code>{q}</code>のあるものは, 名前の後ろに文字を打たないと開きません. <code>jira</code>だけで<kbd>Enter</kbd>を押すと, 入力欄が<code>jira </code>になって続きを待ちます(<code>run</code>の<code>{q}</code>も同じ).</li>
+          <li><strong><code>url</code>のコマンド</strong>: <code>jira ABC-123</code>と打つと, <code>{q}</code>に<code>ABC-123</code>を入れたページを開く行が1位に出ます. 1行目は<code>jira</code>, 2行目は開くURLです. 右端は<code>url</code>です. <code>{q}</code>のあるものは, 名前の後ろに文字を打たないと開きません. <code>jira</code>だけで<kbd>Enter</kbd>を押すと, 入力欄が<code>jira </code>になって続きを待ちます(<code>run</code>の<code>{q}</code>も同じ).</li>
           <li><strong>名前だけでも開くもの</strong>: <code>{q}</code>の代わりに<code>{q?}</code>と書くと, 名前だけで<kbd>Enter</kbd>を押したときは<code>{q?}</code>を空にして開き, 後ろに文字を打てばそれを入れて開きます. 例: <code>url = "https://github.com/search?q=user%3Ame+{q?}"</code>.</li>
           <li><strong><code>run</code>のコマンド</strong>: 名前を打つと出て, <kbd>Enter</kbd>でコマンドを実行します(<code>cmd.exe /c</code>で, ウィンドウは出しません). 右端は<code>run</code>です.</li>
-          <li><strong>ファイルやフォルダー</strong>: 足すウィンドウの<code>Kind</code>で<code>File</code>か<code>Folder</code>を選び, <code>Browse…</code>で選びます(パスを貼ってもよい). <code>mitsumori</code>と打つと, 1行目が<code>mitsumori</code>, 2行目が<code>見積.xlsx</code>のパスの行が出て, <kbd>Enter</kbd>で開きます. <kbd>→</kbd>で, 検索で出たファイルと同じメニュー(<code>Open folder</code>, <code>Copy path</code>など)が出ます. <code>Shown as</code>(<code>title</code>)に書いたものは, 2行目の頭に出ます.</li>
+          <li><strong>ファイルやフォルダー</strong>: 足すウィンドウの<code>Kind</code>で<code>File</code>か<code>Folder</code>を選び, <code>Browse…</code>で選びます(パスを貼ってもよい). <code>mitsumori</code>と打つと, 1行目が<code>mitsumori</code>, 2行目が<code>見積.xlsx</code>のパスの行が出て, <kbd>Enter</kbd>で開きます. <kbd>→</kbd>で, 検索で出たファイルと同じメニュー(<code>Open folder</code>, <code>Copy path</code>など)が出ます.</li>
           <li><strong><code>run</code>にパスだけ</strong>: <code>run</code>にパスだけを書いたものも, 直接開きます(<code>cmd.exe</code>を通さないので速い). <code>explorer "…"</code>や<code>start "" "…"</code>と書いたものも同じです.</li>
         </ul>
 
@@ -635,7 +634,7 @@ export function search(query) {
               <tr><td><code>Search</code></td><td>最近使ったものを出すか, クリップボードの履歴, 検索するフォルダー(<code>Files and folders to search</code>), 中の<code>.exe</code>とショートカットをアプリとして出すフォルダー(<code>Folders with apps</code>. ホームの<code>.exe</code>が全部アプリに混ざらないよう, 検索するフォルダーとは分けてある), 除外するフォルダー(中も全部), 除外する名前(<code>node_modules</code>など. どこにあっても, WSLの中でも除外される. <code>*.tmp</code>のように<code>*</code>も使える). 除外する名前は<code>Restore defaults</code>で初めの一覧に戻る. BoxとWSLのホームは自動で見つける</td></tr>
               <tr><td><code>Apps</code></td><td><kbd>→</kbd>の「別のアプリで開く」の一覧(名前, exe, 渡し方. exeが空ならVS Code, WezTerm, Windows Terminalを名前から探す), <kbd>Alt</kbd>+<kbd>Enter</kbd>で使うターミナル</td></tr>
               <tr><td><code>Actions</code></td><td><kbd>→</kbd>の操作の一覧に出すもの. 行が項目, 列がアプリ・ファイル・フォルダーのチェック</td></tr>
-              <tr><td><code>Web</code></td><td>開くブラウザー(既定のブラウザー, Chrome, Edge), 新しいウィンドウか新しいタブか, ChromeとEdgeのプロフィール, ChatGPTの開き方(<code>How to open ChatGPT</code>)</td></tr>
+              <tr><td><code>Web</code></td><td>開くブラウザー(既定のブラウザー, Chrome, Edge), 新しいウィンドウか新しいタブか, ChromeとEdgeのプロフィール, ChatGPTの開き方(<code>How to open ChatGPT</code>)と, 自動で送るか(<code>Send automatically</code>)</td></tr>
               <tr><td><code>Aliases</code></td><td>短い語で開くもの. アプリ(<code>ppt</code>でPowerPointなど), Webページ(<code>jira ABC-123</code>など), コマンド, ファイル, フォルダー. <code>Add</code>, <code>Edit</code>(行のダブルクリックでも), <code>Remove</code></td></tr>
             </tbody>
           </table>
@@ -654,7 +653,7 @@ export function search(query) {
             <tbody>
               <tr><td><code>[prefix]</code></td><td>種類を絞るキーワード. 空にすると使わない(<code>app</code>, <code>file</code>, <code>bookmark</code>, <code>kill</code>, <code>wsl</code>, <code>box</code>, <code>google</code>, <code>chatgpt</code>, <code>clipboard</code>, <code>calc</code>. 前の版の<code>window</code>は<code>wsl</code>として読む)</td><td><code>a</code> <code>f</code> <code>b</code> <code>k</code> <code>w</code> <code>bx</code> <code>g</code> <code>c</code> <code>cb</code> <code>=</code></td></tr>
               <tr><td><code>[alias]</code></td><td>アプリのエイリアス(<code>ppt = "PowerPoint"</code>)</td><td>なし</td></tr>
-              <tr><td><code>[[command]]</code></td><td>Webページ, コマンド, ファイル, フォルダーを開くエイリアス. <code>name</code>, <code>title</code>と, <code>url</code>, <code>run</code>, <code>file</code>, <code>folder</code>のどれか1つ</td><td>なし</td></tr>
+              <tr><td><code>[[command]]</code></td><td>Webページ, コマンド, ファイル, フォルダーを開くエイリアス. <code>name</code>と, <code>url</code>, <code>run</code>, <code>file</code>, <code>folder</code>のどれか1つ. 前の版の<code>title</code>(表示名)は読み捨てます</td><td>なし</td></tr>
               <tr><td><code>[apps] extra_dirs</code></td><td>中のexeをアプリとして出すフォルダー(持ち運び用のツールなど)</td><td><code>[]</code></td></tr>
               <tr><td><code>[files] roots</code></td><td>索引を作るフォルダー. 設定画面で選ぶと<code>C:\Users\…</code>のような実際のパスで書きます(<code>%USERPROFILE%</code>なども読めます)</td><td>ユーザーフォルダー(<code>C:\Users\あなたの名前</code>)</td></tr>
               <tr><td><code>[files] skip_dirs</code></td><td>索引に入れないフォルダー(場所で指定. 中も全部入れない)</td><td><code>[]</code></td></tr>
@@ -664,7 +663,8 @@ export function search(query) {
               <tr><td><code>[wsl] distro</code></td><td>WSLのどのディストリビューションを使うか. 空なら既定</td><td><code>""</code></td></tr>
               <tr><td><code>[browser] browser</code>, <code>open_in</code></td><td>開くブラウザー(<code>"default"</code>, <code>"chrome"</code>, <code>"edge"</code>)と, 新しいウィンドウ(<code>"window"</code>)か新しいタブ(<code>"tab"</code>)か</td><td><code>"default"</code>, <code>"window"</code></td></tr>
               <tr><td><code>[browser] chrome_profile</code>, <code>edge_profile</code>, <code>chrome_exe</code>, <code>edge_exe</code></td><td>ChromeとEdgeのプロフィールと場所(場所は空なら自動で探す). 前の版の<code>[chrome]</code>は読んでここに移す</td><td><code>"Default"</code>, <code>""</code></td></tr>
-              <tr><td><code>[chatgpt] mode</code></td><td><code>"url"</code>は打った文字を入力欄に入れて開く(送るのは自分). <code>"clipboard"</code>はコピーして開く</td><td><code>"url"</code></td></tr>
+              <tr><td><code>[chatgpt] mode</code></td><td><code>"url"</code>はChatGPTを開いて打った文字を入力欄に入れる(ChromeとEdgeは見えないウィンドウで先に開いておき, 貼る). <code>"clipboard"</code>はコピーして開く</td><td><code>"url"</code></td></tr>
+              <tr><td><code>[chatgpt] auto_send</code></td><td>入力欄に貼った文が入ったのを確かめてから, <kbd>Enter</kbd>を1回押して送る(ChromeとEdgeのとき). <code>false</code>なら貼るだけ</td><td><code>true</code></td></tr>
               <tr><td><code>[chatgpt] url</code>, <code>home</code>, <code>[google] url</code></td><td>開くページ. <code>{q}</code>は打った文字に置き換わる. <code>home</code>はコピーして開くときのページ</td><td>ChatGPTとGoogle検索</td></tr>
               <tr><td><code>[chatgpt] hide_marks</code></td><td>長い質問で, カーソルのない行のMarkdownの記号を隠す. <code>false</code>なら薄く見せる</td><td><code>true</code></td></tr>
               <tr><td><code>[tools] terminal</code></td><td><kbd>Alt</kbd>+<kbd>Enter</kbd>で使うターミナル(<code>[[open_with]]</code>の名前). 空ならWezTerm, Windows Terminalの順で入っているもの</td><td><code>""</code></td></tr>
