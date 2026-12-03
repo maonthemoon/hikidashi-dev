@@ -300,9 +300,9 @@ pub enum KeyAction {
 pub struct Command {
     /// 打つ名前(例: `jira`)
     pub name: String,
-    /// エイリアスの補足名. 続きの文字を打った行では2行目に出す. 省略するとその行の2行目は`name`
-    #[serde(default)]
-    pub title: Option<String>,
+    /// 前の版の表示名は読み捨てる(K109)
+    #[serde(default, rename = "title")]
+    _title: IgnoredAny,
     /// URLのひな形. `{q}`に名前の後ろの文字が入る(例: `jira ABC-123`). `{q}`は続きが必須, `{q?}`は空でもよい(K92)
     #[serde(default)]
     pub url: Option<String>,
@@ -327,14 +327,6 @@ pub enum CommandKind {
 }
 
 impl Command {
-    /// 一覧の2行目に出す補足名と開く対象
-    pub(crate) fn display_target(&self, target: &str) -> String {
-        match self.title.as_deref().filter(|t| !t.is_empty()) {
-            Some(title) => format!("{title} · {target}"),
-            None => target.to_string(),
-        }
-    }
-
     /// 中身のある欄の種類と値. どれもなければ`None`
     pub fn target(&self) -> Option<(CommandKind, &str)> {
         [(CommandKind::Url, &self.url), (CommandKind::Run, &self.run), (CommandKind::File, &self.file), (CommandKind::Folder, &self.folder)]
@@ -437,10 +429,11 @@ pub struct Chrome {
 #[derive(Debug, Clone, Deserialize, PartialEq)]
 #[serde(default, deny_unknown_fields)]
 pub struct ChatGpt {
-    /// `url`: 質問を`?q=`に入れて開く. `clipboard`: 質問をコピーして開く
+    /// `url`: 先読みして貼るか, 質問を`?q=`に入れて開く. `clipboard`: 質問をコピーして開く
     pub mode: String,
     pub url: String,
     pub home: String,
+    pub auto_send: bool,
     // 前の版の設定を読めるように, 廃止した項目は値を捨てる(K105)
     #[serde(rename = "send_enter")]
     _send_enter: IgnoredAny,
@@ -559,7 +552,7 @@ impl Default for Chrome {
 
 impl Default for ChatGpt {
     fn default() -> Self {
-        ChatGpt { mode: "url".into(), url: "https://chatgpt.com/?q={q}".into(), home: "https://chatgpt.com/".into(), _send_enter: IgnoredAny, _send_delay_ms: IgnoredAny, _image_wait_ms: IgnoredAny, hide_marks: true }
+        ChatGpt { mode: "url".into(), url: "https://chatgpt.com/?q={q}".into(), home: "https://chatgpt.com/".into(), auto_send: true, _send_enter: IgnoredAny, _send_delay_ms: IgnoredAny, _image_wait_ms: IgnoredAny, hide_marks: true }
     }
 }
 
@@ -723,20 +716,15 @@ pub fn to_toml(c: &Config) -> String {
     if c.command.is_empty() {
         line("# [[command]]");
         line("# name = \"jira\"");
-        line("# title = \"Open Jira issue\"");
         line("# url = \"https://jira.example.com/browse/{q}\"");
         line("#");
         line("# [[command]]");
         line("# name = \"dot\"");
-        line("# title = \"Open dotfile in VS Code\"");
         line("# run = 'code \"C:\\Users\\me\\project\\work\\dotfile\"'");
     }
     for cmd in &c.command {
         line("[[command]]");
         line(&format!("name = {}", q(&cmd.name)));
-        if let Some(t) = &cmd.title {
-            line(&format!("title = {}", q(t)));
-        }
         if let Some(u) = &cmd.url {
             line(&format!("url = {}", q(u)));
         }
@@ -789,11 +777,13 @@ pub fn to_toml(c: &Config) -> String {
     line(&format!("edge_exe = {}", q(&c.browser.edge_exe)));
     line("");
     line("[chatgpt]");
-    line("# \"url\" opens chatgpt.com/?q=... with the question in the input box. You press Enter to send it.");
+    line("# \"url\" opens ChatGPT and pastes the question with Chrome or Edge. Otherwise it uses the question URL.");
     line("# \"clipboard\" copies the question and opens ChatGPT.");
     line(&format!("mode = {}", q(&c.chatgpt.mode)));
     line(&format!("url = {}", q(&c.chatgpt.url)));
     line(&format!("home = {}", q(&c.chatgpt.home)));
+    line("# auto_send: after pasting the question into ChatGPT and checking it is there, press Enter to send it.");
+    line(&format!("auto_send = {}", c.chatgpt.auto_send));
     line("# Long questions (Shift+Enter): hide Markdown marks such as ** and # except on the line you are editing. false shows them faintly.");
     line(&format!("hide_marks = {}", c.chatgpt.hide_marks));
     line("");
@@ -1004,8 +994,8 @@ mod tests {
         let mut c = Config::default();
         c.alias.insert("ppt".into(), "PowerPoint".into());
         c.alias.insert("ワード".into(), "Word".into());
-        c.command.push(Command { name: "jira".into(), title: Some("Open \"Jira\"".into()), url: Some("https://x/{q}".into()), ..Default::default() });
-        c.command.push(Command { name: "dot".into(), title: None, url: None, run: Some(r#"code "C:\Users\me\dot""#.into()), ..Default::default() });
+        c.command.push(Command { name: "jira".into(), url: Some("https://x/{q}".into()), ..Default::default() });
+        c.command.push(Command { name: "dot".into(), run: Some(r#"code "C:\Users\me\dot""#.into()), ..Default::default() });
         c.command.push(Command { name: "mitsumori".into(), file: Some(r"C:\Users\me\見積.xlsx".into()), ..Default::default() });
         c.command.push(Command { name: "anken".into(), folder: Some(r"D:\案件".into()), ..Default::default() });
         c.files.roots.push(r"D:\work".into());
@@ -1015,6 +1005,7 @@ mod tests {
         c.files.box_db = r"%LOCALAPPDATA%\Box\Box\data\sync.db".into();
         c.prefix.wsl = String::new();
         c.chatgpt.mode = "clipboard".into();
+        c.chatgpt.auto_send = false;
         c.browser.browser = "edge".into();
         c.browser.open_in = "tab".into();
         c.browser.edge_profile = "Profile 1".into();
@@ -1022,6 +1013,18 @@ mod tests {
         let text = to_toml(&c);
         assert_eq!(Config::parse(&text).unwrap(), c, "{text}");
         assert!(text.contains(r"roots = ['%USERPROFILE%', 'D:\work']"), "{text}");
+    }
+
+    #[test]
+    fn legacy_command_title_is_read_and_omitted_on_save() {
+        let cfg = Config::parse("[[command]]\nname = 'k91web'\ntitle = 'Search k91'\nurl = 'https://example.com/'\n").unwrap();
+        assert_eq!(cfg.command[0].name, "k91web");
+        assert_eq!(cfg.command[0].target(), Some((CommandKind::Url, "https://example.com/")));
+        let saved = to_toml(&cfg);
+        assert!(!saved.contains("title ="));
+        assert!(!saved.contains("Search k91"));
+        assert!(!template().contains("# title ="));
+        assert_eq!(Config::parse(&saved).unwrap(), cfg);
     }
 
     #[test]
@@ -1034,6 +1037,13 @@ mod tests {
             assert!(!saved.contains(key));
         }
         assert!(Config::parse("[chatgpt]\nunknown_option = true\n").is_err());
+    }
+
+    #[test]
+    fn old_chatgpt_config_defaults_to_auto_send() {
+        let c = Config::parse("[chatgpt]\nmode = 'url'\nhide_marks = false\n").unwrap();
+        assert!(c.chatgpt.auto_send);
+        assert!(!c.chatgpt.hide_marks);
     }
 
     #[test]
