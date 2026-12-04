@@ -88,7 +88,7 @@ fn write(name: &str, text: &str) {
     let _ = write_atomic(name, text.as_bytes());
 }
 
-fn write_atomic(name: &str, bytes: &[u8]) -> std::io::Result<()> {
+pub fn write_atomic(name: &str, bytes: &[u8]) -> std::io::Result<()> {
     let dir = data_dir();
     std::fs::create_dir_all(&dir)?;
     let tmp = dir.join(format!("{name}.tmp"));

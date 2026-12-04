@@ -27,6 +27,7 @@ pub struct Fonts {
     pub name_bold: HFONT,
     pub sub: HFONT,
     pub sub_bold: HFONT,
+    pub mono: HFONT,
     pub tag: HFONT,
     pub icon: HFONT,
     pub icon_small: HFONT,
@@ -59,6 +60,7 @@ impl Fonts {
             name_bold: font(b, s(NAME_FONT, dpi), 700),
             sub: font(b, s(SUB_FONT, dpi), 400),
             sub_bold: font(b, s(SUB_FONT, dpi), 700),
+            mono: font("Consolas", s(SUB_FONT, dpi), 400),
             tag: font(b, s(TAG_FONT, dpi), 400),
             icon: font(icon_face(), s(18, dpi), 400),
             icon_small: font(icon_face(), s(15, dpi), 400),
@@ -69,7 +71,7 @@ impl Fonts {
 impl Drop for Fonts {
     fn drop(&mut self) {
         unsafe {
-            for f in [self.input, self.name, self.name_bold, self.sub, self.sub_bold, self.tag, self.icon, self.icon_small] {
+            for f in [self.input, self.name, self.name_bold, self.sub, self.sub_bold, self.mono, self.tag, self.icon, self.icon_small] {
                 let _ = DeleteObject(f.into());
             }
         }
@@ -507,6 +509,13 @@ pub fn paint(app: &mut App) {
             draw_text(mem, app.fonts.sub, &menu.title, pal().text_tertiary, &mut trc, DT_VCENTER | DT_END_ELLIPSIS);
             y += s(MENU_TITLE_H, d) + pad;
             for (i, it) in menu.items.iter().enumerate() {
+                if menu.actions_start == Some(i) {
+                    let top = y + s(4, d);
+                    let mut heading = RECT { left: s(PAD_X, d), top, right: w - s(PAD_X, d), bottom: y + s(MENU_TITLE_H, d) };
+                    fill(mem, &RECT { bottom: top + 1, ..heading }, pal().border_faint);
+                    draw_text(mem, app.fonts.sub, "Your actions", pal().text_tertiary, &mut heading, DT_VCENTER | DT_END_ELLIPSIS);
+                    y += s(MENU_TITLE_H, d);
+                }
                 let rr = RECT { left: pad, top: y, right: w - pad, bottom: y + s(ROW_H, d) };
                 if i == menu.sel {
                     draw_selected_row(mem, &rr, d);
@@ -519,8 +528,12 @@ pub fn paint(app: &mut App) {
             }
             y += pad;
             let mut frc = RECT { left: s(PAD_X, d), top: y, right: w - s(PAD_X, d), bottom: y + s(STATUS_H, d) };
+            let started = app.kind_actions.hide_at.and(app.message.as_ref()).map(|(text, _)| text.as_str());
+            if started.is_some() {
+                fill(mem, &RECT { left: 0, top: y, right: w, bottom: frc.bottom }, pal().bg_subtle);
+            }
             fill(mem, &RECT { left: 0, top: y, right: w, bottom: y + 1 }, pal().border_faint);
-            draw_text(mem, app.fonts.sub, "Enter Run    ← Back", pal().text_tertiary, &mut frc, DT_VCENTER);
+            draw_text(mem, app.fonts.sub, started.unwrap_or("Enter Run    ← Back"), if started.is_some() { pal().text } else { pal().text_tertiary }, &mut frc, DT_VCENTER | DT_END_ELLIPSIS);
         } else if !app.rows.is_empty() {
             y += pad;
             let vis = app.visible_rows();
@@ -530,6 +543,11 @@ pub fn paint(app: &mut App) {
             for (i, row) in rows.iter().enumerate() {
                 draw_row(mem, app, row, top + i, top + i == app.sel && !app.nothing_selected(), pad, y, w);
                 y += s(ROW_H, d);
+            }
+            if let Some(confirm) = &app.kind_actions.confirmation {
+                draw_script_preview(mem, app, confirm, y, w);
+                y += s(SCRIPT_PREVIEW_PAD, d) * 2
+                    + s(SCRIPT_PREVIEW_LINE, d) * (confirm.preview.len() as i32 + 1);
             }
             // 画面の外に行があるときは, 右端に細いスクロールの印を描く(C2)
             let max_top = app.max_top();
@@ -565,6 +583,26 @@ pub fn paint(app: &mut App) {
         let _ = DeleteObject(bmp.into());
         let _ = DeleteDC(mem);
         let _ = EndPaint(app.hwnd, &ps);
+    }
+}
+
+fn draw_script_preview(hdc: HDC, app: &App, confirm: &super::kind_actions::Confirmation, y: i32, w: i32) {
+    let d = app.dpi;
+    let x = s(PAD_X, d);
+    let pad = s(SCRIPT_PREVIEW_PAD, d);
+    let line_h = s(SCRIPT_PREVIEW_LINE, d);
+    let mut path = RECT { left: x, top: y + pad, right: w - x, bottom: y + pad + line_h };
+    draw_text(hdc, app.fonts.mono, &confirm.path, pal().accent_text, &mut path, DT_VCENTER | DT_PATH_ELLIPSIS);
+    if confirm.preview.is_empty() {
+        return;
+    }
+    let top = path.bottom + pad;
+    let block = RECT { left: x, top, right: w - x, bottom: top + 2 * pad + line_h * confirm.preview.len() as i32 };
+    round_fill(hdc, &block, s(6, d), pal().bg_subtle);
+    for (i, text) in confirm.preview.iter().enumerate() {
+        let top = top + pad + i as i32 * line_h;
+        let mut line = RECT { left: x + pad, top, right: w - x - pad, bottom: top + line_h };
+        draw_text(hdc, app.fonts.mono, &text.replace('\t', "    "), pal().text, &mut line, DT_VCENTER | DT_END_ELLIPSIS);
     }
 }
 

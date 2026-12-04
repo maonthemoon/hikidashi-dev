@@ -829,6 +829,29 @@ pub fn find_exe(ow: &OpenWith) -> Option<PathBuf> {
     }
 }
 
+pub fn open_wsl_here(path: &str) -> Result<(), String> {
+    use windows::Win32::System::Threading::CREATE_NEW_CONSOLE;
+    let terminal = OpenWith { name: "Windows Terminal".into(), exe: String::new(), args: String::new() };
+    let target = Target::new(path, true);
+    let mut args = Vec::new();
+    let dir = if let Some((distro, _, dir)) = &target.wsl {
+        args.extend(["-d", distro]);
+        dir.as_str()
+    } else {
+        path
+    };
+    args.extend(["--cd", dir]);
+    if let Some(exe) = find_exe(&terminal) {
+        match std::process::Command::new(exe).arg("wsl.exe").args(&args).spawn() {
+            Ok(_) => return Ok(()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(format!("Could not start Windows Terminal: {e}")),
+        }
+    }
+    std::process::Command::new("wsl.exe").args(&args).creation_flags(CREATE_NEW_CONSOLE.0)
+        .spawn().map(|_| ()).map_err(|e| format!("Could not start WSL: {e}"))
+}
+
 /// `PATH`のフォルダーからexeを探す
 fn on_path(name: &str) -> Option<PathBuf> {
     let name = if name.to_ascii_lowercase().ends_with(".exe") { name.to_string() } else { format!("{name}.exe") };

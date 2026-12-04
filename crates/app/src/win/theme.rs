@@ -168,6 +168,8 @@ pub const SUB_FONT: i32 = 13;
 pub const TAG_FONT: i32 = 13;
 pub const STATUS_H: i32 = 30;
 pub const MENU_TITLE_H: i32 = 28;
+pub const SCRIPT_PREVIEW_LINE: i32 = 19;
+pub const SCRIPT_PREVIEW_PAD: i32 = 8;
 /// 長い質問を書く窓(K22)の上と下の余白, 中身の最小の高さ
 pub const COMPOSE_TOP: i32 = 14;
 /// 書く窓の上の帯(K24のQ2): 左に`ChatGPT`の印, 右にキーの案内

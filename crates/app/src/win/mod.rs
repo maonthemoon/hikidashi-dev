@@ -11,6 +11,7 @@ mod ext;
 mod icons;
 mod i18n;
 mod indexer;
+mod kind_actions;
 mod mode_ring;
 mod mode_slots;
 mod net;
@@ -43,6 +44,7 @@ use hikidashi_core::config::{self, Config, KeyAction, KEY_ALT, KEY_CTRL, KEY_SHI
 use hikidashi_core::files::FileTable;
 use hikidashi_core::help;
 use hikidashi_core::hotkey::{tray_tip, Hotkey, State, MOD_ALT, MOD_CONTROL, MOD_SHIFT, MOD_WIN};
+use hikidashi_core::kind_actions::{actions_for, KindActionType};
 use hikidashi_core::kill::{self, ExplorerAction};
 use hikidashi_core::learn::{History, Learn};
 use hikidashi_core::migemo::Dict;
@@ -71,7 +73,7 @@ use windows::Win32::UI::Controls::RichEdit::{EN_REQUESTRESIZE, EN_SELCHANGE, REQ
 use windows::Win32::UI::Controls::{EM_GETRECT, EM_GETSEL, EM_SETLIMITTEXT, EM_SETSEL, HOVER_DEFAULT, NMHDR, WM_MOUSEHOVER, WM_MOUSELEAVE};
 use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetCapture, GetKeyState, ReleaseCapture, SetCapture, SetFocus, TrackMouseEvent, TME_CANCEL, TME_HOVER, TME_LEAVE, TRACKMOUSEEVENT, VK_BACK, VK_CONTROL, VK_DOWN, VK_ESCAPE, VK_INSERT, VK_LEFT, VK_RIGHT, VK_LWIN, VK_MENU, VK_NEXT, VK_PRIOR, VK_RETURN, VK_RWIN, VK_SHIFT, VK_TAB, VK_UP};
-use windows::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
+use windows::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass, NIN_BALLOONHIDE, NIN_BALLOONTIMEOUT, NIN_BALLOONUSERCLICK};
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 pub use paint::Fonts;
@@ -145,6 +147,7 @@ pub enum MenuAct {
     Google,
     /// 設定画面のAliasesを開く(`? alias`の行. K91)
     EditAliases,
+    KindAction(KindActionType),
 }
 
 pub struct Menu {
@@ -152,6 +155,7 @@ pub struct Menu {
     pub items: Vec<MenuItem>,
     pub sel: usize,
     pub row: Row,
+    pub actions_start: Option<usize>,
     row_index: usize,
     search_top: Vec<Row>,
 }
@@ -215,6 +219,7 @@ pub struct App {
     gen: u64,
     pending: Option<(u64, Vec<Row>)>,
     pub menu: Option<Menu>,
+    kind_actions: kind_actions::State,
     /// 「プログラムから開く」の一覧(メニューの`AssocInvoke`の番号で引く)
     assoc: Vec<shellmenu::Handler>,
     pub confirm: Option<String>,
@@ -498,6 +503,7 @@ impl App {
     fn refresh(&mut self) {
         self.cancel_search_preload();
         self.hide_path_tip();
+        self.clear_action_view();
         let _d = diag::doing(format!("search ({:?}, {} chars)", self.mode, self.edit_text().chars().count()));
         self.gen += 1;
         self.user_moved = false;
@@ -892,6 +898,12 @@ impl App {
                 h += theme::MENU_TITLE_H + theme::STATUS_H;
             }
         }
+        if self.menu.as_ref().is_some_and(|m| m.actions_start.is_some()) {
+            h += theme::MENU_TITLE_H;
+        }
+        if let Some(confirm) = &self.kind_actions.confirmation {
+            h += theme::SCRIPT_PREVIEW_PAD * 4 + theme::SCRIPT_PREVIEW_LINE * (confirm.preview.len() as i32 + 1);
+        }
         if self.status_text().is_some() && self.menu.is_none() {
             h += theme::STATUS_H;
         }
@@ -1058,6 +1070,7 @@ impl App {
 
     fn hide(&mut self) {
         self.cancel_search_preload();
+        self.clear_action_view();
         self.hide_path_tip();
         self.close_mode_ring("hide");
         self.chip_pressed = false;
@@ -1467,15 +1480,25 @@ impl App {
             return None;
         }
         let rh = scale(theme::ROW_H, d);
-        let (y0, n, off) = if let Some(m) = &self.menu {
-            (scale(theme::INPUT_H, d) + scale(theme::MENU_TITLE_H, d) + pad, m.items.len(), 0)
+        let (y, n, off) = if let Some(m) = &self.menu {
+            let mut y = y - scale(theme::INPUT_H, d) - scale(theme::MENU_TITLE_H, d) - pad;
+            if let Some(start) = m.actions_start {
+                let heading = start as i32 * rh;
+                if y >= heading {
+                    y -= scale(theme::MENU_TITLE_H, d);
+                    if y < heading {
+                        return None;
+                    }
+                }
+            }
+            (y, m.items.len(), 0)
         } else {
-            (scale(theme::INPUT_H, d) + pad, self.visible_rows(), self.top)
+            (y - scale(theme::INPUT_H, d) - pad, self.visible_rows(), self.top)
         };
-        if y < y0 {
+        if y < 0 {
             return None;
         }
-        let i = ((y - y0) / rh) as usize;
+        let i = (y / rh) as usize;
         (i < n).then_some(i + off)
     }
 
@@ -1489,7 +1512,7 @@ impl App {
             let _ = windows::Win32::Graphics::Gdi::ClientToScreen(self.hwnd, &mut pt);
         }
         // 窓が出たり大きさが変わったりしたときにも届くので, マウスが本当に動いたときだけ
-        if (pt.x, pt.y) == self.last_mouse || self.composing() {
+        if (pt.x, pt.y) == self.last_mouse || self.composing() || self.kind_actions.hide_at.is_some() {
             return;
         }
         self.last_mouse = (pt.x, pt.y);
@@ -1547,6 +1570,9 @@ impl App {
 
     /// 1回のクリックで開く(押した行と離した行が同じとき)
     fn on_click(&mut self, x: i32, y: i32, down: bool) {
+        if self.kind_actions.confirmation.is_some() || self.kind_actions.hide_at.is_some() {
+            return;
+        }
         if self.composing() {
             if down {
                 // 帯をクリックしたときも, 続けて書けるようRichEditに戻す
@@ -1736,6 +1762,20 @@ impl App {
         let alt = sys || down(VK_MENU);
         if self.capture {
             return self.capture_key(vk, ctrl, shift, alt, down(VK_LWIN) || down(VK_RWIN));
+        }
+        if self.kind_actions.confirmation.is_some() {
+            if escape {
+                self.refresh();
+            } else if vk == VK_RETURN.0 && !repeat && !ctrl && !shift && !alt {
+                self.confirm_action();
+            }
+            return true;
+        }
+        if self.kind_actions.hide_at.is_some() {
+            if escape {
+                self.hide();
+            }
+            return true;
         }
         match vk {
             v if v == VK_RETURN.0 => {
@@ -2526,6 +2566,15 @@ impl App {
         }
     }
 
+    fn menu_row_path(&self, row: &Row) -> Option<String> {
+        if let Action::Item { source, index } = row.action {
+            if let Some(item) = self.item_ref(source, index).filter(|it| it.kind == Kind::Folder) {
+                return Some(item.target.clone());
+            }
+        }
+        self.row_path(row)
+    }
+
     /// 行がフォルダーか(ファイルやフォルダーの行だけ)
     fn row_is_dir(&self, row: &Row) -> bool {
         match &row.action {
@@ -2630,6 +2679,9 @@ impl App {
     /// Enter(修飾キーなし)と, 修飾キーを足したEnter. 修飾キーで何をするかは設定の`[keys]`で決める(2026-11-24)
     fn on_enter(&mut self, mods: u8, repeat: bool) {
         let _d = diag::doing("Enter (open)");
+        if repeat && self.menu.as_ref().and_then(|m| m.items.get(m.sel)).is_some_and(|item| matches!(item.act, MenuAct::KindAction(_))) {
+            return;
+        }
         if let Some(m) = self.menu.take() {
             if let Some(mi) = m.items.get(m.sel).cloned() {
                 self.run_menu(m, &mi.act);
@@ -2926,10 +2978,9 @@ impl App {
                     items.push(mi("Copy URL", g::COPY, MenuAct::CopyText(u.clone())));
                 }
             }
-            // 探すフォルダーなどの項目には, ここでは操作を出さない.
-            (Some(RowKind::File | RowKind::Folder), Action::Item { .. }) => return,
+            (Some(RowKind::File), Action::Item { .. }) => {}
             (Some(kind @ (RowKind::File | RowKind::Folder)), _) => {
-                let path = self.row_path(&row);
+                let path = self.menu_row_path(&row);
                 let is_dir = self.row_is_dir(&row);
                 // 出すものは設定の`[menu]`で種類ごとに選ぶ(K24). Copy WSL pathはWSLが入っているときだけ
                 let kind = if matches!(&row.action, Action::Path(_)) {
@@ -3069,6 +3120,18 @@ impl App {
             }
             (_, Action::ScriptRun { .. } | Action::Fill(_) | Action::Manual(_) | Action::Run(_) | Action::File { .. } | Action::Path(_)) => {}
         }
+        let first_action = items.len();
+        if let Some(kind) = row.kind {
+            let value = (kind == RowKind::File).then(|| router::row_value(&row, self)).flatten();
+            let ext = value.as_deref().and_then(|p| Path::new(p).extension()?.to_str());
+            for action in actions_for(kind, ext, &self.scripts, &self.config) {
+                let glyph = match action.action {
+                    KindActionType::Url(_) => g::GLOBE,
+                    _ => g::COMMAND,
+                };
+                items.push(MenuItem { label: action.title, glyph, act: MenuAct::KindAction(action.action) });
+            }
+        }
         if items.is_empty() {
             return;
         }
@@ -3078,7 +3141,8 @@ impl App {
         } else {
             Vec::new()
         };
-        self.menu = Some(Menu { title: format!("Actions: {}", row.name), items, sel: 0, row, row_index: self.sel, search_top });
+        let actions_start = (first_action < items.len()).then_some(first_action);
+        self.menu = Some(Menu { title: format!("Actions: {}", row.name), items, sel: 0, row, actions_start, row_index: self.sel, search_top });
         self.layout();
     }
 
@@ -3092,6 +3156,10 @@ impl App {
             return;
         }
         self.log_search_event(SearchEvent::Enter { index: menu.row_index, row }, &menu.search_top);
+        if let MenuAct::KindAction(action) = act {
+            self.run_kind_action(menu, action);
+            return;
+        }
         let cfg = self.config.clone();
         let hwnd = self.hwnd;
         // 履歴から消すだけは, 窓を閉じずに一覧を作り直す
@@ -3115,13 +3183,13 @@ impl App {
             settings::open_section(self.settings_args(), "Aliases");
             return;
         }
-        let path = self.row_path(row);
+        let path = self.menu_row_path(row);
         let item = match &row.action {
             Action::Item { source, index } => self.item(*source, *index),
             _ => None,
         };
         let r: Result<(), String> = match act {
-            MenuAct::OpenWithList => Ok(()),
+            MenuAct::OpenWithList | MenuAct::KindAction(_) => Ok(()),
             MenuAct::AssocInvoke(i) => match (self.assoc.get(*i), &path) {
                 (Some(h), Some(p)) => {
                     storage::log(&format!("open with {}: {p}", h.name));
@@ -3234,6 +3302,7 @@ impl App {
         self.assoc = list;
         menu.title = format!("Open with: {}", menu.row.name);
         menu.items = items;
+        menu.actions_start = None;
         menu.sel = 0;
         self.menu = Some(menu);
         self.layout();
@@ -3667,6 +3736,31 @@ impl App {
     /// スクリプトが終わった. まだその結果を待っていれば, 出力を行にして出す
     fn on_script_done(&mut self) {
         let Some((job, o)) = self.script_result.lock().unwrap().take() else { return };
+        self.show_script_outcome(job, o);
+    }
+
+    fn begin_script_view(&mut self, row: Row) {
+        self.cancel_search_preload();
+        self.script_job += 1;
+        self.gen += 1;
+        self.pending = None;
+        self.searcher.cancel();
+        self.ext.reset();
+        self.calendar_top = None;
+        self.press_row = None;
+        self.menu = None;
+        self.confirm = None;
+        self.message = None;
+        self.script_view = true;
+        self.script_all.clear();
+        self.unpicked_view = false;
+        self.rows = vec![row];
+        self.sel = 0;
+        self.top = 0;
+        self.layout();
+    }
+
+    fn show_script_outcome(&mut self, job: u64, o: RunOutcome) {
         if job != self.script_job || !self.script_view || !self.visible() {
             return;
         }
@@ -3833,6 +3927,10 @@ fn wndproc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESUL
                 app.on_script_done();
                 Some(LRESULT(0))
             }
+            kind_actions::WM_APP_ACTION => {
+                app.on_action_done();
+                Some(LRESULT(0))
+            }
             ext::WM_APP_EXT => {
                 app.on_ext();
                 Some(LRESULT(0))
@@ -3854,6 +3952,7 @@ fn wndproc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESUL
                 let to = HWND(lparam.0 as *mut _);
                 let to = if to.is_invalid() { unsafe { GetForegroundWindow() } } else { to };
                 if activation == WA_INACTIVE && !app.composing() && app.visible()
+                    && app.kind_actions.hide_at.is_none()
                     && !app.mode_ring.as_ref().is_some_and(|ring| to == ring.hwnd)
                 {
                     // 検索の窓は, ほかの窓をクリックしたら隠す(A3)
@@ -3976,6 +4075,7 @@ fn wndproc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESUL
                     TIMER_MODE_RING => app.tick_mode_ring(),
                     TIMER_CHATGPT_SEARCH => app.on_search_preload_timer(),
                     TIMER_SELECTION => app.on_selection_timer(),
+                    kind_actions::TIMER_ACTION_HIDE => app.on_action_hide(),
                     _ => {}
                 }
                 Some(LRESULT(0))
@@ -4027,6 +4127,8 @@ fn wndproc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESUL
                 match loword(lparam.0 as usize) as u32 {
                     WM_LBUTTONUP => app.show(),
                     WM_RBUTTONUP | WM_CONTEXTMENU => app.tray_menu(),
+                    NIN_BALLOONUSERCLICK => app.on_action_notice_closed(true),
+                    NIN_BALLOONHIDE | NIN_BALLOONTIMEOUT => app.on_action_notice_closed(false),
                     _ => {}
                 }
                 Some(LRESULT(0))
@@ -4079,6 +4181,7 @@ fn wndproc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESUL
             }
             m if m == app.taskbar_msg && m != 0 => {
                 app.sync_tray_tip(true);
+                app.on_action_notice_closed(false);
                 Some(LRESULT(0))
             }
             WM_DESTROY => {
@@ -4235,7 +4338,9 @@ fn edit_proc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM, _id: us
                 return LRESULT(0);
             }
             // 書く窓にしたあとに届いた文字(Ctrl+Vなど)は入れない
-            let capture = with_app(|app| app.capture || app.composing()).unwrap_or(false);
+            let capture = with_app(|app| {
+                app.capture || app.composing() || app.kind_actions.confirmation.is_some() || app.kind_actions.hide_at.is_some()
+            }).unwrap_or(false);
             // Enter, Tab, Esc, Ctrl+Backspace, Ctrl+A, Ctrl+N/P, Ctrl+S の文字は入力欄に入れない(鳴らさない)
             if capture || matches!(c, 0x0D | 0x09 | 0x1B | 0x7F | 0x01 | 0x0E | 0x10 | 0x0A | 0x13) {
                 return LRESULT(0);
@@ -4600,6 +4705,7 @@ pub fn run() {
         menu: None,
         assoc: Vec::new(),
         confirm: None,
+        kind_actions: kind_actions::State::default(),
         capture: false,
         message: None,
         hotkey: None,

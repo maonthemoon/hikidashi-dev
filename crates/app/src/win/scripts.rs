@@ -1,11 +1,11 @@
 //! スクリプトのフォルダー(`%APPDATA%\Hikidashi\scripts`)の読み込みと実行. 見出しや出力の読み取りは`hikidashi_core::scripts`.
 
 use super::storage;
-use hikidashi_core::scripts::{self, Lang, RunOutcome, Script, ScriptMode, TIMEOUT_SECS};
+use hikidashi_core::scripts::{self, Lang, RunOutcome, Script, ScriptMode, ScriptWait, TIMEOUT_SECS};
 use std::collections::HashMap;
 use std::io::Read;
 use std::os::windows::process::CommandExt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
@@ -93,11 +93,26 @@ fn base(mut c: Command) -> Command {
     c
 }
 
+fn powershell(path: &str, bypass: bool) -> Command {
+    let mut c = Command::new("powershell.exe");
+    c.arg("-NoProfile");
+    if bypass {
+        c.args(["-ExecutionPolicy", "Bypass"]);
+    }
+    c.arg("-File").arg(path);
+    c
+}
+
+fn spawn_python(mut spawn: impl FnMut(Command) -> std::io::Result<Child>) -> Result<Child, String> {
+    let mut c = Command::new("py");
+    c.arg("-3");
+    spawn(c).or_else(|_| spawn(Command::new("python"))).map_err(|e| format!("py and python were not found ({e})"))
+}
+
 fn spawn(s: &Script, arg: &str) -> Result<Child, String> {
     match s.lang {
         Lang::PowerShell => {
-            let mut c = Command::new("powershell.exe");
-            c.args(["-NoProfile", "-File"]).arg(&s.path);
+            let mut c = powershell(&s.path, false);
             if !arg.is_empty() {
                 c.arg(arg);
             }
@@ -110,39 +125,84 @@ fn spawn(s: &Script, arg: &str) -> Result<Child, String> {
             c.raw_arg(format!("/c \"\"{}\"{}\"", s.path, tail));
             base(c).spawn().map_err(|e| e.to_string())
         }
-        Lang::Python => {
-            let mut c = Command::new("py");
-            c.args(["-3"]).arg(&s.path);
+        Lang::Python => spawn_python(|mut c| {
+            c.arg(&s.path);
             if !arg.is_empty() {
                 c.arg(arg);
             }
-            match base(c).spawn() {
-                Ok(ch) => Ok(ch),
-                // `py`がなければ`python`
-                Err(_) => {
-                    let mut c = Command::new("python");
-                    c.arg(&s.path);
-                    if !arg.is_empty() {
-                        c.arg(arg);
-                    }
-                    base(c).spawn().map_err(|e| format!("py and python were not found ({e})"))
-                }
-            }
+            base(c).spawn()
+        }),
+    }
+}
+
+pub fn spawn_action(s: &Script, value: &str, args: &[String], cwd: &Path) -> Result<Child, String> {
+    let spawn = |mut c: Command| {
+        c.arg(value).args(args);
+        let mut c = base(c);
+        if cwd.is_dir() {
+            c.current_dir(cwd);
         }
+        if s.wait == ScriptWait::Start {
+            c.stdout(Stdio::null()).stderr(Stdio::null());
+        }
+        c.spawn()
+    };
+    let c = match s.lang {
+        Lang::PowerShell => powershell(&s.path, true),
+        // WindowsのCommandはバッチをcmd.exeで開き, 引数をcmd用に引用する.
+        Lang::Batch => Command::new(&s.path),
+        Lang::Python => {
+            let Some(python) = &s.python else {
+                return spawn_python(|mut c| {
+                    c.arg(&s.path);
+                    spawn(c)
+                });
+            };
+            let mut c = Command::new(storage::expand(python));
+            c.arg(&s.path);
+            c
+        }
+    };
+    spawn(c).map_err(|e| e.to_string())
+}
+
+pub fn preview(bytes: &[u8]) -> Vec<String> {
+    scripts::decode(bytes, system_cp).lines().take(12).map(str::to_string).collect()
+}
+
+pub fn read_action(path: &str, bytes: &[u8]) -> Result<Script, String> {
+    let script = Script::from_source(path, &scripts::decode(bytes, system_cp))?;
+    if script.action_target.is_none() {
+        return Err(format!("{path}: missing @hikidashi.for"));
+    }
+    Ok(script)
+}
+
+pub fn wait_action(mut child: Child, wait: ScriptWait) -> (RunOutcome, Instant) {
+    match wait {
+        ScriptWait::Start => {
+            let mut o = RunOutcome::default();
+            record_exit(&mut o, child.wait());
+            (o, Instant::now())
+        }
+        ScriptWait::None | ScriptWait::Output => collect_output(child, wait == ScriptWait::Output),
     }
 }
 
 /// 出力を読み続けるスレッド. 読めた分を共有の入れ物に足す(打ち切ったときも読めた分は使える)
-fn reader<R: Read + Send + 'static>(r: R) -> (Arc<Mutex<Vec<u8>>>, std::thread::JoinHandle<()>) {
-    let buf = Arc::new(Mutex::new(Vec::new()));
+fn reader<R: Read + Send + 'static>(mut r: R) -> (Arc<Mutex<Option<Vec<u8>>>>, std::thread::JoinHandle<()>) {
+    let buf = Arc::new(Mutex::new(Some(Vec::new())));
     let b = buf.clone();
     let h = std::thread::spawn(move || {
-        let mut r = r.take(MAX_OUTPUT);
         let mut chunk = [0u8; 8192];
         loop {
             match r.read(&mut chunk) {
                 Ok(0) | Err(_) => break,
-                Ok(n) => b.lock().unwrap().extend_from_slice(&chunk[..n]),
+                Ok(n) => {
+                    let mut buf = b.lock().unwrap();
+                    let Some(buf) = buf.as_mut() else { break };
+                    buf.extend_from_slice(&chunk[..n]);
+                }
             }
         }
     });
@@ -152,41 +212,55 @@ fn reader<R: Read + Send + 'static>(r: R) -> (Arc<Mutex<Vec<u8>>>, std::thread::
 /// 実行して, 終わるか30秒たつまで待つ(呼ぶ側は別のスレッド)
 pub fn run(s: &Script, arg: &str) -> RunOutcome {
     storage::log(&format!("scripts: run {}", s.path));
-    let mut child = match spawn(s, arg) {
-        Ok(c) => c,
-        Err(e) => return RunOutcome { spawn_error: Some(e), ..Default::default() },
-    };
-    let (out, out_h) = reader(child.stdout.take().unwrap());
-    let (err, err_h) = reader(child.stderr.take().unwrap());
-    let start = Instant::now();
+    match spawn(s, arg) {
+        Ok(child) => collect_output(child, true).0,
+        Err(e) => RunOutcome { spawn_error: Some(e), ..Default::default() },
+    }
+}
+
+fn record_exit(o: &mut RunOutcome, status: std::io::Result<std::process::ExitStatus>) {
+    match status {
+        Ok(st) => o.exit_code = Some(st.code().unwrap_or(-1)),
+        Err(e) => o.spawn_error = Some(e.to_string()),
+    }
+}
+
+fn collect_output(mut child: Child, bounded: bool) -> (RunOutcome, Instant) {
+    let limit = if bounded { MAX_OUTPUT } else { u64::MAX };
+    let (out, out_h) = reader(child.stdout.take().unwrap().take(limit));
+    let (err, err_h) = reader(child.stderr.take().unwrap().take(limit));
     let mut o = RunOutcome::default();
-    loop {
-        match child.try_wait() {
-            Ok(Some(st)) => {
-                o.exit_code = Some(st.code().unwrap_or(-1));
-                break;
-            }
-            Ok(None) if start.elapsed() > Duration::from_secs(TIMEOUT_SECS) => {
-                let _ = child.kill();
-                let _ = child.wait();
-                o.timed_out = true;
-                break;
-            }
-            Ok(None) => std::thread::sleep(Duration::from_millis(20)),
-            Err(e) => {
-                o.spawn_error = Some(e.to_string());
-                break;
+    if bounded {
+        let start = Instant::now();
+        loop {
+            match child.try_wait().transpose() {
+                Some(status) => {
+                    record_exit(&mut o, status);
+                    break;
+                }
+                None if start.elapsed() > Duration::from_secs(TIMEOUT_SECS) => {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    o.timed_out = true;
+                    break;
+                }
+                None => std::thread::sleep(Duration::from_millis(20)),
             }
         }
+    } else {
+        record_exit(&mut o, child.wait());
     }
     // 孫のプロセスが出力の口を持ったままのことがあるので, 読み終わりを待つのは1秒まで
-    let until = Instant::now() + Duration::from_secs(1);
+    let finished = Instant::now();
+    let until = finished + Duration::from_secs(1);
     while Instant::now() < until && !(out_h.is_finished() && err_h.is_finished()) {
         std::thread::sleep(Duration::from_millis(10));
     }
-    o.stdout = scripts::decode(&out.lock().unwrap(), system_cp);
-    o.stderr = scripts::decode(&err.lock().unwrap(), system_cp);
-    o
+    let out = out.lock().unwrap().take().unwrap_or_default();
+    let err = err.lock().unwrap().take().unwrap_or_default();
+    o.stdout = scripts::decode(&out, system_cp);
+    o.stderr = scripts::decode(&err, system_cp);
+    (o, finished)
 }
 
 /// `list`のスクリプトごとの, 結果の覚え

@@ -11,7 +11,7 @@ use windows::Win32::System::Registry::{RegCloseKey, RegDeleteValueW, RegOpenKeyE
 use windows::Win32::System::Threading::GetCurrentProcess;
 use windows::Win32::UI::Input::Ime::{ImmGetContext, ImmReleaseContext, ImmSetOpenStatus};
 use windows::Win32::UI::Input::KeyboardAndMouse::{RegisterHotKey, UnregisterHotKey, HOT_KEY_MODIFIERS};
-use windows::Win32::UI::Shell::{Shell_NotifyIconW, NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE, NIM_MODIFY, NOTIFYICONDATAW};
+use windows::Win32::UI::Shell::{Shell_NotifyIconW, NIF_ICON, NIF_INFO, NIF_MESSAGE, NIF_TIP, NIIF_INFO, NIM_ADD, NIM_DELETE, NIM_MODIFY, NOTIFYICONDATAW};
 use windows::Win32::UI::WindowsAndMessaging::{LoadIconW, HICON, IDI_APPLICATION};
 
 pub const WM_APP_TRAY: u32 = 0x8000 + 1;
@@ -52,6 +52,27 @@ pub fn tray_add(hwnd: HWND, tip: &str) -> bool {
 
 pub fn tray_modify_tip(hwnd: HWND, tip: &str) -> bool {
     unsafe { Shell_NotifyIconW(NIM_MODIFY, &tray_data_with_tip(hwnd, tip)).as_bool() }
+}
+
+pub fn tray_balloon(hwnd: HWND, title: &str, text: &str) -> bool {
+    fn copy_text(buf: &mut [u16], text: &str) {
+        let mut offset = 0;
+        for ch in text.chars() {
+            let end = offset + ch.len_utf16();
+            if end >= buf.len() {
+                break;
+            }
+            ch.encode_utf16(&mut buf[offset..end]);
+            offset = end;
+        }
+    }
+    let mut d = tray_data(hwnd);
+    d.uFlags = NIF_INFO;
+    d.dwInfoFlags = NIIF_INFO;
+    copy_text(&mut d.szInfoTitle, title);
+    // szInfoが空文字だとWindowsが吹き出しを消す.
+    copy_text(&mut d.szInfo, if text.is_empty() { " " } else { text });
+    unsafe { Shell_NotifyIconW(NIM_MODIFY, &d).as_bool() }
 }
 
 pub fn tray_remove(hwnd: HWND) {

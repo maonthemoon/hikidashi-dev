@@ -7,10 +7,10 @@ pub struct Trust {
     hashes: BTreeMap<String, u64>,
 }
 
-fn hash(text: &str) -> u64 {
+fn hash(bytes: &[u8]) -> u64 {
     // FNV-1a 64ビット. 確認済みの中身から変わったかを調べるために使う.
     let mut hash = 0xcbf29ce484222325u64;
-    for byte in text.bytes() {
+    for &byte in bytes {
         hash ^= u64::from(byte);
         hash = hash.wrapping_mul(0x100000001b3);
     }
@@ -18,12 +18,16 @@ fn hash(text: &str) -> u64 {
 }
 
 impl Trust {
-    pub fn needs_confirm(&self, path: &str, text: &str) -> bool {
-        self.hashes.get(path).is_none_or(|&saved| saved != hash(text))
+    pub fn has_record(&self, path: &str) -> bool {
+        self.hashes.contains_key(path)
     }
 
-    pub fn trust(&mut self, path: &str, text: &str) {
-        self.hashes.insert(path.to_string(), hash(text));
+    pub fn needs_confirm(&self, path: &str, contents: impl AsRef<[u8]>) -> bool {
+        self.hashes.get(path).is_none_or(|&saved| saved != hash(contents.as_ref()))
+    }
+
+    pub fn trust(&mut self, path: &str, contents: impl AsRef<[u8]>) {
+        self.hashes.insert(path.to_string(), hash(contents.as_ref()));
     }
 
     pub fn parse(text: &str) -> Self {

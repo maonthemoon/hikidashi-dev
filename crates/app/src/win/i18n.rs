@@ -101,6 +101,8 @@ mod tests {
 }
 
 const PAIRS: &[(&str, &str)] = &[
+    ("{} · Finished in {}", "{0} · {1}で完了"),
+    ("{} · Failed (exit {}) after {}", "{0} · {2}で失敗(終了コード{1})"),
     // 区分と見出し
     ("General", "全般"),
     ("Keywords", "キーワード"),

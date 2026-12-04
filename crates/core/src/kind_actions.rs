@@ -2,7 +2,9 @@
 
 use crate::config::Config;
 use crate::router::RowKind;
-use crate::scripts::{normalize_extension, Script};
+use crate::scripts::{normalize_extension, RunOutcome, Script};
+use std::path::{Path, PathBuf};
+use std::time::{Duration, SystemTime};
 
 pub const WSL_HERE: &str = "wsl_here";
 
@@ -43,6 +45,61 @@ pub fn actions_for(kind: RowKind, ext: Option<&str>, scripts: &[Script], cfg: &C
     actions
 }
 
+pub fn notification_title(title: &str, exit: i32, elapsed: Duration) -> String {
+    let secs = elapsed.as_secs();
+    let time = match secs {
+        0..=59 => format!("{secs}s"),
+        60..=3599 => format!("{}m {}s", secs / 60, secs % 60),
+        _ => format!("{}h {}m", secs / 3600, secs / 60 % 60),
+    };
+    if exit == 0 {
+        format!("{title} · Finished in {time}")
+    } else {
+        format!("{title} · Failed (exit {exit}) after {time}")
+    }
+}
+
+pub fn notification_body(outcome: &RunOutcome, cwd: &Path) -> (String, Option<PathBuf>) {
+    #[derive(serde::Deserialize)]
+    struct Payload {
+        title: String,
+        path: String,
+    }
+    let last_line = |text: &str| -> String {
+        text.lines().rev().map(str::trim).find(|line| !line.is_empty()).unwrap_or("").to_string()
+    };
+    let mut line = if outcome.exit_code == Some(0) { String::new() } else { last_line(&outcome.stderr) };
+    if line.is_empty() {
+        line = last_line(&outcome.stdout);
+    }
+    if line.is_empty() {
+        return (line, None);
+    }
+    if let Ok(payload) = serde_json::from_str::<Payload>(&line) {
+        let path = (!payload.path.is_empty()).then(|| cwd.join(payload.path));
+        return (payload.title, path);
+    }
+    let path = cwd.join(&line);
+    let target = (path.is_file() || path.is_dir()).then_some(path);
+    (line, target)
+}
+
+pub fn working_dir<'a>(value: &'a Path, home: &'a Path) -> &'a Path {
+    if value.is_dir() {
+        value
+    } else if value.is_file() {
+        value.parent().filter(|path| !path.as_os_str().is_empty()).unwrap_or_else(|| Path::new("."))
+    } else {
+        home
+    }
+}
+
+pub fn excess_run_logs(mut logs: Vec<(PathBuf, SystemTime)>) -> Vec<PathBuf> {
+    logs.retain(|(path, _)| path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("log")));
+    logs.sort_unstable_by(|a, b| b.1.cmp(&a.1).then_with(|| b.0.cmp(&a.0)));
+    logs.into_iter().skip(20).map(|(path, _)| path).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -70,5 +127,57 @@ mod tests {
         assert_eq!(titles(Some("txt")), ["read"]);
         assert_eq!(titles(None), ["read"]);
         assert!(actions_for(RowKind::Folder, None, &[], &Config::default()).is_empty());
+    }
+
+    #[test]
+    fn action_notification_titles_use_two_largest_units() {
+        let title = |exit, secs| notification_title("Export", exit, Duration::from_secs(secs));
+        assert_eq!(title(0, 14), "Export · Finished in 14s");
+        assert_eq!(title(0, 134), "Export · Finished in 2m 14s");
+        assert_eq!(title(0, 3800), "Export · Finished in 1h 3m");
+        assert_eq!(title(1, 18), "Export · Failed (exit 1) after 18s");
+    }
+
+    #[test]
+    fn action_notification_reads_last_output_line_and_payload() {
+        let cwd = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let mut o = RunOutcome {
+            exit_code: Some(0),
+            stdout: "one\n{\"title\":\"Saved\",\"path\":\"Cargo.toml\"}\n \n".into(),
+            stderr: "warning".into(),
+            ..Default::default()
+        };
+        assert_eq!(notification_body(&o, cwd), ("Saved".into(), Some(cwd.join("Cargo.toml"))));
+        o.exit_code = Some(1);
+        o.stderr = "other error\n last error \r\n\n".into();
+        assert_eq!(notification_body(&o, cwd), ("last error".into(), None));
+        o.stderr = " \n".into();
+        for (line, path) in [("Cargo.toml", Some(cwd.join("Cargo.toml"))), ("src", Some(cwd.join("src"))), ("missing/path", None)] {
+            o.stdout = format!("ignored\n{line}\n");
+            assert_eq!(notification_body(&o, cwd), (line.into(), path));
+        }
+        o.stdout.clear();
+        assert_eq!(notification_body(&o, cwd), (String::new(), None));
+    }
+
+    #[test]
+    fn action_working_dir_uses_directory_file_parent_or_home() {
+        let base = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let home = base.join("src");
+        assert_eq!(working_dir(base, &home), base);
+        assert_eq!(working_dir(&base.join("Cargo.toml"), &home), base);
+        assert_eq!(working_dir(Path::new("https://example.com"), &home), home);
+        assert_eq!(working_dir(&base.join("missing/path"), &home), home);
+    }
+
+    #[test]
+    fn action_run_log_cleanup_selects_only_logs_older_than_latest_twenty() {
+        let log = |i| PathBuf::from(format!("run-{i:02}.log"));
+        let time = |i| SystemTime::UNIX_EPOCH + Duration::from_secs(i);
+        let mut logs: Vec<_> = (1..=22).rev().map(|i| (log(i), time(i / 2))).collect();
+        logs.rotate_left(4);
+        logs.push((PathBuf::from("keep.txt"), time(999)));
+        assert_eq!(excess_run_logs(logs), [log(2), log(1)]);
+        assert!(excess_run_logs(vec![(log(1), time(1))]).is_empty());
     }
 }
