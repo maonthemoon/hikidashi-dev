@@ -81,6 +81,7 @@
       <li>数字と記号だけの式(<code>1200*1.1</code>)は, 今と同じく差し込みの代わりに計算の行を出す.</li>
       <li>差し込みごとに修飾キーを割り当てられる(初めは<code>Ctrl+Enter</code>がChatGPT, <code>Ctrl+Alt+Enter</code>がGoogle. 今と同じ). キーは一致があっても使える.</li>
       <li>拡張(<code>.js</code>)から差し込むのは, 拡張の部品を作るとき(11章の6)に同じ形で足す.</li>
+      <li>回答(2026-12-05): 1=A, 2=A, 3=A.</li>
     </ul>
   </section>
   <div id="mock"></div>
@@ -219,6 +220,7 @@
 
   Mock.page({
     id: "hikidashi-v1-fallback", title: "一致がないときの行のモック", root: document.getElementById("mock"), W: 1000, H: 580, groups, steps, initial,
+    defaults: { none: "all", some: "keys", where: "web" },
     focus: (S, c, stage) => stage.querySelector(".st, .br, .hk"),
     render(S, c, ctx) {
       let app = `<div class="desk"></div><div class="bar"></div>`;
