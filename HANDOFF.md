@@ -16,6 +16,7 @@
 ## 今の状態と次にやること(2026-12-04)
 - **確認33(v0.2.29)の結果待ち(2026-12-04)**: https://claude.ai/artifact/9kNdQDTzjABCpgHxExsw6x (元`dev/docs/check33-src/`). K108(ChatGPTの先読み)を会社PCのChromeとログインしたChatGPTで見る. 結果を受けたら, OKのものの「未確認」の印を決定事項のK108から消し, `確認の記録.md`に書く. K109, K110はe2eで確かめたので確認のページに入れていない.
 - **確認34(v0.2.30. MIPIの計算をK111の形に作り直した)の結果待ち(2026-12-04)**: https://claude.ai/artifact/Pazb4AtBohdFU1g9oFyvjN (元`dev/docs/check34-src/`). 帯の色(ライト, ダーク), 案内の行, 日本語入力, 会社の資料の表とMasked Writeを見る. 結果を受けたら, OKのものの「未確認」の印を決定事項のK111から消し, `確認の記録.md`に書く. 細かい所はK112.
+- **返事待ち: v0.2.30(K111)の`main`を`wip/v1`へmergeする時期(2026-12-04)**: 別のセッションのcodex-loop `v1-kind-actions`が`wip/v1`の上で回っているので保留した. K111は`crates/app/src/win/mod.rs`の→のメニュー, `ext.rs`, `paint.rs`を変えたので, v1の→のメニュー(X17, X18)とぶつかる見込み. mergeしたら`wip/v1`でe2e(ケース24は`v1-e2e`にも入れる)を回す.
 - **返事待ち: 紹介のページの動くデモ(ChatGPTに聞く)の文(2026-12-04)**: デモ(`dev/docs/demo-src/demo.js`の`chat`)はK105の動き(文を入れて開き, 自分で送る)のまま. 説明文の案をユーザーに見せた. 決まったら直し, `uv run tools/make-demo.py`でREADMEの動く画像も作り直す.
 - **Windowsで確かめていないもの(v0.2.7)**: K71, K72, K73. 確認17より前の版で入れたもののうち確認16, 17で通っていないもの(K40〜K57の多く: 計算のモード, クリップボードの履歴, 選択した文字, 拡張, 設定画面の作り直し, ファイルの検索条件など)は, `dev/docs/handoff/確認の記録.md`の「HANDOFFから移した項目」(2026-11-28と2026-11-29の2つ)と決定事項の表で**Windowsでは未確認**の語を探して拾う.
 - **消していないブランチ(2026-12-04)**: devの`probe-gpt-bg`(worktree `/home/maon/project/work/hikidashi-probe`)と`k108-e2e`(worktree `/home/maon/project/work/hikidashi-k108-e2e`. devのmainにmerge済み). 消すのはユーザーの了承を得てから(自動の判定で止められた).
