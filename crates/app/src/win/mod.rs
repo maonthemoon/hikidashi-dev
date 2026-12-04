@@ -405,9 +405,9 @@ fn mode_log_label(mode: Mode) -> &'static str {
     if mode == Mode::All { "mode" } else { mode.label() }
 }
 
-enum StatusText {
+enum StatusText<'a> {
     Message(String, bool),
-    Shortcuts(Vec<(&'static str, std::borrow::Cow<'static, str>)>),
+    Shortcuts(Vec<(&'static str, std::borrow::Cow<'a, str>)>),
 }
 
 impl App {
@@ -873,7 +873,7 @@ impl App {
         None
     }
 
-    fn status_text(&self) -> Option<StatusText> {
+    fn status_text(&self) -> Option<StatusText<'_>> {
         use std::borrow::Cow;
         if let Some(prompt) = &self.kind_actions.arguments {
             if prompt.required_until.is_some() {
@@ -901,6 +901,25 @@ impl App {
         const KEYS: help::SearchKeys<'static> = help::SearchKeys {
             help: "?", history: "↑", enter: "Enter", actions: "→", complete: "Tab", save: "Ctrl+S",
         };
+        if self.ext.view {
+            let row = self.rows.get(self.sel).filter(|_| !self.nothing_selected())?;
+            let mut hints = Vec::new();
+            let enter = self.ext.hints.get(self.sel).and_then(Option::as_deref).or(match &row.action {
+                Action::Fill(_) => Some("Fill"),
+                Action::Copy(text) if !text.is_empty() => Some("Copy"),
+                _ => None,
+            });
+            if let Some(enter) = enter {
+                hints.push((KEYS.enter, Cow::Borrowed(enter)));
+            }
+            if self.ext.copies.get(self.sel).is_some_and(|copies| !copies.is_empty()) {
+                hints.push((KEYS.actions, Cow::Borrowed("Actions")));
+            }
+            if self.ext.completes.get(self.sel).is_some_and(Option::is_some) {
+                hints.push((KEYS.complete, Cow::Borrowed("Complete")));
+            }
+            return (!hints.is_empty()).then_some(StatusText::Shortcuts(hints));
+        }
         if self.script_view || !matches!(self.mode, Mode::All | Mode::App | Mode::File | Mode::Bookmark | Mode::Wsl | Mode::Box | Mode::Calc | Mode::Kill) {
             return None;
         }
@@ -917,6 +936,15 @@ impl App {
         });
         let hints = help::shortcut_hints(self.mode, &self.edit_text(), has_results, selected.map(|row| &row.action), open_in, &KEYS);
         (!hints.is_empty()).then_some(StatusText::Shortcuts(hints))
+    }
+
+    fn repaint_selection(&mut self) {
+        // 拡張の行は, 選びを移すと下の案内の有無が変わる.
+        if self.ext.view && self.menu.is_none() {
+            self.layout();
+        } else {
+            unsafe { let _ = InvalidateRect(Some(self.hwnd), None, false); }
+        }
     }
 
     /// 窓の高さと入力欄の位置を決めて描き直す
@@ -1494,9 +1522,7 @@ impl App {
         self.user_moved = true;
         self.confirm = None;
         self.ensure_visible();
-        unsafe {
-            let _ = InvalidateRect(Some(self.hwnd), None, false);
-        }
+        self.repaint_selection();
     }
 
     /// ホイールで見える範囲を動かす. 選びは見えている行の中に収める(C2)
@@ -1520,9 +1546,7 @@ impl App {
         if self.visible_rows() != old_visible {
             self.layout();
         } else {
-            unsafe {
-                let _ = InvalidateRect(Some(self.hwnd), None, false);
-            }
+            self.repaint_selection();
         }
     }
 
@@ -1778,9 +1802,7 @@ impl App {
             self.sel = if delta > 0 { 0 } else { self.rows.len() - 1 };
             self.user_moved = true;
             self.ensure_visible();
-            unsafe {
-                let _ = InvalidateRect(Some(self.hwnd), None, false);
-            }
+            self.repaint_selection();
             return;
         }
         if let Some(m) = &mut self.menu {
@@ -1798,9 +1820,7 @@ impl App {
             }
             self.confirm = None;
         }
-        unsafe {
-            let _ = InvalidateRect(Some(self.hwnd), None, false);
-        }
+        self.repaint_selection();
     }
 
     /// キーの処理. 処理したらtrue(入力欄には渡さない)
@@ -3092,9 +3112,11 @@ impl App {
         let mi = |label: &str, glyph: char, act: MenuAct| MenuItem { label: label.into(), glyph, act };
         let mut items = Vec::new();
         match (row.kind, &row.action) {
-            // 拡張の行: Copy, urlがあれば Open in browser と Copy URL
+            // 拡張の行: コピー項目. URLがあれば Open in browser と Copy URL も出す.
             (_, _) if self.ext.view => {
-                if let Some(c) = self.ext.copies.get(self.sel).filter(|c| !c.is_empty()) {
+                if let Some(copies) = self.ext.copies.get(self.sel).filter(|copies| !copies.is_empty()) {
+                    items.extend(copies.iter().map(|c| mi(&c.label, g::COPY, MenuAct::CopyText(c.text.clone()))));
+                } else if let Some(c) = self.ext.enter_copies.get(self.sel).filter(|c| !c.is_empty()) {
                     items.push(mi("Copy", g::COPY, MenuAct::CopyText(c.clone())));
                 }
                 if let Action::OpenUrl(u) = &row.action {
@@ -3726,7 +3748,7 @@ impl App {
             .filter_map(|(i, r)| {
                 let copy = match &r.action {
                     Action::Manual(_) => return None,
-                    _ if ext => self.ext.copies.get(i).cloned().unwrap_or_default(),
+                    _ if ext => self.ext.enter_copies.get(i).cloned().unwrap_or_default(),
                     Action::Copy(s) if !s.is_empty() => s.clone(),
                     Action::ScriptLine(s) => s.clone(),
                     _ => return None,
