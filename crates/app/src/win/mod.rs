@@ -1,6 +1,7 @@
 //! Windowsの画面とOSの部分. 起動, 窓, キー操作, Tabのメニュー, トレイ.
 
 mod actions;
+mod ai_actions;
 mod apps;
 mod clipboard;
 mod compose;
@@ -66,7 +67,7 @@ use windows::Win32::Foundation::{GetLastError, ERROR_ALREADY_EXISTS, HWND, LPARA
 use windows::Win32::Graphics::Dwm::DwmSetWindowAttribute;
 use windows::Win32::Graphics::Gdi::{InvalidateRect, MonitorFromPoint, MonitorFromWindow, GetMonitorInfoW, MONITORINFO, MONITOR_DEFAULTTONEAREST, HBRUSH};
 use windows::Win32::System::Com::{CoInitializeEx, COINIT_APARTMENTTHREADED};
-use windows::Win32::System::DataExchange::{AddClipboardFormatListener, RemoveClipboardFormatListener, COPYDATASTRUCT};
+use windows::Win32::System::DataExchange::COPYDATASTRUCT;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Threading::CreateMutexW;
 use windows::Win32::UI::Controls::RichEdit::{EN_REQUESTRESIZE, EN_SELCHANGE, REQRESIZE};
@@ -85,8 +86,6 @@ const TIMER_GLOW: usize = 2;
 const TIMER_QUICK: usize = 3;
 const TIMER_MODE_RING: usize = 4;
 const TIMER_CHATGPT_SEARCH: usize = 5;
-const TIMER_AI_WATCH: usize = 8;
-const AI_WATCH_DURATION: Duration = Duration::from_secs(30 * 60);
 const TIMER_SELECTION: usize = 77;
 const CHATGPT_SEARCH_MS: u32 = 300;
 /// 書く窓を整える頼み(K22. RichEditの通知の中では整えず, あとで行う)
@@ -267,7 +266,7 @@ pub struct App {
     /// `snap `の一覧で開いて見返している保存の入力(Noneなら一覧)
     snap_view: Option<String>,
     clip_listening: bool,
-    ai_watch_until: Option<Instant>,
+    ai_offer: ai_actions::State,
     /// この通し番号のクリップボードの更新は履歴に残さない(選んだ文字の取り込みで一時的に変えたもの)
     clip_ignore: Option<u32>,
     /// Outlookの予定(`cal `. K62)
@@ -515,6 +514,15 @@ impl App {
         self.script_view = false;
         self.unpicked_view = false;
         self.ext.begin_refresh();
+        if let Some(row) = self.ai_offer_row() {
+            self.searcher.cancel();
+            self.pending = None;
+            self.calendar_top = None;
+            self.log_search_results(&self.edit_text(), self.mode, SearchFiles::NotSearched, std::slice::from_ref(&row));
+            self.set_rows(vec![row], vec![]);
+            return;
+        }
+        self.ai_offer.showing = false;
         let input = self.input();
         let text = self.edit_text();
         let query = self.search_query(&input, &text);
@@ -834,7 +842,7 @@ impl App {
         if let Some(m) = &self.message {
             return Some(m.clone());
         }
-        if self.composing() {
+        if self.composing() || self.ai_offer.showing {
             return None;
         }
         if self.calendar_top.is_some() && self.menu.is_none() {
@@ -882,6 +890,9 @@ impl App {
         }
         if let Some((text, error)) = self.status_message() {
             return Some(StatusText::Message(text, error));
+        }
+        if self.ai_offer.showing {
+            return Some(StatusText::Shortcuts(vec![("Enter", Cow::Borrowed("Save")), ("Esc", Cow::Borrowed("Cancel"))]));
         }
         if self.composing() || self.menu.is_some() {
             return None;
@@ -1020,6 +1031,10 @@ impl App {
 
     /// 窓を出す(A2: マウスカーソルがあるモニターの中央やや上)
     fn show(&mut self) {
+        if !self.capture && !self.composing() && self.has_ai_offer(None) {
+            self.clear_action_view();
+            self.ai_offer.showing = true;
+        }
         self.show_inner(true);
     }
 
@@ -1102,6 +1117,7 @@ impl App {
     }
 
     fn hide(&mut self) {
+        self.ai_offer.showing = false;
         self.cancel_search_preload();
         self.clear_action_view();
         self.hide_path_tip();
@@ -1352,6 +1368,7 @@ impl App {
         if self.kind_actions.confirmation.is_some() {
             return;
         }
+        self.ai_offer.showing = false;
         self.hide_path_tip();
         self.ring_query = false;
         let text = self.edit_text();
@@ -1407,6 +1424,7 @@ impl App {
 
     /// 入力欄の文字を変える(EN_CHANGEはwith_appが使用中なので無視される)
     fn set_edit_text(&mut self, s: &str) {
+        self.ai_offer.showing = false;
         self.ring_query = false;
         let w = WStr::new(s);
         unsafe {
@@ -1864,7 +1882,11 @@ impl App {
             }
             v if v == VK_ESCAPE.0 => {
                 self.confirm = None;
-                if self.menu.is_some() {
+                if std::mem::take(&mut self.ai_offer.showing) {
+                    self.message = None;
+                    self.dismiss_esc_held = true;
+                    self.refresh();
+                } else if self.menu.is_some() {
                     self.menu = None;
                     self.layout();
                 } else {
@@ -2773,6 +2795,9 @@ impl App {
     /// Enter(修飾キーなし)と, 修飾キーを足したEnter. 修飾キーで何をするかは設定の`[keys]`で決める(2026-11-24)
     fn on_enter(&mut self, mods: u8, repeat: bool) {
         let _d = diag::doing("Enter (open)");
+        if self.ai_offer.showing && (repeat || mods != 0) {
+            return;
+        }
         if repeat && self.menu.as_ref().and_then(|m| m.items.get(m.sel)).is_some_and(|item| matches!(item.act, MenuAct::KindAction(_))) {
             return;
         }
@@ -2908,6 +2933,10 @@ impl App {
         log_pick(self);
         let cfg = self.config.clone();
         match action {
+            Action::SaveAiScript => {
+                self.save_ai_offer();
+                return;
+            }
             // 履歴の1件: 貼る
             Action::Clip(id) => {
                 self.paste_clip(*id);
@@ -3019,7 +3048,7 @@ impl App {
             }
             Action::BoxUrl { url, .. } => actions::open_url(url, &cfg),
             Action::Copy(s) | Action::ScriptLine(s) => actions::copy_text(hwnd, s),
-            Action::Clip(_) | Action::SnapOpen(_) | Action::ScriptRun { .. } | Action::Fill(_) | Action::Manual(_) | Action::Alias { .. } => Ok(()),
+            Action::Clip(_) | Action::SnapOpen(_) | Action::ScriptRun { .. } | Action::Fill(_) | Action::Manual(_) | Action::Alias { .. } | Action::SaveAiScript => Ok(()),
             Action::Appointment { entry_id, .. } => {
                 outlook::open(entry_id);
                 Ok(())
@@ -3213,7 +3242,7 @@ impl App {
                 items.push(mi("Open in browser", g::GLOBE, MenuAct::Open));
                 items.push(mi("Copy URL", g::COPY, MenuAct::CopyText(u.clone())));
             }
-            (_, Action::ScriptRun { .. } | Action::Fill(_) | Action::Manual(_) | Action::Run(_) | Action::File { .. } | Action::Path(_)) => {}
+            (_, Action::ScriptRun { .. } | Action::Fill(_) | Action::Manual(_) | Action::Run(_) | Action::File { .. } | Action::Path(_) | Action::SaveAiScript) => {}
         }
         let first_action = items.len();
         if let Some(kind) = row.kind {
@@ -3672,67 +3701,6 @@ impl App {
             self.set_edit_text(t);
         }
         self.show_inner(false);
-    }
-
-    // ---- クリップボードの監視 ----
-
-    fn ask_ai_action(&mut self, prompt: &str) {
-        storage::log(&format!("ai: asked chatgpt ({} chars)", prompt.chars().count()));
-        match self.chatgpt_preload.ask_chatgpt(self.hwnd, prompt, &self.config) {
-            Ok(()) => {
-                let until = Instant::now() + AI_WATCH_DURATION;
-                let timer = unsafe { SetTimer(Some(self.hwnd), TIMER_AI_WATCH, AI_WATCH_DURATION.as_millis() as u32, None) };
-                if timer != 0 {
-                    self.ai_watch_until = Some(until);
-                    self.sync_clip_listener();
-                }
-            }
-            Err(e) => settings::ai_error(e),
-        }
-    }
-
-    fn stop_ai_watch(&mut self) {
-        unsafe { let _ = KillTimer(Some(self.hwnd), TIMER_AI_WATCH); }
-        self.ai_watch_until = None;
-        self.sync_clip_listener();
-    }
-
-    /// 設定とAI操作の待ち時間に合わせて, クリップボードの変化の監視を入れ切りする.
-    fn sync_clip_listener(&mut self) {
-        let on = self.config.search.clipboard_history || self.ai_watch_until.is_some();
-        if on && !self.clip_listening {
-            self.clip_listening = unsafe { AddClipboardFormatListener(self.hwnd) }.is_ok();
-            if !self.clip_listening {
-                storage::log(if self.config.search.clipboard_history {
-                    "clipboard history: could not listen to the clipboard"
-                } else {
-                    "ai: could not listen to the clipboard"
-                });
-            }
-        } else if !on && self.clip_listening {
-            unsafe {
-                let _ = RemoveClipboardFormatListener(self.hwnd);
-            }
-            self.clip_listening = false;
-        }
-        if !self.config.search.clipboard_history {
-            self.clips.clear();
-        }
-    }
-
-    /// クリップボードが変わった(`WM_CLIPBOARDUPDATE`)
-    fn on_clipboard_update(&mut self) {
-        if !self.config.search.clipboard_history {
-            return;
-        }
-        // 選んだ文字の取り込みで一時的に変えたもの(と, 戻したもの)は残さない
-        if self.clip_ignore == Some(clipboard::sequence()) {
-            return;
-        }
-        let _d = diag::doing("clipboard history: read");
-        if let Some(k) = clipboard::read_for_history(self.hwnd) {
-            self.clips.add(k, util::now_secs());
-        }
     }
 
     /// `Ctrl+S`: 出ている結果を, そのときの入力と行ごと保存する. 行がなければ何もしない
@@ -4207,7 +4175,7 @@ fn wndproc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESUL
                     TIMER_MODE_RING => app.tick_mode_ring(),
                     TIMER_CHATGPT_SEARCH => app.on_search_preload_timer(),
                     TIMER_SELECTION => app.on_selection_timer(),
-                    TIMER_AI_WATCH if app.ai_watch_until.is_some_and(|until| Instant::now() >= until) => app.stop_ai_watch(),
+                    ai_actions::TIMER_AI_WATCH => app.expire_ai_watch(),
                     kind_actions::TIMER_ACTION_HIDE => app.on_action_hide(),
                     kind_actions::TIMER_ACTION_ARGUMENT => app.on_action_argument_timer(),
                     _ => {}
@@ -4783,7 +4751,7 @@ pub fn run() {
         snaps: storage::load_snapshots(),
         snap_view: None,
         clip_listening: false,
-        ai_watch_until: None,
+        ai_offer: ai_actions::State::default(),
         clip_ignore: None,
         cal: Default::default(),
         outlook_installed: outlook::installed(),

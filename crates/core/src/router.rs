@@ -156,6 +156,8 @@ pub enum Action {
     ScriptRun { script: usize, arg: String },
     /// スクリプトの出力の1行. `Enter`でその行をコピー
     ScriptLine(String),
+    /// クリップボードで受け取った操作をスクリプトのフォルダーに保存する.
+    SaveAiScript,
     /// Outlookの予定(K62). `Enter`でOutlookで開く. `copy`は`→`のメニューのCopyで入れる1行
     Appointment { entry_id: String, start: i64, ended: bool, copy: String },
     /// 自分で登録したエイリアスの1件(K91. `? alias`の一覧). `query`なら入力欄を`keyword `にして続きを待つ(`{q}`. K92).
@@ -197,6 +199,7 @@ pub enum Sym {
     Chat,
     Clipboard,
     Save,
+    Add,
     Calendar,
     Lock,
     Sleep,
@@ -305,7 +308,7 @@ pub fn row_value(row: &Row, lookup: &dyn RowLookup) -> Option<String> {
         Action::Google { query, config } => Some(google_url(query, config)),
         Action::Clip(id) => lookup.clip_text(*id),
         Action::ChatGpt(_) | Action::Run(_) | Action::Fill(_) | Action::Manual(_) | Action::SnapOpen(_)
-        | Action::ScriptRun { .. } | Action::Appointment { .. } | Action::Alias { .. } => None,
+        | Action::ScriptRun { .. } | Action::SaveAiScript | Action::Appointment { .. } | Action::Alias { .. } => None,
     }
 }
 
@@ -819,7 +822,7 @@ pub enum RightArrow {
 pub fn right_arrow(caret_at_end: bool, action: Option<&Action>) -> RightArrow {
     match (caret_at_end, action) {
         (false, _) => RightArrow::MoveCaret,
-        (true, Some(Action::Manual(_))) => RightArrow::Ignore,
+        (true, Some(Action::Manual(_) | Action::SaveAiScript)) => RightArrow::Ignore,
         (true, _) => RightArrow::OpenMenu,
     }
 }

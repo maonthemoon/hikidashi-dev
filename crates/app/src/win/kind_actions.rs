@@ -7,7 +7,6 @@ use hikidashi_core::config;
 use hikidashi_core::kind_actions::{self, KindActionType};
 use hikidashi_core::router::{self, Row};
 use hikidashi_core::scripts::{self as cscripts, RunOutcome, Script, ScriptWait};
-use hikidashi_core::trust::Trust;
 use std::collections::VecDeque;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -60,7 +59,12 @@ impl ArgumentPrompt {
 struct Notification {
     title: String,
     text: String,
-    target: Option<PathBuf>,
+    target: Option<NoticeTarget>,
+}
+
+pub(super) enum NoticeTarget {
+    Path(PathBuf),
+    AiOffer(u32),
 }
 
 enum Completion {
@@ -109,15 +113,10 @@ impl App {
     }
 
     fn check_action(&mut self, menu: Menu, value: String, path: String, confirmed: Option<Vec<u8>>) {
-        let trust_path = storage::data_dir().join("trusted.tsv");
         let result = (|| {
             let bytes = std::fs::read(&path).map_err(|e| format!("Could not read {path}: {e}"))?;
             let mut script = scripts::read_action(&path, &bytes)?;
-            let mut trust = match std::fs::read_to_string(&trust_path) {
-                Ok(text) => Trust::parse(&text),
-                Err(e) if e.kind() == io::ErrorKind::NotFound => Trust::default(),
-                Err(e) => return Err(format!("Could not read trusted.tsv: {e}")),
-            };
+            let mut trust = scripts::read_trust().map_err(|e| format!("Could not read trusted.tsv: {e}"))?;
             let approved = confirmed.as_ref() == Some(&bytes);
             let changed_since_preview = confirmed.is_some() && !approved;
             if changed_since_preview || (!approved && trust.needs_confirm(&path, &bytes)) {
@@ -127,8 +126,7 @@ impl App {
             }
             if approved {
                 trust.trust(&path, &bytes);
-                storage::write_atomic("trusted.tsv", trust.to_text().as_bytes())
-                    .map_err(|e| format!("Could not save trusted.tsv: {e}"))?;
+                scripts::write_trust(&trust).map_err(|e| format!("Could not save trusted.tsv: {e}"))?;
             }
             if let Some(flow) = ArgFlow::new(std::mem::take(&mut script.action_arguments)) {
                 self.begin_action_arguments(script, bytes, menu, value, flow);
@@ -381,9 +379,17 @@ impl App {
         self.show_next_action_notice();
     }
 
+    pub(super) fn action_notice(&mut self, title: String, text: String, target: Option<NoticeTarget>) {
+        self.kind_actions.notifications.push_back(Notification { title, text, target });
+        self.show_next_action_notice();
+    }
+
     fn show_next_action_notice(&mut self) {
         while self.kind_actions.active.is_none() {
             let Some(notice) = self.kind_actions.notifications.pop_front() else { break };
+            if matches!(notice.target, Some(NoticeTarget::AiOffer(seq)) if !self.has_ai_offer(Some(seq))) {
+                continue;
+            }
             storage::log(&format!("notify: {}", notice.title));
             if system::tray_balloon(self.hwnd, &i18n::tr(&notice.title), &notice.text) {
                 self.kind_actions.active = Some(notice);
@@ -394,10 +400,14 @@ impl App {
     pub fn on_action_notice_closed(&mut self, clicked: bool) {
         if let Some(notice) = self.kind_actions.active.take() {
             if clicked {
-                if let Some(path) = notice.target.filter(|path| path.is_file() || path.is_dir()) {
-                    if let Err(err) = actions::open_path(&path.to_string_lossy(), &self.config, None) {
-                        storage::log(&format!("error: {err}"));
+                match notice.target {
+                    Some(NoticeTarget::AiOffer(seq)) => self.open_ai_offer(seq),
+                    Some(NoticeTarget::Path(path)) if path.is_file() || path.is_dir() => {
+                        if let Err(err) = actions::open_path(&path.to_string_lossy(), &self.config, None) {
+                            storage::log(&format!("error: {err}"));
+                        }
                     }
+                    _ => {}
                 }
             }
         }
@@ -439,7 +449,7 @@ fn run_notification(script: &Script, outcome: &RunOutcome, cwd: &Path, exit: i32
             }
         }
     };
-    Notification { title, text, target }
+    Notification { title, text, target: target.map(NoticeTarget::Path) }
 }
 
 fn write_run_log(stem: &str, outcome: &RunOutcome) -> io::Result<PathBuf> {

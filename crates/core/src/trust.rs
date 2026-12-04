@@ -30,6 +30,10 @@ impl Trust {
         self.hashes.insert(path.to_string(), hash(contents.as_ref()));
     }
 
+    pub fn forget(&mut self, path: &str) -> bool {
+        self.hashes.remove(path).is_some()
+    }
+
     pub fn parse(text: &str) -> Self {
         let hashes = text.lines().filter_map(|line| {
             let (path, hash) = line.split_once('\t')?;
@@ -62,5 +66,7 @@ mod tests {
         loaded.trust(path, "hello\n");
         assert!(!loaded.needs_confirm(path, "hello\n"));
         assert!(loaded.needs_confirm(path, "hello"));
+        assert!(loaded.forget(path));
+        assert!(loaded.needs_confirm(path, "hello\n"));
     }
 }

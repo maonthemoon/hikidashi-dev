@@ -175,6 +175,7 @@ pub fn fill_action_url(kind: RowKind, template: &str, value: &str) -> Result<Str
 #[serde(default, deny_unknown_fields)]
 pub struct DebugConfig {
     pub search_log: bool,
+    pub ai_watch: bool,
 }
 
 /// 検索まわりの入れ切り
@@ -1015,10 +1016,17 @@ pub fn to_toml(c: &Config) -> String {
     line(&format!("recent = {}", c.search.recent));
     line(&format!("clipboard_history = {}", c.search.clipboard_history));
     line("");
-    if c.debug.search_log {
-        line("# Write search inputs, results and opened actions menus to hikidashi.log.");
+    if c.debug.search_log || c.debug.ai_watch {
+        if c.debug.search_log {
+            line("# Write search inputs, results and opened actions menus to hikidashi.log.");
+        }
         line("[debug]");
-        line("search_log = true");
+        if c.debug.search_log {
+            line("search_log = true");
+        }
+        if c.debug.ai_watch {
+            line("ai_watch = true");
+        }
         line("");
     }
     line("# selection: open Hikidashi with the text selected in the app in front. Leave empty to turn it off.");
@@ -1172,6 +1180,18 @@ mod tests {
         let c = Config::parse("[debug]\nsearch_log = true\n").unwrap();
         assert!(c.debug.search_log);
         assert_eq!(Config::parse(&to_toml(&c)).unwrap(), c);
+    }
+
+    #[test]
+    fn ai_watch_is_opt_in_and_round_trips() {
+        for src in ["", "[debug]\n", "[debug]\nai_watch = false\n", &template()] {
+            assert!(!Config::parse(src).unwrap().debug.ai_watch);
+        }
+        for src in ["[debug]\nai_watch = true\n", "[debug]\nai_watch = true\nsearch_log = true\n"] {
+            let c = Config::parse(src).unwrap();
+            assert!(c.debug.ai_watch);
+            assert_eq!(Config::parse(&to_toml(&c)).unwrap(), c);
+        }
     }
 
     #[test]

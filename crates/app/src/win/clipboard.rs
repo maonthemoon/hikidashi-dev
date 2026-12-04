@@ -140,9 +140,9 @@ fn drop_paths(hd: HDROP) -> Vec<String> {
     }
 }
 
-/// 履歴に記録する今の中身. Explorerでコピーしたファイルならパス, それ以外は文字. 画像だけのもの,
-/// 記録してはいけない印があるもの, 大きすぎる文字は`None`
-pub fn read_for_history(hwnd: HWND) -> Option<ClipKind> {
+/// 監視で使う今の中身と通し番号. Explorerでコピーしたファイルならパス, それ以外は文字.
+/// 画像だけのもの, 記録してはいけない印があるもの, 大きすぎる文字は`None`
+pub fn read_update(hwnd: HWND) -> Option<(u32, ClipKind)> {
     if !open(hwnd) {
         return None;
     }
@@ -158,10 +158,11 @@ pub fn read_for_history(hwnd: HWND) -> Option<ClipKind> {
             _ => None,
         }
     })();
+    let seq = sequence();
     unsafe {
         let _ = CloseClipboard();
     }
-    r
+    r.map(|kind| (seq, kind))
 }
 
 /// 今のクリップボードの文字(なければ`None`)

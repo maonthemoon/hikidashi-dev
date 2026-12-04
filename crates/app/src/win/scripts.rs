@@ -1,9 +1,12 @@
 //! スクリプトのフォルダー(`%APPDATA%\Hikidashi\scripts`)の読み込みと実行. 見出しや出力の読み取りは`hikidashi_core::scripts`.
 
 use super::storage;
+use hikidashi_core::aiprompt::{self, AiScript};
 use hikidashi_core::scripts::{self, Lang, RunOutcome, Script, ScriptMode, ScriptWait, TIMEOUT_SECS};
+use hikidashi_core::trust::Trust;
 use std::collections::HashMap;
-use std::io::Read;
+use std::io::{self, Read, Write};
+use std::os::windows::fs::OpenOptionsExt;
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -26,6 +29,48 @@ pub const WM_APP_SCRIPT_LIST: u32 = 0x8000 + 42;
 
 pub fn dir() -> PathBuf {
     storage::data_dir().join("scripts")
+}
+
+const TRUST_FILE: &str = "trusted.tsv";
+
+pub fn read_trust() -> io::Result<Trust> {
+    match std::fs::read_to_string(storage::data_dir().join(TRUST_FILE)) {
+        Ok(text) => Ok(Trust::parse(&text)),
+        Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(Trust::default()),
+        Err(err) => Err(err),
+    }
+}
+
+pub fn write_trust(trust: &Trust) -> io::Result<()> {
+    storage::write_atomic(TRUST_FILE, trust.to_text().as_bytes())
+}
+
+pub fn save_ai_script(script: &AiScript) -> io::Result<String> {
+    let dir = dir();
+    std::fs::create_dir_all(&dir)?;
+    let bytes = aiprompt::file_bytes(&script.file_name, &script.text);
+    let (name, mut file) = aiprompt::with_available_file_name(&script.file_name, |name| {
+        let path = dir.join(name);
+        match std::fs::OpenOptions::new().write(true).create_new(true).share_mode(0).open(&path) {
+            Err(err) if err.kind() == io::ErrorKind::PermissionDenied && path.is_dir() => Err(io::ErrorKind::AlreadyExists.into()),
+            result => result,
+        }
+    })?;
+    let path = dir.join(&name);
+    let saved = (|| {
+        // 同名のスクリプトを削除していた場合, 以前の実行確認は使わない.
+        let mut trust = read_trust()?;
+        if trust.forget(&path.to_string_lossy()) {
+            write_trust(&trust)?;
+        }
+        file.write_all(&bytes)
+    })();
+    drop(file);
+    if let Err(err) = saved {
+        let _ = std::fs::remove_file(&path);
+        return Err(err);
+    }
+    Ok(name)
 }
 
 /// フォルダーの見た目(ファイル名と更新日時). 変わったら読み直す. フォルダーがなければ空(作らない)

@@ -300,6 +300,7 @@ fn sym_glyph(s: Sym) -> char {
         Sym::Chat => glyph::CHAT,
         Sym::Clipboard => '\u{E77F}',
         Sym::Save => '\u{E74E}',
+        Sym::Add => '\u{E710}',
         Sym::Calendar => glyph::CALENDAR,
         Sym::Lock => '\u{E72E}',
         Sym::Sleep => '\u{E708}',
@@ -757,7 +758,8 @@ fn draw_row(hdc: HDC, app: &mut App, row: &Row, index: Option<usize>, selected: 
         _ => false,
     };
     if !drawn {
-        draw_glyph(hdc, app, g, ix, iy, isz, pal().text_secondary, false);
+        let color = if matches!(row.action, Action::SaveAiScript) { pal().accent_text } else { pal().text_secondary };
+        draw_glyph(hdc, app, g, ix, iy, isz, color, false);
     }
     // 右端の種類(K9). killはクレイ色
     let confirmation = row_confirm(app, row, selected);
