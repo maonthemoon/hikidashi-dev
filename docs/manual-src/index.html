@@ -496,23 +496,26 @@ git clone https://github.com/maonthemoon/hikidashi.git</code></pre>
         <p>結果は有効数字4桁です.</p>
 
         <h3 id="calc-mipi">MIPI RFFE</h3>
-        <p>計算のモードで<code>mipi</code>と空白のあとに打ちます. ビット列はフレームとビットに分けて見せ, 値からはビット列を作ります. <kbd>Tab</kbd>で候補を入力欄に入れられるので, 名前や順番を覚えなくても打てます. 値を打ったあとの<kbd>Tab</kbd>では, 空白と次の名前が入ります.</p>
+        <p>計算のモードで<code>mipi</code>と空白のあとに打ちます. ビット列を打つと帯とまとめの1行で読み解き, 値を打つとビット列を作ります. 値は信号のビットの並びの順(SA, 種類, BC, アドレス, データ)に打ちます. 打っている間は一覧の先頭に案内の行が出て, 次に打つ欄を色で示します. <kbd>Tab</kbd>で次の欄の名前(<code>bc=</code>など)が入ります.</p>
         <div class="table-wrap">
           <table>
             <thead><tr><th>打つもの</th><th>出るもの</th></tr></thead>
             <tbody>
-              <tr><td><code>mipi 01100101110010011100000</code>(空白と<code>_</code>は無視)</td><td>上に帯(SA, コマンド, アドレス, データ, パリティP, バスパークB), 下にフレームごとの値</td></tr>
-              <tr><td><code>mipi sa=6 addr=1C data=38</code></td><td>使えるコマンドのビット列を全部. <kbd>Tab</kbd>でコマンドを決める</td></tr>
-              <tr><td><code>mipi cmd=w sa=6 addr=1C data=38</code></td><td>Register Writeのビット列と, その分解</td></tr>
-              <tr><td><code>cmd=</code></td><td><code>w0</code>(Register 0 Write), <code>w</code>, <code>r</code>(Register Write, Read), <code>ew</code>, <code>er</code>(Extended), <code>ewl</code>, <code>erl</code>(Extended Long), <code>mw</code>(Masked Write)</td></tr>
-              <tr><td><code>data=12,34</code>, <code>bytes=2</code>, <code>mask=F0</code></td><td>複数のデータ, 読むバイト数, マスク(0のビットを書き換える)</td></tr>
-              <tr><td><code>mipi</code>だけ</td><td>クリップボードのビット列か, Excelの表(SCLKの列とデータの列)を読む. なければコマンドの一覧</td></tr>
+              <tr><td><code>mipi 10 0110 010 11100 1 00111000 0 0</code>(空白と<code>_</code>は無視)</td><td>帯(SSC, SA, CMD, BC, ADDR, DATA, MASK, パリティP, バスパークBを欄ごとの色で)と, まとめの1行(<code>Register Write · SA 0x6 · Addr 0x1C · Data 0x38</code>, 長さとパリティ)</td></tr>
+              <tr><td><code>mipi 6 w 1C 38</code></td><td>Register Writeのビット列の帯. <kbd>Enter</kbd>でSSCの<code>10</code>からのビット列をコピー</td></tr>
+              <tr><td><code>mipi 6 er 3 1C FFFFFFFF</code></td><td>Extended Register Read(BC 3 = 4バイト)のビット列. 読んだデータは省いてもよい(データの前の<code>B</code>まで)</td></tr>
+              <tr><td><code>mipi 6 </code></td><td>種類の一覧. <code>w0</code>(Register 0 Write), <code>w</code>, <code>r</code>(Register Write, Read), <code>ew</code>, <code>er</code>(Extended), <code>ewl</code>, <code>erl</code>(Extended Long), <code>mw</code>(Masked Write)</td></tr>
+              <tr><td><code>mipi</code>だけ</td><td>クリップボードのビット列か, Excelの表(SCLKの列とデータの列)を読む. なければSAの案内</td></tr>
             </tbody>
           </table>
         </div>
         <ul>
-          <li>ビット列は規格どおりの長さで読みます. SSCは書かず, 最後の<code>B</code>(読みのコマンドはデータの前の<code>B</code>も)まで書きます. 足りない, 余る, <code>B</code>が1のときは赤く出ます. 読みのコマンドは, 前の<code>B</code>まででも読めます.</li>
-          <li>パリティが合わないフレームは赤く囲み, 正しい値を出します.</li>
+          <li>ビット列はSSCの<code>10</code>から, 最後の<code>B</code>(読みのコマンドはデータの前の<code>B</code>も)まで書きます. 長さは<code>SSC + 23 bits</code>のようにSSCを除いて数えます. 先頭が<code>10</code>でない, 足りない, 余る, <code>B</code>が1のときは赤く出ます. 読みのコマンドは, データの前の<code>B</code>まででも読めます.</li>
+          <li>パリティが合わないフレームは帯で赤く囲み, まとめの行に正しい値(<code>Data frame: P should be 0</code>)を出します.</li>
+          <li>読み解いた行の<kbd>Enter</kbd>はまとめの文をコピーします. <kbd>→</kbd>のメニューでは, ビット列, コマンドフレーム, アドレス, データの値を選んでコピーできます.</li>
+          <li>値はどれも16進で, <code>0x</code>は付けても付けなくてもよいです. <code>sa= cmd= bc= addr= mask= data=</code>の名前は付けても省いてもよく, 混ぜてもよいですが, 順番は変えられません. 名前で飛ばせるのは, 読みの<code>bc</code>とデータだけです(例: <code>mipi 6 er addr=1C FFFF</code>はBCをデータの数から決めます).</li>
+          <li><code>bc</code>は信号のBCの値(バイト数−1)です. Extendedは0〜F, Extended Longは0〜7です. <code>bc</code>とデータの数が合わないときは誤りになります.</li>
+          <li>入力が<code>0</code>か<code>1</code>の1文字だけのときは, ビット列の打ち始めとSAの両方に読めるので, 帯と種類の一覧を両方出します.</li>
           <li>Masked Writeのコマンドの8ビットは公開されていないので入っていません. 設定ファイルの<code>[ext.mipi]</code>に<code>masked_write</code>を書くと使えます. この値は「設定プロンプトをコピー」の文には入りません.</li>
         </ul>
 

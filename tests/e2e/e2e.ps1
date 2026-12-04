@@ -1602,6 +1602,63 @@ try {
         Restore-Config $orig
         Check "23 落ちない" (-not $script:E2EProc.HasExited)
     } $reset
+
+    # K111: MIPIの計算. ビット列はSSCの10から. 読み解いた行のEnterは内容の文, →のメニューでビット列. 値から作った帯の行のEnterはビット列.
+    # 帯の色(欄ごと)と案内の行の強調は画像で見る
+    Invoke-Case "24 MIPIのコピーと→のメニュー" {
+        $bits = "1001100101110010011100000"
+        $text = "Register Write · SA 0x6 · Addr 0x1C · Data 0x38"
+        $clip = { $c = Get-Clipboard -Raw; if ($c) { $c.TrimEnd() } else { "" } }
+        # 24a 読み解いてEnter: 内容の文
+        Set-Clipboard -Value "e2e"
+        $opened = Open-Launcher
+        Check "24a 窓が開く" $opened
+        if (-not $opened) { return }
+        Clear-Input
+        [E2E]::Type("mipi 10 0110 010 11100 1 00111000 0 0")
+        Start-Sleep -Milliseconds 1200
+        Save-Screen "24a 読み解いた帯とまとめ" | Out-Null
+        [E2E]::Press($VK.Enter)
+        $ok = Wait-Until { (& $clip) -eq $text } 3000
+        Check "24a Enterで内容の文をコピー" $ok
+        if (-not $ok) { Write-Host ("  クリップボード: " + (& $clip)) }
+        # 24b →のメニューの2番目(Copy bits)
+        Set-Clipboard -Value "e2e"
+        $opened = Open-Launcher
+        Check "24b 窓が開く" $opened
+        if (-not $opened) { return }
+        Clear-Input
+        [E2E]::Type("mipi 10 0110 010 11100 1 00111000 0 0")
+        Start-Sleep -Milliseconds 1200
+        [E2E]::Press($VK.Right)
+        Start-Sleep -Milliseconds 600
+        Save-Screen "24b →のメニュー" | Out-Null
+        [E2E]::Press($VK.Down)
+        Start-Sleep -Milliseconds 200
+        [E2E]::Press($VK.Enter)
+        $ok = Wait-Until { (& $clip) -eq $bits } 3000
+        Check "24b メニューのCopy bitsでビット列をコピー" $ok
+        if (-not $ok) { Write-Host ("  クリップボード: " + (& $clip)) }
+        # 24c 案内の行(画像で見る)
+        $opened = Open-Launcher
+        Check "24c 窓が開く" $opened
+        if (-not $opened) { return }
+        Clear-Input
+        [E2E]::Type("mipi 6 er ")
+        Start-Sleep -Milliseconds 1000
+        Save-Screen "24c 案内の行(BCを強調)" | Out-Null
+        # 24d 値から作ってEnter: ビット列
+        Set-Clipboard -Value "e2e"
+        Clear-Input
+        [E2E]::Type("mipi 6 w 1C 38")
+        Start-Sleep -Milliseconds 1200
+        Save-Screen "24d 作った帯" | Out-Null
+        [E2E]::Press($VK.Enter)
+        $ok = Wait-Until { (& $clip) -eq $bits } 3000
+        Check "24d 作った帯の行のEnterでビット列をコピー" $ok
+        if (-not $ok) { Write-Host ("  クリップボード: " + (& $clip)) }
+        Check "24 落ちない" (-not $script:E2EProc.HasExited)
+    } $reset
 }
 catch {
     Check "例外: $_" $false
