@@ -1442,6 +1442,91 @@ try {
         Check "v27 落ちない" (-not $script:E2EProc.HasExited)
     } $reset
 
+    # X25: 一致がないときは差し込み(ChatGPT, Google, 自分で足したURL)を全部行で並べる. 一致があるときは出さず, キーだけで使う
+    Invoke-Case "v28 一致がないときの差し込み" {
+        $fb = "[[fallback]]`nbuiltin = `"chatgpt`"`n[[fallback]]`nbuiltin = `"google`"`n[[fallback]]`nname = `"E2E wiki`"`nurl = `"https://example.com/?q={q}`"`nkey = `"Ctrl+Alt+Shift+Enter`"`n"
+        $orig = Set-V1Config $fb
+        $n = (Get-Log).Length
+        Check "v28 設定を読める" (-not ((Get-LogSince $n) -match "config error"))
+        $none = "qzxwvk"
+        if (Open-Launcher) {
+            Clear-Input
+            $n = (Get-Log).Length
+            [E2E]::Type($none)
+            Start-Sleep -Milliseconds 1500
+            $l = Get-LogSince $n
+            $last = (($l -split "`n") | Where-Object { $_ -match "search: " } | Select-Object -Last 1)
+            Write-Host "  $last"
+            Check "v28a 一致がないと差し込みが3行" ($last -match "search: `"$none`" mode all rows 3 [^\r\n]*top `"$none`"")
+            Save-Screen "v28a 差し込みの3行" | Out-Null
+            [E2E]::Press($VK.Down); Start-Sleep -Milliseconds 150
+            [E2E]::Press($VK.Down); Start-Sleep -Milliseconds 400
+            Save-Screen "v28b 3行目(Enter Search E2E wiki)" | Out-Null
+            $n = (Get-Log).Length
+            [E2E]::Press($VK.Enter)
+            Check "v28b Enterで足したURLを開く" (Wait-Until { (Get-LogSince $n) -match 'fallback: open "E2E wiki"' } 3000)
+            Start-Sleep -Milliseconds 1500
+        } else { Check "v28a 窓が開く" $false }
+        # 一致があるときは差し込みを出さない. キーでは開く
+        if (Open-Launcher) {
+            Clear-Input
+            $n = (Get-Log).Length
+            [E2E]::Type("v1kinddir")
+            Start-Sleep -Milliseconds 1500
+            $last = ((Get-LogSince $n) -split "`n") | Where-Object { $_ -match "search: " } | Select-Object -Last 1
+            Write-Host "  $last"
+            Check "v28c 一致があると1行目は一致したもの" ($last -match 'search: "v1kinddir" [^\r\n]*top "v1kinddir"')
+            Save-Screen "v28c 一致があるとき(差し込みなし)" | Out-Null
+            $n = (Get-Log).Length
+            [E2E]::Press($VK.Enter, $VK.Ctrl, $VK.Alt, $VK.Shift)
+            Check "v28c キーで足したURLを開く" (Wait-Until { (Get-LogSince $n) -match 'fallback: open "E2E wiki"' } 3000)
+            Start-Sleep -Milliseconds 1500
+        } else { Check "v28c 窓が開く" $false }
+        # 設定画面のWeb(画像). 開いて閉じても[[fallback]]を書き直さない
+        $cfg = Join-Path $cfgDir "config.toml"
+        $before = Get-Content $cfg -Raw
+        if (Open-Launcher) {
+            Clear-Input
+            [E2E]::Type("hikidashi settings")
+            Start-Sleep -Milliseconds 800
+            [E2E]::Press($VK.Enter)
+            if (Wait-Until { [bool](Get-AppWindows | Where-Object { $_.Width -ge 500 -and $_.Height -ge 400 }) } 6000) {
+                $w = Get-AppWindows | Where-Object { $_.Width -ge 500 -and $_.Height -ge 400 } | Select-Object -First 1
+                [E2E]::Click($w.X + 60, $w.Y + 70, $false)
+                Start-Sleep -Milliseconds 300
+                foreach ($i in 1..6) { [E2E]::Press($VK.Down); Start-Sleep -Milliseconds 150 }
+                Start-Sleep -Milliseconds 800
+                Save-Screen "v28d 設定 Web(When nothing matches)" | Out-Null
+                [E2E]::Press($VK.F4, $VK.Alt)
+                Start-Sleep -Milliseconds 800
+            } else { Check "v28d 設定画面が出る" $false }
+        }
+        Check "v28d 設定画面を開いて閉じても[[fallback]]は同じ" ((Get-Content $cfg -Raw) -eq $before)
+        # Googleだけにすると, 一致がないとき1行で, 先読みしない
+        $n = (Get-Log).Length
+        $t = (Get-Content $cfg -Raw).Replace($fb.TrimEnd().Replace("`n", "`r`n"), "").Replace($fb.TrimEnd(), "")
+        $t = $t.TrimEnd() + "`n[[fallback]]`nbuiltin = `"google`"`n"
+        $t | Set-Content -Encoding utf8NoBOM -NoNewline $cfg
+        Wait-Until { (Get-LogSince $n) -match "config" } 6000 | Out-Null
+        Start-Sleep -Milliseconds 800
+        Check "v28e Googleだけの設定を読める" (-not ((Get-LogSince $n) -match "config error"))
+        if (Open-Launcher) {
+            Clear-Input
+            $n = (Get-Log).Length
+            [E2E]::Type($none)
+            Start-Sleep -Milliseconds 1500
+            $l = Get-LogSince $n
+            $last = (($l -split "`n") | Where-Object { $_ -match "search: " } | Select-Object -Last 1)
+            Write-Host "  $last"
+            Check "v28e Googleだけなら1行" ($last -match "search: `"$none`" mode all rows 1 ")
+            Check "v28e ChatGPTが1番目でないので先読みしない" (-not ($l -match "chatgpt: preloading"))
+            Close-Launcher
+        } else { Check "v28e 窓が開く" $false }
+        Restore-Config $orig
+        Start-Sleep -Milliseconds 1000
+        Check "v28 落ちない" (-not $script:E2EProc.HasExited)
+    } $reset
+
     # K77: 検索の入力欄に画像を貼ると書く窓. 書く窓はほかの窓が前に出ても閉じず, Escで閉じ, 出し直すと文と画像を全部選んだ形
     Invoke-Case "8 書く窓はEscまで閉じない" {
         $opened = Open-Launcher
