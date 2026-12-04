@@ -3,6 +3,7 @@
 use crate::catalog::{Catalog, Kind};
 use crate::config::{Config, Prefix};
 use crate::router::{self, Action, Icon, Mode, Row, RowKind, Source, Sym};
+use std::borrow::Cow;
 
 const COMMAND_ICON: Icon = Icon::Kind(Kind::Command);
 
@@ -87,24 +88,27 @@ pub struct SearchKeys<'a> {
 
 /// キーと説明を表示順に返す. 割り当てのない項目は出さない.
 pub fn shortcut_hints<'a>(
-    mode: Mode, text: &str, has_results: bool, selected: Option<&Action>, keys: &SearchKeys<'a>,
-) -> Vec<(&'a str, &'static str)> {
-    let enter = match selected {
-        Some(Action::ChatGpt(_)) => "Ask ChatGPT",
-        Some(Action::Copy(_)) => "Copy",
-        _ => "Open",
-    };
-    let hints: &[(_, _)] = match mode {
-        Mode::All if text.is_empty() => &[(keys.help, "Help"), (keys.history, "History")],
-        Mode::All if filter_words(mode, text).is_some() => &[],
+    mode: Mode, text: &str, has_results: bool, selected: Option<&Action>, open_in: Option<&str>, keys: &SearchKeys<'a>,
+) -> Vec<(&'a str, Cow<'static, str>)> {
+    use Cow::Borrowed;
+    let mut hints = match mode {
+        Mode::All if text.is_empty() => vec![(keys.help, Borrowed("Help")), (keys.history, Borrowed("History"))],
+        Mode::All if filter_words(mode, text).is_some() => vec![],
         Mode::All | Mode::App | Mode::File | Mode::Bookmark | Mode::Wsl | Mode::Box if has_results => {
-            &[(keys.enter, enter), (keys.actions, "Actions"), (keys.complete, "Complete")]
+            let enter = match (selected, open_in) {
+                (Some(Action::ChatGpt(_)), _) => Borrowed("Ask ChatGPT"),
+                (Some(Action::Copy(_)), _) => Borrowed("Copy"),
+                (_, Some(name)) => Cow::Owned(format!("Open in {name}")),
+                _ => Borrowed("Open"),
+            };
+            vec![(keys.enter, enter), (keys.actions, Borrowed("Actions")), (keys.complete, Borrowed("Complete"))]
         }
-        Mode::Calc => &[(keys.enter, "Copy"), (keys.save, "Save")],
-        Mode::Kill => &[(keys.enter, "End")],
-        _ => &[],
+        Mode::Calc => vec![(keys.enter, Borrowed("Copy")), (keys.save, Borrowed("Save"))],
+        Mode::Kill => vec![(keys.enter, Borrowed("End"))],
+        _ => vec![],
     };
-    hints.iter().copied().filter(|(key, _)| !key.trim().is_empty()).collect()
+    hints.retain(|(key, _)| !key.trim().is_empty());
+    hints
 }
 
 /// キーワードを入れる行. 2行目は説明, キーワードは右端のタグに出す(K74). キーワードでも絞れるよう別名に入れる
@@ -409,11 +413,18 @@ mod tests {
         rows.iter().map(|row| row.name.as_str()).collect()
     }
 
+    fn hints(mode: Mode, text: &str, has_results: bool, selected: Option<&Action>, keys: &SearchKeys<'static>) -> Vec<(&'static str, &'static str)> {
+        shortcut_hints(mode, text, has_results, selected, None, keys).into_iter().map(|(key, label)| match label {
+            Cow::Borrowed(label) => (key, label),
+            Cow::Owned(_) => panic!("unexpected app name"),
+        }).collect()
+    }
+
     #[test]
     fn search_shortcuts_follow_mode_input_and_results() {
         let keys = SearchKeys { help: "?", history: "↑", enter: "Enter", actions: "→", complete: "Tab", save: "Ctrl+S" };
         let open = Action::Path(r"C:\note.txt".into());
-        let hint = |mode, text, rows: bool| shortcut_hints(mode, text, rows, rows.then_some(&open), &keys);
+        let hint = |mode, text, rows: bool| hints(mode, text, rows, rows.then_some(&open), &keys);
         use Mode::*;
         assert_eq!(hint(All, "", false), [("?", "Help"), ("↑", "History")]);
         assert_eq!(hint(All, "", true), [("?", "Help"), ("↑", "History")]);
@@ -438,18 +449,27 @@ mod tests {
             (Action::Copy("Files: 42".into()), "Copy"),
             (Action::Path(r"C:\note.txt".into()), "Open"),
         ] {
-            assert_eq!(shortcut_hints(Mode::All, "query", true, Some(&action), &keys),
+            assert_eq!(hints(Mode::All, "query", true, Some(&action), &keys),
                 [("Enter", description), ("→", "Actions"), ("Tab", "Complete")]);
         }
     }
 
     #[test]
+    fn search_shortcuts_name_the_enter_app() {
+        let keys = SearchKeys { help: "?", history: "↑", enter: "Enter", actions: "→", complete: "Tab", save: "Ctrl+S" };
+        let open = Action::Path(r"C:\note.txt".into());
+        let hints = shortcut_hints(Mode::File, "note", true, Some(&open), Some("Notepad"), &keys);
+        assert_eq!(hints[0], ("Enter", Cow::Borrowed("Open in Notepad")));
+        assert_eq!(hints[1], ("→", Cow::Borrowed("Actions")));
+    }
+
+    #[test]
     fn search_shortcuts_omit_unassigned_keys() {
         let keys = SearchKeys { help: "", history: "↑", enter: "", actions: " ", complete: "Tab", save: "" };
-        assert_eq!(shortcut_hints(Mode::All, "", false, None, &keys), [("↑", "History")]);
-        assert_eq!(shortcut_hints(Mode::File, "note", true, None, &keys), [("Tab", "Complete")]);
-        assert!(shortcut_hints(Mode::Calc, "2", true, None, &keys).is_empty());
-        assert!(shortcut_hints(Mode::Kill, "", true, None, &keys).is_empty());
+        assert_eq!(hints(Mode::All, "", false, None, &keys), [("↑", "History")]);
+        assert_eq!(hints(Mode::File, "note", true, None, &keys), [("Tab", "Complete")]);
+        assert!(hints(Mode::Calc, "2", true, None, &keys).is_empty());
+        assert!(hints(Mode::Kill, "", true, None, &keys).is_empty());
     }
 
     #[test]

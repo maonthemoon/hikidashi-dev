@@ -18,7 +18,7 @@ use windows::Win32::Graphics::GdiPlus::{
 };
 use windows::Win32::UI::Controls::*;
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
-use windows::Win32::UI::Input::KeyboardAndMouse::{GetFocus, SetFocus, VK_DOWN, VK_F4, VK_SPACE, VK_UP};
+use windows::Win32::UI::Input::KeyboardAndMouse::{GetFocus, IsWindowEnabled, SetFocus, VK_DOWN, VK_F4, VK_SPACE, VK_UP};
 use windows::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
 use windows::Win32::UI::WindowsAndMessaging::*;
 
@@ -536,6 +536,8 @@ fn paint_check(h: HWND, hdc: HDC, rc: &RECT) {
     let dpi = dpi_of(h);
     let p = pal();
     let (fg, bg) = colors(h);
+    let enabled = unsafe { IsWindowEnabled(h) }.as_bool();
+    let fg = if enabled { fg } else { p.text_tertiary };
     fill(hdc, rc, bg);
     let on = unsafe { SendMessageW(h, BM_GETCHECK, None, None).0 } as u32 == BST_CHECKED.0;
     let down = unsafe { SendMessageW(h, BM_GETSTATE, None, None).0 } as u32 & BST_PUSHED != 0;
@@ -558,13 +560,13 @@ fn paint_check(h: HWND, hdc: HDC, rc: &RECT) {
         let gap = (bh - d) / 2;
         let x = if on { b.right - gap - d } else { b.left + gap };
         if on {
-            round(hdc, &b, bh / 2, None, if down { FILL_DOWN } else { FILL });
+            round(hdc, &b, bh / 2, None, if !enabled { p.off } else if down { FILL_DOWN } else { FILL });
         } else {
             round(hdc, &b, bh / 2, Some((p.off, line)), if down { p.btn_down } else { bg });
         }
         round(hdc, &RECT { left: x, top: top + gap, right: x + d, bottom: top + gap + d }, d / 2, None, if on { 0xFFFFFF } else { p.off });
     } else if on {
-        round(hdc, &b, s(4, dpi), None, if down { FILL_DOWN } else { FILL });
+        round(hdc, &b, s(4, dpi), None, if !enabled { p.off } else if down { FILL_DOWN } else { FILL });
         let k = dpi as f32 / 96.0;
         let at = |x: f32, y: f32| (left as f32 + x * k, top as f32 + y * k);
         stroke(hdc, &[at(5.0, 10.5), at(8.7, 14.0), at(15.0, 6.5)], 2.0 * k, 0xFFFFFF);

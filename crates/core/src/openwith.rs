@@ -2,6 +2,19 @@
 //! exeを探すのとプロセスを起こすのは画面の側(`actions.rs`)が行う.
 
 use crate::config::{Config, OpenWith};
+use std::path::Path;
+
+/// Enterで開くソフト. 一覧にない名前なら既定の関連付けを使う.
+pub fn enter_app<'a>(cfg: &'a Config, path: &str, is_dir: bool) -> Option<&'a OpenWith> {
+    let name = if is_dir {
+        &cfg.open.folder
+    } else {
+        let (file, _) = crate::pathlike::split_name(path);
+        let ext = Path::new(file).extension()?.to_str()?.to_lowercase();
+        cfg.open.ext.get(&ext)?
+    };
+    cfg.open_with.iter().find(|app| !name.is_empty() && app.name.eq_ignore_ascii_case(name))
+}
 
 /// アプリの種類. `args`が空のときの渡し方が変わる
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -158,6 +171,19 @@ mod tests {
 
     fn ow(name: &str, exe: &str, args: &str) -> OpenWith {
         OpenWith { name: name.into(), exe: exe.into(), args: args.into() }
+    }
+
+    #[test]
+    fn enter_app_uses_the_extension_or_folder_setting() {
+        let mut cfg = Config::parse("[open]\nfolder = 'vs code'\n[open.ext]\ntxt = 'Notepad'\ncsv = 'Missing'\n").unwrap();
+        cfg.open_with.push(OpenWith { name: "Notepad".into(), exe: "notepad.exe".into(), args: String::new() });
+        for path in [r"C:\reports\NOTE.TXT", "/mnt/c/note.txt"] {
+            assert_eq!(enter_app(&cfg, path, false).unwrap().name, "Notepad");
+        }
+        assert_eq!(enter_app(&cfg, r"C:\reports.txt", true).unwrap().name, "VS Code");
+        for path in [r"C:\reports.txt\no-ext", "missing.csv", "other.ps1", ".txt"] {
+            assert!(enter_app(&cfg, path, false).is_none());
+        }
     }
 
     #[test]

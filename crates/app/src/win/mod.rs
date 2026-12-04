@@ -85,6 +85,8 @@ const TIMER_GLOW: usize = 2;
 const TIMER_QUICK: usize = 3;
 const TIMER_MODE_RING: usize = 4;
 const TIMER_CHATGPT_SEARCH: usize = 5;
+const TIMER_AI_WATCH: usize = 8;
+const AI_WATCH_DURATION: Duration = Duration::from_secs(30 * 60);
 const TIMER_SELECTION: usize = 77;
 const CHATGPT_SEARCH_MS: u32 = 300;
 /// 書く窓を整える頼み(K22. RichEditの通知の中では整えず, あとで行う)
@@ -265,6 +267,7 @@ pub struct App {
     /// `snap `の一覧で開いて見返している保存の入力(Noneなら一覧)
     snap_view: Option<String>,
     clip_listening: bool,
+    ai_watch_until: Option<Instant>,
     /// この通し番号のクリップボードの更新は履歴に残さない(選んだ文字の取り込みで一時的に変えたもの)
     clip_ignore: Option<u32>,
     /// Outlookの予定(`cal `. K62)
@@ -891,9 +894,18 @@ impl App {
             return None;
         }
         let has_results = self.rows.iter().any(|row| !matches!(&row.action, Action::Copy(s) if s.is_empty()));
-        let selected = self.rows.get(self.sel).map(|row| &row.action);
-        let hints = help::shortcut_hints(self.mode, &self.edit_text(), has_results, selected, &KEYS);
-        (!hints.is_empty()).then(|| StatusText::Shortcuts(hints.into_iter().map(|(k, v)| (k, Cow::Borrowed(v))).collect()))
+        let selected = self.rows.get(self.sel);
+        let open_in = selected.and_then(|row| {
+            let is_dir = match row.kind? {
+                RowKind::File if !self.config.open.ext.is_empty() => false,
+                RowKind::Folder if !self.config.open.folder.is_empty() => true,
+                _ => return None,
+            };
+            let path = router::row_value(row, self)?;
+            hikidashi_core::openwith::enter_app(&self.config, &path, is_dir).map(|app| app.name.as_str())
+        });
+        let hints = help::shortcut_hints(self.mode, &self.edit_text(), has_results, selected.map(|row| &row.action), open_in, &KEYS);
+        (!hints.is_empty()).then_some(StatusText::Shortcuts(hints))
     }
 
     /// 窓の高さと入力欄の位置を決めて描き直す
@@ -2972,6 +2984,7 @@ impl App {
                             actions::run_command(&config::fill_query(&it.target, ""))
                         }
                     }
+                    Kind::File | Kind::Folder if !admin => actions::open_from_enter(&it.target, &cfg, Some(it.kind == Kind::Folder)),
                     Kind::File | Kind::Folder => actions::open_path(&it.target, &cfg, Some(it.kind == Kind::Folder)),
                     // 窓の一覧は起動中のアプリを前に出すのにだけ使う(K24. 窓の行は出さない)
                     Kind::Window => Ok(()),
@@ -2993,7 +3006,7 @@ impl App {
                 if admin {
                     actions::run_as_admin(&p, "")
                 } else {
-                    actions::open_path(&p, &cfg, is_dir)
+                    actions::open_from_enter(&p, &cfg, is_dir)
                 }
             }
             // BoxのURL: Box Driveの手元のファイルに引けたら既定のアプリ(Excelなど)で開く(K18). 引けなければブラウザー
@@ -3001,7 +3014,7 @@ impl App {
                 if admin {
                     actions::run_as_admin(p, "")
                 } else {
-                    actions::open_path(p, &cfg, Some(*folder))
+                    actions::open_from_enter(p, &cfg, Some(*folder))
                 }
             }
             Action::BoxUrl { url, .. } => actions::open_url(url, &cfg),
@@ -3396,6 +3409,7 @@ impl App {
         apps.sort_by_key(|a| a.to_lowercase());
         apps.dedup();
         settings::OpenArgs {
+            launcher: self.hwnd,
             config: self.config.clone(),
             error: self.config_error.clone(),
             hotkey: self.hotkey.map(|h| h.format()).unwrap_or_default(),
@@ -3660,15 +3674,40 @@ impl App {
         self.show_inner(false);
     }
 
-    // ---- クリップボードの履歴 ----
+    // ---- クリップボードの監視 ----
 
-    /// 設定に合わせて, クリップボードの変化の監視を入れ切りする. 切ったら記録も消す
+    fn ask_ai_action(&mut self, prompt: &str) {
+        storage::log(&format!("ai: asked chatgpt ({} chars)", prompt.chars().count()));
+        match self.chatgpt_preload.ask_chatgpt(self.hwnd, prompt, &self.config) {
+            Ok(()) => {
+                let until = Instant::now() + AI_WATCH_DURATION;
+                let timer = unsafe { SetTimer(Some(self.hwnd), TIMER_AI_WATCH, AI_WATCH_DURATION.as_millis() as u32, None) };
+                if timer != 0 {
+                    self.ai_watch_until = Some(until);
+                    self.sync_clip_listener();
+                }
+            }
+            Err(e) => settings::ai_error(e),
+        }
+    }
+
+    fn stop_ai_watch(&mut self) {
+        unsafe { let _ = KillTimer(Some(self.hwnd), TIMER_AI_WATCH); }
+        self.ai_watch_until = None;
+        self.sync_clip_listener();
+    }
+
+    /// 設定とAI操作の待ち時間に合わせて, クリップボードの変化の監視を入れ切りする.
     fn sync_clip_listener(&mut self) {
-        let on = self.config.search.clipboard_history;
+        let on = self.config.search.clipboard_history || self.ai_watch_until.is_some();
         if on && !self.clip_listening {
             self.clip_listening = unsafe { AddClipboardFormatListener(self.hwnd) }.is_ok();
             if !self.clip_listening {
-                storage::log("clipboard history: could not listen to the clipboard");
+                storage::log(if self.config.search.clipboard_history {
+                    "clipboard history: could not listen to the clipboard"
+                } else {
+                    "ai: could not listen to the clipboard"
+                });
             }
         } else if !on && self.clip_listening {
             unsafe {
@@ -3676,7 +3715,7 @@ impl App {
             }
             self.clip_listening = false;
         }
-        if !on {
+        if !self.config.search.clipboard_history {
             self.clips.clear();
         }
     }
@@ -3988,6 +4027,16 @@ fn wndproc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESUL
                 }
                 Some(LRESULT(0))
             }
+            settings::WM_APP_AI_PRELOAD => {
+                app.chatgpt_preload.start(hwnd, &app.config);
+                Some(LRESULT(0))
+            }
+            settings::WM_APP_AI_ASK => {
+                if let Some(prompt) = settings::take_ai_prompt() {
+                    app.ask_ai_action(&prompt);
+                }
+                Some(LRESULT(0))
+            }
             WM_CLIPBOARDUPDATE => {
                 app.on_clipboard_update();
                 Some(LRESULT(0))
@@ -4158,6 +4207,7 @@ fn wndproc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESUL
                     TIMER_MODE_RING => app.tick_mode_ring(),
                     TIMER_CHATGPT_SEARCH => app.on_search_preload_timer(),
                     TIMER_SELECTION => app.on_selection_timer(),
+                    TIMER_AI_WATCH if app.ai_watch_until.is_some_and(|until| Instant::now() >= until) => app.stop_ai_watch(),
                     kind_actions::TIMER_ACTION_HIDE => app.on_action_hide(),
                     kind_actions::TIMER_ACTION_ARGUMENT => app.on_action_argument_timer(),
                     _ => {}
@@ -4733,6 +4783,7 @@ pub fn run() {
         snaps: storage::load_snapshots(),
         snap_view: None,
         clip_listening: false,
+        ai_watch_until: None,
         clip_ignore: None,
         cal: Default::default(),
         outlook_installed: outlook::installed(),

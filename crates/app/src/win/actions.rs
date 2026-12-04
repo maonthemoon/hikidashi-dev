@@ -112,6 +112,19 @@ pub fn open_path(path: &str, cfg: &Config, is_dir: Option<bool>) -> Result<(), S
     open_wsl(path)
 }
 
+/// Enterで開くソフトを設定に指定していれば使う.
+pub fn open_from_enter(path: &str, cfg: &Config, is_dir: Option<bool>) -> Result<(), String> {
+    if cfg.open.folder.is_empty() && cfg.open.ext.is_empty() {
+        return open_path(path, cfg, is_dir);
+    }
+    let directory = is_dir.unwrap_or_else(|| Path::new(path).is_dir());
+    if let Some(app) = openwith::enter_app(cfg, path, directory) {
+        super::storage::log(&format!("open: with \"{}\"", app.name));
+        return open_with(app, path, directory, false);
+    }
+    open_path(path, cfg, is_dir)
+}
+
 /// `\\wsl.localhost\…`を`\\wsl$\…`の形にする
 fn wsl_dollar(path: &str) -> String {
     let l = path.to_ascii_lowercase();

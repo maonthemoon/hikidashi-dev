@@ -58,10 +58,14 @@ fn open_extensions<'de, D: serde::Deserializer<'de>>(d: D) -> Result<BTreeMap<St
 }
 
 fn validate_open_extensions(extensions: &BTreeMap<String, String>) -> Result<(), String> {
-    if let Some(ext) = extensions.keys().find(|s| s.is_empty() || s.contains('.') || s.chars().any(char::is_whitespace) || **s != s.to_lowercase()) {
+    if let Some(ext) = extensions.keys().find(|s| !valid_open_extension(s)) {
         return Err(format!("Invalid extension \"{ext}\" in [open.ext] (use lowercase with no dot)"));
     }
     Ok(())
+}
+
+pub fn valid_open_extension(ext: &str) -> bool {
+    !ext.is_empty() && !ext.contains('.') && !ext.chars().any(char::is_whitespace) && ext == ext.to_lowercase()
 }
 
 #[derive(Debug, Clone, Default, Deserialize, PartialEq)]
@@ -91,6 +95,16 @@ impl KindSettings {
         }
     }
 
+    pub fn get_mut(&mut self, kind: RowKind) -> &mut KindSettingsEntry {
+        match kind {
+            RowKind::File => &mut self.file,
+            RowKind::Folder => &mut self.folder,
+            RowKind::App => &mut self.app,
+            RowKind::Url => &mut self.url,
+            RowKind::Text => &mut self.text,
+        }
+    }
+
     fn invalid_url(&self) -> Option<(RowKind, usize, String)> {
         for kind in RowKind::ALL {
             for (index, action) in self.get(kind).actions.iter().enumerate() {
@@ -114,6 +128,17 @@ pub struct KindSettingsEntry {
 pub struct UrlAction {
     pub title: String,
     pub url: String,
+}
+
+impl UrlAction {
+    pub fn from_editor(kind: RowKind, title: &str, url: &str) -> Result<Self, String> {
+        let (title, url) = (title.trim(), url.trim());
+        if title.is_empty() {
+            return Err("Type a name.".into());
+        }
+        fill_action_url(kind, url, "")?;
+        Ok(Self { title: title.into(), url: url.into() })
+    }
 }
 
 /// 行の値(パス, URL, または文字)を, その種類で使える差し込み欄に入れる.
@@ -1252,6 +1277,25 @@ mod tests {
         assert_eq!(fill_action_url(RowKind::Url, "https://example.com/?q={url}", "https://x/?q=猫&x=1").unwrap(),
             "https://example.com/?q=https%3A%2F%2Fx%2F%3Fq%3D%E7%8C%AB%26x%3D1");
         assert_eq!(fill_action_url(RowKind::Text, "http://example.com/?q={text}", "{url}& ").unwrap(), "http://example.com/?q=%7Burl%7D%26%20");
+        assert_eq!(Config::parse(&to_toml(&c)).unwrap(), c);
+    }
+
+    #[test]
+    fn url_action_editor_validates_before_saving() {
+        assert_eq!(UrlAction::from_editor(RowKind::Text, " ", "https://example.com/{text}").unwrap_err(), "Type a name.");
+        for (url, message) in [
+            ("file:///note.txt", "must start with http"),
+            ("https://example.com/{text", "Unmatched brace"),
+            ("https://example.com/{url}", "Unknown placeholder"),
+        ] {
+            let error = UrlAction::from_editor(RowKind::Text, "Search", url).unwrap_err();
+            assert!(error.contains(message), "{error}");
+        }
+        let mut c = Config::parse("[open]\nfolder = 'Notepad'\n[open.ext]\ntxt = 'Notepad'\n[actions]\nbuiltin = ['wsl_here']\n").unwrap();
+        let search = UrlAction::from_editor(RowKind::Text, " Search ", " https://example.com/?q={text} ").unwrap();
+        assert_eq!(search.title, "Search");
+        assert_eq!(search.url, "https://example.com/?q={text}");
+        c.kind.get_mut(RowKind::Text).actions.push(search);
         assert_eq!(Config::parse(&to_toml(&c)).unwrap(), c);
     }
 

@@ -7,11 +7,13 @@ use super::storage;
 use super::system;
 use super::theme::*;
 use super::util::{from_wide, hiword, loword, rgb, WStr};
-use super::{actions, dark, mode_slots, paint, parts};
+use super::{actions, dark, mode_slots, paint, parts, scripts};
 use parts::{brush, drop_sel, s, set_drop, surface, tint, Btn, Deco, Kind};
 use hikidashi_core::builtin;
-use hikidashi_core::config::{self, parse_enter_key, Command, CommandKind, Config, Files, OpenWith, ENTER_KEY_CHOICES};
+use hikidashi_core::config::{self, parse_enter_key, Command, CommandKind, Config, Files, OpenWith, UrlAction, ENTER_KEY_CHOICES};
+use hikidashi_core::kind_actions::WSL_HERE;
 use hikidashi_core::router::RowKind;
+use hikidashi_core::scripts::Script;
 use std::cell::RefCell;
 use std::sync::OnceLock;
 use windows::core::{w, PCWSTR};
@@ -53,6 +55,8 @@ const LIST_HEAD_H: i32 = 28;
 
 /// 設定ファイルが変わったので, 開いている設定画面と比べる
 const WM_SYNC: u32 = WM_APP + 1;
+pub const WM_APP_AI_PRELOAD: u32 = WM_APP + 45;
+pub const WM_APP_AI_ASK: u32 = WM_APP + 46;
 /// 下の帯の知らせを出す, 消す
 const TIMER_SHOW: usize = 1;
 const TIMER_HIDE: usize = 2;
@@ -96,8 +100,20 @@ const ID_OW_ADD: i32 = 411;
 const ID_OW_EDIT: i32 = 412;
 const ID_OW_DEL: i32 = 413;
 const ID_TERMINAL: i32 = 414;
+const ID_OPEN_EXT: i32 = 415;
+const ID_EXT_ADD: i32 = 416;
+const ID_EXT_EDIT: i32 = 417;
+const ID_EXT_DEL: i32 = 418;
+const ID_OPEN_FOLDER: i32 = 419;
 /// Tabのメニューのチェック(K24). 420 + 項目の番号×3 + 種類(アプリ, ファイル, フォルダー)
 const ID_MENU: i32 = 420;
+const ID_YOUR_ACTIONS: i32 = 450;
+const ID_ACTION_AI: i32 = 451;
+const ID_ACTION_ADD: i32 = 452;
+const ID_ACTION_EDIT: i32 = 453;
+const ID_ACTION_DEL: i32 = 454;
+const ID_SCRIPTS_FOLDER: i32 = 455;
+const ID_WSL_HERE: i32 = 456;
 const ID_PROFILE: i32 = 502;
 const ID_BROWSER: i32 = 503;
 const ID_OPEN_IN: i32 = 504;
@@ -120,6 +136,7 @@ const E_VALUE_LABEL: i32 = 15;
 const E_APP: i32 = 16;
 const E_APPS: i32 = 17;
 const E_BROWSE: i32 = 18;
+const E_URL_HINT: i32 = 19;
 
 const SECTIONS: [&str; 8] = ["General", "Hotkeys", "Keywords", "Search", "Apps", "Actions", "Web", "Aliases"];
 const PREFIX_LABELS: [&str; 12] = ["Apps", "Files", "Bookmarks", "End a process", "WSL", "Box", "Google", "ChatGPT", "Clipboard history", "Calculator", "Saved calculations", "Calendar"];
@@ -152,10 +169,12 @@ const GPT_MODES: [(&str, &str); 2] = [("url", "Open ChatGPT and paste the questi
 /// 短い語で開くもの(エイリアス. K44)と, 「別のアプリで開く」の渡し方
 const ALIAS_KINDS: [&str; 5] = ["App", "Web page", "Command", "File", "Folder"];
 const PASS_KINDS: [&str; 3] = ["The selected item", "Its folder", "Custom"];
+const ACTION_KINDS: [&str; 5] = ["Files", "Folders", "Apps", "URLs", "Text"];
 const PASS_FOLDER: &str = "{dir}";
 
 /// 開くときに渡す値
 pub struct OpenArgs {
+    pub launcher: HWND,
     pub config: Config,
     pub error: Option<String>,
     pub hotkey: String,
@@ -424,8 +443,7 @@ impl<'a> Page<'a> {
         let (x, y, w) = (self.x, self.y, self.w);
         let head = if heads.is_empty() { 0 } else { LIST_HEAD_H };
         let body = rows * ITEM_H + 8;
-        let bar_h = if bar.is_empty() { 0 } else { BAR_H };
-        self.deco(Kind::List { owner: h, head, bar: bar_h }, x, y, w, head + body + bar_h);
+        let list_deco = self.out.deco.len();
         let mut cx = x + 14;
         for (i, t) in heads.iter().enumerate() {
             let cw = cols.get(i).copied().unwrap_or(x + w - 14 - cx);
@@ -436,7 +454,7 @@ impl<'a> Page<'a> {
             cx += cw;
         }
         self.at(h, x + 2, y + head + 4, w - 4, body - 8);
-        let by = y + head + body + 8;
+        let mut by = y + head + body + 8;
         // 入力欄は残りの幅
         let fixed: i32 = bar.iter().map(|b| if let Bar::Button(_, t) = b { button_w(t, 64) + 8 } else { 0 }).sum();
         let mut bx = x + 8;
@@ -444,6 +462,10 @@ impl<'a> Page<'a> {
             match b {
                 Bar::Button(id, t) => {
                     let bw = button_w(t, 64);
+                    if bx + bw > x + w - 8 {
+                        by += 36;
+                        bx = x + 8;
+                    }
                     let c = self.m.button(*id, t);
                     surface(c, |p| p.bg_subtle);
                     self.at(c, bx, by, bw, 28);
@@ -456,6 +478,8 @@ impl<'a> Page<'a> {
                 }
             }
         }
+        let bar_h = if bar.is_empty() { 0 } else { BAR_H + by - (y + head + body + 8) };
+        self.out.deco.insert(list_deco, Deco { kind: Kind::List { owner: h, head, bar: bar_h }, x, y, w, h: head + body + bar_h });
         self.y = y + head + body + bar_h + 20;
     }
     /// 小さな窓の1行(左に名前). 返り値は部品を置く左の端と上の端
@@ -531,6 +555,13 @@ fn fill_list(h: HWND, items: &[String]) {
             let t = WStr::new(it);
             SendMessageW(h, LB_ADDSTRING, None, Some(LPARAM(t.pcwstr().0 as isize)));
         }
+    }
+}
+
+fn refill_selected(h: HWND, rows: &[String], selected: Option<usize>) {
+    fill_list(h, rows);
+    if let Some(i) = selected.filter(|_| !rows.is_empty()) {
+        unsafe { SendMessageW(h, LB_SETCURSEL, Some(WPARAM(i.min(rows.len() - 1))), None) };
     }
 }
 
@@ -686,7 +717,7 @@ fn common_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> Option<L
             WM_DRAWITEM => {
                 let d = &*(lparam.0 as *const DRAWITEMSTRUCT);
                 match (d.CtlType, d.CtlID as i32) {
-                    (ODT_BUTTON, ID_SAVE) => parts::draw_button(d, Btn::Primary),
+                    (ODT_BUTTON, ID_SAVE | ID_ACTION_AI) => parts::draw_button(d, Btn::Primary),
                     (ODT_BUTTON, ID_OPENFILE | ID_PROMPT) => parts::draw_button(d, Btn::Link),
                     (ODT_BUTTON, _) => parts::draw_button(d, Btn::Normal),
                     (ODT_LISTBOX, ID_SIDE) => parts::draw_side_item(d, &tr(SECTIONS.get(d.itemID as usize).copied().unwrap_or(""))),
@@ -728,6 +759,10 @@ fn paint_surface(hwnd: HWND, dy: i32) {
 
 struct Settings {
     hwnd: HWND,
+    launcher: HWND,
+    action_scripts: Vec<Script>,
+    action_script_signature: Vec<(String, Option<std::time::SystemTime>)>,
+    action_urls: Vec<ActionUrlRef>,
     dpi: u32,
     fonts: [HFONT; 4],
     made: Vec<(HWND, u8)>,
@@ -776,11 +811,13 @@ enum Task {
     ChangeSelectionHotkey,
     ClearSelectionHotkey,
     OpenFile,
+    OpenScriptsFolder,
 }
 
 thread_local! {
     static SETTINGS: RefCell<Option<Settings>> = const { RefCell::new(None) };
     static EDITOR: RefCell<Option<Editor>> = const { RefCell::new(None) };
+    static AI_PROMPT: RefCell<Option<String>> = const { RefCell::new(None) };
 }
 
 fn with_settings<R>(f: impl FnOnce(&mut Settings) -> R) -> Option<R> {
@@ -788,6 +825,14 @@ fn with_settings<R>(f: impl FnOnce(&mut Settings) -> R) -> Option<R> {
         Ok(mut g) => g.as_mut().map(f),
         Err(_) => None,
     })
+}
+
+pub fn take_ai_prompt() -> Option<String> {
+    AI_PROMPT.with(|p| p.take())
+}
+
+pub fn ai_error(error: String) {
+    with_settings(|s| s.say(Status::Error(tr(&error))));
 }
 
 fn settings_hwnd() -> Option<HWND> {
@@ -1099,6 +1144,58 @@ fn open_with_rows(c: &Config) -> Vec<String> {
         .collect()
 }
 
+fn open_ext_rows(c: &Config) -> Vec<String> {
+    c.open.ext.iter().map(|(ext, app)| format!(".{ext}\t{app}")).collect()
+}
+
+/// 入っていない名前がconfig.tomlにあっても, ほかの設定を変えたときには消さない.
+fn folder_apps(c: &Config) -> (Vec<String>, usize) {
+    let mut names = vec![tr("Explorer")];
+    names.extend(c.open_with.iter().map(|app| app.name.clone()));
+    let selected = if c.open.folder.is_empty() {
+        0
+    } else if let Some(i) = c.open_with.iter().position(|app| app.name.eq_ignore_ascii_case(&c.open.folder)) {
+        i + 1
+    } else {
+        names.push(c.open.folder.clone());
+        names.len() - 1
+    };
+    (names, selected)
+}
+
+fn action_kind_name(kind: RowKind) -> &'static str {
+    RowKind::ALL.iter().position(|&k| k == kind).map(|i| ACTION_KINDS[i]).unwrap()
+}
+
+type ActionUrlRef = Option<(RowKind, usize)>;
+
+fn action_rows(c: &Config, scripts: &[Script]) -> (Vec<String>, Vec<ActionUrlRef>) {
+    let mut rows = Vec::new();
+    let mut urls = Vec::new();
+    if c.actions.builtin.iter().any(|key| key == WSL_HERE) {
+        rows.push(format!("{}\t{}\tWSL", tr("Open WSL here"), tr("Folders")));
+        urls.push(None);
+    }
+    for script in scripts {
+        let Some(target) = &script.action_target else { continue };
+        let mut shown_on = tr(action_kind_name(target.kind));
+        if !target.extensions.is_empty() {
+            let extensions = target.extensions.iter().map(|ext| format!(".{ext}")).collect::<Vec<_>>().join(", ");
+            shown_on = format!("{shown_on} ({extensions})");
+        }
+        let (file, _) = hikidashi_core::pathlike::split_name(&script.path);
+        rows.push(format!("{}\t{shown_on}\t{file}", script.title));
+        urls.push(None);
+    }
+    for kind in RowKind::ALL {
+        for (i, action) in c.kind.get(kind).actions.iter().enumerate() {
+            rows.push(format!("{}\t{}\t{}", action.title, tr(action_kind_name(kind)), action.url));
+            urls.push(Some((kind, i)));
+        }
+    }
+    (rows, urls)
+}
+
 const TERMINAL_AUTO: &str = "Automatic";
 
 /// `Alt+Enter`のターミナルの選び(初めは自動, あとは「別のアプリで開く」の名前)
@@ -1234,12 +1331,22 @@ fn build(hwnd: HWND, hinst: windows::Win32::Foundation::HINSTANCE, a: OpenArgs, 
         p.group("Open in another app", "Shown as \"Open in …\" in the actions menu. Apps that are not installed are not shown.");
         let bar = vec![Bar::Button(ID_OW_ADD, "Add"), Bar::Button(ID_OW_EDIT, "Edit"), Bar::Button(ID_OW_DEL, "Remove")];
         p.list(ID_OPENWITH, &open_with_rows(c), &[180], &["Name", "App"], 4, bar);
+        p.group("Open with Enter", "Files with these extensions open in another app when you press Enter.");
+        p.list(ID_OPEN_EXT, &open_ext_rows(c), &[180], &["Extension", "App"], 3, vec![
+            Bar::Button(ID_EXT_ADD, "Add"), Bar::Button(ID_EXT_EDIT, "Edit"), Bar::Button(ID_EXT_DEL, "Remove"),
+        ]);
+        p.card();
+        p.select(ID_OPEN_FOLDER, "Folders open in", "", folder_apps(c));
+        p.end_card();
         p.group("Terminal", "");
         p.card();
         p.select(ID_TERMINAL, "Terminal to use", "For \"Open in terminal\"", terminals(c));
         p.end_card();
         sections.push(p.finish());
     }
+    let action_script_signature = scripts::signature();
+    let action_scripts = scripts::load();
+    let (action_items, action_urls) = action_rows(c, &action_scripts);
     // Tab menu(K24): 項目×種類のチェック. 種類に合わないところは空ける
     {
         let mut p = Page::new(&mut m, PAD, TOP, BODY_W);
@@ -1256,24 +1363,36 @@ fn build(hwnd: HWND, hinst: windows::Win32::Foundation::HINSTANCE, a: OpenArgs, 
             p.at(l, cx(k), y + 7, CW, 22);
         }
         for (i, (name, label)) in config::MENU_ITEMS.iter().zip(MENU_LABELS).enumerate() {
-            let y = p.row(42);
+            let y = p.row(30);
             let l = p.m.label(label);
             surface(l, |p| p.card);
-            p.at(l, PAD + 16, y + 10, BODY_W - 40 - CW * 3, 22);
+            p.at(l, PAD + 16, y + 4, BODY_W - 40 - CW * 3, 22);
             for (k, kind) in MENU_KINDS.into_iter().enumerate() {
                 let id = ID_MENU + (i * 3 + k) as i32;
                 if config::menu_item_fits(kind, name) {
                     let text = format!("{} ({})", tr(label), tr(["Apps", "Files", "Folders"][k]));
                     let h = p.m.check(id, &text, "", true, c.menu.has(kind, name));
-                    p.at(h, cx(k) + (CW - 36) / 2, y + 4, 36, 34);
+                    p.at(h, cx(k) + (CW - 36) / 2, y + 2, 36, 26);
                 } else {
                     let h = p.m.raw(w!("STATIC"), "–", (SS_CENTER.0 | SS_CENTERIMAGE.0 | SS_NOPREFIX.0) as u32, WINDOW_EX_STYLE(0), -1, F_HINT);
                     tint(h, |p| p.text_tertiary);
                     surface(h, |p| p.card);
-                    p.at(h, cx(k), y + 10, CW, 22);
+                    p.at(h, cx(k), y + 4, CW, 22);
                 }
             }
         }
+        p.end_card();
+        p.group("Your actions", "Shown after the built-in actions on rows of that kind.");
+        p.list(ID_YOUR_ACTIONS, &action_items, &[155, 108], &["Name", "Shown on", "Runs"], 2, vec![
+            Bar::Button(ID_ACTION_AI, "Create with AI…"),
+            Bar::Button(ID_ACTION_ADD, "Add URL action…"),
+            Bar::Button(ID_ACTION_EDIT, "Edit"),
+            Bar::Button(ID_ACTION_DEL, "Remove"),
+            Bar::Button(ID_SCRIPTS_FOLDER, "Open scripts folder"),
+        ]);
+        p.group("Built-in actions", "");
+        p.card();
+        p.check(ID_WSL_HERE, "Open WSL here", "", c.actions.builtin.iter().any(|key| key == WSL_HERE));
         p.end_card();
         sections.push(p.finish());
     }
@@ -1332,8 +1451,12 @@ fn build(hwnd: HWND, hinst: windows::Win32::Foundation::HINSTANCE, a: OpenArgs, 
     let fonts = fonts_for(dpi);
     apply_fonts(&m.made, &fonts);
     parts::set_fonts(fonts[F_HINT as usize], fonts[F_BOLD as usize]);
-    Settings {
+    let st = Settings {
         hwnd,
+        launcher: a.launcher,
+        action_scripts,
+        action_script_signature,
+        action_urls,
         dpi,
         fonts,
         made: m.made,
@@ -1359,7 +1482,10 @@ fn build(hwnd: HWND, hinst: windows::Win32::Foundation::HINSTANCE, a: OpenArgs, 
         asking: false,
         written: vec![],
         ja: super::i18n::is_ja(),
-    }
+    };
+    st.update_edit_buttons();
+    unsafe { let _ = EnableWindow(item(hwnd, ID_WSL_HERE), system::wsl_installed()); }
+    st
 }
 
 /// 下の帯の知らせの左と右(96dpi)
@@ -1387,7 +1513,7 @@ impl Settings {
                 bottom = sec.h;
             }
         }
-        for id in [ID_ROOTS, ID_SKIP, ID_NAMES, ID_APPDIRS, ID_OPENWITH, ID_ALIASES] {
+        for id in [ID_ROOTS, ID_SKIP, ID_NAMES, ID_APPDIRS, ID_OPENWITH, ID_ALIASES, ID_YOUR_ACTIONS, ID_OPEN_EXT] {
             unsafe { SendMessageW(item(self.hwnd, id), LB_SETITEMHEIGHT, Some(WPARAM(0)), Some(LPARAM(s(ITEM_H, d) as isize))) };
         }
         place(&self.footer, 0, client_h - FOOT_H + 14, d);
@@ -1409,6 +1535,7 @@ impl Settings {
 
     fn show_section(&mut self, i: usize) {
         self.current = i;
+        self.refresh_action_scripts();
         for (k, sec) in self.sections.iter().enumerate() {
             for p in &sec.pos {
                 unsafe {
@@ -1563,6 +1690,7 @@ impl Settings {
         c.keys.admin = key(3);
         c.keys.terminal = key(4);
         c.tools.terminal = self.terminal_name();
+        c.open.folder = self.folder_app_name();
         c.chatgpt.hide_marks = checked(item(h, ID_GPT_HIDE));
         c.chatgpt.auto_send = checked(item(h, ID_GPT_AUTO_SEND));
         c.browser.browser = selected_key(item(h, ID_BROWSER), &BROWSERS);
@@ -1746,6 +1874,15 @@ impl Settings {
                 let o = self.work.open_with.get(i)?.clone();
                 Some(Task::Editor(EditKind::OpenWith { index: Some(i), ow: o }))
             }
+            ID_YOUR_ACTIONS => {
+                let (kind, i) = self.action_urls.get(i).copied().flatten()?;
+                let action = self.work.kind.get(kind).actions.get(i)?.clone();
+                Some(Task::Editor(EditKind::UrlAction { orig: Some((kind, i)), kind, action }))
+            }
+            ID_OPEN_EXT => {
+                let (ext, app) = self.work.open.ext.iter().nth(i)?;
+                Some(Task::Editor(EditKind::OpenExt { orig: Some(ext.clone()), ext: ext.clone(), app: app.clone() }))
+            }
             _ => None,
         }
     }
@@ -1807,11 +1944,17 @@ impl Settings {
                 if self.work.open_with.iter().enumerate().any(|(i, o)| Some(i) != *index && o.name.eq_ignore_ascii_case(&ow.name)) {
                     return Err(format!("\"{}\" is already in the list.", ow.name));
                 }
-                // 名前を変えたら, Alt+Enterの選びも付いていく
+                // 名前を変えたら, Alt+EnterとEnterの選びも付いていく
                 let term = self.terminal_name();
+                self.work.open.folder = self.folder_app_name();
                 let i = match index {
                     Some(i) if *i < self.work.open_with.len() => {
                         let old = std::mem::replace(&mut self.work.open_with[*i], ow.clone());
+                        for app in self.work.open.ext.values_mut().chain(std::iter::once(&mut self.work.open.folder)) {
+                            if app.eq_ignore_ascii_case(&old.name) {
+                                app.clone_from(&ow.name);
+                            }
+                        }
                         if term.eq_ignore_ascii_case(&old.name) {
                             self.work.tools.terminal = ow.name.clone();
                         } else {
@@ -1827,6 +1970,48 @@ impl Settings {
                 };
                 self.refresh_open_with(Some(i));
             }
+            EditKind::UrlAction { orig, kind, action } => {
+                let action = UrlAction::from_editor(*kind, &action.title, &action.url)?;
+                let i = if let Some((old_kind, i)) = orig {
+                    let old = &mut self.work.kind.get_mut(*old_kind).actions;
+                    if old.get(*i).is_none() {
+                        return Err("The action is no longer in the list.".into());
+                    }
+                    if old_kind == kind {
+                        old[*i] = action;
+                        *i
+                    } else {
+                        old.remove(*i);
+                        let new = &mut self.work.kind.get_mut(*kind).actions;
+                        new.push(action);
+                        new.len() - 1
+                    }
+                } else {
+                    let new = &mut self.work.kind.get_mut(*kind).actions;
+                    new.push(action);
+                    new.len() - 1
+                };
+                self.refresh_action_rows(Some((*kind, i)));
+            }
+            EditKind::OpenExt { orig, ext, app } => {
+                let ext = ext.strip_prefix('.').unwrap_or(ext).to_lowercase();
+                if !config::valid_open_extension(&ext) {
+                    return Err("Type one extension, for example txt.".into());
+                }
+                if !self.work.open_with.iter().any(|entry| entry.name == *app) {
+                    return Err("Choose an app from the list.".into());
+                }
+                if orig.as_ref() != Some(&ext) && self.work.open.ext.contains_key(&ext) {
+                    return Err(format!("There is already an app for .{ext}."));
+                }
+                if let Some(old) = orig {
+                    self.work.open.ext.remove(old);
+                }
+                let i = self.work.open.ext.range(..ext.clone()).count();
+                self.work.open.ext.insert(ext, app.clone());
+                self.refresh_open_ext(Some(i));
+            }
+            EditKind::AiAction => unreachable!(),
         }
         Ok(())
     }
@@ -1835,6 +2020,54 @@ impl Settings {
     fn terminal_name(&self) -> String {
         let i = drop_sel(item(self.hwnd, ID_TERMINAL));
         if i >= 1 { self.work.open_with.get(i - 1).map(|o| o.name.clone()).unwrap_or_default() } else { String::new() }
+    }
+
+    fn folder_app_name(&self) -> String {
+        match drop_sel(item(self.hwnd, ID_OPEN_FOLDER)) {
+            0 => String::new(),
+            i => self.work.open_with.get(i - 1).map_or_else(|| self.work.open.folder.clone(), |app| {
+                if app.name.eq_ignore_ascii_case(&self.work.open.folder) {
+                    self.work.open.folder.clone()
+                } else {
+                    app.name.clone()
+                }
+            }),
+        }
+    }
+
+    fn update_edit_buttons(&self) {
+        let action = list_sel(item(self.hwnd, ID_YOUR_ACTIONS)).and_then(|i| self.action_urls.get(i)).is_some_and(Option::is_some);
+        let ext = list_sel(item(self.hwnd, ID_OPEN_EXT)).is_some();
+        let has_apps = !self.work.open_with.is_empty();
+        for (id, enabled) in [(ID_ACTION_EDIT, action), (ID_ACTION_DEL, action), (ID_EXT_ADD, has_apps), (ID_EXT_EDIT, ext && has_apps), (ID_EXT_DEL, ext)] {
+            unsafe { let _ = EnableWindow(item(self.hwnd, id), enabled); }
+        }
+    }
+
+    fn refresh_action_scripts(&mut self) {
+        if SECTIONS.get(self.current) != Some(&"Actions") {
+            return;
+        }
+        let signature = scripts::signature();
+        if signature != self.action_script_signature {
+            self.action_script_signature = signature;
+            self.action_scripts = scripts::load();
+            let selected = list_sel(item(self.hwnd, ID_YOUR_ACTIONS)).and_then(|i| self.action_urls.get(i).copied().flatten());
+            self.refresh_action_rows(selected);
+        }
+    }
+
+    fn refresh_action_rows(&mut self, selected: ActionUrlRef) {
+        let (rows, urls) = action_rows(&self.work, &self.action_scripts);
+        self.action_urls = urls;
+        let i = selected.and_then(|key| self.action_urls.iter().position(|&entry| entry == Some(key)));
+        refill_selected(item(self.hwnd, ID_YOUR_ACTIONS), &rows, i);
+        self.update_edit_buttons();
+    }
+
+    fn refresh_open_ext(&self, selected: Option<usize>) {
+        refill_selected(item(self.hwnd, ID_OPEN_EXT), &open_ext_rows(&self.work), selected);
+        self.update_edit_buttons();
     }
 
     fn refresh_aliases(&self, sel: usize) {
@@ -1858,16 +2091,40 @@ impl Settings {
         }
         let (items, sel) = terminals(&self.work);
         set_drop(item(self.hwnd, ID_TERMINAL), items, sel);
+        let (items, sel) = folder_apps(&self.work);
+        set_drop(item(self.hwnd, ID_OPEN_FOLDER), items, sel);
+        self.refresh_open_ext(None);
     }
 
     fn remove_selected(&mut self, id: i32) {
         let Some(i) = list_sel(item(self.hwnd, id)) else { return };
         if id == ID_OPENWITH {
             self.work.tools.terminal = self.terminal_name();
+            self.work.open.folder = self.folder_app_name();
             if i < self.work.open_with.len() {
-                self.work.open_with.remove(i);
+                let old = self.work.open_with.remove(i);
+                if !self.work.open_with.iter().any(|app| app.name.eq_ignore_ascii_case(&old.name)) {
+                    self.work.open.ext.retain(|_, app| !app.eq_ignore_ascii_case(&old.name));
+                    if self.work.open.folder.eq_ignore_ascii_case(&old.name) {
+                        self.work.open.folder.clear();
+                    }
+                }
             }
             self.refresh_open_with(Some(i));
+            return;
+        }
+        if id == ID_OPEN_EXT {
+            if let Some(ext) = self.work.open.ext.keys().nth(i).cloned() {
+                self.work.open.ext.remove(&ext);
+                self.refresh_open_ext(Some(i));
+            }
+            return;
+        }
+        if id == ID_YOUR_ACTIONS {
+            if let Some((kind, i)) = self.action_urls.get(i).copied().flatten() {
+                self.work.kind.get_mut(kind).actions.remove(i);
+                self.refresh_action_rows(None);
+            }
             return;
         }
         match self.alias_at(i) {
@@ -1907,7 +2164,7 @@ impl Settings {
                     self.add_name(ID_NAME_EDIT, ID_NAMES);
                     return vec![];
                 }
-                for t in [ID_ALIASES, ID_OPENWITH] {
+                for t in [ID_ALIASES, ID_OPENWITH, ID_YOUR_ACTIONS, ID_OPEN_EXT] {
                     if f == item(self.hwnd, t) {
                         return self.edit_selected(t).into_iter().collect();
                     }
@@ -1964,13 +2221,41 @@ impl Settings {
                 vec![]
             }
             // 一覧をダブルクリック
-            ID_ALIASES | ID_OPENWITH if code == LBN_DBLCLK => self.edit_selected(id).into_iter().collect(),
+            ID_YOUR_ACTIONS | ID_OPEN_EXT if code == LBN_SELCHANGE => {
+                self.update_edit_buttons();
+                vec![]
+            }
+            ID_ALIASES | ID_OPENWITH | ID_YOUR_ACTIONS | ID_OPEN_EXT if code == LBN_DBLCLK => self.edit_selected(id).into_iter().collect(),
             // キーワードの例を, 打った文字に合わせる
             _ if (ID_PFX..ID_PFX + PREFIX_LABELS.len() as i32).contains(&id) && code == EN_CHANGE => {
                 let i = (id - ID_PFX) as usize;
                 let h = item(self.hwnd, ID_PFX_EX + i as i32);
                 set_raw_text(h, &prefix_note(i, &text(item(self.hwnd, id))));
                 mode_slots::refresh(item(self.hwnd, ID_MODE_SLOTS));
+                vec![]
+            }
+            ID_ACTION_AI => vec![Task::Editor(EditKind::AiAction)],
+            ID_ACTION_ADD => vec![Task::Editor(EditKind::UrlAction {
+                orig: None, kind: RowKind::File, action: UrlAction { title: String::new(), url: String::new() },
+            })],
+            ID_ACTION_EDIT => self.edit_selected(ID_YOUR_ACTIONS).into_iter().collect(),
+            ID_EXT_ADD => vec![Task::Editor(EditKind::OpenExt { orig: None, ext: String::new(), app: String::new() })],
+            ID_EXT_EDIT => self.edit_selected(ID_OPEN_EXT).into_iter().collect(),
+            ID_ACTION_DEL | ID_EXT_DEL => {
+                self.remove_selected(if id == ID_ACTION_DEL { ID_YOUR_ACTIONS } else { ID_OPEN_EXT });
+                vec![]
+            }
+            ID_SCRIPTS_FOLDER => vec![Task::OpenScriptsFolder],
+            ID_WSL_HERE if code == BN_CLICKED && system::wsl_installed() => {
+                let builtin = &mut self.work.actions.builtin;
+                if checked(item(self.hwnd, ID_WSL_HERE)) {
+                    if !builtin.iter().any(|key| key == WSL_HERE) {
+                        builtin.push(WSL_HERE.into());
+                    }
+                } else {
+                    builtin.retain(|key| key != WSL_HERE);
+                }
+                self.refresh_action_rows(None);
                 vec![]
             }
             ID_OW_ADD => vec![Task::Editor(EditKind::OpenWith { index: None, ow: OpenWith { name: String::new(), exe: String::new(), args: String::new() } })],
@@ -2052,6 +2337,14 @@ fn run_tasks(tasks: Vec<Task>) {
             Task::ClearSelectionHotkey => {
                 super::with_app(|a| a.set_selection_hotkey(None));
             }
+            Task::OpenScriptsFolder => {
+                let dir = scripts::dir();
+                let result = std::fs::create_dir_all(&dir).map_err(|e| e.to_string())
+                    .and_then(|()| actions::shell("open", &dir.to_string_lossy(), "", "", false));
+                if let Err(e) = result {
+                    with_settings(|s| s.say(Status::Error(tr(&format!("Could not open the scripts folder: {e}")))));
+                }
+            }
             Task::OpenFile => {
                 // 開いたままでよい. 直して保存すると, この画面も作り直す(`sync`)
                 let p = storage::config_path();
@@ -2114,6 +2407,10 @@ fn settings_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESU
                 st.timer(wparam.0);
                 Some(LRESULT(0))
             }
+            WM_ACTIVATE if loword(wparam.0) != WA_INACTIVE as u16 => {
+                st.refresh_action_scripts();
+                None
+            }
             WM_CLOSE => {
                 tasks = vec![Task::AskClose];
                 Some(LRESULT(0))
@@ -2158,6 +2455,9 @@ struct Short {
 enum EditKind {
     Alias { orig: Option<ShortRef>, short: Short },
     OpenWith { index: Option<usize>, ow: OpenWith },
+    UrlAction { orig: ActionUrlRef, kind: RowKind, action: UrlAction },
+    OpenExt { orig: Option<String>, ext: String, app: String },
+    AiAction,
 }
 
 /// 種類によって出す部品. `modes`は出す種類の番号
@@ -2174,6 +2474,7 @@ struct Editor {
     base: Vec<Deco>,
     groups: Vec<Group>,
     apps: Vec<String>,
+    open_with: Vec<String>,
 }
 
 const ED_W: i32 = 520;
@@ -2198,7 +2499,19 @@ fn editor_show_mode(hwnd: HWND) {
             decos.extend(deco);
         }
     }
-    set_text(item(hwnd, E_VALUE_LABEL), ["Web address", "Web address", "Command", "File", "Folder"][mode.min(4)]);
+    let label = item(hwnd, E_VALUE_LABEL);
+    if !label.is_invalid() {
+        set_text(label, ["Web address", "Web address", "Command", "File", "Folder"][mode.min(4)]);
+    }
+    let hint = item(hwnd, E_URL_HINT);
+    if !hint.is_invalid() {
+        let fields = match RowKind::ALL[mode] {
+            RowKind::File | RowKind::Folder | RowKind::App => "{path}, {name}, {folder}",
+            RowKind::Url => "{url}",
+            RowKind::Text => "{text}",
+        };
+        set_text(hint, &format!("Placeholders: {fields}"));
+    }
     parts::set_decos(hwnd, decos);
 }
 
@@ -2225,7 +2538,13 @@ fn open_editor(owner: HWND, kind: EditKind) {
         EditKind::Alias { .. } => "Edit alias",
         EditKind::OpenWith { index: None, .. } => "Add app",
         EditKind::OpenWith { .. } => "Edit app",
+        EditKind::UrlAction { orig: None, .. } => "Add URL action",
+        EditKind::UrlAction { .. } => "Edit URL action",
+        EditKind::OpenExt { orig: None, .. } => "Add extension",
+        EditKind::OpenExt { .. } => "Edit extension",
+        EditKind::AiAction => "Create with AI",
     };
+    let ai = matches!(kind, EditKind::AiAction);
     let style = WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_CLIPCHILDREN;
     let hinst = unsafe { GetModuleHandleW(None).unwrap_or_default() };
     let t = WStr::new(&tr(title));
@@ -2233,7 +2552,9 @@ fn open_editor(owner: HWND, kind: EditKind) {
     else {
         return;
     };
-    let mut apps = with_settings(|s| s.apps.clone()).unwrap_or_default();
+    let (mut apps, open_with, launcher) = with_settings(|s| {
+        (s.apps.clone(), s.work.open_with.iter().map(|app| app.name.clone()).collect::<Vec<_>>(), s.launcher)
+    }).unwrap_or_default();
     apps.sort_by_key(|a| a.to_lowercase());
     apps.dedup();
     let mut m = Maker { parent: hwnd, hinst: hinst.into(), made: vec![] };
@@ -2243,7 +2564,7 @@ fn open_editor(owner: HWND, kind: EditKind) {
     let mut p = Page::new(&mut m, X, 20, FW);
     let mut groups = vec![];
     let mut bottom;
-    let base;
+    let mut base;
     match &kind {
         EditKind::Alias { short, .. } => {
             p.form_edit("Word", E_NAME, &short.word, 160);
@@ -2303,12 +2624,62 @@ fn open_editor(owner: HWND, kind: EditKind) {
             bottom = p.y;
             groups.push(Group { modes: &[2], section: p.finish() });
         }
+        EditKind::UrlAction { kind, action, .. } => {
+            p.form_edit("Name", E_NAME, &action.title, full);
+            let sel = RowKind::ALL.iter().position(|k| k == kind).unwrap_or(0);
+            p.form_drop("Shown on", E_KIND, tr_all(&ACTION_KINDS), sel);
+            p.form_edit("URL", E_VALUE, &action.url, full);
+            let hint = p.m.hint("");
+            unsafe { SetWindowLongPtrW(hint, GWLP_ID, E_URL_HINT as isize) };
+            p.at(hint, X + FORM_L, p.y - 4, full, 20);
+            p.y += 22;
+            bottom = p.y;
+            base = p.finish();
+        }
+        EditKind::OpenExt { ext, app, .. } => {
+            p.form_edit("Extension", E_NAME, ext, 160);
+            let sel = open_with.iter().position(|name| name.eq_ignore_ascii_case(app)).map_or(0, |i| i + 1);
+            let mut choices = vec![tr("Choose an app")];
+            choices.extend(open_with.iter().cloned());
+            p.form_drop("App", E_KIND, choices, sel);
+            bottom = p.y;
+            base = p.finish();
+        }
+        EditKind::AiAction => {
+            p.form_drop("For", E_KIND, tr_all(&ACTION_KINDS), 0);
+            let y = p.y;
+            base = p.finish();
+            let mut p = Page::new(&mut m, X, y, FW);
+            p.form_edit("Extensions", E_ARGS, "", full);
+            p.form_hint("For example: s2p, csv");
+            let y = p.y;
+            groups.push(Group { modes: &[0], section: p.finish() });
+            let mut p = Page::new(&mut m, X, y, FW);
+            let label = p.m.label("What should it do?");
+            p.at(label, X, p.y, FW, 22);
+            p.y += 26;
+            let e = p.m.raw(w!("EDIT"), "", WS_TABSTOP.0 | WS_VSCROLL.0 | (ES_MULTILINE | ES_AUTOVSCROLL | ES_WANTRETURN) as u32, WINDOW_EX_STYLE(0), E_VALUE, F_BODY);
+            p.deco(Kind::Field(e), X, p.y, FW, 110);
+            p.at(e, X + 10, p.y + 8, FW - 20, 94);
+            p.y += 118;
+            bottom = p.y;
+            base.pos.extend(p.out.pos);
+            base.deco.extend(p.out.deco);
+        }
     }
     let err = m.raw(w!("STATIC"), "", (SS_LEFT.0 | SS_NOPREFIX.0) as u32, WINDOW_EX_STYLE(0), E_ERROR, F_HINT);
     tint(err, |p| p.danger);
     let cancel = m.button(ID_CANCEL, "Cancel");
-    let ok = m.button(ID_SAVE, "OK");
-    let foot = [(err, X, bottom + 4, FW - 220, 36), (cancel, X + FW - 208, bottom + 6, 100, 32), (ok, X + FW - 100, bottom + 6, 100, 32)].map(|(hwnd, x, y, w, h)| Pos { hwnd, x, y, w, h });
+    let submit = if ai { "Ask ChatGPT" } else { "OK" };
+    let ok = m.button(ID_SAVE, submit);
+    let ok_w = button_w(submit, 100);
+    let wide_error = matches!(kind, EditKind::UrlAction { .. } | EditKind::OpenExt { .. } | EditKind::AiAction);
+    let error_pos = (err, X, bottom + 4, if wide_error { FW } else { FW - 220 }, 36);
+    if wide_error {
+        bottom += 36;
+    }
+    let foot = [error_pos, (cancel, X + FW - ok_w - 108, bottom + 6, 100, 32), (ok, X + FW - ok_w, bottom + 6, ok_w, 32)]
+        .map(|(hwnd, x, y, w, h)| Pos { hwnd, x, y, w, h });
     bottom += 58;
     let fonts = fonts_for(dpi);
     apply_fonts(&m.made, &fonts);
@@ -2334,7 +2705,7 @@ fn open_editor(owner: HWND, kind: EditKind) {
         let (x, y) = (or.left + ((or.right - or.left) - w) / 2, or.top + ((or.bottom - or.top) - h) / 2);
         let _ = SetWindowPos(hwnd, None, x, y, w, h, SWP_NOZORDER | SWP_NOACTIVATE);
     }
-    EDITOR.with(|e| *e.borrow_mut() = Some(Editor { hwnd, owner, kind, fonts, base: base.deco, groups, apps }));
+    EDITOR.with(|e| *e.borrow_mut() = Some(Editor { hwnd, owner, kind, fonts, base: base.deco, groups, apps, open_with }));
     editor_show_mode(hwnd);
     if !item(hwnd, E_APPS).is_invalid() {
         editor_filter(hwnd);
@@ -2343,7 +2714,10 @@ fn open_editor(owner: HWND, kind: EditKind) {
         let _ = EnableWindow(owner, false);
         let _ = ShowWindow(hwnd, SW_SHOW);
         actions::set_foreground(hwnd);
-        let _ = SetFocus(Some(item(hwnd, E_NAME)));
+        let _ = SetFocus(Some(item(hwnd, if ai { E_VALUE } else { E_NAME })));
+        if ai {
+            let _ = PostMessageW(Some(launcher), WM_APP_AI_PRELOAD, WPARAM(0), LPARAM(0));
+        }
     }
 }
 
@@ -2380,7 +2754,46 @@ fn editor_values(hwnd: HWND, kind: &EditKind) -> EditKind {
             let args = [String::new(), PASS_FOLDER.to_string(), t(E_ARGS)][k.min(2)].clone();
             EditKind::OpenWith { index: *index, ow: OpenWith { name: t(E_NAME), exe: t(E_VALUE), args } }
         }
+        EditKind::UrlAction { orig, .. } => EditKind::UrlAction {
+            orig: *orig, kind: RowKind::ALL[k], action: UrlAction { title: t(E_NAME), url: t(E_VALUE) },
+        },
+        EditKind::OpenExt { orig, .. } => {
+            let app = k.checked_sub(1).and_then(|i| {
+                EDITOR.with(|e| e.borrow().as_ref().and_then(|e| e.open_with.get(i)).cloned())
+            }).unwrap_or_default();
+            EditKind::OpenExt { orig: orig.clone(), ext: t(E_NAME), app }
+        }
+        EditKind::AiAction => unreachable!(),
     }
+}
+
+fn submit_ai_action(hwnd: HWND) -> Result<(), String> {
+    let kind = RowKind::ALL[drop_sel(item(hwnd, E_KIND))];
+    let request = text(item(hwnd, E_VALUE));
+    if request.trim().is_empty() {
+        return Err("Describe what the action should do.".into());
+    }
+    let mut extensions = Vec::new();
+    if kind == RowKind::File {
+        let field = text(item(hwnd, E_ARGS));
+        for ext in field.split(|c: char| c == ',' || c.is_whitespace()).filter(|ext| !ext.is_empty()) {
+            let ext = ext.strip_prefix('.').unwrap_or(ext).to_lowercase();
+            if !config::valid_open_extension(&ext) {
+                return Err("Type extensions separated by commas, for example s2p, csv.".into());
+            }
+            if !extensions.contains(&ext) {
+                extensions.push(ext);
+            }
+        }
+    }
+    let prompt = hikidashi_core::aiprompt::prompt(kind, &extensions, request.trim());
+    let Some(launcher) = with_settings(|s| s.launcher) else { return Err("Could not ask ChatGPT.".into()); };
+    AI_PROMPT.with(|p| p.replace(Some(prompt)));
+    if unsafe { PostMessageW(Some(launcher), WM_APP_AI_ASK, WPARAM(0), LPARAM(0)) }.is_err() {
+        take_ai_prompt();
+        return Err("Could not ask ChatGPT.".into());
+    }
+    Ok(())
 }
 
 fn editor_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
@@ -2395,6 +2808,13 @@ fn editor_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT
                 ID_SAVE => {
                     let kind = EDITOR.with(|e| e.borrow().as_ref().map(|e| e.kind.clone()));
                     if let Some(kind) = kind {
+                        if matches!(kind, EditKind::AiAction) {
+                            match submit_ai_action(hwnd) {
+                                Ok(()) => close_editor(),
+                                Err(e) => set_text(item(hwnd, E_ERROR), &e),
+                            }
+                            return LRESULT(0);
+                        }
                         let v = editor_values(hwnd, &kind);
                         match with_settings(|s| s.apply_edit(&v)) {
                             Some(Err(e)) => set_text(item(hwnd, E_ERROR), &e),
