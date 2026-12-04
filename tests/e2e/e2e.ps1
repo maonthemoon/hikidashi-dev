@@ -1137,7 +1137,7 @@ try {
 
     # X16(v1の11章の1): 行の種類と→のメニュー. [debug] search_logのとき, →のメニューを出すと
     # `menu: "<名前>" kind=<種類> items=<項目を | でつないだもの>`の1行が出る(行の先頭は時刻). 項目は種類で分ける前(v0.2.27)と同じ
-    Invoke-Case "22 行の種類と→のメニュー" {
+    Invoke-Case "v22 行の種類と→のメニュー" {
         $base = "C:\e2e-roots\v1kind"
         New-Item -ItemType Directory -Force -Path (Join-Path $base "v1kinddir") | Out-Null
         "v1" | Set-Content (Join-Path $base "v1kindfile.txt")
@@ -1148,8 +1148,8 @@ try {
         $text = if ($orig -match '(?m)^\s*roots\s*=') { [regex]::Replace($orig, '(?m)^\s*roots\s*=.*$', $line.Replace('$', '$$')) } else { $orig.TrimEnd() + "`n[files]`n$line`n" }
         ($text.TrimEnd() + "`n[debug]`nsearch_log = true`n") | Set-Content -Encoding utf8NoBOM -NoNewline $cfg
         $ea = [regex]::Escape("user index: ${base}:")
-        Check "22 索引ができる" (Wait-Until { (Get-LogSince $n) -match $ea } 15000)
-        Check "22 設定を読める" (-not ((Get-LogSince $n) -match "config error"))
+        Check "v22 索引ができる" (Wait-Until { (Get-LogSince $n) -match $ea } 15000)
+        Check "v22 設定を読める" (-not ((Get-LogSince $n) -match "config error"))
         Start-Sleep -Milliseconds 800
         # 打って→を押し, 出たmenu:の行を返す(出なければ空). メニューと窓はEscで閉じる
         function Get-MenuLine([string]$Text, [string]$Shot) {
@@ -1161,7 +1161,7 @@ try {
             [E2E]::Press($VK.Right)
             Wait-Until { (Get-LogSince $m) -match "(?m)^\d+ menu: " } 3000 | Out-Null
             Start-Sleep -Milliseconds 300
-            Save-Screen "22 $Shot" | Out-Null
+            Save-Screen "v22 $Shot" | Out-Null
             $got = ([regex]::Match((Get-LogSince $m), '(?m)(?<=^\d+ )menu: [^\r\n]*')).Value
             Write-Host "  $Shot -> $got"
             [E2E]::Press($VK.Esc); Start-Sleep -Milliseconds 300
@@ -1172,23 +1172,23 @@ try {
         }
         $wsl = '( \| Copy WSL path)?'
         $l = Get-MenuLine "v1kindfile" "索引のファイル"
-        Check "22a 索引のファイルはfile, 項目は今と同じ" ($l -match ('^menu: "v1kindfile\.txt" kind=file items=Copy file \| Open with… \| Open folder \| Copy path' + $wsl + '$'))
+        Check "v22a 索引のファイルはfile, 項目は今と同じ" ($l -match ('^menu: "v1kindfile\.txt" kind=file items=Copy file \| Open with… \| Open folder \| Copy path' + $wsl + '$'))
         $l = Get-MenuLine "v1kinddir" "索引のフォルダー"
-        Check "22b 索引のフォルダーはfolder, 項目は今と同じ" ($l -match ('^menu: "v1kinddir" kind=folder items=Copy file \| Copy path' + $wsl + '$'))
+        Check "v22b 索引のフォルダーはfolder, 項目は今と同じ" ($l -match ('^menu: "v1kinddir" kind=folder items=Copy file \| Copy path' + $wsl + '$'))
         $l = Get-MenuLine "$base\v1kinddir" "貼ったパスのフォルダー"
-        Check "22c 貼ったパスのフォルダーはfolder" ($l -match ('^menu: "v1kinddir" kind=folder items=Copy file \| Copy path' + $wsl + '$'))
+        Check "v22c 貼ったパスのフォルダーはfolder" ($l -match ('^menu: "v1kinddir" kind=folder items=Copy file \| Copy path' + $wsl + '$'))
         $l = Get-MenuLine "$base\v1kindfile.txt" "貼ったパスのファイル"
-        Check "22d 貼ったパスのファイルはfile" ($l -match ('^menu: "v1kindfile\.txt" kind=file items=Copy file \| Open with… \| Open folder \| Copy path' + $wsl + '$'))
+        Check "v22d 貼ったパスのファイルはfile" ($l -match ('^menu: "v1kindfile\.txt" kind=file items=Copy file \| Open with… \| Open folder \| Copy path' + $wsl + '$'))
         $l = Get-MenuLine "a powershell" "アプリ"
-        Check "22e アプリはapp, 項目は今と同じ" ($l -match '^menu: "[^"]*PowerShell[^"]*" kind=app items=Open new window( \| Open file location \| Copy path)? \| Run as administrator$')
+        Check "v22e アプリはapp, 項目は今と同じ" ($l -match '^menu: "[^"]*PowerShell[^"]*" kind=app items=Open new window( \| Open file location \| Copy path)? \| Run as administrator$')
         $l = Get-MenuLine "= 1+2" "計算の結果"
-        Check "22f 計算の結果はtext, 項目はCopy" ($l -match '^menu: "[^"]*" kind=text items=Copy$')
+        Check "v22f 計算の結果はtext, 項目はCopy" ($l -match '^menu: "[^"]*" kind=text items=Copy$')
         # 探すフォルダーの行(%APPDATA%)にも, フォルダーのメニューを出す(X17. 11章の2でそろえた)
         $l = Get-MenuLine "appdata" "探すフォルダー"
-        Check "22g %APPDATA%の行はフォルダーのメニュー" ($l -match ('^menu: "%APPDATA%" kind=folder items=Copy file \| Copy path' + $wsl + '$'))
+        Check "v22g %APPDATA%の行はフォルダーのメニュー" ($l -match ('^menu: "%APPDATA%" kind=folder items=Copy file \| Copy path' + $wsl + '$'))
         Restore-Config $orig
         Start-Sleep -Milliseconds 1000
-        Check "22 落ちない" (-not $script:E2EProc.HasExited)
+        Check "v22 落ちない" (-not $script:E2EProc.HasExited)
     } $reset
 
     # ---- v1の11章の2(種類ごとの操作. X18〜X23)で使う道具 ----
@@ -1247,7 +1247,7 @@ try {
     }
 
     # X18, X15: フォルダーの操作のスクリプトが→のメニューのYour actionsに出る. 初めては確かめ, もう一度Enterで動く. 待たないものは終わりを知らせる
-    Invoke-Case "24 操作のスクリプト" {
+    Invoke-Case "v24 操作のスクリプト" {
         $out = Join-Path $v1base "act-out.txt"
         $outNone = Join-Path $v1base "none-out.txt"
         Remove-Item $out, $outNone -Force -ErrorAction SilentlyContinue
@@ -1256,26 +1256,26 @@ try {
         (@('# @hikidashi.title E2E none', '# @hikidashi.for folder', '# @hikidashi.wait none', 'param([string]$Path)', 'Start-Sleep -Seconds 2', ('"$Path" | Set-Content -Encoding utf8 "' + $outNone + '"'), ('"' + $outNone + '"')) -join "`r`n") | Set-Content -Encoding utf8 (Join-Path $v1scripts "e2e-none.ps1")
         $orig = Set-V1Config
         $l = Open-RowMenu "v1kinddir"
-        Check "24a フォルダーのメニューの終わりに操作が2つ" ($l -match '^menu: "v1kinddir" kind=folder items=Copy file \| Copy path( \| Copy WSL path)? \| E2E act \| E2E none$')
-        Save-Screen "24a Your actions" | Out-Null
+        Check "v24a フォルダーのメニューの終わりに操作が2つ" ($l -match '^menu: "v1kinddir" kind=folder items=Copy file \| Copy path( \| Copy WSL path)? \| E2E act \| E2E none$')
+        Save-Screen "v24a Your actions" | Out-Null
         if (Select-MenuItem $l "E2E act") {
             $n = (Get-Log).Length
             [E2E]::Press($VK.Enter)
-            Check "24b 初めては確かめを出す" (Wait-Until { (Get-LogSince $n) -match 'action: confirm first run "E2E act"' } 3000)
+            Check "v24b 初めては確かめを出す" (Wait-Until { (Get-LogSince $n) -match 'action: confirm first run "E2E act"' } 3000)
             Start-Sleep -Milliseconds 600
-            Save-Screen "24b 初めての確かめ" | Out-Null
-            Check "24b まだ動かない" (-not (Test-Path $out))
+            Save-Screen "v24b 初めての確かめ" | Out-Null
+            Check "v24b まだ動かない" (-not (Test-Path $out))
             [E2E]::Press($VK.Enter)
-            Check "24c もう一度Enterで動く" (Wait-Until { (Get-LogSince $n) -match 'action: run "E2E act" wait=output args=0' } 3000)
-            Check "24c 書かれたファイル" (Wait-Until { Test-Path $out } 10000)
+            Check "v24c もう一度Enterで動く" (Wait-Until { (Get-LogSince $n) -match 'action: run "E2E act" wait=output args=0' } 3000)
+            Check "v24c 書かれたファイル" (Wait-Until { Test-Path $out } 10000)
             if (Test-Path $out) {
                 $c = (Get-Content $out -Raw).Trim()
                 Write-Host "  act-out: $c"
-                Check "24c 1つ目の引数はフォルダーのパス" ($c -like "$v1dir|*")
+                Check "v24c 1つ目の引数はフォルダーのパス" ($c -like "$v1dir|*")
             }
             Start-Sleep -Milliseconds 800
-            Save-Screen "24c 出力" | Out-Null
-        } else { Check "24a E2E actを選べる" $false }
+            Save-Screen "v24c 出力" | Out-Null
+        } else { Check "v24a E2E actを選べる" $false }
         Close-Launcher
         # 待たない: 確かめのあとStartedを出して閉じ, 終わったら知らせる
         $l = Open-RowMenu "v1kinddir"
@@ -1284,24 +1284,24 @@ try {
             [E2E]::Press($VK.Enter)
             Wait-Until { (Get-LogSince $n) -match 'action: confirm first run "E2E none"' } 3000 | Out-Null
             [E2E]::Press($VK.Enter)
-            Check "24d 待たないで動く" (Wait-Until { (Get-LogSince $n) -match 'action: run "E2E none" wait=none args=0' } 3000)
+            Check "v24d 待たないで動く" (Wait-Until { (Get-LogSince $n) -match 'action: run "E2E none" wait=none args=0' } 3000)
             Start-Sleep -Milliseconds 200
-            Save-Screen "24d Started" | Out-Null
-            Check "24d 窓を隠す" (Wait-Until { -not (Get-Launcher) } 3000)
-            Check "24e 終わり" (Wait-Until { (Get-LogSince $n) -match 'action: finished "E2E none" exit=0 after=\d+ms' } 15000)
-            Check "24e 知らせる" (Wait-Until { (Get-LogSince $n) -match 'notify: E2E none · Finished in \d+s' } 3000)
+            Save-Screen "v24d Started" | Out-Null
+            Check "v24d 窓を隠す" (Wait-Until { -not (Get-Launcher) } 3000)
+            Check "v24e 終わり" (Wait-Until { (Get-LogSince $n) -match 'action: finished "E2E none" exit=0 after=\d+ms' } 15000)
+            Check "v24e 知らせる" (Wait-Until { (Get-LogSince $n) -match 'notify: E2E none · Finished in \d+s' } 3000)
             Start-Sleep -Milliseconds 500
-            Save-Screen "24e 通知" | Out-Null
-        } else { Check "24d E2E noneを選べる" $false }
+            Save-Screen "v24e 通知" | Out-Null
+        } else { Check "v24d E2E noneを選べる" $false }
         Close-Launcher
         Remove-Item (Join-Path $v1scripts "e2e-act.ps1"), (Join-Path $v1scripts "e2e-none.ps1") -Force -ErrorAction SilentlyContinue
         Restore-Config $orig
         Start-Sleep -Milliseconds 1000
-        Check "24 落ちない" (-not $script:E2EProc.HasExited)
+        Check "v24 落ちない" (-not $script:E2EProc.HasExited)
     } $reset
 
     # X22: 動かすときの入力. 上の入力欄で1つずつ聞き, 省ける入力は空で渡さない. 前の値はTabで使う
-    Invoke-Case "25 動かすときの入力" {
+    Invoke-Case "v25 動かすときの入力" {
         $out = Join-Path $v1base "args-out.txt"
         Remove-Item $out -Force -ErrorAction SilentlyContinue
         Write-V1Script "e2e-args.ps1" @("title E2E args", "for folder", "argument note", "argument to?") $out
@@ -1312,22 +1312,22 @@ try {
             [E2E]::Press($VK.Enter)
             Wait-Until { (Get-LogSince $n) -match 'action: confirm first run "E2E args"' } 3000 | Out-Null
             [E2E]::Press($VK.Enter)
-            Check "25a 1つ目を聞く" (Wait-Until { (Get-LogSince $n) -match 'action: ask "E2E args" 1/2' } 3000)
-            Save-Screen "25a note" | Out-Null
+            Check "v25a 1つ目を聞く" (Wait-Until { (Get-LogSince $n) -match 'action: ask "E2E args" 1/2' } 3000)
+            Save-Screen "v25a note" | Out-Null
             [E2E]::Type("abc")
             Start-Sleep -Milliseconds 300
             [E2E]::Press($VK.Enter)
-            Check "25b 2つ目を聞く" (Wait-Until { (Get-LogSince $n) -match 'action: ask "E2E args" 2/2' } 3000)
-            Save-Screen "25b to" | Out-Null
+            Check "v25b 2つ目を聞く" (Wait-Until { (Get-LogSince $n) -match 'action: ask "E2E args" 2/2' } 3000)
+            Save-Screen "v25b to" | Out-Null
             [E2E]::Press($VK.Enter)
-            Check "25c 動く" (Wait-Until { (Get-LogSince $n) -match 'action: run "E2E args" wait=output args=1' } 3000)
-            Check "25c 書かれたファイル" (Wait-Until { Test-Path $out } 10000)
+            Check "v25c 動く" (Wait-Until { (Get-LogSince $n) -match 'action: run "E2E args" wait=output args=1' } 3000)
+            Check "v25c 書かれたファイル" (Wait-Until { Test-Path $out } 10000)
             if (Test-Path $out) {
                 $c = (Get-Content $out -Raw).Trim()
                 Write-Host "  args-out: $c"
-                Check "25c 引数はパスとabcの2つ" ($c -eq "$v1dir|abc||2")
+                Check "v25c 引数はパスとabcの2つ" ($c -eq "$v1dir|abc||2")
             }
-        } else { Check "25a E2E argsを選べる" $false }
+        } else { Check "v25a E2E argsを選べる" $false }
         Close-Launcher
         # 2回目: 確かめはなく, 前の値をTabで使う
         Remove-Item $out -Force -ErrorAction SilentlyContinue
@@ -1335,26 +1335,26 @@ try {
         if (Select-MenuItem $l "E2E args") {
             $n = (Get-Log).Length
             [E2E]::Press($VK.Enter)
-            Check "25d 2回目は確かめない" (Wait-Until { (Get-LogSince $n) -match 'action: ask "E2E args" 1/2' } 3000)
-            Check "25d 確かめのログがない" (-not ((Get-LogSince $n) -match 'action: confirm first run "E2E args"'))
+            Check "v25d 2回目は確かめない" (Wait-Until { (Get-LogSince $n) -match 'action: ask "E2E args" 1/2' } 3000)
+            Check "v25d 確かめのログがない" (-not ((Get-LogSince $n) -match 'action: confirm first run "E2E args"'))
             Start-Sleep -Milliseconds 300
-            Save-Screen "25d 前の値" | Out-Null
+            Save-Screen "v25d 前の値" | Out-Null
             [E2E]::Press($VK.Tab)
             Start-Sleep -Milliseconds 300
             [E2E]::Press($VK.Enter)
             Wait-Until { (Get-LogSince $n) -match 'action: ask "E2E args" 2/2' } 3000 | Out-Null
             [E2E]::Press($VK.Enter)
-            Check "25e Tabで入れた値で動く" (Wait-Until { (Test-Path $out) -and ((Get-Content $out -Raw).Trim() -eq "$v1dir|abc||2") } 10000)
-        } else { Check "25d E2E argsを選べる" $false }
+            Check "v25e Tabで入れた値で動く" (Wait-Until { (Test-Path $out) -and ((Get-Content $out -Raw).Trim() -eq "$v1dir|abc||2") } 10000)
+        } else { Check "v25d E2E argsを選べる" $false }
         Close-Launcher
         Remove-Item (Join-Path $v1scripts "e2e-args.ps1") -Force -ErrorAction SilentlyContinue
         Restore-Config $orig
         Start-Sleep -Milliseconds 1000
-        Check "25 落ちない" (-not $script:E2EProc.HasExited)
+        Check "v25 落ちない" (-not $script:E2EProc.HasExited)
     } $reset
 
     # X21: Enterで別のソフトで開く([open.ext]), URLの操作([[kind.text.actions]]), 設定画面のActionsとApps(画像で見る)
-    Invoke-Case "26 Enterで開くソフトとURLの操作" {
+    Invoke-Case "v26 Enterで開くソフトとURLの操作" {
         Get-Process notepad -ErrorAction SilentlyContinue | Stop-Process -Force
         $extra = "[[open_with]]`nname = `"Notepad`"`nexe = `"notepad.exe`"`nargs = `"`"`n[[kind.text.actions]]`ntitle = `"E2E search`"`nurl = `"https://example.com/?q={text}`"`n"
         $orig = Set-V1Config $extra
@@ -1366,21 +1366,21 @@ try {
         $t | Set-Content -Encoding utf8NoBOM -NoNewline $cfg
         Wait-Until { (Get-LogSince $n) -match "config" } 6000 | Out-Null
         Start-Sleep -Milliseconds 800
-        Check "26 設定を読める" (-not ((Get-LogSince $n) -match "config error"))
+        Check "v26 設定を読める" (-not ((Get-LogSince $n) -match "config error"))
         if (Open-Launcher) {
             Clear-Input
             [E2E]::Type("v1kindfile")
             Start-Sleep -Milliseconds 1500
-            Save-Screen "26a Enter Open in Notepad" | Out-Null
+            Save-Screen "v26a Enter Open in Notepad" | Out-Null
             $n = (Get-Log).Length
             [E2E]::Press($VK.Enter)
-            Check "26a Notepadで開く(ログ)" (Wait-Until { (Get-LogSince $n) -match 'open: with "Notepad"' } 3000)
-            Check "26a メモ帳が動く" (Wait-Until { @(Get-Process notepad -ErrorAction SilentlyContinue).Count -ge 1 } 8000)
-        } else { Check "26a 窓が開く" $false }
+            Check "v26a Notepadで開く(ログ)" (Wait-Until { (Get-LogSince $n) -match 'open: with "Notepad"' } 3000)
+            Check "v26a メモ帳が動く" (Wait-Until { @(Get-Process notepad -ErrorAction SilentlyContinue).Count -ge 1 } 8000)
+        } else { Check "v26a 窓が開く" $false }
         Get-Process notepad -ErrorAction SilentlyContinue | Stop-Process -Force
         Close-Launcher
         $l = Open-RowMenu "= 1+2"
-        Check "26b 計算の結果のメニューの終わりにURLの操作" ($l -match '^menu: "[^"]*" kind=text items=Copy \| E2E search$')
+        Check "v26b 計算の結果のメニューの終わりにURLの操作" ($l -match '^menu: "[^"]*" kind=text items=Copy \| E2E search$')
         Close-Launcher
         # 設定画面のAppsとActions(画像)
         if (Open-Launcher) {
@@ -1394,21 +1394,21 @@ try {
                 Start-Sleep -Milliseconds 300
                 foreach ($i in 1..4) { [E2E]::Press($VK.Down); Start-Sleep -Milliseconds 150 }
                 Start-Sleep -Milliseconds 800
-                Save-Screen "26c 設定 Apps" | Out-Null
+                Save-Screen "v26c 設定 Apps" | Out-Null
                 [E2E]::Press($VK.Down)
                 Start-Sleep -Milliseconds 800
-                Save-Screen "26c 設定 Actions" | Out-Null
+                Save-Screen "v26c 設定 Actions" | Out-Null
                 [E2E]::Press($VK.F4, $VK.Alt)
                 Start-Sleep -Milliseconds 500
-            } else { Check "26c 設定画面が出る" $false }
+            } else { Check "v26c 設定画面が出る" $false }
         }
         Restore-Config $orig
         Start-Sleep -Milliseconds 1000
-        Check "26 落ちない" (-not $script:E2EProc.HasExited)
+        Check "v26 落ちない" (-not $script:E2EProc.HasExited)
     } $reset
 
     # X20: AIの答え(@hikidashiの行のあるスクリプト)をコピーすると気づき, 次に出したとき一番上の行をEnterで保存する
-    Invoke-Case "27 AIの答えを保存" {
+    Invoke-Case "v27 AIの答えを保存" {
         $saved = Join-Path $v1scripts "e2e-ai.ps1"
         Remove-Item $saved -Force -ErrorAction SilentlyContinue
         $orig = Set-V1Config
@@ -1420,26 +1420,26 @@ try {
         $n = (Get-Log).Length
         $script = "Here is the script.`n``````powershell`n# @hikidashi.title E2E AI`n# @hikidashi.for folder`n# @hikidashi.file e2e-ai.ps1`nparam([string]`$Path)`n`"ai `$Path`"`n```````n"
         Set-Clipboard -Value $script
-        Check "27a コピーに気づく" (Wait-Until { (Get-LogSince $n) -match 'ai: script detected "E2E AI" for=folder' } 5000)
+        Check "v27a コピーに気づく" (Wait-Until { (Get-LogSince $n) -match 'ai: script detected "E2E AI" for=folder' } 5000)
         Start-Sleep -Milliseconds 800
-        Save-Screen "27a 通知" | Out-Null
+        Save-Screen "v27a 通知" | Out-Null
         if (Open-Launcher) {
             Start-Sleep -Milliseconds 800
-            Save-Screen "27b Save as an action" | Out-Null
+            Save-Screen "v27b Save as an action" | Out-Null
             [E2E]::Press($VK.Enter)
-            Check "27b 保存した(ログ)" (Wait-Until { (Get-LogSince $n) -match 'ai: saved e2e-ai\.ps1' } 3000)
-            Check "27b ファイルができた" (Test-Path $saved)
-            if (Test-Path $saved) { Check "27b コードブロックの印を除いた" (-not ((Get-Content $saved -Raw) -match '```')) }
-        } else { Check "27b 窓が開く" $false }
+            Check "v27b 保存した(ログ)" (Wait-Until { (Get-LogSince $n) -match 'ai: saved e2e-ai\.ps1' } 3000)
+            Check "v27b ファイルができた" (Test-Path $saved)
+            if (Test-Path $saved) { Check "v27b コードブロックの印を除いた" (-not ((Get-Content $saved -Raw) -match '```')) }
+        } else { Check "v27b 窓が開く" $false }
         Close-Launcher
         Start-Sleep -Milliseconds 800
         $l = Open-RowMenu "v1kinddir"
-        Check "27c フォルダーのメニューに出る" ($l -match '\| E2E AI$')
+        Check "v27c フォルダーのメニューに出る" ($l -match '\| E2E AI$')
         Close-Launcher
         Remove-Item $saved -Force -ErrorAction SilentlyContinue
         Restore-Config $orig
         Start-Sleep -Milliseconds 1000
-        Check "27 落ちない" (-not $script:E2EProc.HasExited)
+        Check "v27 落ちない" (-not $script:E2EProc.HasExited)
     } $reset
 
     # K77: 検索の入力欄に画像を貼ると書く窓. 書く窓はほかの窓が前に出ても閉じず, Escで閉じ, 出し直すと文と画像を全部選んだ形
