@@ -1366,7 +1366,7 @@ try {
         $t | Set-Content -Encoding utf8NoBOM -NoNewline $cfg
         Wait-Until { (Get-LogSince $n) -match "config" } 6000 | Out-Null
         Start-Sleep -Milliseconds 800
-        Check "26 設定を読める" (-not ((Get-Log) -match "config error"))
+        Check "26 設定を読める" (-not ((Get-LogSince $n) -match "config error"))
         if (Open-Launcher) {
             Clear-Input
             [E2E]::Type("v1kindfile")
