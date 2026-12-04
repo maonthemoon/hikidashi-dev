@@ -212,7 +212,7 @@ pub struct App {
     chip_pressed: bool,
     chip_hover: bool,
     mode_ring: Option<mode_ring::Ring>,
-    ring_esc_held: bool,
+    dismiss_esc_held: bool,
     /// ボタンで選んだモードと, 入力欄に残した文字を別々に扱う.
     ring_query: bool,
     tables: Vec<Arc<FileTable>>,
@@ -405,7 +405,7 @@ fn mode_log_label(mode: Mode) -> &'static str {
 
 enum StatusText {
     Message(String, bool),
-    Shortcuts(Vec<(&'static str, &'static str)>),
+    Shortcuts(Vec<(&'static str, std::borrow::Cow<'static, str>)>),
 }
 
 impl App {
@@ -863,6 +863,20 @@ impl App {
     }
 
     fn status_text(&self) -> Option<StatusText> {
+        use std::borrow::Cow;
+        if let Some(prompt) = &self.kind_actions.arguments {
+            if prompt.required_until.is_some() {
+                return Some(StatusText::Message(format!("Type {}", prompt.flow.current().0.name), false));
+            }
+            let (n, total) = prompt.flow.position();
+            let mut hints = vec![("Enter", Cow::Borrowed(if n == total { "Run" } else { "Next" })), ("Esc", Cow::Borrowed("Back"))];
+            if self.edit_text().is_empty() {
+                if let Some(value) = prompt.previous() {
+                    hints.push(("Tab", Cow::Owned(format!("Use {value}"))));
+                }
+            }
+            return Some(StatusText::Shortcuts(hints));
+        }
         if let Some((text, error)) = self.status_message() {
             return Some(StatusText::Message(text, error));
         }
@@ -879,7 +893,7 @@ impl App {
         let has_results = self.rows.iter().any(|row| !matches!(&row.action, Action::Copy(s) if s.is_empty()));
         let selected = self.rows.get(self.sel).map(|row| &row.action);
         let hints = help::shortcut_hints(self.mode, &self.edit_text(), has_results, selected, &KEYS);
-        (!hints.is_empty()).then_some(StatusText::Shortcuts(hints))
+        (!hints.is_empty()).then(|| StatusText::Shortcuts(hints.into_iter().map(|(k, v)| (k, Cow::Borrowed(v))).collect()))
     }
 
     /// 窓の高さと入力欄の位置を決めて描き直す
@@ -890,7 +904,13 @@ impl App {
             return;
         }
         let d = self.dpi;
-        let n = if let Some(m) = &self.menu { m.items.len() } else { self.visible_rows() };
+        let n = if let Some(m) = &self.menu {
+            m.items.len()
+        } else if self.entering_action() {
+            1
+        } else {
+            self.visible_rows()
+        };
         let mut h = theme::INPUT_H;
         if n > 0 || self.menu.is_some() {
             h += theme::LIST_PAD * 2 + n as i32 * theme::ROW_H;
@@ -946,9 +966,9 @@ impl App {
     }
 
     fn position_edit(&self) {
-        if !self.capture {
+        if !self.capture && self.kind_actions.arguments.is_none() {
             let t = cue_for(self.mode);
-            if CUE.get() != t {
+            if CUE.with_borrow(|cue| cue != t) {
                 set_cue(self.edit, t);
             }
         }
@@ -1064,6 +1084,7 @@ impl App {
     }
 
     fn dismiss(&mut self) {
+        self.clear_action_view();
         self.log_search_event(SearchEvent::Left, &self.rows);
         self.hide();
     }
@@ -1254,7 +1275,7 @@ impl App {
             if self.composing() {
                 self.chatgpt_preload.start(self.hwnd, &self.config);
                 self.compose_sync();
-            } else if !self.script_view {
+            } else if !self.script_view && !self.entering_action() {
                 self.refresh();
             }
         }
@@ -1312,6 +1333,13 @@ impl App {
     // ---- 入力 ----
 
     fn on_text_changed(&mut self) {
+        if self.kind_actions.arguments.is_some() {
+            self.redraw_action_hint();
+            return;
+        }
+        if self.kind_actions.confirmation.is_some() {
+            return;
+        }
         self.hide_path_tip();
         self.ring_query = false;
         let text = self.edit_text();
@@ -1443,7 +1471,7 @@ impl App {
 
     /// ホイールで見える範囲を動かす. 選びは見えている行の中に収める(C2)
     fn scroll(&mut self, lines: i32) {
-        if self.composing() || self.menu.is_some() || self.rows.is_empty() {
+        if self.composing() || self.menu.is_some() || self.entering_action() || self.rows.is_empty() {
             return;
         }
         let top = (self.top as i32 + lines).clamp(0, self.max_top() as i32) as usize;
@@ -1470,6 +1498,9 @@ impl App {
 
     /// クライアントの座標にある行(一覧かTabのメニュー)
     fn row_at(&self, x: i32, y: i32) -> Option<usize> {
+        if self.entering_action() {
+            return None;
+        }
         let d = self.dpi;
         let mut rc = RECT::default();
         unsafe {
@@ -1570,7 +1601,7 @@ impl App {
 
     /// 1回のクリックで開く(押した行と離した行が同じとき)
     fn on_click(&mut self, x: i32, y: i32, down: bool) {
-        if self.kind_actions.confirmation.is_some() || self.kind_actions.hide_at.is_some() {
+        if self.entering_action() || self.kind_actions.hide_at.is_some() {
             return;
         }
         if self.composing() {
@@ -1617,7 +1648,7 @@ impl App {
     }
 
     fn chip_at(&self, x: i32, y: i32) -> bool {
-        if self.composing() || self.capture || y < 0 || y >= scale(theme::INPUT_H, self.dpi) {
+        if self.composing() || self.capture || self.entering_action() || y < 0 || y >= scale(theme::INPUT_H, self.dpi) {
             return false;
         }
         let rc = paint::chip_rect(self);
@@ -1745,15 +1776,15 @@ impl App {
     /// キーの処理. 処理したらtrue(入力欄には渡さない)
     fn on_key(&mut self, vk: u16, sys: bool, repeat: bool) -> bool {
         let escape = vk == VK_ESCAPE.0;
-        match modering::key_action(self.mode_ring.is_some(), escape, repeat && self.ring_esc_held) {
+        match modering::key_action(self.mode_ring.is_some(), escape, repeat && self.dismiss_esc_held) {
             RingKeyAction::CloseEscape => {
                 self.close_mode_ring("esc");
-                self.ring_esc_held = true;
+                self.dismiss_esc_held = true;
                 return true;
             }
             RingKeyAction::ConsumeEscapeRepeat => return true,
             RingKeyAction::Close => { self.close_mode_ring("key"); }
-            RingKeyAction::Continue if escape => self.ring_esc_held = false,
+            RingKeyAction::Continue if escape => self.dismiss_esc_held = false,
             RingKeyAction::Continue => {}
         }
         let down = |k: windows::Win32::UI::Input::KeyboardAndMouse::VIRTUAL_KEY| unsafe { GetKeyState(k.0 as i32) < 0 };
@@ -1762,6 +1793,9 @@ impl App {
         let alt = sys || down(VK_MENU);
         if self.capture {
             return self.capture_key(vk, ctrl, shift, alt, down(VK_LWIN) || down(VK_RWIN));
+        }
+        if self.kind_actions.arguments.is_some() {
+            return self.on_action_argument_key(vk, ctrl, shift, alt, repeat);
         }
         if self.kind_actions.confirmation.is_some() {
             if escape {
@@ -1907,9 +1941,7 @@ impl App {
                 true
             }
             v if ctrl && v == b'A' as u16 => {
-                unsafe {
-                    SendMessageW(self.edit, EM_SETSEL, Some(WPARAM(0)), Some(LPARAM(-1)));
-                }
+                self.select_edit_text();
                 true
             }
             // 2行以上の文を貼ったら書く窓にする
@@ -1921,6 +1953,51 @@ impl App {
                 handled
             }
             _ => false,
+        }
+    }
+
+    fn on_action_argument_key(&mut self, vk: u16, ctrl: bool, shift: bool, alt: bool, repeat: bool) -> bool {
+        if EDIT_IME.get() {
+            return false;
+        }
+        match vk {
+            v if v == VK_RETURN.0 => {
+                if !repeat && !(ctrl || shift || alt) {
+                    self.submit_action_argument();
+                }
+                true
+            }
+            v if v == VK_ESCAPE.0 => {
+                if !repeat {
+                    self.dismiss_esc_held = true;
+                    self.back_action_argument();
+                }
+                true
+            }
+            v if v == VK_TAB.0 => {
+                if !(ctrl || shift || alt) {
+                    self.use_previous_argument();
+                }
+                true
+            }
+            v if v == VK_RIGHT.0 && !(ctrl || shift || alt) => {
+                self.caret_at_end() && self.use_previous_argument()
+            }
+            v if ctrl && v == VK_BACK.0 => {
+                self.delete_word();
+                true
+            }
+            v if ctrl && v == b'A' as u16 => {
+                self.select_edit_text();
+                true
+            }
+            _ => false,
+        }
+    }
+
+    fn select_edit_text(&self) {
+        unsafe {
+            SendMessageW(self.edit, EM_SETSEL, Some(WPARAM(0)), Some(LPARAM(-1)));
         }
     }
 
@@ -1944,7 +2021,12 @@ impl App {
         unsafe {
             SendMessageW(self.edit, EM_SETSEL, Some(WPARAM(n)), Some(LPARAM(n as isize)));
         }
-        self.refresh();
+        if self.kind_actions.arguments.is_some() {
+            self.redraw_action_hint();
+            EAT_EDIT_CHAR.set(Some(0x7F));
+        } else {
+            self.refresh();
+        }
     }
 
     // ---- 長い質問を書く窓(K22) ----
@@ -2046,7 +2128,7 @@ impl App {
 
     /// 検索の入力欄に2行以上の文を貼ったら, 書く窓にして続きを書けるようにする. 処理したらtrue
     fn paste_multiline(&mut self) -> bool {
-        if self.compose.is_none() || self.capture {
+        if self.compose.is_none() || self.capture || self.entering_action() {
             return false;
         }
         let Some(t) = actions::clipboard_text(self.hwnd) else { return false };
@@ -3546,6 +3628,7 @@ impl App {
 
     /// 文字を入れて窓を出す. 1行なら入力欄(カーソルは末尾), 2行以上なら長い質問を書く窓, 空なら空の窓
     fn show_with(&mut self, picked: Picked) {
+        self.clear_action_view();
         self.mode = Mode::All;
         match picked {
             Picked::Multi(t) if self.compose.is_some() => {
@@ -3793,7 +3876,7 @@ impl App {
 
     /// 拡張の結果が届いた. 今の入力の結果なら出す
     fn on_ext(&mut self) {
-        if !self.visible() || self.composing() || !matches!(self.mode, Mode::All | Mode::Calc) {
+        if !self.visible() || self.composing() || self.entering_action() || !matches!(self.mode, Mode::All | Mode::Calc) {
             return;
         }
         if let Some(rows) = self.ext.take(self.gen) {
@@ -3819,7 +3902,7 @@ impl App {
     /// Outlookの結果を受け取り, 一覧を開いていれば表示に反映する.
     fn on_calendar(&mut self) {
         let replaced = self.cal.finish();
-        if self.visible() && self.calendar_top.is_some() {
+        if self.visible() && self.calendar_top.is_some() && !self.entering_action() {
             if replaced || self.cal.cache.as_ref().is_none_or(|cache| cache.events.is_empty()) {
                 self.show_calendar_rows(&self.edit_text(), true);
             } else {
@@ -3830,7 +3913,7 @@ impl App {
 
     /// `list`のスクリプトの結果がそろった. その一覧を見ているなら出し直す
     fn on_script_list(&mut self) {
-        if self.visible() && !self.composing() && !self.script_view && self.menu.is_none() && self.mode == Mode::All {
+        if self.visible() && !self.composing() && !self.script_view && !self.entering_action() && self.menu.is_none() && self.mode == Mode::All {
             let text = self.edit_text();
             if cscripts::list_target(&self.scripts, &text).is_some() {
                 self.refresh();
@@ -4076,6 +4159,7 @@ fn wndproc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESUL
                     TIMER_CHATGPT_SEARCH => app.on_search_preload_timer(),
                     TIMER_SELECTION => app.on_selection_timer(),
                     kind_actions::TIMER_ACTION_HIDE => app.on_action_hide(),
+                    kind_actions::TIMER_ACTION_ARGUMENT => app.on_action_argument_timer(),
                     _ => {}
                 }
                 Some(LRESULT(0))
@@ -4110,7 +4194,7 @@ fn wndproc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESUL
                 // アプリのアイコンは先に裏で読んでおく(K29)
                 let paths: Vec<String> = app.apps.items.iter().map(|it| it.target.clone()).collect();
                 app.icons.prefetch(paths.iter().map(String::as_str));
-                if app.visible() && !app.script_view {
+                if app.visible() && !app.script_view && !app.entering_action() {
                     app.refresh();
                 }
                 Some(LRESULT(0))
@@ -4226,7 +4310,8 @@ fn cue_for(m: Mode) -> &'static str {
 
 thread_local! {
     /// 入力欄が空のときの案内の文字. 標準の案内はダークで色が暗く, 欠けることもあったので自分で描く(K43)
-    static CUE: std::cell::Cell<&'static str> = const { std::cell::Cell::new(CUE_SEARCH) };
+    static CUE: std::cell::RefCell<std::borrow::Cow<'static, str>> =
+        const { std::cell::RefCell::new(std::borrow::Cow::Borrowed(CUE_SEARCH)) };
     /// 前に描いたときに案内を出していたか
     static CUE_SHOWN: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     /// キーの処理に続いて届く制御文字を捨てる(Backspaceや, 繰り返しのCtrl+V)
@@ -4235,8 +4320,8 @@ thread_local! {
     static EDIT_IME: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
-fn set_cue(edit: HWND, text: &'static str) {
-    CUE.set(text);
+fn set_cue(edit: HWND, text: impl Into<std::borrow::Cow<'static, str>>) {
+    CUE.replace(text.into());
     unsafe {
         let _ = InvalidateRect(Some(edit), None, true);
     }
@@ -4258,7 +4343,7 @@ fn draw_cue(edit: HWND) {
         let old = SelectObject(hdc, font.into());
         SetBkMode(hdc, TRANSPARENT);
         SetTextColor(hdc, util::rgb(theme::pal().text_tertiary));
-        let mut t: Vec<u16> = CUE.get().encode_utf16().collect();
+        let mut t: Vec<u16> = CUE.with_borrow(|text| text.encode_utf16().collect());
         DrawTextW(hdc, &mut t, &mut rc, DT_SINGLELINE | DT_TOP | DT_LEFT | DT_NOPREFIX | DT_END_ELLIPSIS);
         SelectObject(hdc, old);
         ReleaseDC(Some(edit), hdc);
@@ -4697,7 +4782,7 @@ pub fn run() {
         chip_pressed: false,
         chip_hover: false,
         mode_ring: None,
-        ring_esc_held: false,
+        dismiss_esc_held: false,
         ring_query: false,
         tables: vec![],
         gen: 0,

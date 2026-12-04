@@ -1,9 +1,11 @@
 //! 行の操作の確認と実行, 実行結果の通知.
 
-use super::{actions, i18n, scripts, storage, system, App, Menu, HWND, LPARAM, WPARAM};
+use super::{actions, i18n, scripts, set_cue, storage, system, App, Menu, HWND, LPARAM, WPARAM};
+use hikidashi_core::argflow::{Advance, ArgFlow};
+use hikidashi_core::argmemo::ArgMemo;
 use hikidashi_core::config;
 use hikidashi_core::kind_actions::{self, KindActionType};
-use hikidashi_core::router;
+use hikidashi_core::router::{self, Row};
 use hikidashi_core::scripts::{self as cscripts, RunOutcome, Script, ScriptWait};
 use hikidashi_core::trust::Trust;
 use std::collections::VecDeque;
@@ -11,19 +13,48 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
+use windows::Win32::Graphics::Gdi::InvalidateRect;
 use windows::Win32::System::SystemInformation::GetLocalTime;
 use windows::Win32::UI::WindowsAndMessaging::{KillTimer, PostMessageW, SetTimer};
 
 pub const WM_APP_ACTION: u32 = 0x8000 + 44;
 pub const TIMER_ACTION_HIDE: usize = 6;
+pub const TIMER_ACTION_ARGUMENT: usize = 7;
 const STARTED_MS: u32 = 800;
+const REQUIRED_MS: u32 = 1000;
+const ARG_MEMO_FILE: &str = "argmemo.tsv";
 
 pub struct Confirmation {
     pub path: String,
     pub preview: Vec<String>,
+    pub row: Row,
     bytes: Vec<u8>,
     menu: Menu,
     value: String,
+}
+
+pub struct ArgumentPrompt {
+    pub chip_title: String,
+    pub progress: String,
+    pub flow: ArgFlow,
+    pub required_until: Option<Instant>,
+    script: Script,
+    bytes: Vec<u8>,
+    menu: Menu,
+    value: String,
+    search_text: String,
+    ring_query: bool,
+    memo: ArgMemo,
+}
+
+impl ArgumentPrompt {
+    pub fn row(&self) -> (&Row, usize) {
+        (&self.menu.row, self.menu.row_index)
+    }
+
+    pub fn previous(&self) -> Option<&str> {
+        self.memo.get(&self.script.path, &self.flow.current().0.name).filter(|value| !value.is_empty())
+    }
 }
 
 struct Notification {
@@ -40,6 +71,7 @@ enum Completion {
 #[derive(Default)]
 pub struct State {
     pub confirmation: Option<Confirmation>,
+    pub arguments: Option<ArgumentPrompt>,
     pub hide_at: Option<Instant>,
     finished: Arc<Mutex<VecDeque<Completion>>>,
     notifications: VecDeque<Notification>,
@@ -80,7 +112,7 @@ impl App {
         let trust_path = storage::data_dir().join("trusted.tsv");
         let result = (|| {
             let bytes = std::fs::read(&path).map_err(|e| format!("Could not read {path}: {e}"))?;
-            let script = scripts::read_action(&path, &bytes)?;
+            let mut script = scripts::read_action(&path, &bytes)?;
             let mut trust = match std::fs::read_to_string(&trust_path) {
                 Ok(text) => Trust::parse(&text),
                 Err(e) if e.kind() == io::ErrorKind::NotFound => Trust::default(),
@@ -98,7 +130,12 @@ impl App {
                 storage::write_atomic("trusted.tsv", trust.to_text().as_bytes())
                     .map_err(|e| format!("Could not save trusted.tsv: {e}"))?;
             }
-            self.start_kind_script(script, menu, value, &[])
+            if let Some(flow) = ArgFlow::new(std::mem::take(&mut script.action_arguments)) {
+                self.begin_action_arguments(script, bytes, menu, value, flow);
+                Ok(())
+            } else {
+                self.start_kind_script(script, menu, value, &[])
+            }
         })();
         if let Err(err) = result {
             if confirmed.is_some() {
@@ -120,9 +157,149 @@ impl App {
         row.sub = sub.into();
         row.tag = "script";
         self.kind_actions.confirmation = Some(Confirmation {
-            path: script.path, preview: scripts::preview(&bytes), bytes, menu, value,
+            path: script.path, preview: scripts::preview(&bytes), row, bytes, menu, value,
         });
-        self.begin_script_view(row);
+        self.pause_search_for_action();
+        self.layout();
+    }
+
+    // 入力や確認を表示している間も, 戻ったときの検索結果は残しておく.
+    fn pause_search_for_action(&mut self) {
+        self.cancel_search_preload();
+        self.gen += 1;
+        self.pending = None;
+        self.searcher.cancel();
+        self.press_row = None;
+        self.confirm = None;
+        self.message = None;
+    }
+
+    pub fn entering_action(&self) -> bool {
+        self.kind_actions.confirmation.is_some() || self.kind_actions.arguments.is_some()
+    }
+
+    fn begin_action_arguments(&mut self, script: Script, bytes: Vec<u8>, menu: Menu, value: String, flow: ArgFlow) {
+        let memo = read_argmemo().unwrap_or_else(|err| {
+            storage::log(&format!("error: Could not read {ARG_MEMO_FILE}: {err}"));
+            ArgMemo::default()
+        });
+        self.pause_search_for_action();
+        self.remove_mode_ring();
+        self.set_chip_hover(false);
+        self.kind_actions.arguments = Some(ArgumentPrompt {
+            chip_title: format!("{} ›", script.title),
+            progress: String::new(),
+            flow,
+            required_until: None,
+            script,
+            bytes,
+            menu,
+            value,
+            search_text: self.edit_text(),
+            ring_query: self.ring_query,
+            memo,
+        });
+        self.show_action_argument();
+        self.focus_input();
+    }
+
+    fn show_action_argument(&mut self) {
+        let Some(prompt) = self.kind_actions.arguments.as_mut() else { return };
+        let (n, total) = prompt.flow.position();
+        prompt.progress = if total > 1 { format!("{n}/{total}") } else { String::new() };
+        let (argument, draft) = prompt.flow.current();
+        let name = if argument.optional { format!("{} (optional)", argument.name) } else { argument.name.clone() };
+        let cue = prompt.previous().map_or_else(|| name.clone(), |value| format!("{value} · {name}"));
+        let draft = draft.to_string();
+        storage::log(&format!("action: ask \"{}\" {n}/{total}", prompt.script.title));
+        self.clear_required_argument();
+        set_cue(self.edit, cue);
+        self.set_edit_text(&draft);
+        self.layout();
+    }
+
+    pub fn submit_action_argument(&mut self) {
+        let text = self.edit_text();
+        let Some(prompt) = self.kind_actions.arguments.as_mut() else { return };
+        match prompt.flow.submit(text) {
+            Advance::Required => {
+                if unsafe { SetTimer(Some(self.hwnd), TIMER_ACTION_ARGUMENT, REQUIRED_MS, None) } != 0 {
+                    prompt.required_until = Some(Instant::now() + Duration::from_millis(REQUIRED_MS.into()));
+                    self.redraw_action_hint();
+                }
+            }
+            Advance::Next => self.show_action_argument(),
+            Advance::Run(args) => self.run_action_arguments(&args),
+        }
+    }
+
+    pub fn back_action_argument(&mut self) {
+        let text = self.edit_text();
+        if self.kind_actions.arguments.as_mut().is_some_and(|prompt| prompt.flow.back(text)) {
+            self.show_action_argument();
+        } else if let Some(prompt) = self.take_action_arguments() {
+            self.menu = Some(prompt.menu);
+            self.layout();
+        }
+    }
+
+    pub fn use_previous_argument(&mut self) -> bool {
+        if !self.edit_text().is_empty() {
+            return false;
+        }
+        let Some(value) = self.kind_actions.arguments.as_ref().and_then(ArgumentPrompt::previous).map(str::to_owned) else {
+            return false;
+        };
+        self.set_edit_text(&value);
+        self.redraw_action_hint();
+        true
+    }
+
+    pub fn redraw_action_hint(&self) {
+        unsafe { let _ = InvalidateRect(Some(self.hwnd), None, false); }
+    }
+
+    pub fn on_action_argument_timer(&mut self) {
+        if self.kind_actions.arguments.as_ref().and_then(|prompt| prompt.required_until).is_some_and(|at| Instant::now() >= at) {
+            self.clear_required_argument();
+            self.redraw_action_hint();
+        }
+    }
+
+    fn clear_required_argument(&mut self) {
+        if self.kind_actions.arguments.as_mut().and_then(|prompt| prompt.required_until.take()).is_some() {
+            unsafe { let _ = KillTimer(Some(self.hwnd), TIMER_ACTION_ARGUMENT); }
+        }
+    }
+
+    fn take_action_arguments(&mut self) -> Option<ArgumentPrompt> {
+        self.clear_required_argument();
+        let prompt = self.kind_actions.arguments.take()?;
+        self.set_edit_text(&prompt.search_text);
+        self.ring_query = prompt.ring_query;
+        Some(prompt)
+    }
+
+    fn run_action_arguments(&mut self, args: &[String]) {
+        let Some(ArgumentPrompt { script, bytes, menu, value, flow, .. }) = self.take_action_arguments() else { return };
+        let path = script.path.clone();
+        // 入力の途中で書き換わったスクリプトは, 新しい中身を確認してから動かす.
+        match std::fs::read(&path) {
+            Ok(current) if current == bytes => {}
+            Ok(_) => {
+                self.check_action(menu, value, path, Some(bytes));
+                return;
+            }
+            Err(err) => {
+                self.fail(format!("Could not read {path}: {err}"));
+                return;
+            }
+        }
+        if let Err(err) = self.start_kind_script(script, menu, value, args) {
+            self.fail(err);
+        } else if let Err(err) = save_argmemo(&path, &flow) {
+            storage::log(&format!("error: Could not save {ARG_MEMO_FILE}: {err}"));
+        }
     }
 
     fn start_kind_script(&mut self, script: Script, menu: Menu, value: String, args: &[String]) -> Result<(), String> {
@@ -185,6 +362,7 @@ impl App {
     }
 
     pub fn clear_action_view(&mut self) {
+        self.take_action_arguments();
         self.kind_actions.confirmation = None;
         if self.kind_actions.hide_at.take().is_some() {
             unsafe { let _ = KillTimer(Some(self.hwnd), TIMER_ACTION_HIDE); }
@@ -225,6 +403,26 @@ impl App {
         }
         self.show_next_action_notice();
     }
+}
+
+fn read_argmemo() -> io::Result<ArgMemo> {
+    match std::fs::read_to_string(storage::data_dir().join(ARG_MEMO_FILE)) {
+        Ok(text) => Ok(ArgMemo::parse(&text)),
+        Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(ArgMemo::default()),
+        Err(err) => Err(err),
+    }
+}
+
+fn save_argmemo(path: &str, flow: &ArgFlow) -> io::Result<()> {
+    let mut entered = flow.entered().peekable();
+    if entered.peek().is_none() {
+        return Ok(());
+    }
+    let mut memo = read_argmemo()?;
+    for (name, value) in entered {
+        memo.set(path, name, value);
+    }
+    storage::write_atomic(ARG_MEMO_FILE, memo.to_text().as_bytes())
 }
 
 fn run_notification(script: &Script, outcome: &RunOutcome, cwd: &Path, exit: i32, elapsed: Duration) -> Notification {

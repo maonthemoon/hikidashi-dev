@@ -334,13 +334,16 @@ fn chip_width(app: &App) -> i32 {
             w += text_width(hdc, font, " ") + text_width(hdc, font, prefix);
         }
         ReleaseDC(Some(app.hwnd), hdc);
-        w
+        if app.kind_actions.arguments.is_some() { w.min(s(WIDTH / 2, app.dpi)) } else { w }
     }
 }
 
-fn chip_label(app: &App) -> (&'static str, &str) {
+fn chip_label(app: &App) -> (&str, &str) {
     if app.capture {
         return ("hotkey", "");
+    }
+    if let Some(prompt) = &app.kind_actions.arguments {
+        return (&prompt.chip_title, &prompt.progress);
     }
     app.mode.chip_label(&app.config.prefix)
 }
@@ -359,7 +362,7 @@ fn draw_mode_chip(hdc: HDC, app: &App) {
     let radius = s(6, d);
     let hover = app.chip_hover && !app.capture;
     let open = app.mode_ring.is_some();
-    let neutral = app.mode == Mode::All && !app.capture;
+    let neutral = app.mode == Mode::All && !app.capture && app.kind_actions.arguments.is_none();
     if hover || open {
         let offset = s(if open { 4 } else { 3 }, d);
         let outer = RECT { left: rc.left - offset, top: rc.top - offset, right: rc.right + offset, bottom: rc.bottom + offset };
@@ -382,14 +385,16 @@ fn draw_mode_chip(hdc: HDC, app: &App) {
     let (name, prefix) = chip_label(app);
     let font = app.fonts.tag;
     if prefix.is_empty() {
-        draw_text(hdc, font, name, color, &mut rc, DT_CENTER | DT_VCENTER);
+        draw_text(hdc, font, name, color, &mut rc, DT_CENTER | DT_VCENTER | DT_END_ELLIPSIS);
     } else {
         let padding = s(8, d);
         rc.left += padding;
         rc.right -= padding;
-        let mut name_rect = rc;
-        draw_text(hdc, font, name, color, &mut name_rect, DT_VCENTER);
-        rc.left += text_width(hdc, font, name) + text_width(hdc, font, " ");
+        let gap = text_width(hdc, font, " ");
+        let name_right = (rc.left + text_width(hdc, font, name)).min(rc.right - text_width(hdc, font, prefix) - gap);
+        let mut name_rect = RECT { right: name_right, ..rc };
+        draw_text(hdc, font, name, color, &mut name_rect, DT_VCENTER | DT_END_ELLIPSIS);
+        rc.left = name_right + gap;
         let prefix_color = if open { mix(p.accent_text, p.bg, 0.55) } else { p.text_tertiary };
         draw_text(hdc, font, prefix, prefix_color, &mut rc, DT_VCENTER | DT_END_ELLIPSIS);
     }
@@ -534,6 +539,15 @@ pub fn paint(app: &mut App) {
             }
             fill(mem, &RECT { left: 0, top: y, right: w, bottom: y + 1 }, pal().border_faint);
             draw_text(mem, app.fonts.sub, started.unwrap_or("Enter Run    ← Back"), if started.is_some() { pal().text } else { pal().text_tertiary }, &mut frc, DT_VCENTER | DT_END_ELLIPSIS);
+        } else if let Some(prompt) = &app.kind_actions.arguments {
+            let (row, index) = prompt.row();
+            let row = row.clone();
+            draw_row(mem, app, &row, Some(index), false, pad, y + pad, w);
+        } else if let Some(confirm) = &app.kind_actions.confirmation {
+            let row = confirm.row.clone();
+            draw_row(mem, app, &row, None, true, pad, y + pad, w);
+            let confirm = app.kind_actions.confirmation.as_ref().unwrap();
+            draw_script_preview(mem, app, confirm, y + pad + s(ROW_H, d), w);
         } else if !app.rows.is_empty() {
             y += pad;
             let vis = app.visible_rows();
@@ -541,13 +555,8 @@ pub fn paint(app: &mut App) {
             let rows: Vec<Row> = app.rows[top..top + vis].to_vec();
             let list_top = y;
             for (i, row) in rows.iter().enumerate() {
-                draw_row(mem, app, row, top + i, top + i == app.sel && !app.nothing_selected(), pad, y, w);
+                draw_row(mem, app, row, Some(top + i), top + i == app.sel && !app.nothing_selected(), pad, y, w);
                 y += s(ROW_H, d);
-            }
-            if let Some(confirm) = &app.kind_actions.confirmation {
-                draw_script_preview(mem, app, confirm, y, w);
-                y += s(SCRIPT_PREVIEW_PAD, d) * 2
-                    + s(SCRIPT_PREVIEW_LINE, d) * (confirm.preview.len() as i32 + 1);
             }
             // 画面の外に行があるときは, 右端に細いスクロールの印を描く(C2)
             let max_top = app.max_top();
@@ -606,7 +615,7 @@ fn draw_script_preview(hdc: HDC, app: &App, confirm: &super::kind_actions::Confi
     }
 }
 
-fn draw_shortcuts(hdc: HDC, font: HFONT, mut rc: RECT, hints: &[(&str, &str)]) {
+fn draw_shortcuts(hdc: HDC, font: HFONT, mut rc: RECT, hints: &[(&str, Cow<'_, str>)]) {
     let p = pal();
     for (i, (key, description)) in hints.iter().enumerate() {
         let separator = if i + 1 < hints.len() { " · " } else { "" };
@@ -718,20 +727,21 @@ fn draw_selected_row(hdc: HDC, r: &RECT, dpi: u32) {
     super::parts::selection_mark(hdc, r, dpi);
 }
 
-fn draw_row(hdc: HDC, app: &mut App, row: &Row, index: usize, selected: bool, pad: i32, y: i32, w: i32) {
+fn draw_row(hdc: HDC, app: &mut App, row: &Row, index: Option<usize>, selected: bool, pad: i32, y: i32, w: i32) {
     let d = app.dpi;
     let rh = s(ROW_H, d);
     let rr = RECT { left: pad, top: y, right: w - pad, bottom: y + rh };
     if selected {
         draw_selected_row(hdc, &rr, d);
     }
-    if app.ext.view {
+    let ext_index = index.filter(|_| app.ext.view);
+    if let Some(index) = ext_index {
         if let Some(b) = app.ext.bands.get(index).filter(|b| !b.is_empty()) {
             draw_band(hdc, app, b, pad, y, w);
             return;
         }
     }
-    let bad = app.ext.view && app.ext.bads.get(index).copied().unwrap_or(false);
+    let bad = ext_index.and_then(|i| app.ext.bads.get(i)).copied().unwrap_or(false);
     // アイコン(K2)
     let isz = s(ICON, d);
     let ix = pad + s(12, d);
