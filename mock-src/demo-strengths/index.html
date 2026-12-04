@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Hikidashi 紹介のデモの見直し</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;600;700&family=Noto+Serif+JP:wght@500;600;700&family=Noto+Sans+Mono:wght@400;700&display=swap">
+  <link rel="stylesheet" href="base.css">
+  <link rel="stylesheet" href="../../docs/demo-src/demo.css">
+  <script src="theme.js"></script>
+  <style>
+    /* 案のページ: 強みの表 → 場面の組の案(動くデモ) → 回答 */
+    .read { max-width: var(--reading-max); }
+    .sec { margin-top: var(--section-sm); }
+    .sec > p { max-width: var(--reading-max); }
+    table.st { width: 100%; border-collapse: collapse; font-size: var(--fs-body-sm); }
+    table.st th, table.st td { text-align: left; vertical-align: top; padding: var(--space-8) var(--space-12); border-bottom: 1px solid var(--border-faint); }
+    table.st th { color: var(--text-secondary); font-weight: 600; white-space: nowrap; }
+    table.st td.n { color: var(--text-tertiary); font-variant-numeric: tabular-nums; }
+    .tag-new { display: inline-block; font-size: var(--fs-caption); padding: 0 0.5em; border-radius: var(--radius-xs); background: color-mix(in srgb, var(--accent) 18%, var(--bg)); color: var(--accent-text, var(--text)); }
+    .tag-wait { display: inline-block; font-size: var(--fs-caption); padding: 0 0.5em; border-radius: var(--radius-xs); background: var(--bg-muted); color: var(--text-secondary); }
+    .table-wrap { overflow-x: auto; margin-top: var(--space-16); }
+    .opt { margin-top: var(--space-32); padding: var(--space-24); border: 1px solid var(--border); border-radius: var(--radius-sm); }
+    .opt[data-on="1"] { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+    .opt__head { display: flex; flex-wrap: wrap; gap: var(--space-8) var(--space-16); align-items: baseline; justify-content: space-between; }
+    .opt__head h3 { margin: 0; }
+    .opt ul { margin: var(--space-12) 0 var(--space-16); padding-left: 1.4em; font-size: var(--fs-body-sm); color: var(--text-secondary); }
+    .pick { font: inherit; font-size: var(--fs-caption); cursor: pointer; border: 1px solid var(--border); background: var(--bg); color: var(--text); border-radius: var(--radius-xs); padding: 0.4em 1em; }
+    .pick[aria-pressed="true"] { background: var(--text); color: var(--bg); border-color: var(--text); }
+    .q { margin-top: var(--space-24); display: flex; flex-wrap: wrap; gap: var(--space-8); align-items: center; }
+    textarea { width: 100%; min-height: 6em; font: inherit; font-size: var(--fs-body-sm); padding: var(--space-8); border: 1px solid var(--border); border-radius: var(--radius-xs); background: var(--bg); color: var(--text); }
+    .dock { position: sticky; bottom: 0; z-index: 5; margin-top: var(--space-32); padding: var(--space-12) 0; background: var(--bg); border-top: 1px solid var(--border); display: flex; flex-wrap: wrap; gap: var(--space-8) var(--space-16); align-items: center; justify-content: space-between; }
+    .dock span { font-size: var(--fs-body-sm); color: var(--text-secondary); }
+    /* デモに足した行の形(本物に合わせる) */
+    .row.is-dim .row__name, .row.is-dim .row__sub { opacity: 0.5; }
+    .row__sub b { font-weight: 700; color: var(--win-text2, inherit); }
+    .band { display: inline-flex; gap: 3px; font-family: "Noto Sans Mono", monospace; font-size: 0.86em; }
+    .seg { padding: 0 4px; border-radius: 3px; line-height: 1.5; }
+    .seg--ssc, .seg--b { border: 1px solid currentColor; padding: 0 3px; }
+    .seg--sa { background: color-mix(in srgb, #d97757 30%, transparent); }
+    .seg--cmd { background: color-mix(in srgb, #2c84db 22%, transparent); }
+    .seg--addr { background: color-mix(in srgb, #c9a227 32%, transparent); }
+    .seg--data { background: color-mix(in srgb, #788c5d 28%, transparent); }
+    .seg--p { background: color-mix(in srgb, currentColor 22%, transparent); }
+    .demo { --app-excel: #107c41; }
+    .ap-sheet { border-collapse: collapse; background: var(--app-paper); color: var(--app-text); font-size: 12px; margin: 0; width: 100%; }
+    .ap-sheet th, .ap-sheet td { border: 1px solid var(--app-line); padding: 4px 8px; height: 22px; white-space: nowrap; }
+    .ap-sheet th { background: var(--app-chrome); color: var(--app-text3); font-weight: 400; text-align: center; width: 2.5em; }
+  </style>
+</head>
+<body>
+  <header class="site-header">
+    <div class="container site-header__inner">
+      <span class="brand">Hikidashi</span>
+      <nav class="site-nav"><button class="theme-toggle" type="button" data-theme-toggle aria-label="テーマを切り替える">☾</button></nav>
+    </div>
+  </header>
+
+  <main class="container" style="padding-block: var(--space-48) var(--space-32)">
+    <header class="stack read" style="--stack: var(--space-16)">
+      <p class="eyebrow">相談 · 2026-12-05</p>
+      <h1>紹介のページの動くデモを, 今の強みに合わせて組み直す</h1>
+      <p class="lead">今のデモの6場面は, 2026-11-26に整理した強み(K53)のままです. その後に足して実機で通った機能(共有フォルダーの検索, 予定の一覧, 計算を残す, MIPIの新しい形)を入れて, 強みを並べ直しました. 下の3案は実際に動きます. 場面の組を1つ選び, 説明文で直したい所があればメモに書いて, 最後に「回答をコピー」の中身をチャットに貼ってください.</p>
+    </header>
+
+    <section class="sec" aria-labelledby="s1">
+      <h2 id="s1">強みの洗い直し</h2>
+      <p>読み手は, 会社でWindowsを使い, 日本語の資料を扱う人です(K89: 配るとしても会社の人だけ). 順は, その人が毎日使う場面の多い順にしました. どの行も, Windowsの実機かe2eで動きを確かめた機能です.</p>
+      <div class="table-wrap">
+        <table class="st">
+          <thead><tr><th>順</th><th>強み</th><th>何を打つと何が起きるか</th><th>確かめた所</th><th>今のデモ</th></tr></thead>
+          <tbody>
+            <tr><td class="n">1</td><td>ローマ字のまま, 日本語のファイルやフォルダーを探せる</td><td><code>kaigi</code>で「会議」の資料. 打ちかけの<code>kai</code>でも「会」「開」などに広げて探す</td><td>実機(B3, K5)</td><td>あり</td></tr>
+            <tr><td class="n">2</td><td>共有フォルダーの中も名前で探せる. 同じ名前の資料は, パスの違う所を残して見せる <span class="tag-new">新</span></td><td>探すフォルダーに<code>W:\</code>を足すと<code>mitsumori</code>で共有フォルダーの見積書. 同じ名前が2つなら<code>W:\…\<b>案件A</b>\見積</code>と<code>W:\…\<b>案件B</b>\見積</code></td><td>実機(K90, K100, K102. 確認22〜30)</td><td>なし</td></tr>
+            <tr><td class="n">3</td><td>もらったパスを貼って, そのまま開く</td><td>引用符付き, <code>/mnt/c/</code>, <code>%APPDATA%</code>のパスを貼って<kbd>Enter</kbd></td><td>実機(H1, K23)</td><td>あり</td></tr>
+            <tr><td class="n">4</td><td>Outlookの予定を, Outlookを開かずに見る <span class="tag-new">新</span></td><td><code>cal</code>と空白で, 今日の最初の予定から並び, 次の予定が選ばれる. Outlookが起動していなくても裏で読む</td><td>実機(K102, K106. 確認30, 32)</td><td>なし</td></tr>
+            <tr><td class="n">5</td><td>見つからなければ, いつものブラウザーのChatGPTへ. 打っている間に裏で読み込む</td><td>一致がなければ<kbd>Enter</kbd>で, 文が入ったChatGPTが出る. 送るのは自分の<kbd>Enter</kbd></td><td>実機(K105. 確認32). 裏で読み込むのは<span class="tag-wait">確認33の結果待ち</span>(K108)</td><td>あり(説明を直す)</td></tr>
+            <tr><td class="n">6</td><td>RFの計算と進数. MIPI RFFEは欄ごとに色の付いたビット列. 計算の結果を残して見返せる <span class="tag-new">新</span></td><td><code>= vswr 1.5</code>, <code>= mipi 6 w 1C 38</code>. <kbd>Ctrl</kbd>+<kbd>S</kbd>で残し, <code>snap</code>で<code>vswr 1.5 → 13.98 dB</code></td><td>実機(K42, K111. 確認34). snapはe2e(K110)</td><td>あり(MIPIが古い形)</td></tr>
+            <tr><td class="n">7</td><td>Box DriveとWSLも同じ入力欄で探せる</td><td><code>bx </code>, <code>w </code>のあとに名前</td><td>実機(K18, K20)</td><td>なし(入れない)</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>今のデモにある「アプリ」(<code>pwpt</code>でPowerPoint)は, ほかのランチャーにもある動きなので, 強みには入れていません. 「長い質問」(書くウィンドウ)は, 強み5の一部です. 今のデモのMIPIは, K111より前の形(SSCなし, <code>sa=6 addr=1C</code>)のままなので, どの案でも直します.</p>
+    </section>
+
+    <section class="sec" aria-labelledby="s2">
+      <h2 id="s2">問1: デモの場面の組</h2>
+      <p>どの案も, 場面の説明文は動いているデモの下に出ます. 本物の画面の形(行の2行目, 予定の薄い行, 同じ名前のパスの太字, MIPIの帯の色)に寄せてあります.</p>
+
+      <article class="opt" data-opt="A">
+        <div class="opt__head"><h3>A. 強みの順に入れ替える(おすすめ)</h3><button type="button" class="pick" data-q="set" data-v="A">これにする</button></div>
+        <ul>
+          <li>ローマ字で日本語 → 共有フォルダー → パスを貼る → 予定 → ChatGPTに聞く → 計算の6場面.</li>
+          <li>「アプリ」と「長い質問」を外し, 「共有フォルダー」と「予定」を入れる. 場面の数は今と同じなので, READMEの動く画像の長さもほぼ同じ.</li>
+        </ul>
+        <div class="demo" data-scenes="romaji share path cal chat calc"></div>
+      </article>
+
+      <article class="opt" data-opt="B">
+        <div class="opt__head"><h3>B. 今の6場面のまま, 今の動きに直す</h3><button type="button" class="pick" data-q="set" data-v="B">これにする</button></div>
+        <ul>
+          <li>ローマ字で日本語 → パスを貼る → ChatGPTに聞く → 長い質問 → アプリ → 計算.</li>
+          <li>直すのは, ChatGPTの説明(裏で読み込む)と計算のMIPIだけ. 新しい強み(共有フォルダー, 予定)は見せない.</li>
+        </ul>
+        <div class="demo" data-scenes="romaji path chat long app calc"></div>
+      </article>
+
+      <article class="opt" data-opt="C">
+        <div class="opt__head"><h3>C. 仕事の1日の順に並べる</h3><button type="button" class="pick" data-q="set" data-v="C">これにする</button></div>
+        <ul>
+          <li>予定 → ローマ字で日本語 → 共有フォルダー → パスを貼る → ChatGPTに聞く → 計算 → 計算を残すの7場面.</li>
+          <li>朝に予定を見て, 会議の資料を開き, 受け取ったパスを開き, 分からないことを聞き, 計算して残す流れ. 7場面なので, 動く画像はAより1場面ぶん長い.</li>
+        </ul>
+        <div class="demo" data-scenes="cal romaji share path chat calc snap"></div>
+      </article>
+
+      <div class="q">
+        <span>問2: 「計算を残す」(snap)の場面</span>
+        <button type="button" class="pick" data-q="snap" data-v="A">A. Cのときだけ入れる(おすすめ)</button>
+        <button type="button" class="pick" data-q="snap" data-v="B">B. どの案でも最後に足す</button>
+      </div>
+    </section>
+
+    <section class="sec" aria-labelledby="s3">
+      <h2 id="s3">メモ</h2>
+      <p>説明文や場面の中身(打つ語, 出る資料の名前)で直したい所があれば書いてください. 見出しやカードの文(紹介のページのデモより下)は, 場面が決まってから合わせて直し, 作る前に見せます.</p>
+      <textarea id="memo" aria-label="メモ"></textarea>
+    </section>
+
+    <div class="dock"><span id="status" aria-live="polite"></span><button class="btn btn--accent btn--sm" type="button" id="copy">回答をコピー</button></div>
+  </main>
+
+  <script src="demo.js"></script>
+  <script>
+    (function () {
+      var KEY = "hikidashi-demo-strengths";
+      var state = { set: "A", snap: "A", memo: "" };
+      try { var saved = JSON.parse(localStorage.getItem(KEY) || "null"); if (saved && typeof saved === "object") for (var k in saved) state[k] = saved[k]; } catch (e) {}
+      function save() { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {} }
+      var memo = document.getElementById("memo");
+      memo.value = state.memo || "";
+      function text() {
+        var t = "【紹介のデモの案】問1 場面の組: " + state.set + " / 問2 snap: " + state.snap;
+        if (state.memo.trim()) t += "\nメモ: " + state.memo.trim();
+        return t;
+      }
+      function render() {
+        document.querySelectorAll(".pick").forEach(function (b) { b.setAttribute("aria-pressed", String(state[b.dataset.q] === b.dataset.v)); });
+        document.querySelectorAll(".opt").forEach(function (o) { o.dataset.on = o.dataset.opt === state.set ? "1" : "0"; });
+        document.getElementById("status").textContent = "問1 " + state.set + " · 問2 " + state.snap;
+      }
+      document.querySelectorAll(".pick").forEach(function (b) {
+        b.addEventListener("click", function () { state[b.dataset.q] = b.dataset.v; save(); render(); });
+      });
+      memo.addEventListener("input", function () { state.memo = memo.value; save(); });
+      document.getElementById("copy").addEventListener("click", function () {
+        var t = text(), st = document.getElementById("status");
+        navigator.clipboard.writeText(t).then(function () { st.textContent = "コピーしました"; }, function () { st.textContent = t; });
+      });
+      render();
+    })();
+  </script>
+</body>
+</html>
