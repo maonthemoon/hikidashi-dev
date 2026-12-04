@@ -1,0 +1,233 @@
+<title>一致がないときの行のモック(v1の11章の3)</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700&family=Noto+Serif+JP:wght@700&display=swap">
+<link rel="stylesheet" href="mock-kit.css">
+<style>
+  /* 画面の中: 架空のデスクトップとHikidashiの窓(大きさはtheme.rsの値: 幅680, 入力欄60, 行52, 上下の余白6, メニューの題28, 下の行30) */
+  .mk-layer--over { z-index: 10; }
+  .desk { position: absolute; inset: 0; background: var(--sc-wall); }
+  .bar { position: absolute; left: 0; right: 0; bottom: 0; height: 40px; background: #f3efe7; border-top: 1px solid #dcd8ce; }
+  .hk { position: absolute; left: 160px; top: 20px; width: 680px; background: var(--app-bg); border: 1px solid var(--app-border); border-radius: 10px; overflow: hidden; color: var(--app-text); box-shadow: 0 12px 32px rgba(20,20,19,.22); }
+  .hk__input { height: 60px; display: flex; align-items: center; padding: 0 20px; gap: 10px; font-size: 20px; border-bottom: 1px solid var(--app-border-faint); }
+  .caret { display: inline-block; width: 1.5px; height: 24px; background: var(--app-text); vertical-align: -5px; margin-left: 1px; }
+  .chip { height: 26px; padding: 0 8px; border-radius: 6px; font-size: 13px; display: inline-flex; align-items: center; flex: none; white-space: nowrap; border: 1px solid #b8b4aa; color: var(--app-text2); }
+  .list { padding: 6px 0; }
+  .row { height: 52px; display: flex; align-items: center; padding: 0 20px; gap: 12px; position: relative; }
+  .row.is-sel { background: #e8e6dc; }
+  .row.is-sel::before { content: ""; position: absolute; left: 6px; top: 10px; bottom: 10px; width: 3px; border-radius: 2px; background: var(--app-accent); }
+  .ico { width: 28px; height: 28px; border-radius: 6px; display: grid; place-items: center; font-size: 13px; color: #5e5d59; flex: none; }
+  .ico.g { font-size: 17px; }
+  .ico.fd { background: #e8c468; color: #6b5313; }
+  .ico.wd { background: #2b579a; color: #fff; font-weight: 700; }
+  .ico.gpt { background: #1f1e1d; color: #fff; font-size: 14px; }
+  .ico.goo { background: #fff; border: 1px solid #dcd8ce; color: #4285f4; font-weight: 700; font-size: 15px; }
+  .ico.wiki { background: #6a9bcc; color: #fff; font-weight: 700; font-size: 12px; }
+  .nm { flex: 1; min-width: 0; }
+  .nm b { display: block; font-size: 15px; font-weight: 400; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .nm b .m { font-weight: 700; }
+  .nm small { display: block; font-size: 13px; color: var(--app-text3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .kind { font-size: 13px; color: var(--app-text3); white-space: nowrap; }
+  .mtitle { height: 28px; display: flex; align-items: flex-end; padding: 0 20px; font-size: 13px; color: var(--app-text3); }
+  .sep { height: 1px; background: var(--app-border-faint); margin: 4px 20px; }
+  .mhead { height: 24px; display: flex; align-items: flex-end; padding: 0 20px 2px; font-size: 12px; color: var(--app-text3); }
+  .status { height: 30px; background: var(--app-subtle); display: flex; align-items: center; padding: 0 20px; font-size: 13px; color: var(--app-text3); white-space: nowrap; overflow: hidden; gap: 14px; }
+  .status .k { color: var(--app-text2); }
+  /* ブラウザー(開いたページ). 形は一般的なもの */
+  .br { position: absolute; left: 120px; top: 40px; width: 760px; height: 440px; background: #fff; border: 1px solid #cfcfcf; border-radius: 8px; box-shadow: 0 12px 32px rgba(20,20,19,.22); overflow: hidden; }
+  .br__bar { height: 36px; background: #f1f1f1; border-bottom: 1px solid #ddd; display: flex; align-items: center; padding: 0 12px; }
+  .br__url { flex: 1; height: 24px; border-radius: 12px; background: #fff; border: 1px solid #ddd; font-size: 12.5px; color: #333; display: flex; align-items: center; padding: 0 12px; white-space: nowrap; overflow: hidden; }
+  .br__body { padding: 30px 40px; color: #555; font-size: 14px; }
+  /* 設定画面(theme.rsの設定の色. 幅780) */
+  .st { position: absolute; left: 110px; top: 16px; width: 780px; height: 500px; background: var(--app-bg); border: 1px solid var(--app-border); border-radius: 8px; overflow: hidden; display: grid; grid-template-columns: 170px 1fr; grid-template-rows: 32px 1fr; box-shadow: 0 12px 32px rgba(20,20,19,.22); color: var(--app-text); }
+  .st__title { grid-column: 1 / -1; display: flex; align-items: center; padding: 0 12px; font-size: 12px; border-bottom: 1px solid var(--app-border-faint); }
+  .st__nav { background: var(--app-subtle); padding: 10px 8px; display: grid; align-content: start; gap: 2px; font-size: 14px; }
+  .st__nav span { padding: 7px 14px; border-radius: 8px; }
+  .st__nav span.on { background: var(--app-muted); font-weight: 700; position: relative; }
+  .st__nav span.on::before { content: ""; position: absolute; left: 4px; top: 9px; bottom: 9px; width: 3px; border-radius: 2px; background: var(--app-accent); }
+  .st__body { padding: 16px 24px; overflow: hidden; font-size: 13px; }
+  .st__body h3 { margin: 0 0 8px; font-size: 20px; }
+  .st__body h4 { margin: 14px 0 2px; font-size: 14px; }
+  .st__body p { margin: 0 0 6px; font-size: 12.5px; color: var(--app-text3); }
+  .tbl { border: 1px solid var(--app-border); border-radius: 8px; background: #fff; }
+  .tbl div { display: grid; padding: 6px 12px; font-size: 12.5px; gap: 8px; white-space: nowrap; overflow: hidden; align-items: center; }
+  .tbl div.h { color: var(--app-text3); border-bottom: 1px solid var(--app-border-faint); }
+  .tbl div.on { background: #f3f0e8; }
+  .tbl div code { font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; }
+  .tbl footer { border-top: 1px solid var(--app-border-faint); background: var(--app-subtle); padding: 6px 8px; display: flex; gap: 6px; border-radius: 0 0 8px 8px; }
+  .cb { width: 14px; height: 14px; border-radius: 3px; border: 1px solid #b8b4aa; display: inline-grid; place-items: center; font-size: 10px; color: #fff; }
+  .cb.on { background: var(--app-accent); border-color: var(--app-accent); }
+  .btn { font-size: 12px; border: 1px solid var(--app-border); border-radius: 6px; padding: 2px 12px; background: var(--app-bg); display: inline-block; }
+  .btn.pri { background: var(--app-accent); border-color: var(--app-accent); color: #fff; }
+  .faint { color: var(--app-text3); }
+  .fixed { margin: 0; padding-left: 1.2em; color: var(--pg-text2); }
+  .fixed li { margin: 4px 0; }
+  section.box { background: var(--pg-surface); border: 1px solid var(--pg-line); border-radius: 10px; padding: 14px 18px; }
+  section.box h2 { margin: 0 0 6px; font-size: 16px; }
+</style>
+
+<main class="mk-page">
+  <header class="mk-head">
+    <h1>一致がないときの行のモック(v1の11章の3)</h1>
+    <p>何も一致しないときに<code>Enter</code>で何をするかを, ChatGPTとGoogleのほかに自分で足せるようにします(例: 社内のWikiで検索). 1〜3の案を選んで, 場面を進めて見てください. 決めたら「回答をコピー」の中身を貼り付けてください. 社内のWikiとURLは架空です. 携帯では画面を横にスクロールして見られます.</p>
+  </header>
+  <section class="box">
+    <h2>決まっていること(このモックの前提)</h2>
+    <ul class="fixed">
+      <li>ここでは, 一致がないときに出す行を「差し込み」と呼ぶ. 足せるのはURL(<code>{q}</code>に打った文字が入る)だけ. 自作コマンドの<code>url</code>と同じ書き方.</li>
+      <li>ChatGPTとGoogleは同梱の差し込みになる. 初めの並びはChatGPT, Googleの順で, 今と同じく<code>Enter</code>はChatGPT.</li>
+      <li>ChatGPTの渡し方は今のまま(K108. 隠したウィンドウに貼って送る). 先読みは, ChatGPTの行が1番目のときだけ(X23). 並びを変えてGoogleを1番目にすると, 先読みしない.</li>
+      <li>数字と記号だけの式(<code>1200*1.1</code>)は, 今と同じく差し込みの代わりに計算の行を出す.</li>
+      <li>差し込みごとに修飾キーを割り当てられる(初めは<code>Ctrl+Enter</code>がChatGPT, <code>Ctrl+Alt+Enter</code>がGoogle. 今と同じ). キーは一致があっても使える.</li>
+      <li>拡張(<code>.js</code>)から差し込むのは, 拡張の部品を作るとき(11章の6)に同じ形で足す.</li>
+    </ul>
+  </section>
+  <div id="mock"></div>
+</main>
+
+<script src="mock-kit.js"></script>
+<script>
+(() => {
+  const { parts, esc } = Mock;
+  const groups = [
+    { key: "none", title: "1. 一致がないときの並べ方", options: [
+      { value: "all", label: "A 差し込みを全部, 行で並べる", note: "1番目がEnter. ↓で選べば, キーを覚えなくてもWikiで探せる. 差し込みが多いと行が増える." },
+      { value: "one", label: "B 1番目だけを行にし, 残りは下の案内にキーで出す", note: "今の形に近い(1行だけ). キーを割り当てていない差し込みは, 一致がないときに使えない." },
+      { value: "menu", label: "C 1番目だけを行にし, 残りは→のメニュー", note: "行は1つのまま. →を押すとほかの差し込みが並ぶ. 1手増える." },
+    ] },
+    { key: "some", title: "2. 一致があるときの差し込み", options: [
+      { value: "keys", label: "A 出さない(今と同じ. キーだけ)", note: "一覧は一致したものだけ. 一致があってもWikiで探したいときは, キーを割り当てて使う." },
+      { value: "bottom", label: "B 一覧の一番下に小見出しを付けて並べる", note: "いつも見えるので, 一致があってもすぐWikiで探せる. 一覧が長くなり, 一致の少ないときに目に入る." },
+      { value: "few", label: "C 一致が3つより少ないときだけ一番下に並べる", note: "探し物が見つからなさそうなときだけ出る. 出たり出なかったりする." },
+    ] },
+    { key: "where", title: "3. 差し込みを足す場所", options: [
+      { value: "web", label: "A 設定画面のWebに専用の一覧", note: "Web(ChatGPTとブラウザーの設定)の下に「When nothing matches」. 並びとキーもここで決める. エイリアスとは別に登録する." },
+      { value: "alias", label: "B エイリアス(Web page)に「一致がないときにも出す」の印", note: "gs(Googleの社内版など)を登録済みなら印を付けるだけ. キーワードでも差し込みでも使える. 並びとキーはエイリアスの一覧に列が増える." },
+    ] },
+  ];
+
+  const Q = "hagaki atena";
+  const R = (ico, name, sub, kind, o = {}) => Object.assign({ ico, name, sub, kind }, o);
+  const FB = [
+    R("gpt", ["", Q], "Ask ChatGPT", "ChatGPT", { label: "✦", key: "Ctrl+Enter", short: "ChatGPT" }),
+    R("goo", ["", Q], "Search Google", "Google", { label: "G", key: "Ctrl+Alt+Enter", short: "Google" }),
+    R("wiki", ["", Q], "Search 社内Wiki", "社内Wiki", { label: "W", key: "", short: "社内Wiki" }),
+  ];
+  const T = "teirei";
+  const MATCH = [
+    R("fd", ["<span class=m>定例</span>", "会議"], "C:\\Users\\me\\Documents", "folder", { label: "▭" }),
+    R("wd", ["<span class=m>定例</span>", "会議_出席表.docx"], "C:\\Users\\me\\Documents\\定例会議", "file", { label: "W" }),
+  ];
+  const initial = () => ({ part: "launch", text: "", rows: [], sel: 0, menu: false, key: "", match: false, page: "", url: "" });
+  const steps = [
+    { caption: "<strong><code>hagaki atena</code> と打つ.</strong> 何も一致しない. 差し込みは ChatGPT, Google, 社内Wiki(自分で足したもの)の3つ(1.).",
+      apply(S) { S.text = Q; } },
+    { caption: "<strong>社内Wikiで探したい.</strong> 1.でAなら <code>↓ ↓</code>. Bなら割り当てたキー(社内Wikiは未割り当て). Cなら <code>→</code> で選ぶ.",
+      apply(S) { S.pick = true; } },
+    { caption: "<strong><code>Enter</code>.</strong> 打った文字を入れたURLをブラウザーで開く.",
+      apply(S) { S.key = "Enter"; S.part = "browser"; S.url = "https://wiki.example.com/search?q=hagaki%20atena"; } },
+    { caption: "<strong><code>teirei</code> と打つ.</strong> 一致が2つある. 差し込みを一覧に出すか(2.).",
+      apply(S) { S.key = ""; S.part = "launch"; S.pick = false; S.text = T; S.match = true; S.sel = 0; } },
+    { caption: "<strong><code>Ctrl+Alt+Enter</code>.</strong> 一致があっても, 割り当てたキーで差し込みを使える(どの案でも同じ). ここではGoogleで <code>teirei</code> を検索する.",
+      apply(S) { S.key = "Ctrl+Alt+Enter"; S.part = "browser"; S.url = "https://www.google.com/search?q=teirei"; } },
+    { caption: "<strong>差し込みを足す(3.).</strong> 設定画面を開く.",
+      apply(S) { S.key = ""; S.part = "settings"; } },
+    { caption: "<strong>社内Wikiを足し, 一番上に動かす.</strong> 1番目がEnterになる. ChatGPTが1番目でなくなるので, 先読みはしない.",
+      apply(S) { S.moved = true; } },
+    { caption: "<strong>もう一度 <code>hagaki atena</code>.</strong> 1番目が社内Wikiになった.",
+      apply(S) { S.part = "launch"; S.match = false; S.text = Q; S.sel = 0; S.order = [2, 0, 1]; } },
+  ];
+
+  function order(S) { return (S.order || [0, 1, 2]).map((i) => FB[i]); }
+  function rowHtml(r, sel) {
+    const ico = `<span class="ico ${r.ico}">${esc(r.label || "")}</span>`;
+    return `<div class="row${sel ? " is-sel" : ""}">${ico}<span class="nm"><b>${r.name[0]}${esc(r.name[1])}</b><small>${esc(r.sub)}</small></span><span class="kind">${esc(r.kind)}</span></div>`;
+  }
+  function hintHtml(text) {
+    return `<div class="status">${text.split(" · ").map((h) => { const i = h.indexOf(" "); return `<span><span class="k">${esc(h.slice(0, i))}</span> ${esc(h.slice(i + 1))}</span>`; }).join("")}</div>`;
+  }
+  function fbName(r) { return r.short; }
+  function launcher(S, c) {
+    const fb = order(S).map((r) => Object.assign({}, r, { name: ["", S.text] }));
+    let rows = [];
+    let sel = S.sel;
+    let hint = "";
+    let menu = null;
+    if (!S.match) {
+      if (c.none === "all") {
+        rows = fb;
+        if (S.pick) sel = fb.findIndex((r) => r.ico === "wiki");
+        hint = `Enter ${rows[sel].sub}`;
+      } else {
+        rows = [fb[0]];
+        const rest = fb.slice(1);
+        if (c.none === "one") {
+          hint = `Enter ${fb[0].sub} · ` + rest.filter((r) => r.key).map((r) => `${r.key} ${fbName(r)}`).join(" · ");
+        } else {
+          hint = `Enter ${fb[0].sub} · → More searches`;
+          if (S.pick) menu = { items: fb, sel: fb.findIndex((r) => r.ico === "wiki") };
+        }
+      }
+    } else {
+      rows = MATCH.slice();
+      hint = "Enter Open · → Actions · Ctrl+Enter ChatGPT";
+    }
+    let body;
+    if (menu) {
+      body = `<div class="mtitle">Search “${esc(S.text)}” with</div><div class="list">${menu.items.map((r, i) => `<div class="row${i === menu.sel ? " is-sel" : ""}"><span class="ico ${r.ico}">${esc(r.label)}</span><span class="nm"><b>${esc(r.sub)}</b></span><span class="kind">${esc(r.key)}</span></div>`).join("")}</div>`;
+      hint = "Enter Search · ← Back";
+    } else {
+      let list = rows.map((r, i) => rowHtml(r, i === sel)).join("");
+      const tail = S.match && (c.some === "bottom" || (c.some === "few" && rows.length < 3));
+      if (tail) list += `<div class="sep"></div><div class="mhead">Search “${esc(S.text)}” with</div>` + fb.map((r) => rowHtml(r, false)).join("");
+      body = `<div class="list">${list}</div>`;
+    }
+    const input = esc(S.text) + `<span class="caret"></span>`;
+    return `<div class="hk"><div class="hk__input"><span class="chip">All ▾</span><span>${input}</span></div>${body}${hintHtml(hint)}</div>`;
+  }
+  function browser(S) {
+    return `<div class="br"><div class="br__bar"><div class="br__url">${esc(S.url)}</div></div><div class="br__body">（検索の結果のページ）</div></div>`;
+  }
+  function settings(S, c) {
+    const fb = S.moved ? [FB[2], FB[0], FB[1]] : FB;
+    const urls = { gpt: "(built in)", goo: "https://www.google.com/search?q={q}", wiki: "https://wiki.example.com/search?q={q}" };
+    let body;
+    if (c.where === "web") {
+      const cols = "style=\"grid-template-columns: 110px 1fr 110px\"";
+      body = `<h3>Web</h3>
+        <h4>ChatGPT</h4><p>Browser: Default · Send automatically ☑ (今の設定)</p>
+        <h4>When nothing matches</h4><p>Shown as rows when no result matches. The first one runs on Enter. Use {q} for what you typed.</p>
+        <div class="tbl"><div class="h" ${cols}><span>Name</span><span>Opens</span><span>Key</span></div>
+        ${fb.map((r, i) => `<div ${cols} class="${S.moved && i === 0 ? "on" : ""}"><span>${esc(r.short)}</span><code>${esc(urls[r.ico])}</code><span class="faint">${esc(r.key || "None")}</span></div>`).join("")}
+        <footer><span class="btn">Add…</span><span class="btn">Edit</span><span class="btn">Remove</span><span class="btn">Move up</span><span class="btn">Move down</span></footer></div>`;
+    } else {
+      const cols = "style=\"grid-template-columns: 70px 74px 1fr 90px 92px\"";
+      const al = [["gs", "Web page", "https://www.google.com/search?q={q}", false, ""], ["wiki", "Web page", "https://wiki.example.com/search?q={q}", true, ""], ["repos", "Web page", "https://git.example.com/…{q?}", false, ""], ["calc", "App", "calc.exe", null, ""]];
+      const row = (a, on) => `<div ${cols} class="${on ? "on" : ""}"><span>${esc(a[0])}</span><span>${esc(a[1])}</span><code>${esc(a[2])}</code><span>${a[3] === null ? "" : `<span class="cb${a[3] ? " on" : ""}">${a[3] ? "✓" : ""}</span>`}</span><span class="faint">${esc(a[4] || (a[3] ? "None" : ""))}</span></div>`;
+      const built = (S.moved ? [["wiki", 1], ["ChatGPT", 0], ["Google", 0]] : [["ChatGPT", 0], ["Google", 0], ["wiki", 1]]);
+      body = `<h3>Aliases</h3><p>Words you type to open an app, a web page, or a command.</p>
+        <div class="tbl"><div class="h" ${cols}><span>Word</span><span>Type</span><span>Opens</span><span>No match</span><span>Key</span></div>${al.map((a) => row(a, S.moved && a[0] === "wiki")).join("")}
+        <footer><span class="btn">Add…</span><span class="btn">Edit</span><span class="btn">Remove</span></footer></div>
+        <h4>Order when nothing matches</h4><p>ChatGPT and Google are built in. The first one runs on Enter.</p>
+        <div class="tbl"><div class="h" style="grid-template-columns: 1fr 110px"><span>Name</span><span>Key</span></div>${built.map(([n, w], i) => `<div style="grid-template-columns: 1fr 110px" class="${S.moved && i === 0 ? "on" : ""}"><span>${esc(n)}</span><span class="faint">${n === "ChatGPT" ? "Ctrl+Enter" : n === "Google" ? "Ctrl+Alt+Enter" : "None"}</span></div>`).join("")}
+        <footer><span class="btn">Move up</span><span class="btn">Move down</span></footer></div>`;
+    }
+    const nav = ["General", "Hotkeys", "Keywords", "Search", "Apps", "Actions", "Web", "Aliases"].map((n) => `<span class="${(c.where === "web" ? "Web" : "Aliases") === n ? "on" : ""}">${n}</span>`).join("");
+    return `<div class="st"><div class="st__title">Hikidashi Settings</div><nav class="st__nav">${nav}</nav><div class="st__body">${body}</div></div>`;
+  }
+
+  Mock.page({
+    id: "hikidashi-v1-fallback", title: "一致がないときの行のモック", root: document.getElementById("mock"), W: 1000, H: 580, groups, steps, initial,
+    focus: (S, c, stage) => stage.querySelector(".st, .br, .hk"),
+    render(S, c, ctx) {
+      let app = `<div class="desk"></div><div class="bar"></div>`;
+      if (S.part === "launch") app += launcher(S, c);
+      if (S.part === "browser") app += browser(S);
+      if (S.part === "settings") app += settings(S, c);
+      ctx.layer("app").innerHTML = app;
+      ctx.layer("over").innerHTML = parts.keycap(S.key);
+    },
+  });
+})();
+</script>
