@@ -60,17 +60,18 @@
 <main class="mk-page">
   <header class="mk-head">
     <h1>引数の候補のモック(v1の11章の5)</h1>
-    <p>スクリプトの入力に, 引き出しの検索を使えるようにします. (2026-12-06に出し直し)入力の名前を引き出しの種類(<code>folder</code>, <code>file</code>, <code>app</code>, <code>url</code>)にすると, その入力ではその種類の行だけを検索して選べます. 場面を進めて見てください. 決めることは1つです. 決めたら「回答をコピー」の中身を貼り付けてください. フォルダー名, ファイル名, ページ名, 部署名は架空です. 携帯では画面を横にスクロールして見られます.</p>
+    <p>スクリプトの入力に, 引き出しの検索を使えるようにします. (2026-12-06に出し直し)入力の名前を引き出しの種類(<code>folder</code>, <code>file</code>, <code>app</code>, <code>url</code>)にすると, その入力ではその種類の行だけを検索して選べます. 空白は次の入力への区切りで, <code>( )</code>の中は引き出しの検索の式(2語の絞り込み, <code>*</code>など)です. 決まったことの確かめ用です. 場面を進めて見て, 気になる所があれば「ひとこと」に書いて「回答をコピー」の中身を貼り付けてください. フォルダー名, ファイル名, ページ名, 部署名は架空です. 携帯では画面を横にスクロールして見られます.</p>
   </header>
   <section class="box">
     <h2>決まっていること</h2>
     <ul class="fixed">
-      <li>スクリプトの入力の形は先に決まっている(例: <code>cop &lt;folder&gt; &lt;skill&gt;</code>). 入力は先頭の<code>@hikidashi.argument</code>の行に書く.</li>
-      <li>入力の名前が引き出しの種類(<code>folder</code>, <code>file</code>, <code>app</code>, <code>url</code>)なら, その入力ではふつうの引き出しの検索が使え, 検索は自動でその種類の行だけになる. 照合はふつうの検索と同じ: ローマ字で日本語にも一致し(<code>kakeibo</code>→家計簿), 2語で絞れ, 親のパスの語にも一致し(<code>work kake</code>), よく選ぶものが上に来る. 行は入力欄の下に8行まで並べ, <code>Enter</code>で選んだ行の値(パスかURL)が入る. 一番下に打った字をそのまま使う<code>Use “…”</code>の行.</li>
-      <li>使う場所が決まっているなら, 最初から限定を書ける: <code>in=C:\work</code>(その下だけ. <code>~/</code>で始まればWSLの中), <code>file</code>は拡張子(<code>.xlsx .csv</code>)も. 書かなければ引き出しの索引の全部から探す.</li>
-      <li>種類の名前でない入力(<code>skill</code>, <code>comment</code>など)は文字の入力. 候補を付けるときは<code>choices=a,b,c</code>かCSVの列(<code>csv=パス#列</code>)で, 入力欄の中に薄く続きを出し<code>Tab</code>で入れる(もう一度<code>Tab</code>で次の候補). 拡張の一覧(<code>list=キーワード</code>)は検索の行と同じく下に並べる.</li>
-      <li>同じ種類の入力が2つあるときは, 種類のあとに名前を付けられる(例: <code>folder 送り先</code>).</li>
-      <li>キーワードのスクリプトは<code>cop kake ui</code>と続けて打つ. 何も打っていないときは前に使った値を新しい順に5件まで先に出す. 種類ごとの操作の入力(X22)でも同じ出し方. 下の帯の上に, 動かすスクリプトと入った値を1行で出す. 設定のエイリアスには付けない(X19).</li>
+      <li>スクリプトの入力の形は先に決まっている(例: <code>cop &lt;folder&gt; &lt;skill&gt;</code>). 入力は先頭の<code>@hikidashi.argument</code>の行に書く. キーワードのスクリプトは<code>cop kakeibo ui-mock</code>と続けて打ち, 空白で次の入力へ進む.</li>
+      <li>入力の名前が引き出しの種類(<code>folder</code>, <code>file</code>, <code>app</code>, <code>url</code>)なら, その入力ではふつうの引き出しの検索が使え, 検索は自動でその種類の行だけになる. 照合はふつうの検索と同じ(ローマ字で日本語にも一致, 親のパスの語にも一致, よく選ぶものが上). 行は入力欄の下に8行まで. 一番下に打った字をそのまま使う<code>Use “…”</code>の行.</li>
+      <li><code>( )</code>の中は1つの入力で, 引き出しの検索の式: <code>(kakeibo 2025)</code>は両方の語で絞る, <code>(kakeibo_*.csv)</code>はファイル名の形, <code>ext:csv</code>や<code>!old</code>なども使える. 空白のない<code>kakeibo_*.csv</code>は<code>( )</code>なしでもよい. 種類でない入力では<code>( )</code>はただの字で, 空白を含めるときは<code>"…"</code>.</li>
+      <li>入力欄の字は打ったまま書き換えない. 検索の行の1行目(<code>↓</code><code>↑</code>で選び直せる)がその入力の値で, 渡す値は下の帯の上の行(動かすスクリプトと値)に出る. 一致がなければ打った字のまま.</li>
+      <li>使う場所が決まっているなら, 最初から限定を書ける: <code>in=C:\work</code>(その下だけ. <code>~/</code>で始まればWSLの中), <code>file</code>は拡張子(<code>.csv</code>)も. 書かなければ引き出しの索引の全部から探す.</li>
+      <li>種類でない入力(<code>skill</code>, <code>comment</code>など)は文字の入力. 候補は<code>choices=a,b,c</code>かCSVの列(<code>csv=パス#列</code>)で, 入力欄の中に薄く続きを出し<code>Tab</code>で入れる. 拡張の一覧(<code>list=キーワード</code>)は検索の行と同じく下に並べる. 何も打っていないときは前に使った値を新しい順に5件まで先に出す.</li>
+      <li>スクリプトの行で<code>Enter</code>(入力が残っているとき)や, 種類ごとの操作の入力は, 上の入力欄で1つずつ聞く(X22). そのときは入力欄の中身が1つの入力なので, <code>( )</code>なしで2語で絞れる. 同じ種類の入力が2つあるときは, 種類のあとに名前を付けられる(例: <code>folder 送り先</code>). 設定のエイリアスには付けない(X19).</li>
     </ul>
     <p>例のスクリプト(先頭の行だけ):</p>
     <pre># 1. cop &lt;folder&gt; &lt;skill&gt;: WSLのフォルダーでCopilotを起動
@@ -83,9 +84,9 @@
 # @hikidashi.argument folder
 # @hikidashi.argument name?
 
-# 3. xl2csv &lt;file&gt;: Excelの表をCSVにする(ドキュメントの下の .xlsx だけ)
-# @hikidashi.keyword xl2csv
-# @hikidashi.argument file in=%USERPROFILE%\Documents .xlsx
+# 3. csv2xl &lt;file&gt;: CSVをExcelの表にする(ドキュメントの下の .csv だけ)
+# @hikidashi.keyword csv2xl
+# @hikidashi.argument file in=%USERPROFILE%\Documents .csv
 
 # 4. pdf &lt;url&gt;: ページをPDFで保存する
 # @hikidashi.keyword pdf
@@ -98,204 +99,197 @@
 <script>
 (() => {
   const { parts, esc } = Mock;
-  const groups = [
-    { key: "space", title: "1. 種類の入力(folder, file, app, url)の中で打った空白", options: [
-      { value: "and", label: "A 両方の語で絞る(ふつうの検索と同じ)", note: "zip kakeibo 2025 で, kakeibo と 2025 の両方を含むフォルダー. 次の入力へは, 行を選んで Enter か Tab で進む(値は必ず行から入るので困らない). 種類でない入力(skill など)では, 空白は次の入力への区切り." },
-      { value: "sep", label: "B 次の入力への区切り(どの入力でも同じ)", note: "決まりが1つで分かりやすい. 2語で絞るときは \"kakeibo 2025\" と \" で囲む. 囲み忘れると 2025 が次の入力(name)に入る." },
-    ] },
-  ];
+  const groups = [];
 
   const FOLDER = '<svg viewBox="0 0 20 20"><path d="M2.5 5.5a1 1 0 0 1 1-1h4l1.5 1.5h7.5a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1h-13a1 1 0 0 1-1-1z"/></svg>';
+  const FILEI = '<svg viewBox="0 0 20 20"><path d="M5 2.5h6.5L15 6v11.5H5z"/><path d="M11.5 2.5V6H15"/></svg>';
+  const LINK = '<svg viewBox="0 0 20 20"><path d="M8.5 11.5l3-3"/><path d="M9 6.5l1.2-1.2a3 3 0 0 1 4.3 4.3L13.3 11"/><path d="M11 13.5l-1.2 1.2a3 3 0 0 1-4.3-4.3L6.7 9"/></svg>';
   const CODE = '<svg viewBox="0 0 20 20"><path d="M7 6l-4 4 4 4"/><path d="M13 6l4 4-4 4"/></svg>';
   const CLOCK = '<svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="7"/><path d="M10 6v4l2.5 2"/></svg>';
   const PEN = '<svg viewBox="0 0 20 20"><path d="M4 16l1-4 8-8 3 3-8 8z"/><path d="M11.5 5.5l3 3"/></svg>';
-  const READ = { "家計簿": "kakeibo", "家計簿メモ": "kakeibomemo", "家計簿_2025": "kakeibo_2025", "家計簿_12月.xlsx": "kakeibo_12gatsu.xlsx", "経理": "keiri", "見積": "mitsumori", "共有": "kyouyuu", "見積_2025-11.xlsx": "mitsumori_2025-11.xlsx", "見積_2025-12.xlsx": "mitsumori_2025-12.xlsx", "見積書_v2.xlsx": "mitsumorisho_v2.xlsx", "見積_old.xlsx": "mitsumori_old.xlsx", "ドキュメント": "dokyumento" };
+  const READ = { "家計簿": "kakeibo", "家計簿メモ": "kakeibomemo", "家計簿_2025": "kakeibo_2025", "経理": "keiri", "見積": "mitsumori", "共有": "kyouyuu", "見積_2025-12.csv": "mitsumori_2025-12.csv", "見積_2025-11.csv": "mitsumori_2025-11.csv", "部署.csv": "busho.csv" };
   const rd = (seg) => READ[seg] || seg.toLowerCase();
-  // 引き出しの索引にあるフォルダー(架空)
+
+  // 引き出しの索引(架空)
+  const WSL = ["~/project/work", "~/project/scratch", "~/project/work/kakeibo", "~/project/work/kakeibo-app", "~/project/work/dotfiles", "~/project/work/notes", "~/project/scratch/20261204_kakeibo-test"];
   const WIN = [
     "C:\\Users\\me\\Documents\\家計簿", "C:\\Users\\me\\Documents\\家計簿\\2025", "C:\\Users\\me\\Documents\\家計簿\\2024",
     "D:\\work\\kakeibo-app", "D:\\work\\kakeibo-app\\src", "D:\\work\\old\\家計簿メモ", "\\\\nas01\\共有\\経理\\家計簿_2025",
     "C:\\Users\\me\\Desktop\\kakeibo-2025-report", "C:\\Users\\me\\Documents\\見積", "D:\\work\\notes",
   ];
-  const WSL = ["~/project/work", "~/project/scratch", "~/project/work/kakeibo", "~/project/work/kakeibo-app", "~/project/work/dotfiles", "~/project/work/notes", "~/project/scratch/20261204_kakeibo-test"];
-  const WSL_RECENT = ["~/project/work/notes", "~/project/work/dotfiles"];
-  const WIN_RECENT = ["D:\\work\\notes"];
-  // ドキュメントの下の .xlsx(架空). D:\work の下のものは範囲の外
-  const FILES = ["C:\\Users\\me\\Documents\\見積_2025-11.xlsx", "C:\\Users\\me\\Documents\\見積_2025-12.xlsx", "C:\\Users\\me\\Documents\\見積\\見積書_v2.xlsx", "C:\\Users\\me\\Documents\\家計簿\\2025\\家計簿_12月.xlsx"];
+  const CSVS = ["C:\\Users\\me\\Documents\\kakeibo_2025-11.csv", "C:\\Users\\me\\Documents\\kakeibo_2025-12.csv", "C:\\Users\\me\\Documents\\見積\\見積_2025-11.csv", "C:\\Users\\me\\Documents\\見積\\見積_2025-12.csv", "C:\\Users\\me\\Documents\\部署.csv"];
   const URLS = [
-    { t: "定例会議 - Wiki", u: "https://wiki.example.com/pages/teirei", r: "teireikaigi wiki" },
-    { t: "定例会議の議事録 2025-12", u: "https://docs.example.com/d/1205", r: "teireikaiginogijiroku 2025-12" },
-    { t: "経費の申請 - Wiki", u: "https://wiki.example.com/pages/keihi", r: "keihinoshinsei wiki" },
-    { t: "予定表", u: "https://calendar.example.com/", r: "yoteihyou" },
+    { p: "https://wiki.example.com/pages/teirei", name: "定例会議 - Wiki", r: "teireikaigi - wiki" },
+    { p: "https://docs.example.com/d/1205", name: "定例会議の議事録 2025-12", r: "teireikaiginogijiroku 2025-12" },
+    { p: "https://wiki.example.com/pages/keihi", name: "経費の申請 - Wiki", r: "keihinoshinsei - wiki" },
+    { p: "https://calendar.example.com/", name: "予定表", r: "yoteihyou" },
   ];
-  const LINK = '<svg viewBox="0 0 20 20"><path d="M8.5 11.5l3-3"/><path d="M9 6.5l1.2-1.2a3 3 0 0 1 4.3 4.3L13.3 11"/><path d="M11 13.5l-1.2 1.2a3 3 0 0 1-4.3-4.3L6.7 9"/></svg>';
-  const FILEI = '<svg viewBox="0 0 20 20"><path d="M5 2.5h6.5L15 6v11.5H5z"/><path d="M11.5 2.5V6H15"/></svg>';
-  const SKILLS = ["codex-loop", "ui-mock", "minutes"];
-  const DEPTS = ["営業部", "設計部", "品質保証部", "生産技術部", "総務部"];
-  const DEPT_READ = { "営業部": "eigyoubu", "設計部": "sekkeibu", "品質保証部": "hinshitsuhoshoubu", "生産技術部": "seisangijutsubu", "総務部": "soumubu" };
+  const SCRIPTS = {
+    cop: { file: "copilot.ps1", title: "Copilotで作業", args: [
+      { n: "folder", kind: "folder", pool: WSL, recent: ["~/project/work/notes", "~/project/work/dotfiles"], head: "~/project", top: (p) => p.split("/").length === 3 },
+      { n: "skill", choices: ["codex-loop", "ui-mock", "minutes"], recent: ["minutes"] }] },
+    zip: { file: "zip.ps1", title: "フォルダーをzipにする", args: [
+      { n: "folder", kind: "folder", pool: WIN, recent: ["D:\\work\\notes"], head: "All folders", top: (p) => p.split("\\").length <= 4 },
+      { n: "name", opt: true }] },
+    csv2xl: { file: "csv2xl.ps1", title: "CSVをExcelの表にする", args: [
+      { n: "file", kind: "file", pool: CSVS, recent: [], head: "Documents · .csv", top: () => true }] },
+    pdf: { file: "pdf.ps1", title: "ページをPDFで保存する", args: [{ n: "url", kind: "url", pool: URLS, recent: [], top: () => true }] },
+  };
 
-  const initial = () => ({ ex: "cop", phase: "type", typed: "cop", key: "", done: "" });
+  const initial = () => ({ typed: "cop", sel: 0, phase: "type", key: "" });
   const steps = [
-    { caption: "<strong>例1: <code>cop</code> と打つ.</strong> スクリプト「Copilotで作業」の行. 2行目に入力の形.",
+    { caption: "<strong>例1: <code>cop</code> と打つ.</strong> スクリプトの行. 2行目に入力の形.",
       apply(S) { S.key = "c o p"; } },
     { caption: "<strong>空白を打つ.</strong> 1つ目の入力 folder. 限った場所(~/project)の下のフォルダーを行で出す. 何も打っていないので前に使ったものが先.",
-      apply(S) { S.key = "Space"; S.phase = "arg"; S.typed = "cop "; } },
-    { caption: "<strong><code>kake</code> と打つ.</strong> ~/project の下を深さを問わず探す. 一番下は打った字をそのまま使う行.",
-      apply(S) { S.key = "k a k e"; S.typed = "cop kake"; } },
-    { caption: "<strong><code>Enter</code>.</strong> 選んだフォルダーが入り, 2つ目の入力 skill へ. skill は種類でない入力で書いた値の候補なので, 前に使った値を薄く出す.",
-      apply(S) { S.key = "Enter"; S.typed = "cop ~/project/work/kakeibo "; } },
+      apply(S) { S.key = "Space"; S.typed = "cop "; S.phase = "arg"; } },
+    { caption: "<strong><code>kakeibo</code> と打つ.</strong> 1行目がこの入力の値になり, 下の帯の上の行に出る. 入力欄の字は書き換えない.",
+      apply(S) { S.key = "k a k e i b o"; S.typed = "cop kakeibo"; } },
+    { caption: "<strong>空白を打つ.</strong> folder は 1行目(~/project/work/kakeibo)に決まり, 2つ目の入力 skill へ. skill は書いた値の候補なので, 前に使った値を薄く出す.",
+      apply(S) { S.key = "Space"; S.typed = "cop kakeibo "; } },
     { caption: "<strong><code>ui</code> と打つ.</strong> 続き(-mock)が薄く出る. Tab か Enter で入る.",
-      apply(S) { S.key = "u i"; S.typed = "cop ~/project/work/kakeibo ui"; } },
-    { caption: "<strong><code>Enter</code> で動かす.</strong> Windows Terminal で Copilot が始まる.",
+      apply(S) { S.key = "u i"; S.typed = "cop kakeibo ui"; } },
+    { caption: "<strong><code>Enter</code> で動かす.</strong> 下の行に出ていたとおりに動く.",
       apply(S) { S.key = "Enter"; S.phase = "term"; } },
-    { caption: "<strong>例2: 場所を限らない <code>zip kakeibo</code>.</strong> 引き出しの索引のフォルダー全部から探す. 家計簿はローマ字で一致. 名前が一致するものが先, 親のパスだけで一致するものは後.",
-      apply(S) { S.ex = "zip"; S.phase = "arg"; S.typed = "zip kakeibo"; S.key = "z i p ␣ k a k e i b o"; } },
-    { caption: "<strong><code>zip kakeibo 2025</code>.</strong> 似た名前が多いので2語で絞る(1.).",
-      apply(S) { S.typed = "zip kakeibo 2025"; S.key = "␣ 2 0 2 5"; } },
-    { caption: "<strong><code>zip work kake</code>.</strong> 親のパスの語(work)でも絞れる.",
-      apply(S) { S.typed = "zip work kake"; S.key = "w o r k ␣ k a k e"; } },
-    { caption: "<strong><code>Enter</code>.</strong> 選んだフォルダーが入り(空白があれば \" で囲む), 2つ目の入力 name へ. 空のまま Enter なら name を渡さずに動く.",
-      apply(S, c) { S.key = "Enter"; S.typed = c.space === "and" ? 'zip D:\\work\\kakeibo-app ' : 'zip work kake'; S.picked = true; } },
-    { caption: "<strong>例3: <code>xl2csv mitsu</code>.</strong> 入力は file で, 場所(ドキュメントの下)と拡張子(.xlsx)を限っている. 見積はローマ字で一致. D:\\work の 見積_old.xlsx は範囲の外なので出ない.",
-      apply(S) { S.ex = "xl"; S.typed = "xl2csv mitsu"; S.key = "x l 2 c s v ␣ m i t s u"; S.picked = false; } },
-    { caption: "<strong><code>xl2csv mitsu 12</code>.</strong> 2語で絞る. Enter で選んだファイルのパスが入り, 動く.",
-      apply(S) { S.typed = "xl2csv mitsu 12"; S.key = "␣ 1 2"; } },
-    { caption: "<strong>例4: <code>pdf teirei</code>.</strong> 入力は url. ブックマークなどURLの行だけを探す. 2行目はURL.",
-      apply(S) { S.ex = "url"; S.typed = "pdf teirei"; S.key = "p d f ␣ t e i r e i"; } },
-    { caption: "<strong><code>pdf teirei wiki</code>.</strong> 題名とURLの語で絞る. Enter で選んだページのURLが入る.",
-      apply(S) { S.typed = "pdf teirei wiki"; S.key = "␣ w i k i"; } },
-    { caption: "<strong>例5: 種類ごとの操作.</strong> 見積書で「コメントを付けて提出」, 宛先(to)にCSVの部署の列. <code>sekkei</code> で「設計部」が薄く出る.",
-      apply(S) { S.ex = "submit"; S.typed = "sekkei"; S.key = "s e k k e i"; } },
+    { caption: "<strong>例2: 場所を限らない <code>zip kakeibo</code>.</strong> 引き出しの索引のフォルダー全部から探す. 家計簿はローマ字で一致. 似た名前が多い.",
+      apply(S) { S.phase = "arg"; S.typed = "zip kakeibo"; S.key = "z i p ␣ k a k e i b o"; } },
+    { caption: "<strong><code>zip (kakeibo 2025)</code>.</strong> ( ) の中は検索の式. 両方の語で絞る.",
+      apply(S) { S.typed = "zip (kakeibo 2025)"; S.key = "( k a k e i b o ␣ 2 0 2 5 )"; } },
+    { caption: "<strong><code>zip (work kake)</code>.</strong> 親のパスの語(work)でも絞れる.",
+      apply(S) { S.typed = "zip (work kake)"; S.key = "( w o r k ␣ k a k e )"; } },
+    { caption: "<strong><code>↓</code>.</strong> 2行目を選ぶと, 下の行の値も変わる.",
+      apply(S) { S.sel = 1; S.key = "↓"; } },
+    { caption: "<strong>空白を打つ.</strong> folder は選んだ 家計簿メモ に決まり, 2つ目の入力 name へ. 空のまま Enter なら name を渡さずに動く.",
+      apply(S) { S.typed = "zip (work kake) "; S.key = "Space"; S.fixed = 1; } },
+    { caption: "<strong>例3: <code>csv2xl kakeibo</code>.</strong> 入力は file で, ドキュメントの下の .csv に限っている.",
+      apply(S) { S.typed = "csv2xl kakeibo"; S.sel = 0; S.fixed = 0; S.key = "c s v 2 x l ␣ k a k e i b o"; } },
+    { caption: "<strong><code>csv2xl (kakeibo_*-12.csv)</code>.</strong> * でファイル名の形を指定する.",
+      apply(S) { S.typed = "csv2xl (kakeibo_*-12.csv)"; S.key = "( k a k e i b o _ * - 1 2 . c s v )"; } },
+    { caption: "<strong><code>csv2xl (mitsu 12)</code>.</strong> 見積はローマ字で一致. 2語で絞る.",
+      apply(S) { S.typed = "csv2xl (mitsu 12)"; S.key = "( m i t s u ␣ 1 2 )"; } },
+    { caption: "<strong>例4: <code>pdf (teirei wiki)</code>.</strong> 入力は url. ブックマークなどURLの行だけを探し, 題名とURLの語で絞る.",
+      apply(S) { S.typed = "pdf (teirei wiki)"; S.key = "p d f ␣ ( t e i r e i ␣ w i k i )"; } },
+    { caption: "<strong>例5: 種類ごとの操作.</strong> 見積書で「コメントを付けて提出」, 宛先(to)にCSVの部署の列. 1つずつ聞く形. <code>sekkei</code> で「設計部」が薄く出る.",
+      apply(S) { S.phase = "submit"; S.typed = "sekkei"; S.key = "s e k k e i"; } },
     { caption: "<strong>候補にない <code>本社 総務課</code>.</strong> 薄い続きは出ず, Enter で打った字のまま渡る.",
       apply(S) { S.typed = "本社 総務課"; S.key = "IME"; } },
   ];
 
-  // 語がその段(フォルダー名)に一致するか
-  const hit = (seg, w) => rd(seg).includes(w.toLowerCase());
+  // キーワードの後ろを入力ごとに分ける. 空白で区切る. ( ) と " " の中は1つ
+  function tokenize(s) {
+    const out = []; let cur = null, depth = 0, quote = false;
+    for (const ch of s) {
+      if (cur === null) { if (ch === " ") continue; cur = ""; }
+      if (ch === "\"" && depth === 0) quote = !quote;
+      else if (ch === "(" && !quote) depth++;
+      else if (ch === ")" && !quote && depth > 0) depth--;
+      if (ch === " " && depth === 0 && !quote) { out.push(cur); cur = null; continue; }
+      cur += ch;
+    }
+    return { tokens: cur === null ? out.concat([""]) : out.concat([cur]), open: cur !== null };
+  }
+  const queryOf = (tok) => tok.startsWith("(") ? tok.replace(/^\(/, "").replace(/\)$/, "") : tok;
+  const glob = (w) => new RegExp("^" + w.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*") + "$", "i");
+  const hit = (seg, w) => w.includes("*") ? glob(w).test(seg) : rd(seg).includes(w.toLowerCase());
   const hl = (seg, words) => {
     const ws = words.filter((w) => hit(seg, w));
     if (!ws.length) return esc(seg);
-    if (READ[seg]) return `<span class="m">${esc(seg)}</span>`;
+    if (READ[seg] && !/\.csv$/.test(seg) || ws.some((w) => w.includes("*"))) return `<span class="m">${esc(seg)}</span>`;
+    if (READ[seg]) { const base = seg.split("_")[0]; return `<span class="m">${esc(base)}</span>${esc(seg.slice(base.length))}`; }
     let out = esc(seg);
     ws.forEach((w) => { const i = seg.toLowerCase().indexOf(w.toLowerCase()); if (i >= 0) out = esc(seg.slice(0, i)) + `<span class="m">${esc(seg.slice(i, i + w.length))}</span>` + esc(seg.slice(i + w.length)); });
     return out;
   };
-  // フォルダーを探す: すべての語が, 名前か親のパスのどれかの段に一致. 名前に一致する語が多いほど先
-  function findFolders(pool, words) {
-    const sep = (p) => p.includes("\\") ? "\\" : "/";
-    return pool.map((p) => {
+  // 検索: すべての語が, 名前か親のパスのどれかの段に一致. 名前に一致する語が多いほど先
+  function search(arg, words) {
+    if (arg.kind === "url") return arg.pool.filter((x) => words.every((w) => x.r.includes(w) || x.p.includes(w))).map((x) => ({ p: x.p, name: x.name, parentHtml: urlHl(x.p, words), nameHtml: titleHl(x, words) }));
+    return arg.pool.map((p) => {
+      const sep = p.includes("\\") ? "\\" : "/";
       const segs = p.split(/[\\/]/).filter(Boolean), name = segs[segs.length - 1];
       if (!words.every((w) => segs.some((s) => hit(s, w)))) return null;
       const inName = words.filter((w) => hit(name, w)).length;
       const start = words.length && rd(name).startsWith(words[0].toLowerCase()) ? 0 : 1;
-      return { p, name, parent: p.slice(0, p.length - name.length - 1), score: (words.length - inName) * 100 + start * 10 + segs.length, sep: sep(p) };
+      const parent = p.slice(0, p.length - name.length - 1);
+      return { p, name, parentHtml: parent.split(sep).map((s) => s ? hl(s, words) : "").join(esc(sep)), nameHtml: hl(name, words), score: (words.length - inName) * 100 + start * 10 + segs.length };
     }).filter(Boolean).sort((a, b) => a.score - b.score);
   }
+  const urlHl = (u, words) => { let o = esc(u); words.forEach((w) => { const i = u.indexOf(w); if (i >= 0) o = esc(u.slice(0, i)) + `<span class="m">${esc(u.slice(i, i + w.length))}</span>` + esc(u.slice(i + w.length)); }); return o; };
+  const titleHl = (x, words) => { const head = x.name.split(/[ の]/)[0]; return words.some((w) => x.r.startsWith(w)) ? `<span class="m">${esc(head)}</span>${esc(x.name.slice(head.length))}` : esc(x.name); };
+
   function row(icon, name, sub, kind, sel, cls = "row") {
     return `<div class="${cls}${sel ? " is-sel" : ""}"><span class="ico ln">${icon}</span><span class="nm"><b>${name}</b>${sub ? `<small>${sub}</small>` : ""}</span><span class="kind">${esc(kind)}</span></div>`;
   }
-  const band = (keys, right = "") => `<div class="status">${keys.map((h) => { const [k, ...w] = h.split(" "); return `<span><span class="k">${esc(k)}</span> ${esc(w.join(" "))}</span>`; }).join("")}${right ? `<span class="r">${esc(right)}</span>` : ""}</div>`;
+  const band = (keys) => `<div class="status">${keys.map((h) => { const [k, ...w] = h.split(" "); return `<span><span class="k">${esc(k)}</span> ${esc(w.join(" "))}</span>`; }).join("")}</div>`;
   const sp = (x) => esc(x).replace(/ /g, "&nbsp;");
   const frame = (chip, input, body, foot) => `<div class="hk"><div class="hk__input">${chip}<span style="flex:1;min-width:0;display:flex;align-items:center;overflow:hidden">${input}</span></div>${body}${foot}</div>`;
   const cmd = (file, vals) => `<div class="cmd">${esc(file)} ${vals.map(([v, n]) => v ? `<span class="v">"${esc(v)}"</span>` : `<span class="p">&lt;${esc(n)}&gt;</span>`).join(" ")}</div>`;
+  const ICON = { folder: FOLDER, file: FILEI, url: LINK };
+  const dirOf = (p) => p.slice(0, p.lastIndexOf(p.includes("\\") ? "\\" : "/"));
 
-  // フォルダーの一覧(引き出しの検索の行)
-  function folderList(pool, recent, words, typedRaw, opts = {}) {
-    let html = "", first = null;
+  // 種類の入力の行と, 値(選んだ行か打った字)
+  function kindRows(arg, tok, sel, show) {
+    const q = queryOf(tok), words = q.split(" ").filter(Boolean);
+    let html = "", list;
     if (!words.length) {
-      html += `<div class="mhead">Recent</div>`;
-      recent.forEach((p, i) => { html += row(CLOCK, esc(p.split(/[\\/]/).pop()), esc(p.slice(0, p.lastIndexOf(p.includes("\\") ? "\\" : "/"))), "recent", i === 0, "row c"); if (!first) first = p; });
-      html += `<div class="mhead">${esc(opts.rootLabel || "")}</div>`;
-      pool.filter((p) => opts.top(p)).slice(0, 7 - recent.length).forEach((p) => { html += row(FOLDER, esc(p.split(/[\\/]/).pop()), esc(p.slice(0, p.lastIndexOf(p.includes("\\") ? "\\" : "/"))), "folder", false, "row c"); });
-      return { html, first };
+      list = arg.recent.map((p) => ({ p, recent: true })).concat(arg.pool.filter(arg.top).filter((p) => !arg.recent.includes(p)).map((p) => ({ p })));
+      list = list.slice(0, 6);
+      if (show) list.forEach((x, i) => {
+        if (i === 0 && x.recent) html += `<div class="mhead">Recent</div>`;
+        if (i === arg.recent.length && arg.head) html += `<div class="mhead">${esc(arg.head)}</div>`;
+        html += row(x.recent ? CLOCK : ICON[arg.kind], esc(x.p.split(/[\\/]/).pop()), esc(dirOf(x.p)), x.recent ? "recent" : arg.kind, i === sel, "row c");
+      });
+      return { html, value: (list[sel] || {}).p || "" };
     }
-    const found = findFolders(pool, words).slice(0, 7);
-    found.forEach((f, i) => {
-      const parentHtml = f.parent.split(f.sep).map((s) => s ? hl(s, words) : "").join(esc(f.sep));
-      html += row(FOLDER, hl(f.name, words), parentHtml, "folder", i === 0);
-      if (!first) first = f.p;
-    });
-    html += row(PEN, `Use “${esc(typedRaw)}”`, "", "as typed", !found.length, "row c");
-    return { html, first, n: found.length };
+    list = search(arg, words).slice(0, 7);
+    if (show) {
+      list.forEach((x, i) => { html += row(ICON[arg.kind], x.nameHtml, x.parentHtml, arg.kind, i === sel); });
+      html += row(PEN, `Use “${esc(q)}”`, "", "as typed", !list.length, "row c");
+    }
+    return { html, value: (list[sel] || {}).p || q };
   }
 
-  function launcher(S, c) {
-    if (S.ex === "cop") return copScreen(S, c);
-    if (S.ex === "zip") return zipScreen(S, c);
-    if (S.ex === "xl") return fileScreen(S, c);
-    if (S.ex === "url") return urlScreen(S, c);
-    return submitScreen(S, c);
-  }
-  function copScreen(S, c) {
+  function launcher(S) {
     const chip = `<span class="chip">All ▾</span>`;
-    if (S.phase === "type") return frame(chip, esc(S.typed) + `<span class="caret"></span>`, `<div class="list">${row(CODE, `<span class="m">cop</span>`, "Copilotで作業 · cop &lt;folder&gt; &lt;skill&gt;", "script", true)}</div>`, band(["Enter Start", "→ Actions"]));
-    const t = S.typed;
-    if (!t.startsWith("cop ~/")) {
-      const q = t.slice(4);
-      const words = q ? [q] : [];
-      const pool = WSL;
-      const { html, first } = folderList(pool, WSL_RECENT, words, q ? "~/project/" + q : "", { rootLabel: "~/project", top: (p) => p.split("/").length === 3 });
-      const body = `<div class="mhead">folder 1/2</div><div class="list" style="padding-top:0">${html}</div>` + cmd("copilot.ps1", [[first || "", "folder"], ["", "skill"]]);
-      return frame(chip, sp(t) + `<span class="caret"></span>` + (q ? "" : `<span class="ph"> folder</span>`), body, band(["Enter Next", "↓↑ Choose", "Tab Insert", "Esc Back"]));
+    const t = S.typed, kw = t.split(" ")[0], sc = SCRIPTS[kw];
+    if (S.phase === "type") return frame(chip, sp(t) + `<span class="caret"></span>`, `<div class="list">${row(CODE, `<span class="m">${esc(kw)}</span>`, `${esc(sc.title)} · cop &lt;folder&gt; &lt;skill&gt;`, "script", true)}</div>`, band(["Enter Start", "→ Actions"]));
+    const { tokens } = tokenize(t.slice(kw.length + 1));
+    const cur = tokens.length - 1, arg = sc.args[cur];
+    const vals = sc.args.map((a, i) => {
+      if (i > cur) return ["", a.n + (a.opt ? "?" : "")];
+      const tok = tokens[i];
+      if (a.kind) return [kindRows(a, tok, i === cur ? S.sel : (S.fixed || 0), false).value, a.n];
+      if (a.choices) { const m = tok ? a.choices.find((x) => x.startsWith(tok)) : (i === cur ? a.recent[0] : ""); return [m || tok, a.n]; }
+      return [tok, a.n + (a.opt ? "?" : "")];
+    });
+    let input = sp(t) + `<span class="caret"></span>`, body = "", keys;
+    const head = `<div class="mhead">${esc(arg.n)} ${cur + 1}/${sc.args.length}${arg.opt ? " (optional)" : ""}${arg.kind && arg.head && arg.head !== "All folders" ? " · in " + esc(arg.head) : ""}</div>`;
+    const more = cur < sc.args.length - 1;
+    if (arg.kind) {
+      const r = kindRows(arg, tokens[cur], S.sel, true);
+      body = head + `<div class="list" style="padding-top:0">${r.html}</div>`;
+      if (!tokens[cur]) input += `<span class="ph">${esc(arg.n)}</span>`;
+      keys = ["↓↑ Choose", more ? "Space Next" : "Enter Run", more ? "Enter Next" : "", "( ) Search", "Esc Back"].filter(Boolean);
+    } else if (arg.choices) {
+      const tok = tokens[cur];
+      const ghost = tok ? (arg.choices.find((x) => x.startsWith(tok)) || "").slice(tok.length) : arg.recent[0];
+      input += `<span class="ghost">${esc(ghost)}</span><span class="cnt">${tok ? "Tab" : "recent · Tab"}</span>`;
+      body = head;
+      keys = ["Tab Complete", more ? "Enter Next" : "Enter Start", "Esc Back"];
+    } else {
+      if (!tokens[cur]) input += `<span class="ph">${esc(arg.n)}</span>`;
+      body = head;
+      keys = ["Enter Start", "Esc Back"];
     }
-    const q = t.slice("cop ~/project/work/kakeibo ".length);
-    const ghost = q ? (SKILLS.find((s) => s.startsWith(q)) || "").slice(q.length) : "minutes";
-    const val = q ? q + ghost : "";
-    const body = `<div class="mhead">skill 2/2</div>` + cmd("copilot.ps1", [["~/project/work/kakeibo", "folder"], [val, "skill"]]);
-    return frame(chip, esc(t) + `<span class="caret"></span><span class="ghost">${esc(ghost)}</span>` + `<span class="cnt">${q ? "Tab" : "recent · Tab"}</span>`, body, band(["Tab Complete", "Enter Start", "Esc Back"]));
+    body += cmd(sc.file, vals);
+    return frame(chip, input, body, band(keys));
   }
-  function zipScreen(S, c) {
-    const chip = `<span class="chip">All ▾</span>`;
-    const t = S.typed;
-    const rest = t.slice(4);
-    if (S.picked && c.space === "and") {
-      const body = `<div class="mhead">name 2/2 (optional)</div>` + cmd("zip.ps1", [["D:\\work\\kakeibo-app", "folder"], ["", "name"]]);
-      return frame(chip, esc(t) + `<span class="caret"></span><span class="ph"> name</span>`, body, band(["Enter Start", "Esc Back"]));
-    }
-    if (c.space === "sep" && rest.includes(" ")) {
-      // 空白で次の入力へ進んでしまった
-      const [a, ...b] = rest.split(" ");
-      const body = `<div class="mhead">name 2/2 (optional)</div>` + cmd("zip.ps1", [[a, "folder"], [b.join(" "), "name"]]);
-      return frame(chip, sp(t) + `<span class="caret"></span>`, body, band(["Enter Start", "Esc Back"], `folder: “${a}” (as typed)`));
-    }
-    const words = rest.split(" ").filter(Boolean);
-    let html;
-    html = folderList(WIN, WIN_RECENT, words, rest).html;
-    const first = (findFolders(WIN, words)[0] || {}).p || rest;
-    const body = `<div class="mhead">folder 1/2</div><div class="list" style="padding-top:0">${html}</div>` + cmd("zip.ps1", [[first, "folder"], ["", "name"]]);
-    return frame(chip, sp(t) + `<span class="caret"></span>`, body, band(["Enter Next", "↓↑ Choose", "Tab Insert", "Esc Back"]));
-  }
-  function fileScreen(S, c) {
-    const chip = `<span class="chip">All ▾</span>`;
-    const t = S.typed, rest = t.slice(7);
-    const words = rest.split(" ").filter(Boolean);
-    const found = findFolders(FILES, words).slice(0, 7);
-    let html = "";
-    found.forEach((f, i) => { html += row(FILEI, hl(f.name, words), f.parent.split(f.sep).map((x) => x ? hl(x, words) : "").join(esc(f.sep)), "file", i === 0); });
-    html += row(PEN, `Use “${esc(rest)}”`, "", "as typed", !found.length, "row c");
-    const body = `<div class="mhead">file 1/1 · in Documents · .xlsx</div><div class="list" style="padding-top:0">${html}</div>` + cmd("xl2csv.ps1", [[(found[0] || {}).p || rest, "file"]]);
-    return frame(chip, sp(t) + `<span class="caret"></span>`, body, band(["Enter Run", "↓↑ Choose", "Tab Insert", "Esc Back"]));
-  }
-  function urlScreen(S, c) {
-    const chip = `<span class="chip">All ▾</span>`;
-    const t = S.typed, rest = t.slice(4);
-    const words = rest.split(" ").filter(Boolean);
-    const found = URLS.filter((x) => words.every((w) => x.r.includes(w) || x.u.includes(w)));
-    const mk = (text, w) => { let o = esc(text); w.forEach((x) => { const i = text.toLowerCase().indexOf(x); if (i >= 0) o = esc(text.slice(0, i)) + `<span class="m">${esc(text.slice(i, i + x.length))}</span>` + esc(text.slice(i + x.length)); }); return o; };
-    let html = "";
-    found.forEach((x, i) => { const title = x.r.startsWith(words[0]) ? `<span class="m">${esc(x.t.split(/[ の]/)[0])}</span>${esc(x.t.slice(x.t.split(/[ の]/)[0].length))}` : esc(x.t); html += row(LINK, title, mk(x.u, words), "url", i === 0); });
-    html += row(PEN, `Use “${esc(rest)}”`, "", "as typed", !found.length, "row c");
-    const body = `<div class="mhead">url 1/1</div><div class="list" style="padding-top:0">${html}</div>` + cmd("pdf.ps1", [[(found[0] || {}).u || rest, "url"]]);
-    return frame(chip, sp(t) + `<span class="caret"></span>`, body, band(["Enter Run", "↓↑ Choose", "Tab Insert", "Esc Back"]));
-  }
-  function submitScreen(S, c) {
-    const q = S.typed;
-    const m = DEPTS.find((d) => DEPT_READ[d].startsWith(q) || d.startsWith(q));
-    const ghost = m ? ` → ${m}` : "";
+  function submitScreen(S) {
+    const DEPTS = ["営業部", "設計部", "品質保証部", "生産技術部", "総務部"];
+    const R = { "営業部": "eigyoubu", "設計部": "sekkeibu", "品質保証部": "hinshitsuhoshoubu", "生産技術部": "seisangijutsubu", "総務部": "soumubu" };
+    const q = S.typed, m = DEPTS.find((d) => R[d].startsWith(q) || d.startsWith(q));
     const chip = `<span class="chip act">コメントを付けて提出 › <span class="n">2/2</span></span>`;
     const body = `<div class="list" style="padding-bottom:0"><div class="row c"><span class="ico pdf">PDF</span><span class="nm"><b>見積書_v2.pdf</b></span><span class="kind">file</span></div></div>`
       + cmd("submit.ps1", [["…\\見積書_v2.pdf", ""], ["第2版です", ""], [m || q, "to"]]);
-    return frame(chip, sp(q) + `<span class="caret"></span><span class="ghost">${esc(ghost)}</span>` + (m ? `<span class="cnt">Tab</span>` : ""), body, band(["Tab Complete", "Enter Run", "Esc Back"]));
+    return frame(chip, sp(q) + `<span class="caret"></span><span class="ghost">${esc(m ? " → " + m : "")}</span>` + (m ? `<span class="cnt">Tab</span>` : ""), body, band(["Tab Complete", "Enter Run", "Esc Back"]));
   }
   function term() {
     return `<div class="term"><div class="term__bar">kakeibo — Ubuntu</div><div class="term__body"><span class="g">me@pc</span>:<span class="b">~/project/work/kakeibo</span>$ copilot --skill ui-mock
@@ -306,12 +300,11 @@
   }
 
   Mock.page({
-    id: "hikidashi-v1-arg-choices-2", title: "引数の候補のモック", root: document.getElementById("mock"), W: 1000, H: 580, groups, steps, initial,
-    defaults: { space: "and" },
+    id: "hikidashi-v1-arg-choices-3", title: "引数の候補のモック", root: document.getElementById("mock"), W: 1000, H: 580, groups, steps, initial,
     focus: (S, c, stage) => stage.querySelector(".term, .hk"),
     render(S, c, ctx) {
       let app = `<div class="desk"></div><div class="bar"></div>`;
-      app += S.phase === "term" ? term() : launcher(S, c);
+      app += S.phase === "term" ? term() : S.phase === "submit" ? submitScreen(S) : launcher(S);
       ctx.layer("app").innerHTML = app;
       ctx.layer("over").innerHTML = parts.keycap(S.key);
     },
