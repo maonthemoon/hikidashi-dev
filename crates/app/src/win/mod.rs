@@ -52,6 +52,7 @@ use hikidashi_core::migemo::{Dict, Dicts};
 use hikidashi_core::modering::{self, RingKeyAction, RingKind};
 use hikidashi_core::pathlike;
 use hikidashi_core::router::{self, Action, Ctx, Env, FileScope, Mode, PathKind, Row, RowKind, RowLookup, Source, Sources};
+use hikidashi_core::userdict::{self, LookupAction, LookupMenu};
 use hikidashi_core::search::Prepared;
 use hikidashi_core::searchlog::{self, Event as SearchEvent, Files as SearchFiles};
 use indexer::Shared;
@@ -109,6 +110,7 @@ fn client_area_animation() -> bool {
 #[derive(Clone)]
 pub struct MenuItem {
     pub label: String,
+    pub key: String,
     pub glyph: char,
     pub act: MenuAct,
 }
@@ -146,6 +148,7 @@ pub enum MenuAct {
     Kill,
     ChatGpt,
     Google,
+    DictLookup(Row),
     /// 設定画面のAliasesを開く(`? alias`の行. K91)
     EditAliases,
     KindAction(KindActionType),
@@ -177,7 +180,7 @@ pub struct App {
     searcher: Searcher,
     dict: Arc<OnceLock<Dict>>,
     user_dict: dict::UserDictionary,
-    user_dict_refresh_pending: bool,
+    dict_refresh_pending: bool,
     pub config: Config,
     pub config_error: Option<String>,
     /// 塗ってある色がダークか
@@ -465,6 +468,7 @@ impl App {
         let refs: Vec<&FileTable> = tables.iter().map(|t| t.as_ref()).collect();
         let ctx = Ctx {
             config: &self.config,
+            user_dict: Some(&self.user_dict.current),
             sources: Sources {
                 apps: &self.apps,
                 bookmarks: &self.bookmarks,
@@ -859,6 +863,9 @@ impl App {
         if self.composing() || self.ai_offer.showing {
             return None;
         }
+        if let Some(error) = self.dict_line_error() {
+            return Some((error.skipped_message(), true));
+        }
         if self.calendar_top.is_some() && self.menu.is_none() {
             if let Some(cache) = self.cal.cache.as_ref().filter(|cache| !cache.events.is_empty()) {
                 if self.cal.running {
@@ -885,6 +892,10 @@ impl App {
             return Some(("Esc to cancel".into(), false));
         }
         None
+    }
+
+    fn dict_line_error(&self) -> Option<&userdict::LineError> {
+        if self.mode == Mode::Dict { self.user_dict.current.errors().first() } else { None }
     }
 
     fn status_text(&self) -> Option<StatusText<'_>> {
@@ -934,7 +945,7 @@ impl App {
             }
             return (!hints.is_empty()).then_some(StatusText::Shortcuts(hints));
         }
-        if self.script_view || !matches!(self.mode, Mode::All | Mode::App | Mode::File | Mode::Bookmark | Mode::Wsl | Mode::Box | Mode::Calc | Mode::Kill) {
+        if self.script_view || !matches!(self.mode, Mode::All | Mode::App | Mode::File | Mode::Bookmark | Mode::Wsl | Mode::Box | Mode::Calc | Mode::Kill | Mode::Dict) {
             return None;
         }
         let has_results = self.rows.iter().any(|row| !matches!(&row.action, Action::Copy(s) if s.is_empty()));
@@ -2830,7 +2841,10 @@ impl App {
         if self.ai_offer.showing && (repeat || mods != 0) {
             return;
         }
-        if repeat && self.menu.as_ref().and_then(|m| m.items.get(m.sel)).is_some_and(|item| matches!(item.act, MenuAct::KindAction(_))) {
+        if repeat && self.menu.as_ref().is_some_and(|menu| {
+            matches!(menu.row.action, Action::Dict(_))
+                || menu.items.get(menu.sel).is_some_and(|item| matches!(item.act, MenuAct::KindAction(_)))
+        }) {
             return;
         }
         if let Some(m) = self.menu.take() {
@@ -2841,8 +2855,17 @@ impl App {
         }
         let text = self.edit_text();
         let q = text.trim().to_string();
+        let key_action = self.config.keys.action_of(mods);
+        if self.mode == Mode::Dict && mods != 0 && matches!(key_action, None | Some(KeyAction::ChatGpt | KeyAction::Google)) {
+            if let Some(Action::Dict(entry)) = self.rows.get(self.sel).map(|row| &row.action) {
+                if let Some(target) = entry.lookup_for_key(&self.config, mods) {
+                    self.run_dict_lookup(&target);
+                }
+            }
+            return;
+        }
         let action = if mods == 0 { None } else {
-            match self.config.keys.action_of(mods) {
+            match key_action {
                 Some(a) => Some(a),
                 None => {
                     if q.is_empty() {
@@ -2914,6 +2937,10 @@ impl App {
     }
 
     fn run_row(&mut self, row: &Row, admin: bool) {
+        if let Action::Dict(entry) = &row.action {
+            self.open_dict_menu(row.clone(), entry.lookup_menu(&self.config));
+            return;
+        }
         let mut action = &row.action;
         while let Action::Alias { query: false, then, .. } = action {
             action = then;
@@ -3090,18 +3117,34 @@ impl App {
             }
             Action::BoxUrl { url, .. } => actions::open_url(url, &cfg),
             Action::Copy(s) | Action::ScriptLine(s) => actions::copy_text(hwnd, s),
-            Action::Clip(_) | Action::SnapOpen(_) | Action::ScriptRun { .. } | Action::Fill(_) | Action::Manual(_) | Action::Alias { .. } | Action::SaveAiScript => Ok(()),
+            Action::Clip(_) | Action::SnapOpen(_) | Action::ScriptRun { .. } | Action::Fill(_) | Action::Manual(_) | Action::Alias { .. } | Action::SaveAiScript | Action::Dict(_) => Ok(()),
             Action::Appointment { entry_id, .. } => {
                 outlook::open(entry_id);
                 Ok(())
             }
-            Action::ChatGpt(q) => self.chatgpt_preload.ask_chatgpt(hwnd, q, &cfg),
-            Action::Google { query, .. } => actions::google(query, &cfg),
-            Action::OpenUrl(u) => Self::open_url(u, row.fallback_name(), &cfg),
+            Action::ChatGpt(_) | Action::Google { .. } | Action::OpenUrl(_) => self.open_search(action, row.fallback_name(), &cfg),
             Action::Run(c) => actions::run_command(c),
         };
         match r {
             Ok(()) => self.finish(row.learn_key.clone()),
+            Err(e) => self.fail(e),
+        }
+    }
+
+    fn open_search(&mut self, action: &Action, fallback_name: Option<&str>, cfg: &Config) -> Result<(), String> {
+        match action {
+            Action::ChatGpt(query) => self.chatgpt_preload.ask_chatgpt(self.hwnd, query, cfg),
+            Action::Google { query, .. } => actions::google(query, cfg),
+            Action::OpenUrl(url) => Self::open_url(url, fallback_name, cfg),
+            _ => unreachable!("expected a web search or URL"),
+        }
+    }
+
+    fn run_dict_lookup(&mut self, target: &Row) {
+        storage::log(&format!("dict: look up {:?} with {:?}", target.name, target.tag()));
+        let cfg = self.config.clone();
+        match self.open_search(&target.action, target.fallback_name(), &cfg) {
+            Ok(()) => self.finish(None),
             Err(e) => self.fail(e),
         }
     }
@@ -3137,8 +3180,13 @@ impl App {
             return;
         }
         let Some(row) = self.rows.get(self.sel).cloned() else { return };
+        if let Action::Dict(entry) = &row.action {
+            let menu = entry.lookup_menu(&self.config);
+            self.open_dict_menu(row, menu);
+            return;
+        }
         use icons::glyph as g;
-        let mi = |label: &str, glyph: char, act: MenuAct| MenuItem { label: label.into(), glyph, act };
+        let mi = |label: &str, glyph: char, act: MenuAct| MenuItem { label: label.into(), key: String::new(), glyph, act };
         let mut items = Vec::new();
         match (row.kind, &row.action) {
             // 拡張の行: コピー項目. URLがあれば Open in browser と Copy URL も出す.
@@ -3189,7 +3237,7 @@ impl App {
                     let glyph = if kind == hikidashi_core::openwith::ToolKind::VsCode { g::CODE } else if kind.is_terminal() { g::COMMAND } else { g::OPEN };
                     let key = self.config.keys.label(KeyAction::Terminal);
                     let label = if term.as_deref() == Some(ow.name.as_str()) && !key.is_empty() { format!("Open in {}  ({key})", ow.name) } else { format!("Open in {}", ow.name) };
-                    items.push(MenuItem { label, glyph, act: MenuAct::OpenWith(ow) });
+                    items.push(MenuItem { label, key: String::new(), glyph, act: MenuAct::OpenWith(ow) });
                 }
                 if on("reveal") {
                     items.push(mi(if is_dir { "Open parent folder" } else { "Open folder" }, g::FOLDER, MenuAct::Reveal));
@@ -3293,7 +3341,7 @@ impl App {
                 items.push(mi("Open in browser", g::GLOBE, MenuAct::Open));
                 items.push(mi("Copy URL", g::COPY, MenuAct::CopyText(u.clone())));
             }
-            (_, Action::ScriptRun { .. } | Action::Fill(_) | Action::Manual(_) | Action::Run(_) | Action::File { .. } | Action::Path(_) | Action::SaveAiScript) => {}
+            (_, Action::ScriptRun { .. } | Action::Fill(_) | Action::Manual(_) | Action::Run(_) | Action::File { .. } | Action::Path(_) | Action::SaveAiScript | Action::Dict(_)) => {}
         }
         let first_action = items.len();
         if let Some(kind) = row.kind {
@@ -3304,20 +3352,36 @@ impl App {
                     KindActionType::Url(_) => g::GLOBE,
                     _ => g::COMMAND,
                 };
-                items.push(MenuItem { label: action.title, glyph, act: MenuAct::KindAction(action.action) });
+                items.push(MenuItem { label: action.title, key: String::new(), glyph, act: MenuAct::KindAction(action.action) });
             }
         }
         if items.is_empty() {
             return;
         }
+        let actions_start = (first_action < items.len()).then_some(first_action);
+        self.show_row_menu(format!("Actions: {}", row.name), row, items, actions_start);
+    }
+
+    fn open_dict_menu(&mut self, row: Row, menu: LookupMenu) {
+        use icons::glyph as g;
+        let items = menu.items.into_iter().map(|item| {
+            let (glyph, act) = match item.action {
+                LookupAction::Search(target) => (paint::line_glyph(&target.icon, false), MenuAct::DictLookup(target)),
+                LookupAction::Copy(text) => (g::COPY, MenuAct::CopyText(text)),
+            };
+            MenuItem { label: item.label, key: item.key, glyph, act }
+        }).collect();
+        self.show_row_menu(menu.title, row, items, menu.copy_start);
+    }
+
+    fn show_row_menu(&mut self, title: String, row: Row, items: Vec<MenuItem>, actions_start: Option<usize>) {
         let search_top = if self.config.debug.search_log {
             storage::log(&searchlog::menu(&row, items.iter().map(|item| item.label.as_str())));
             searchlog::snapshot_top(&self.rows)
         } else {
             Vec::new()
         };
-        let actions_start = (first_action < items.len()).then_some(first_action);
-        self.menu = Some(Menu { title: format!("Actions: {}", row.name), items, sel: 0, row, actions_start, row_index: self.sel, search_top });
+        self.menu = Some(Menu { title, items, sel: 0, row, actions_start, row_index: self.sel, search_top });
         self.layout();
     }
 
@@ -3333,6 +3397,10 @@ impl App {
         self.log_search_event(SearchEvent::Enter { index: menu.row_index, row }, &menu.search_top);
         if let MenuAct::KindAction(action) = act {
             self.run_kind_action(menu, action);
+            return;
+        }
+        if let MenuAct::DictLookup(target) = act {
+            self.run_dict_lookup(target);
             return;
         }
         let cfg = self.config.clone();
@@ -3364,7 +3432,7 @@ impl App {
             _ => None,
         };
         let r: Result<(), String> = match act {
-            MenuAct::OpenWithList | MenuAct::KindAction(_) => Ok(()),
+            MenuAct::OpenWithList | MenuAct::KindAction(_) | MenuAct::DictLookup(_) => Ok(()),
             MenuAct::AssocInvoke(i) => match (self.assoc.get(*i), &path) {
                 (Some(h), Some(p)) => {
                     storage::log(&format!("open with {}: {p}", h.name));
@@ -3473,8 +3541,8 @@ impl App {
                 return;
             }
         };
-        let mut items: Vec<MenuItem> = list.iter().enumerate().map(|(i, h)| MenuItem { label: h.name.clone(), glyph: g::OPEN, act: MenuAct::AssocInvoke(i) }).collect();
-        items.push(MenuItem { label: "Choose another app…".into(), glyph: g::SETTING, act: MenuAct::ChooseApp });
+        let mut items: Vec<MenuItem> = list.iter().enumerate().map(|(i, h)| MenuItem { label: h.name.clone(), key: String::new(), glyph: g::OPEN, act: MenuAct::AssocInvoke(i) }).collect();
+        items.push(MenuItem { label: "Choose another app…".into(), key: String::new(), glyph: g::SETTING, act: MenuAct::ChooseApp });
         self.assoc = list;
         menu.title = format!("Open with: {}", menu.row.name);
         menu.items = items;
@@ -3960,20 +4028,24 @@ impl App {
 
     fn on_user_dict(&mut self) {
         if self.user_dict.finish() {
-            if self.menu.is_some() {
-                self.user_dict_refresh_pending = true;
-            } else if self.visible() && !self.composing() && !self.capture
-                && !self.script_view && !self.entering_action()
-            {
-                self.refresh();
-            }
+            self.on_dict_changed();
+        }
+    }
+
+    fn on_dict_changed(&mut self) {
+        if self.menu.is_some() {
+            self.dict_refresh_pending = true;
+        } else if self.visible() && !self.composing() && !self.capture
+            && !self.script_view && !self.entering_action()
+        {
+            self.refresh();
         }
     }
 
     fn close_menu_to_list(&mut self) {
         self.menu = None;
         self.layout();
-        if std::mem::take(&mut self.user_dict_refresh_pending) {
+        if std::mem::take(&mut self.dict_refresh_pending) {
             self.refresh();
         }
     }
@@ -4142,6 +4214,12 @@ fn wndproc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESUL
             }
             dict::WM_APP_USER_DICT => {
                 app.on_user_dict();
+                Some(LRESULT(0))
+            }
+            dict::WM_APP_MAIN_DICT => {
+                if app.mode == Mode::Dict {
+                    app.on_dict_changed();
+                }
                 Some(LRESULT(0))
             }
             scripts::WM_APP_SCRIPT_LIST => {
@@ -4432,6 +4510,7 @@ fn cue_for(m: Mode) -> &'static str {
         Mode::Calc => "Calculate: 0x1F, 10dBm, (12+3)*4, mipi",
         Mode::Snapshot => "Search saved results",
         Mode::Calendar => "Search your Outlook calendar",
+        Mode::Dict => "Search dictionary",
     }
 }
 
@@ -4853,7 +4932,7 @@ pub fn run() {
         searcher,
         dict,
         user_dict: dict::UserDictionary::start(hwnd),
-        user_dict_refresh_pending: false,
+        dict_refresh_pending: false,
         commands: Catalog::new(command_items(&config)),
         sel_hotkey: None,
         sel_registered: false,

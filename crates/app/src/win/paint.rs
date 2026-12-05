@@ -317,6 +317,7 @@ fn sym_glyph(s: Sym) -> char {
         Sym::Keyboard => '\u{E765}',
         Sym::Command => glyph::COMMAND,
         Sym::Extension => glyph::CODE,
+        Sym::Dict => '\u{E82D}',
     }
 }
 
@@ -520,7 +521,9 @@ pub fn paint(app: &mut App) {
                     let top = y + s(4, d);
                     let mut heading = RECT { left: s(PAD_X, d), top, right: w - s(PAD_X, d), bottom: y + s(MENU_TITLE_H, d) };
                     fill(mem, &RECT { bottom: top + 1, ..heading }, pal().border_faint);
-                    draw_text(mem, app.fonts.sub, "Your actions", pal().text_tertiary, &mut heading, DT_VCENTER | DT_END_ELLIPSIS);
+                    if !matches!(menu.row.action, Action::Dict(_)) {
+                        draw_text(mem, app.fonts.sub, "Your actions", pal().text_tertiary, &mut heading, DT_VCENTER | DT_END_ELLIPSIS);
+                    }
                     y += s(MENU_TITLE_H, d);
                 }
                 let rr = RECT { left: pad, top: y, right: w - pad, bottom: y + s(ROW_H, d) };
@@ -530,6 +533,11 @@ pub fn paint(app: &mut App) {
                 let isz = s(ICON, d);
                 draw_glyph(mem, app, it.glyph, pad + s(12, d), y + (s(ROW_H, d) - isz) / 2, isz, pal().text_secondary, true);
                 let mut label = RECT { left: row_text_left(pad, d), right: rr.right - s(12, d), ..rr };
+                if !it.key.is_empty() {
+                    let mut key_rect = label;
+                    draw_text(mem, app.fonts.sub, &it.key, pal().text_tertiary, &mut key_rect, DT_VCENTER | DT_RIGHT | DT_END_ELLIPSIS);
+                    label.right -= text_width(mem, app.fonts.sub, &it.key) + s(12, d);
+                }
                 draw_text(mem, app.fonts.name, &it.label, pal().text, &mut label, DT_VCENTER | DT_END_ELLIPSIS);
                 y += s(ROW_H, d);
             }
@@ -540,7 +548,11 @@ pub fn paint(app: &mut App) {
                 fill(mem, &RECT { left: 0, top: y, right: w, bottom: frc.bottom }, pal().bg_subtle);
             }
             fill(mem, &RECT { left: 0, top: y, right: w, bottom: y + 1 }, pal().border_faint);
-            draw_text(mem, app.fonts.sub, started.unwrap_or("Enter Run    ← Back"), if started.is_some() { pal().text } else { pal().text_tertiary }, &mut frc, DT_VCENTER | DT_END_ELLIPSIS);
+            if let Some(error) = app.dict_line_error() {
+                draw_text(mem, app.fonts.sub, &error.skipped_message(), pal().danger, &mut frc, DT_VCENTER | DT_END_ELLIPSIS);
+            } else {
+                draw_text(mem, app.fonts.sub, started.unwrap_or("Enter Run    ← Back"), if started.is_some() { pal().text } else { pal().text_tertiary }, &mut frc, DT_VCENTER | DT_END_ELLIPSIS);
+            }
         } else if let Some(prompt) = &app.kind_actions.arguments {
             let (row, index) = prompt.row();
             let row = row.clone();

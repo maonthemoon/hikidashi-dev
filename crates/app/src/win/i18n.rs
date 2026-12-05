@@ -120,6 +120,8 @@ const PAIRS: &[(&str, &str)] = &[
     ("Saved: {}", "保存済み: {0}"),
     ("Could not save results: {}", "結果を保存できませんでした: {0}"),
     ("Calendar", "予定"),
+    ("Dictionary", "辞書"),
+    ("Look up words in your dictionary files", "辞書ファイルの語を調べる"),
     ("Nothing here yet", "まだありません"),
     // 全般
     ("Startup", "起動"),

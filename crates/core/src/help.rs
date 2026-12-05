@@ -107,6 +107,9 @@ pub fn shortcut_hints<'a>(
         }
         Mode::Calc => vec![(keys.enter, Borrowed("Copy")), (keys.save, Borrowed("Save"))],
         Mode::Kill => vec![(keys.enter, Borrowed("End"))],
+        Mode::Dict if selected.is_some_and(|row| matches!(row.action, Action::Dict(_))) => {
+            vec![(keys.enter, Borrowed("Look up…")), (keys.actions, Borrowed("Look up…"))]
+        }
         _ => vec![],
     };
     hints.retain(|(key, _)| !key.trim().is_empty());
@@ -142,7 +145,7 @@ impl Keyword {
     }
 }
 
-pub(crate) static KEYWORDS: [Keyword; 12] = [
+pub(crate) static KEYWORDS: [Keyword; 13] = [
     Keyword::new("app", Mode::App, |p| &p.app, "Apps", "Search only apps", "アプリ", Icon::Symbol(Sym::Apps)),
     Keyword::new("file", Mode::File, |p| &p.file, "Files and folders", "Search only files and folders", "ファイル フォルダー", Icon::Symbol(Sym::Files)),
     Keyword::new("bookmark", Mode::Bookmark, |p| &p.bookmark, "Bookmarks", "Search Chrome and Edge bookmarks", "ブックマーク", Icon::Symbol(Sym::Bookmark)),
@@ -154,6 +157,7 @@ pub(crate) static KEYWORDS: [Keyword; 12] = [
     Keyword::new("clipboard", Mode::Clipboard, |p| &p.clipboard, "Clipboard history", "Text and files you copied", "クリップボード 履歴", Icon::Symbol(Sym::Clipboard)),
     Keyword::new("calc", Mode::Calc, |p| &p.calc, "Calculator", "Numbers, formulas, RF", "計算 電卓 rf", Icon::Calc),
     Keyword::new("snapshot", Mode::Snapshot, |p| &p.snapshot, "Saved calculations", "Calculation results saved with Ctrl+S", "保存", Icon::Symbol(Sym::Save)),
+    Keyword::new("dict", Mode::Dict, |p| &p.dict, "Dictionary", "Look up words in your dictionary files", "辞書", Icon::Symbol(Sym::Dict)),
     Keyword::new("calendar", Mode::Calendar, |p| &p.calendar, "Calendar", "Outlook appointments", "予定 カレンダー outlook", Icon::Calendar),
 ];
 
@@ -392,6 +396,7 @@ mod tests {
         let empty = Catalog::new(vec![]);
         let system = Catalog::new(builtin::system_items());
         let ctx = Ctx {
+            user_dict: None,
             config: cfg,
             sources: Sources {
                 apps: &empty,
@@ -538,20 +543,20 @@ mod tests {
     #[test]
     fn all_rows_in_display_order() {
         let rows = build(&Config::default(), "?");
-        assert_eq!(rows.len(), 68);
+        assert_eq!(rows.len(), 69);
         for (range, tag) in [
-            (0..12, "keyword"),
-            (12..23, "key"),
-            (23..33, "system"),
-            (33..46, "calc"),
-            (46..68, "syntax"),
+            (0..13, "keyword"),
+            (13..24, "key"),
+            (24..34, "system"),
+            (34..47, "calc"),
+            (47..69, "syntax"),
         ] {
             assert!(rows[range].iter().all(|row| row.tag() == tag));
         }
 
         let items = builtin::system_items();
         let mut confirm = Vec::new();
-        for (index, (row, item)) in rows[23..33].iter().zip(&items).enumerate() {
+        for (index, (row, item)) in rows[24..34].iter().zip(&items).enumerate() {
             assert_eq!(row.name, item.name);
             assert_eq!(row.sub, item.sub);
             assert_eq!(row.action, Action::Item { source: Source::System, index });
@@ -588,7 +593,7 @@ mod tests {
         assert_eq!(kind.len(), 12);
         assert!(kind.iter().all(|row| row.name.starts_with("kind:")));
         assert_eq!(names(&build(&cfg, "? ロック")), ["Lock"]);
-        assert_eq!(build(&cfg, "? system"), build(&cfg, "?")[23..33]);
+        assert_eq!(build(&cfg, "? system"), build(&cfg, "?")[24..34]);
         assert_eq!(names(&build(&cfg, "? SYSTEM ロック\tSCREEN LOC")), ["Lock"]);
 
         let missing = build(&cfg, "? zzz");
@@ -596,6 +601,17 @@ mod tests {
         assert_eq!(missing[0].sub, "Clear the words after ? to see everything");
         assert_eq!(missing[0].action, Action::Copy(String::new()));
         assert_eq!(missing[0].kind, None);
+    }
+
+    #[test]
+    fn dictionary_help_follows_the_configured_prefix() {
+        let cfg = Config::parse("[prefix]\ndict = 'lookup'").unwrap();
+        let rows = build(&cfg, "? dictionary");
+        assert_eq!(names(&rows), ["Dictionary"]);
+        assert_eq!(rows[0].sub, "Look up words in your dictionary files");
+        assert_eq!(rows[0].action, Action::Fill("lookup ".into()));
+        let disabled = Config::parse("[prefix]\ndict = ''").unwrap();
+        assert_eq!(names(&build(&disabled, "? dictionary")), ["No matching help"]);
     }
 
     #[test]
@@ -643,7 +659,7 @@ mod tests {
         let none = Catalog::new(vec![]);
         let src = HelpSources { system: &system, apps: &none, commands: &none };
         let all = rows(&cfg, &src, plugins(), "");
-        assert_eq!(names(&all[23..27]), ["jira", "MIPI", "Wiki", "Lock"]);
+        assert_eq!(names(&all[24..28]), ["jira", "MIPI", "Wiki", "Lock"]);
         let filtered = rows(&cfg, &src, plugins(), "script NOTES");
         assert_eq!(names(&filtered), ["Wiki"]);
         assert_eq!(filtered[0].action, Action::Fill("wiki ".into()));

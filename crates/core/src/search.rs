@@ -18,12 +18,25 @@ pub struct Prepared {
 
 impl Prepared {
     pub fn new(text: &str, dicts: Dicts<'_>) -> Prepared {
+        Self::with_expansion(text, dicts, migemo::expand(text, dicts))
+    }
+
+    pub(crate) fn for_readings(text: &str) -> Prepared {
+        let romaji: String = text.chars().filter(|c| !c.is_whitespace()).collect();
+        let kana = if !romaji.is_empty() && romaji.bytes().all(|c| c.is_ascii_alphabetic() || matches!(c, b'-' | b'\'')) {
+            crate::romaji::hiragana_prefixes(&romaji)
+        } else {
+            Vec::new()
+        };
+        Self::with_expansion(text, Dicts::default(), Expansion::new(kana))
+    }
+
+    fn with_expansion(text: &str, dicts: Dicts<'_>, e: Expansion) -> Prepared {
         let chars = fuzzy::prepare_query(text);
         let trimmed = text.trim();
         let spaced = trimmed.chars().any(char::is_whitespace)
             .then(|| trimmed.chars().map(fuzzy::lower_char).collect());
         let ascii = if chars.iter().all(|c| c.is_ascii()) { Some(chars.iter().map(|c| *c as u8).collect()) } else { None };
-        let e = migemo::expand(text, dicts);
         let translations = if dicts.main.is_some() || dicts.user.is_some_and(|d| !d.entries().is_empty()) {
             Translations::new(text, dicts)
         } else {

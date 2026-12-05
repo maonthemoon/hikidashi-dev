@@ -1,6 +1,11 @@
 //! 利用者が追加した辞書の本文を読み, よみから引けるようにする.
 
+use crate::config::{format_enter_key, parse_enter_key, Config};
+use crate::fuzzy::{self, Match};
 use crate::migemo::{is_hiragana, is_katakana, skk_word};
+use crate::router::{self, Action, Icon, Row, ScoreParts, Sym, MAX_ROWS};
+use crate::search::{match_name, match_rank, Prepared, TopK};
+use std::cmp::Reverse;
 use std::collections::BTreeMap;
 use std::path::Path;
 
@@ -21,11 +26,110 @@ impl Format {
     }
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Entry {
     pub reading: String,
     pub word: String,
     pub description: String,
+}
+
+impl Entry {
+    pub fn lookup_query(&self) -> String {
+        if self.reading.is_ascii() {
+            format!("{} {}", self.reading, self.word)
+        } else {
+            self.word.clone()
+        }
+    }
+
+    pub fn lookup_menu(&self, cfg: &Config) -> LookupMenu {
+        let query = self.lookup_query();
+        let mut items: Vec<_> = cfg.fallback.iter().filter_map(|fallback| {
+            let target = router::fallback_row(&query, cfg, fallback)?;
+            let key = parse_enter_key(cfg.fallback_fields(fallback).key).map(format_enter_key).unwrap_or_default();
+            Some(LookupItem { label: target.sub.clone(), key, action: LookupAction::Search(target) })
+        }).collect();
+        let copy_start = (!items.is_empty()).then_some(items.len());
+        for (label, value) in [
+            ("Copy word", &self.word),
+            ("Copy reading", &self.reading),
+            ("Copy description", &self.description),
+        ] {
+            if !value.is_empty() {
+                items.push(LookupItem { label: label.into(), key: String::new(), action: LookupAction::Copy(value.clone()) });
+            }
+        }
+        LookupMenu { title: format!("Look up “{query}”"), copy_start, items }
+    }
+
+    pub fn lookup_for_key(&self, cfg: &Config, mods: u8) -> Option<Row> {
+        let fallback = cfg.fallback.iter().find(|f| parse_enter_key(cfg.fallback_fields(f).key) == Some(mods))?;
+        router::fallback_row(&self.lookup_query(), cfg, fallback)
+    }
+
+    fn row(&self, score: i32, positions: Vec<u32>) -> Row {
+        Row {
+            name: self.word.clone(),
+            sub: if self.description.is_empty() { self.reading.clone() } else { format!("{} · {}", self.reading, self.description) },
+            sub_bold: vec![],
+            sub_full_path: None,
+            tag: "dict".into(),
+            positions,
+            action: Action::Dict(self.clone()),
+            kind: None,
+            learn_key: None,
+            warn: false,
+            icon: Icon::Symbol(Sym::Dict),
+            score,
+            parts: ScoreParts { matched: score, ..Default::default() },
+        }
+    }
+}
+
+pub struct LookupMenu {
+    pub title: String,
+    pub copy_start: Option<usize>,
+    pub items: Vec<LookupItem>,
+}
+
+pub struct LookupItem {
+    pub label: String,
+    pub key: String,
+    pub action: LookupAction,
+}
+
+pub enum LookupAction {
+    Search(Row),
+    Copy(String),
+}
+
+/// 語は利用者のファイルからだけ取り, 表記と説明の照合には本体の辞書も使う.
+pub(crate) fn rows(dict: Option<&UserDict>, query: &Prepared) -> Vec<Row> {
+    let entries = dict.map_or(&[][..], UserDict::entries);
+    if entries.is_empty() {
+        return vec![router::notice_row("No dictionary files", r"Put .csv, .tsv or SKK files in extensions\dict")];
+    }
+    if query.is_empty() {
+        return entries.iter().take(MAX_ROWS).map(|entry| entry.row(0, vec![])).collect();
+    }
+    let reading_query = Prepared::for_readings(&query.text);
+    let find = |prep: &Prepared, field: &str| match_name(prep, field, &fuzzy::lower_str(field), field.is_ascii());
+    let rank = |hit: &Match| match_rank(hit.tier, hit.score, 0);
+    let mut hits = TopK::new(MAX_ROWS);
+    for (i, entry) in entries.iter().enumerate() {
+        let word = find(query, &entry.word);
+        let reading = find(&reading_query, &entry.reading);
+        if let Some(hit) = word.iter().chain(&reading).max_by_key(|hit| rank(hit)) {
+            hits.push((true, rank(hit), Reverse(i)), (entry, hit.score, word.map_or_else(Vec::new, |m| m.positions)));
+        } else if let Some(hit) = find(query, &entry.description) {
+            hits.push((false, rank(&hit), Reverse(i)), (entry, hit.score, vec![]));
+        }
+    }
+    let rows: Vec<_> = hits.into_sorted().into_iter().map(|(_, (entry, score, positions))| entry.row(score, positions)).collect();
+    if rows.is_empty() {
+        return vec![router::notice_row("No words match", r"Searched readings, words and descriptions in extensions\dict")];
+    }
+    rows
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -33,6 +137,12 @@ pub struct LineError {
     pub file: String,
     pub line: usize,
     pub reason: &'static str,
+}
+
+impl LineError {
+    pub fn skipped_message(&self) -> String {
+        format!("{} line {}: {} (skipped)", self.file, self.line, self.reason)
+    }
 }
 
 #[derive(Default)]

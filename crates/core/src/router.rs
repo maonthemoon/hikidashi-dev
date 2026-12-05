@@ -42,6 +42,7 @@ pub enum Mode {
     Snapshot,
     /// Outlookの予定(K62. `cal `). 行は画面の側が作る
     Calendar,
+    Dict,
 }
 
 impl Mode {
@@ -61,6 +62,7 @@ impl Mode {
             Mode::Calc => "calc",
             Mode::Snapshot => "snap",
             Mode::Calendar => "calendar",
+            Mode::Dict => "dict",
         }
     }
 
@@ -146,6 +148,8 @@ pub enum Action {
     Google { query: String, config: config::Google },
     /// 自作コマンドのURL
     OpenUrl(String),
+    /// 辞書の語を調べる先の一覧を開く
+    Dict(crate::userdict::Entry),
     /// 自作コマンドの実行
     Run(String),
     /// 保存した結果の1件(入力). `Enter`で保存した行を出す
@@ -215,6 +219,7 @@ pub enum Sym {
     Keyboard,
     Command,
     Extension,
+    Dict,
 }
 
 /// 検索結果の点数の内訳
@@ -337,7 +342,7 @@ pub fn row_value(row: &Row, lookup: &dyn RowLookup) -> Option<String> {
         Action::Google { query, config } => Some(google_url(query, config)),
         Action::Clip(id) => lookup.clip_text(*id),
         Action::ChatGpt(_) | Action::Run(_) | Action::Fill(_) | Action::Manual(_) | Action::SnapOpen(_)
-        | Action::ScriptRun { .. } | Action::SaveAiScript | Action::Appointment { .. } | Action::Alias { .. } => None,
+        | Action::ScriptRun { .. } | Action::SaveAiScript | Action::Appointment { .. } | Action::Alias { .. } | Action::Dict(_) => None,
     }
 }
 
@@ -407,6 +412,7 @@ pub struct Ctx<'a> {
     pub learn: &'a Learn,
     pub now: u64,
     pub env: &'a dyn Env,
+    pub user_dict: Option<&'a crate::userdict::UserDict>,
 }
 
 pub(crate) fn item_icon(it: &Item) -> Icon {
@@ -763,12 +769,16 @@ pub fn google_row(text: &str, cfg: &Config) -> Row {
 
 /// 一致がないときの行を, 設定の順に出す
 pub fn fallback_rows(text: &str, cfg: &Config) -> Vec<Row> {
-    cfg.fallback.iter().filter_map(|fallback| match fallback.builtin.as_deref() {
+    cfg.fallback.iter().filter_map(|fallback| fallback_row(text, cfg, fallback)).collect()
+}
+
+pub(crate) fn fallback_row(text: &str, cfg: &Config, fallback: &config::Fallback) -> Option<Row> {
+    match fallback.builtin.as_deref() {
         Some("chatgpt") => Some(chatgpt_row(text)),
         Some("google") => Some(google_row(text, cfg)),
         Some(_) => None,
         None => url_fallback_row(text, fallback),
-    }).collect()
+    }
 }
 
 /// 引数を取るスクリプトの行を上に足すときは, 一致がないときの行を外す(X27).
@@ -905,7 +915,11 @@ pub fn search_notice(mode: Mode, text: &str, available: bool) -> Option<Row> {
             ("Type a name to search", sub)
         }
     };
-    Some(Row {
+    Some(notice_row(name, sub))
+}
+
+pub(crate) fn notice_row(name: &str, sub: &str) -> Row {
+    Row {
         name: name.into(),
         sub: sub.into(),
         sub_bold: vec![],
@@ -919,7 +933,7 @@ pub fn search_notice(mode: Mode, text: &str, available: bool) -> Option<Row> {
         icon: Icon::Symbol(Sym::Search),
         score: 0,
         parts: Default::default(),
-    })
+    }
 }
 
 /// 一覧の行を作る. `file_hits`はファイルの検索の結果(まだなら空. 遅い検索は見つかった分から足す. J1).
@@ -937,6 +951,9 @@ pub fn build_for_mode(mode: Mode, text: &str, ctx: &Ctx, prep: &Prepared, file_h
 }
 
 fn build_rows(mode: Mode, text: &str, ctx: &Ctx, prep: &Prepared, file_hits: &[(usize, FileHit)]) -> Vec<Row> {
+    if mode == Mode::Dict {
+        return crate::userdict::rows(ctx.user_dict, prep);
+    }
     // `alias`(`エイリアス`)と打つと, 自分で登録したエイリアスを先頭に並べ, その下にふつうの結果(K91. モックの1=B).
     // `alias mitsu`のように続けたら, エイリアスの中で絞って, 合うものだけ. 合うものがなければふつうの検索
     if mode == Mode::All {
@@ -1183,7 +1200,7 @@ fn build_normal(mode: Mode, text: &str, ctx: &Ctx, prep: &Prepared, file_hits: &
         Mode::Bookmark => &[Source::Bookmarks],
         Mode::Kill => &[Source::Processes],
         Mode::File => &[Source::Folders],
-        Mode::Wsl | Mode::Box | Mode::Google | Mode::ChatGpt | Mode::Clipboard | Mode::Calc | Mode::Snapshot | Mode::Calendar => &[],
+        Mode::Wsl | Mode::Box | Mode::Google | Mode::ChatGpt | Mode::Clipboard | Mode::Calc | Mode::Snapshot | Mode::Calendar | Mode::Dict => &[],
     };
     let boost = ctx.learn.for_query(text_trim, ctx.now);
     let learn = |it: &Item| {
@@ -1418,6 +1435,7 @@ mod tests {
     fn run_query_with_dict(w: &World, input: &str, selected: Option<Mode>, dict: crate::migemo::Dicts<'_>) -> (Mode, Vec<Row>) {
         let tables = [&w.table];
         let ctx = Ctx {
+            user_dict: dict.user,
             config: &w.cfg,
             sources: w.sources(),
             tables: &tables,
@@ -1439,6 +1457,99 @@ mod tests {
 
     fn names(rows: &[Row]) -> Vec<&str> {
         rows.iter().map(|r| r.name.as_str()).collect()
+    }
+
+    #[test]
+    fn dictionary_lists_entries_in_file_order_up_to_max_rows() {
+        use crate::userdict::{Format, UserDict};
+
+        let mut user = UserDict::default();
+        user.add_file("a.csv", Format::Csv, "ぴよぴよ,検収係,納品物を確かめる係");
+        user.add_file("b.tsv", Format::Tsv, "QZLNA\t低雑音増幅器");
+        let rest: String = (2..=MAX_ROWS).map(|i| format!("WORD{i}\tWord {i}\n")).collect();
+        user.add_file("c.tsv", Format::Tsv, &rest);
+        let dicts = crate::migemo::Dicts { user: Some(&user), main: None };
+        let (mode, rows) = run_query_with_dict(&world(), "dic ", None, dicts);
+        assert_eq!(mode, Mode::Dict);
+        assert_eq!(rows.len(), MAX_ROWS);
+        assert_eq!(names(&rows[..3]), ["検収係", "低雑音増幅器", "Word 2"]);
+        assert_eq!(rows.last().unwrap().name, format!("Word {}", MAX_ROWS - 1));
+        assert_eq!(rows[0].sub, "ぴよぴよ · 納品物を確かめる係");
+        assert_eq!(rows[1].sub, "QZLNA");
+        assert!(rows.iter().all(|row| row.tag() == "dict" && row.learn_key.is_none()));
+    }
+
+    #[test]
+    fn dictionary_search_checks_readings_and_words_before_descriptions() {
+        use crate::migemo::{Dict, Dicts};
+        use crate::userdict::{Format, UserDict};
+
+        let mut user = UserDict::default();
+        user.add_file("words.tsv", Format::Tsv, concat!(
+            "てすと\t説明の行\tkaigi\n",
+            "かいぎ\t会議室\n",
+            "ROOM1\tKaigi\n",
+            "QZLNA\t低雑音増幅器\t受信の最初の増幅器\n",
+            "ぴよぴよ\t検収係\n",
+            "あい\t連絡札\n",
+            "WORD1\t会議室の鍵\n",
+            "はこ\t鍵付き箱\n",
+        ));
+        let main = Dict::parse("けんしゅう /検収/\nじゅしん /受信/\nほん /本/");
+        let dicts = Dicts { user: Some(&user), main: Some(&main) };
+        let w = world();
+        let search = |input| run_query_with_dict(&w, input, None, dicts).1;
+        assert_eq!(names(&search("dic kaigi")), ["Kaigi", "会議室", "会議室の鍵", "説明の行"]);
+        assert_eq!(names(&search("dic ai")), ["Kaigi", "連絡札", "説明の行"]);
+        assert_eq!(names(&search("dic かいぎ")), ["会議室"]);
+        assert_eq!(names(&search("dic qzlna")), ["低雑音増幅器"]);
+        assert_eq!(names(&search("dic jushin")), ["低雑音増幅器"]);
+        assert_eq!(names(&search("dic kenshu")), ["検収係"]);
+        assert_eq!(names(&search("dic 受信")), ["低雑音増幅器"]);
+        assert_eq!(names(&search("dic hon")), ["No words match"]);
+        assert_eq!(names(&run_query_with_dict(&w, "dic hon", None, Dicts::main(&main)).1), ["No dictionary files"]);
+    }
+
+    #[test]
+    fn dictionary_lookup_uses_fallback_order_keys_and_the_entry_query() {
+        use crate::config::{KEY_ALT, KEY_CTRL, KEY_SHIFT};
+        use crate::migemo::Dicts;
+        use crate::userdict::{Format, LookupAction, UserDict};
+
+        let mut w = world();
+        w.cfg = Config::parse(concat!(
+            "[keys]\ngoogle = ''\n",
+            "[[fallback]]\nbuiltin = 'chatgpt'\n",
+            "[[fallback]]\nbuiltin = 'google'\n",
+            "[[fallback]]\nname = 'Wiki'\nurl = 'https://wiki.example.com/?q={q}'\nkey = 'Shift+Alt+Enter'\n",
+        )).unwrap();
+        let mut user = UserDict::default();
+        user.add_file("words.tsv", Format::Tsv, "QZLNA\t低雑音増幅器\t受信の増幅器\nかいぎ\t会議室\n");
+        let (_, rows) = run_query_with_dict(&w, "dic ", None, Dicts { user: Some(&user), main: None });
+        let Action::Dict(entry) = &rows[0].action else { panic!("a dictionary row must open its lookup menu") };
+        let menu = entry.lookup_menu(&w.cfg);
+        assert_eq!(menu.title, "Look up “QZLNA 低雑音増幅器”");
+        assert_eq!(menu.copy_start, Some(3));
+        assert_eq!(
+            crate::searchlog::menu(&rows[0], menu.items.iter().map(|item| item.label.as_str())),
+            r#"menu: "低雑音増幅器" kind=none items=Ask ChatGPT | Search Google | Search Wiki | Copy word | Copy reading | Copy description"#,
+        );
+        assert_eq!(menu.items[0].key, "Ctrl+Enter");
+        assert!(menu.items[1].key.is_empty());
+        assert_eq!(menu.items[2].key, "Shift+Alt+Enter");
+        let LookupAction::Search(wiki) = &menu.items[2].action else { panic!("Wiki must open a URL") };
+        assert_eq!(wiki.action, Action::OpenUrl("https://wiki.example.com/?q=QZLNA%20%E4%BD%8E%E9%9B%91%E9%9F%B3%E5%A2%97%E5%B9%85%E5%99%A8".into()));
+        assert_eq!(entry.lookup_for_key(&w.cfg, KEY_SHIFT | KEY_ALT).as_ref(), Some(wiki));
+        assert_eq!(entry.lookup_for_key(&w.cfg, KEY_CTRL).unwrap().action, Action::ChatGpt("QZLNA 低雑音増幅器".into()));
+        assert!(entry.lookup_for_key(&w.cfg, KEY_CTRL | KEY_ALT).is_none());
+        let copies: Vec<_> = menu.items.iter().filter_map(|item| match &item.action {
+            LookupAction::Copy(text) => Some(text.as_str()),
+            LookupAction::Search(_) => None,
+        }).collect();
+        assert_eq!(copies, ["低雑音増幅器", "QZLNA", "受信の増幅器"]);
+        let Action::Dict(kana) = &rows[1].action else { panic!("a dictionary row must open its lookup menu") };
+        assert_eq!(kana.lookup_for_key(&w.cfg, KEY_CTRL).unwrap().action, Action::ChatGpt("会議室".into()));
+        assert_eq!(kana.lookup_menu(&w.cfg).items.last().unwrap().label, "Copy reading");
     }
 
     #[test]

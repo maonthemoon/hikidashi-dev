@@ -185,6 +185,17 @@ pub struct Expansion {
 }
 
 impl Expansion {
+    pub(crate) fn new(words: Vec<String>) -> Self {
+        let has_ascii = words.iter().any(|w| w.is_ascii());
+        let mut by_first: HashMap<char, Vec<usize>> = HashMap::new();
+        for (i, w) in words.iter().enumerate() {
+            if let Some(c) = w.chars().next() {
+                by_first.entry(c).or_default().push(i);
+            }
+        }
+        Self { words, by_first, has_ascii }
+    }
+
     pub fn is_empty(&self) -> bool {
         self.words.is_empty()
     }
@@ -238,14 +249,7 @@ pub fn expand(query: &str, dicts: Dicts<'_>) -> Expansion {
         }
         add_candidates(&mut words, &prefixes, dicts);
     }
-    let has_ascii = words.iter().any(|w| w.is_ascii());
-    let mut by_first: HashMap<char, Vec<usize>> = HashMap::new();
-    for (i, w) in words.iter().enumerate() {
-        if let Some(c) = w.chars().next() {
-            by_first.entry(c).or_default().push(i);
-        }
-    }
-    Expansion { words, by_first, has_ascii }
+    Expansion::new(words)
 }
 
 fn add_candidates(words: &mut Vec<String>, prefixes: &[String], dicts: Dicts<'_>) {

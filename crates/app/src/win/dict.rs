@@ -28,6 +28,7 @@ const CP_EUC_JP: u32 = 20932;
 const CP932: u32 = 932;
 
 pub const WM_APP_USER_DICT: u32 = 0x8000 + 14;
+pub const WM_APP_MAIN_DICT: u32 = 0x8000 + 15;
 
 pub fn path() -> PathBuf {
     storage::install_dir().join(FILE_NAME)
@@ -38,7 +39,9 @@ pub fn start(hwnd: HWND, shared: Arc<Shared>, dict: Arc<OnceLock<Dict>>) {
     let h = hwnd.0 as isize;
     let _ = std::thread::Builder::new().name("dict".into()).spawn(move || {
         if let Some(d) = prepare(&shared) {
-            let _ = dict.set(d);
+            if dict.set(d).is_ok() {
+                post_to(h, WM_APP_MAIN_DICT);
+            }
         }
         post_to(h, WM_APP_INDEX);
     });

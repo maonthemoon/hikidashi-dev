@@ -162,6 +162,7 @@ impl World {
         let env = SimEnv([&self.user, &self.boxdrive, &self.wsl]);
         let ctx = Ctx {
             config: &self.config,
+            user_dict: dicts.user,
             sources: Sources {
                 apps: &self.apps,
                 bookmarks: &self.bookmarks,

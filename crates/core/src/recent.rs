@@ -126,6 +126,7 @@ mod tests {
         l.record("", "proc:chrome.exe", 60);
         l.record("", "path:c:\\docs", 5);
         let ctx = Ctx {
+            user_dict: None,
             config: &cfg,
             sources: Sources { apps: &apps, bookmarks: &bms, processes: &empty, settings: &empty, system: &empty, commands: &empty, folders: &empty },
             tables: &[],
@@ -155,6 +156,7 @@ mod tests {
             l.record("", &it.learn_key(), i as u64);
         }
         let ctx = Ctx {
+            user_dict: None,
             config: &cfg,
             sources: Sources { apps: &apps, bookmarks: &empty, processes: &empty, settings: &empty, system: &empty, commands: &empty, folders: &empty },
             tables: &[],

@@ -324,6 +324,8 @@ pub struct Prefix {
     pub snapshot: String,
     /// Outlookの予定(K62. `cal `)
     pub calendar: String,
+    /// 利用者が足した辞書の語(`dic `)
+    pub dict: String,
 }
 
 /// Enterに修飾キーを足したときにすること. 値は`Ctrl+Enter`のような形. 空ならその操作はキーでは行わない.
@@ -743,7 +745,7 @@ impl Default for Config {
 
 impl Default for Prefix {
     fn default() -> Self {
-        Prefix { app: "a".into(), file: "f".into(), bookmark: "b".into(), kill: "k".into(), wsl: "w".into(), boxdrive: "bx".into(), google: "g".into(), chatgpt: "c".into(), clipboard: "cb".into(), calc: "=".into(), snapshot: "snap".into(), calendar: "cal".into() }
+        Prefix { app: "a".into(), file: "f".into(), bookmark: "b".into(), kill: "k".into(), wsl: "w".into(), boxdrive: "bx".into(), google: "g".into(), chatgpt: "c".into(), clipboard: "cb".into(), calc: "=".into(), snapshot: "snap".into(), calendar: "cal".into(), dict: "dic".into() }
     }
 }
 
@@ -858,10 +860,17 @@ impl Config {
         let mut c = toml::from_str::<Config>(src).map_err(|e| {
             ConfigError::at(src, e.span().map(|s| s.start), e.message())
         })?;
+        let dict_is_explicit = toml::from_str::<toml::Value>(src).ok()
+            .and_then(|v| v.get("prefix").and_then(|p| p.get("dict")).cloned())
+            .is_some();
+        if !dict_is_explicit && c.prefix.dict == "dic" && c.dict_prefix_overlaps() {
+            c.prefix.dict.clear();
+        }
         if let Some((kind, index, error)) = c.kind.invalid_url() {
             return Err(ConfigError::at(src, action_url_offset(src, kind, index), &error));
         }
         crate::modering::validate_buttons(&c.ui.mode_buttons).map_err(ConfigError)?;
+        c.validate_dict_prefix().map_err(ConfigError)?;
         let used = c.keys.bindings().into_iter().filter_map(|(_, key, _)| parse_enter_key(key)).collect();
         c.validate_fallbacks(used).map_err(ConfigError)?;
         c.migrate();
@@ -982,7 +991,7 @@ pub fn to_toml(c: &Config) -> String {
     line("# calc is the only place where calculations are shown, e.g. \"= 0x1F\", \"= 10dBm\", \"= (12+3)*4\".");
     line("[prefix]");
     let p = &c.prefix;
-    for (k, v) in [("app", &p.app), ("file", &p.file), ("bookmark", &p.bookmark), ("kill", &p.kill), ("wsl", &p.wsl), ("box", &p.boxdrive), ("google", &p.google), ("chatgpt", &p.chatgpt), ("clipboard", &p.clipboard), ("calc", &p.calc), ("snapshot", &p.snapshot), ("calendar", &p.calendar)] {
+    for (k, v) in [("app", &p.app), ("file", &p.file), ("bookmark", &p.bookmark), ("kill", &p.kill), ("wsl", &p.wsl), ("box", &p.boxdrive), ("google", &p.google), ("chatgpt", &p.chatgpt), ("clipboard", &p.clipboard), ("calc", &p.calc), ("snapshot", &p.snapshot), ("calendar", &p.calendar), ("dict", &p.dict)] {
         line(&format!("{k} = {}", q(v)));
     }
     line("");
@@ -1188,6 +1197,23 @@ fn has_space(s: &str) -> bool {
 }
 
 impl Config {
+    fn validate_dict_prefix(&self) -> Result<(), String> {
+        let dict = &self.prefix.dict;
+        if has_space(dict) {
+            return Err("Keyword for Dictionary cannot contain spaces.".into());
+        }
+        if !dict.is_empty() && self.dict_prefix_overlaps() {
+            return Err(format!("Keyword \"{dict}\" is used twice."));
+        }
+        Ok(())
+    }
+
+    fn dict_prefix_overlaps(&self) -> bool {
+        crate::help::KEYWORDS.iter().any(|entry| {
+            entry.mode != crate::router::Mode::Dict && (entry.prefix)(&self.prefix).eq_ignore_ascii_case(&self.prefix.dict)
+        })
+    }
+
     /// 設定画面で保存する前の確かめ. 問題があれば画面に出す文(英語)
     pub fn validate(&self) -> Result<(), String> {
         validate_open_extensions(&self.open.ext)?;
@@ -1204,6 +1230,7 @@ impl Config {
                 return Err(format!("Keyword \"{v}\" is used twice."));
             }
         }
+        self.validate_dict_prefix()?;
         for (k, v) in &self.alias {
             if k.trim().is_empty() || has_space(k) {
                 return Err(format!("Alias \"{k}\" cannot be empty or contain spaces."));
@@ -1745,7 +1772,7 @@ mod tests {
 
     #[test]
     fn mode_buttons_round_trip_including_empty() {
-        for buttons in ["['file', 'box', 'calc', 'chatgpt', 'calendar']", "['calc', 'kill']", "[]"] {
+        for buttons in ["['file', 'box', 'calc', 'chatgpt', 'calendar']", "['calc', 'kill']", "['dict']", "[]"] {
             let c = Config::parse(&format!("[ui]\nmode_buttons = {buttons}\n")).unwrap();
             let written = to_toml(&c);
             assert!(written.contains(&format!(
@@ -1757,10 +1784,52 @@ mod tests {
     }
 
     #[test]
+    fn dictionary_prefix_round_trips_and_can_be_disabled() {
+        use crate::modering::{ring_items, RingKind};
+        use crate::router::{parse, Mode};
+
+        assert_eq!(parse("dic ", &Config::default().prefixes()), (Mode::Dict, ""));
+        for prefix in ["lookup", ""] {
+            let cfg = Config::parse(&format!("[prefix]\ndict = '{prefix}'\n[ui]\nmode_buttons = ['dict']")).unwrap();
+            let saved = to_toml(&cfg);
+            assert!(saved.contains(&format!("dict = '{prefix}'")));
+            assert_eq!(Config::parse(&saved).unwrap(), cfg);
+            let has_button = ring_items(&cfg, true, true).iter().any(|item| item.kind == RingKind::Mode(Mode::Dict));
+            assert_eq!(has_button, !prefix.is_empty());
+            if prefix.is_empty() {
+                assert_eq!(parse("dic term", &cfg.prefixes()), (Mode::All, "dic term"));
+            } else {
+                assert_eq!(parse("lookup term", &cfg.prefixes()), (Mode::Dict, "term"));
+            }
+        }
+    }
+
+    #[test]
+    fn dictionary_prefix_rejects_overlaps_in_file_and_settings() {
+        for prefix in ["F", "cal", "snap"] {
+            let expected = format!("Keyword \"{prefix}\" is used twice.");
+            let cfg = Config { prefix: Prefix { dict: prefix.into(), ..Prefix::default() }, ..Config::default() };
+            assert_eq!(cfg.validate().unwrap_err(), expected);
+            assert_eq!(Config::parse(&to_toml(&cfg)).unwrap_err().0, expected);
+        }
+    }
+
+    #[test]
+    fn omitted_dictionary_prefix_disables_only_the_conflicting_default() {
+        let cfg = Config::parse("[prefix]\nfile = 'dic'\n[google]\nurl = 'https://example.com/?q={q}'\n").unwrap();
+        assert_eq!(cfg.prefix.file, "dic");
+        assert!(cfg.prefix.dict.is_empty());
+        assert_eq!(cfg.google.url, "https://example.com/?q={q}");
+
+        let err = Config::parse("[prefix]\nfile = 'dic'\ndict = 'dic'\n").unwrap_err();
+        assert_eq!(err.0, "Keyword \"dic\" is used twice.");
+    }
+
+    #[test]
     fn mode_buttons_errors_match_in_file_and_settings() {
         let cases: [(&[&str], &str); 3] = [
             (&["app", "file", "bookmark", "kill", "wsl", "box"], "config.toml: mode_buttons can have up to 5 modes"),
-            (&["foo"], "config.toml: mode_buttons has an unknown mode \"foo\". Use app, file, bookmark, kill, wsl, box, google, chatgpt, clipboard, calc, snapshot or calendar"),
+            (&["foo"], "config.toml: mode_buttons has an unknown mode \"foo\". Use app, file, bookmark, kill, wsl, box, google, chatgpt, clipboard, calc, snapshot, dict or calendar"),
             (&["file", "file"], "config.toml: mode_buttons has \"file\" twice"),
         ];
         for (buttons, message) in cases {
