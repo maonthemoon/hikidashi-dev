@@ -65,6 +65,7 @@
       <li>候補の照合は, ふつうの検索と同じ(ローマ字で日本語にも一致する. よく選ぶものが上に来る).</li>
       <li>動かす前に, 下の帯の上に, 動かすスクリプトと入った値を出す(8章).</li>
       <li>候補を読むのに時間がかかるとき(共有フォルダー, 拡張の一覧)は, 11章の4の一覧と同じく下の帯に<code>Loading…</code>を出す.</li>
+      <li>回答(2026-12-06): 1=B, 2=B, 3=A, 4=C, 5=A. あわせて, フォルダーの候補は引き出しの検索の行を入力欄の下に並べ(1のAの見た目), Enterで入れる. 書いた値, CSV, 一覧の候補は1のBの薄い続き. フォルダーを探すのは書いた場所の下だけ(深さは問わない).</li>
     </ul>
     <h2 style="margin-top:12px">こちらで決めた前提(違えば教えてください)</h2>
     <ul class="fixed">
@@ -282,7 +283,7 @@ wt.exe wsl.exe --cd $args[0] -- copilot --skill $args[1]</pre>
 
   Mock.page({
     id: "hikidashi-v1-arg-choices", title: "引数の候補のモック", root: document.getElementById("mock"), W: 1000, H: 580, groups, steps, initial,
-    defaults: { look: "list", kw: "seq", free: "any", folder: "all", prev: "top" },
+    defaults: { look: "ghost", kw: "inline", free: "any", folder: "all", prev: "top" },
     focus: (S, c, stage) => stage.querySelector(".term, .hk"),
     render(S, c, ctx) {
       let app = `<div class="desk"></div><div class="bar"></div>`;
