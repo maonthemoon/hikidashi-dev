@@ -1764,6 +1764,162 @@ export function items(ctx) {
         Check "v32 落ちない" (-not $script:E2EProc.HasExited)
     } $reset
 
+    # ---- v1の11章の5(スクリプトの入力の候補. X29)で使う道具 ----
+    # 引数を | でつないでファイルに書くキーワードのスクリプト. $Header は @hikidashi の行
+    function Write-V1KwScript([string]$Name, [string[]]$Header, [string]$Out) {
+        New-Item -ItemType Directory -Force -Path $v1scripts | Out-Null
+        $body = ($Header | ForEach-Object { "# @hikidashi.$_" }) + @(
+            ('($args -join "|") | Set-Content -Encoding utf8 "' + $Out + '"'),
+            '"done"')
+        ($body -join "`r`n") | Set-Content -Encoding utf8 (Join-Path $v1scripts $Name)
+    }
+    # 入力を空にして(モードも抜けて)打つ. 打つ前のログの位置を返す
+    function Enter-Fresh([string]$Text) {
+        Clear-Input; [E2E]::Press($VK.Back); Start-Sleep -Milliseconds 200
+        $n = (Get-Log).Length
+        [E2E]::Type($Text)
+        Start-Sleep -Milliseconds 600
+        return $n
+    }
+    # スクリプトが書いたファイルの中身が$Expectになるまで待つ
+    function Wait-Out([string]$Out, [string]$Expect, [int]$Ms = 10000) {
+        $ok = Wait-Until { (Test-Path $Out) -and ((Get-Content $Out -Raw).Trim() -eq $Expect) } $Ms
+        if (Test-Path $Out) { Write-Host "  out: $((Get-Content $Out -Raw).Trim())" } else { Write-Host "  out: (none)" }
+        return $ok
+    }
+
+    # X29: キーワードのスクリプトを続けて打つ. 書いた値の候補は薄く出しTabかEnterで入れる. 前の値, 候補にない字, "で囲んだ値. 操作の入力ではCSVの列の候補
+    Invoke-Case "v33 入力の候補(書いた値とCSV)" {
+        $out = Join-Path $v1base "kw-out.txt"
+        Remove-Item $out -Force -ErrorAction SilentlyContinue
+        Write-V1KwScript "e2e-kwargs.ps1" @("title E2E args", "keyword e2ea", "argument Size choices=alpha-one,beta-two,gamma", "argument Note") $out
+        $orig = Set-V1Config
+        if (Open-Launcher) {
+            $n = Enter-Fresh "e2ea "
+            Check "v33a 1つ目の入力と候補の数" (Wait-Until { (Get-LogSince $n) -match 'args: "E2E args" Size 1/2 from choices 3 candidates' } 3000)
+            [E2E]::Type("be")
+            Start-Sleep -Milliseconds 400
+            Save-Screen "v33a 薄い続き(beta-two)" | Out-Null
+            [E2E]::Press($VK.Enter)
+            Check "v33b Enterで2つ目の入力へ" (Wait-Until { (Get-LogSince $n) -match 'args: "E2E args" Note 2/2 from none' } 3000)
+            Check "v33b まだ動かない" (-not (Test-Path $out))
+            Start-Sleep -Milliseconds 300
+            Save-Screen "v33b 2つ目の入力と動かすものの行" | Out-Null
+            [E2E]::Type("hello world")
+            Start-Sleep -Milliseconds 300
+            [E2E]::Press($VK.Enter)
+            Check "v33c 候補と空白のある最後の入力が渡る" (Wait-Out $out "beta-two|hello world")
+            Close-Launcher
+        } else { Check "v33a 窓が開く" $false }
+        # 2回目: 空のときは前の値が薄く出て, Tabで入る
+        Remove-Item $out -Force -ErrorAction SilentlyContinue
+        if (Open-Launcher) {
+            $n = Enter-Fresh "e2ea "
+            Wait-Until { (Get-LogSince $n) -match 'args: "E2E args" Size 1/2' } 3000 | Out-Null
+            Save-Screen "v33d 空のときは前の値" | Out-Null
+            [E2E]::Press($VK.Tab)
+            Start-Sleep -Milliseconds 300
+            [E2E]::Press($VK.Enter)
+            Wait-Until { (Get-LogSince $n) -match 'args: "E2E args" Note 2/2' } 3000 | Out-Null
+            [E2E]::Type("x")
+            Start-Sleep -Milliseconds 300
+            [E2E]::Press($VK.Enter)
+            Check "v33d Tabで前の値が入る" (Wait-Out $out "beta-two|x")
+            Close-Launcher
+        } else { Check "v33d 窓が開く" $false }
+        # 候補にない字と, "で囲んだ空白のある値
+        Remove-Item $out -Force -ErrorAction SilentlyContinue
+        if (Open-Launcher) {
+            Enter-Fresh "e2ea zeta y" | Out-Null
+            [E2E]::Press($VK.Enter)
+            Check "v33e 候補にない字もそのまま渡る" (Wait-Out $out "zeta|y")
+            Close-Launcher
+        } else { Check "v33e 窓が開く" $false }
+        Remove-Item $out -Force -ErrorAction SilentlyContinue
+        if (Open-Launcher) {
+            Enter-Fresh 'e2ea "two words" z' | Out-Null
+            [E2E]::Press($VK.Enter)
+            Check "v33f 囲んだ値は1つ" (Wait-Out $out "two words|z")
+            Close-Launcher
+        } else { Check "v33f 窓が開く" $false }
+        # 種類ごとの操作の入力(X22)でも, CSVの見出しの列の候補を薄く出す
+        $csv = Join-Path $v1base "depts.csv"
+        [Text.Encoding]::RegisterProvider([Text.CodePagesEncodingProvider]::Instance)
+        [IO.File]::WriteAllText($csv, "Name,Dept`r`nA,Sales Dept`r`nB,Design Dept`r`nC,QA Dept`r`n", [Text.Encoding]::GetEncoding(932))
+        $outTo = Join-Path $v1base "to-out.txt"
+        Remove-Item $outTo -Force -ErrorAction SilentlyContinue
+        Write-V1Script "e2e-to.ps1" @("title E2E to", "for folder", "argument note", "argument to? from=csv:$csv#Dept") $outTo
+        $l = Open-RowMenu "v1kinddir"
+        if (Select-MenuItem $l "E2E to") {
+            $n = (Get-Log).Length
+            [E2E]::Press($VK.Enter)
+            Wait-Until { (Get-LogSince $n) -match 'action: confirm first run "E2E to"' } 3000 | Out-Null
+            [E2E]::Press($VK.Enter)
+            Wait-Until { (Get-LogSince $n) -match 'action: ask "E2E to" 1/2' } 3000 | Out-Null
+            [E2E]::Type("memo")
+            Start-Sleep -Milliseconds 300
+            [E2E]::Press($VK.Enter)
+            Check "v33g CSVの見出しの列から候補" (Wait-Until { (Get-LogSince $n) -match 'args: "E2E to" to 2/2 from csv 3 candidates' } 3000)
+            [E2E]::Type("des")
+            Start-Sleep -Milliseconds 400
+            Save-Screen "v33g 薄い続き(Design Dept)" | Out-Null
+            [E2E]::Press($VK.Enter)
+            Check "v33h Enterで候補が渡る" (Wait-Out $outTo "$v1dir|memo|Design Dept|3")
+        } else { Check "v33g E2E toを選べる" $false }
+        Close-Launcher
+        Remove-Item (Join-Path $v1scripts "e2e-kwargs.ps1"), (Join-Path $v1scripts "e2e-to.ps1"), $csv -Force -ErrorAction SilentlyContinue
+        Restore-Config $orig
+        Start-Sleep -Milliseconds 1000
+        Check "v33 落ちない" (-not $script:E2EProc.HasExited)
+    } $reset
+
+    # X29: フォルダーの候補は引き出しの検索の行. 書いた場所の下だけ. 空のときは前に使ったものが先. 候補にない字はUse “…”の行
+    Invoke-Case "v34 フォルダーの候補" {
+        $root = Join-Path $v1base "v34root"
+        foreach ($d in @("kakeibo", "kakeibo-app", "notes\deep")) { New-Item -ItemType Directory -Force -Path (Join-Path $root $d) | Out-Null }
+        New-Item -ItemType Directory -Force -Path (Join-Path $v1base "v34out\kakeibo-out") | Out-Null
+        $out = Join-Path $v1base "dir-out.txt"
+        Remove-Item $out -Force -ErrorAction SilentlyContinue
+        Write-V1KwScript "e2e-dir.ps1" @("title E2E dir", "keyword e2ed", "argument Dir from=folder:$root", "argument Tag choices=t1,t2") $out
+        $orig = Set-V1Config
+        if (Open-Launcher) {
+            $n = Enter-Fresh "e2ed kakeibo-a"
+            Check "v34a フォルダーの入力" (Wait-Until { (Get-LogSince $n) -match 'args: "E2E dir" Dir 1/2 from folder' } 3000)
+            Check "v34a 検索の行で探す" (Wait-Until { (Get-LogSince $n) -match 'args: folders "kakeibo-a" rows 1 top "kakeibo-app"' } 3000)
+            Save-Screen "v34a フォルダーの行" | Out-Null
+            [E2E]::Press($VK.Enter)
+            Check "v34b Enterで次の入力へ" (Wait-Until { (Get-LogSince $n) -match 'args: "E2E dir" Tag 2/2 from choices 2 candidates' } 3000)
+            [E2E]::Type("t2")
+            Start-Sleep -Milliseconds 300
+            [E2E]::Press($VK.Enter)
+            Check "v34b 選んだフォルダーのフルパスが渡る" (Wait-Out $out "$(Join-Path $root 'kakeibo-app')|t2")
+            Close-Launcher
+        } else { Check "v34a 窓が開く" $false }
+        Remove-Item $out -Force -ErrorAction SilentlyContinue
+        if (Open-Launcher) {
+            $n = Enter-Fresh "e2ed kakeibo-o"
+            Check "v34c 書いた場所の外は出ない" (Wait-Until { (Get-LogSince $n) -match 'args: folders "kakeibo-o" rows 0 top ""' } 3000)
+            $n = Enter-Fresh "e2ed "
+            Check "v34d 空のときは前に使ったフォルダーが先" (Wait-Until { (Get-LogSince $n) -match 'args: folders "" rows \d+ top "kakeibo-app"' } 3000)
+            Start-Sleep -Milliseconds 300
+            Save-Screen "v34d Recent" | Out-Null
+            $n = Enter-Fresh "e2ed zzz"
+            Check "v34e 一致がない" (Wait-Until { (Get-LogSince $n) -match 'args: folders "zzz" rows 0 top ""' } 3000)
+            Save-Screen "v34e Use zzz" | Out-Null
+            [E2E]::Press($VK.Enter)
+            Wait-Until { (Get-LogSince $n) -match 'args: "E2E dir" Tag 2/2' } 3000 | Out-Null
+            [E2E]::Type("t1")
+            Start-Sleep -Milliseconds 300
+            [E2E]::Press($VK.Enter)
+            Check "v34e 打った字がそのまま渡る" (Wait-Out $out "zzz|t1")
+            Close-Launcher
+        } else { Check "v34c 窓が開く" $false }
+        Remove-Item (Join-Path $v1scripts "e2e-dir.ps1") -Force -ErrorAction SilentlyContinue
+        Restore-Config $orig
+        Start-Sleep -Milliseconds 1000
+        Check "v34 落ちない" (-not $script:E2EProc.HasExited)
+    } $reset
+
     # K77: 検索の入力欄に画像を貼ると書く窓. 書く窓はほかの窓が前に出ても閉じず, Escで閉じ, 出し直すと文と画像を全部選んだ形
     Invoke-Case "8 書く窓はEscまで閉じない" {
         $opened = Open-Launcher
