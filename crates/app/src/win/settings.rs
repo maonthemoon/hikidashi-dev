@@ -122,6 +122,12 @@ const ID_GPT_MODE: i32 = 510;
 const ID_GPT_HIDE: i32 = 515;
 const ID_GPT_AUTO_SEND: i32 = 516;
 const ID_GPT_RESET: i32 = 517;
+const ID_FALLBACKS: i32 = 520;
+const ID_FALLBACK_ADD: i32 = 521;
+const ID_FALLBACK_EDIT: i32 = 522;
+const ID_FALLBACK_DEL: i32 = 523;
+const ID_FALLBACK_UP: i32 = 524;
+const ID_FALLBACK_DOWN: i32 = 525;
 const ID_ALIASES: i32 = 600;
 const ID_ALIAS_ADD: i32 = 601;
 const ID_ALIAS_EDIT: i32 = 602;
@@ -166,6 +172,8 @@ const KEY_LABELS: [&str; 5] = ["Ask ChatGPT", "Search Google", "Long question", 
 const BROWSERS: [(&str, &str); 3] = [("default", "Windows default"), ("chrome", "Chrome"), ("edge", "Edge")];
 const OPEN_IN: [(&str, &str); 2] = [("window", "New window"), ("tab", "New tab")];
 const GPT_MODES: [(&str, &str); 2] = [("url", "Open ChatGPT and paste the question"), ("clipboard", "Copy, then open")];
+const FALLBACK_HINT: &str = "Shown as rows when no result matches. The first one runs on Enter. Use {q} for what you typed.";
+const QUERY_HINT: &str = "Use {q} for what you typed.";
 /// 短い語で開くもの(エイリアス. K44)と, 「別のアプリで開く」の渡し方
 const ALIAS_KINDS: [&str; 5] = ["App", "Web page", "Command", "File", "Folder"];
 const PASS_KINDS: [&str; 3] = ["The selected item", "Its folder", "Custom"];
@@ -305,6 +313,22 @@ fn key_items(keys: &[(&str, &str)], value: &str) -> (Vec<String>, usize) {
     (keys.iter().map(|(_, l)| tr(l)).collect(), keys.iter().position(|(k, _)| *k == value).unwrap_or(0))
 }
 
+fn enter_key_index(value: &str) -> usize {
+    let mods = parse_enter_key(value);
+    ENTER_KEY_CHOICES.iter().position(|key| parse_enter_key(key) == mods).unwrap_or(0)
+}
+
+fn enter_key_items(empty: &str) -> Vec<String> {
+    ENTER_KEY_CHOICES.iter().map(|key| if key.is_empty() { tr(empty) } else { key.replace('+', " + ") }).collect()
+}
+
+fn enter_key_value(h: HWND, old: &str) -> String {
+    let i = drop_sel(h);
+    let chosen = ENTER_KEY_CHOICES.get(i).copied().unwrap_or_default();
+    // 設定を開いただけで, 手で書いたキーの表記を変えない
+    if (old.trim().is_empty() || parse_enter_key(old).is_some()) && i == enter_key_index(old) { old.into() } else { chosen.into() }
+}
+
 /// 一覧の下の帯に置くもの
 enum Bar {
     Button(i32, &'static str),
@@ -345,6 +369,9 @@ impl<'a> Page<'a> {
     }
     /// まとまりの名前と説明
     fn group(&mut self, title: &str, hint: &str) {
+        self.group_with_hint_height(title, hint, 20);
+    }
+    fn group_with_hint_height(&mut self, title: &str, hint: &str, height: i32) {
         if !title.is_empty() {
             let h = self.m.sub(title);
             self.at(h, self.x, self.y, self.w, 22);
@@ -352,8 +379,8 @@ impl<'a> Page<'a> {
         }
         if !hint.is_empty() {
             let h = self.m.hint(hint);
-            self.at(h, self.x, self.y, self.w, 20);
-            self.y += 22;
+            self.at(h, self.x, self.y, self.w, height);
+            self.y += height + 2;
         }
         self.y += 4;
     }
@@ -361,10 +388,13 @@ impl<'a> Page<'a> {
         self.card = Some((self.out.deco.len(), self.y));
     }
     fn end_card(&mut self) {
+        self.end_card_with_gap(20);
+    }
+    fn end_card_with_gap(&mut self, gap: i32) {
         if let Some((i, top)) = self.card.take() {
             self.out.deco.insert(i, Deco { kind: Kind::Card, x: self.x, y: top, w: self.w, h: self.y - top });
         }
-        self.y += 20;
+        self.y += gap;
     }
     /// カードの行を始める. 返り値は行の上の端
     fn row(&mut self, h: i32) -> i32 {
@@ -395,6 +425,9 @@ impl<'a> Page<'a> {
     }
     fn check(&mut self, id: i32, label: &str, hint: &str, on: bool) {
         let h = if hint.is_empty() { 50 } else { 58 };
+        self.check_row(id, label, hint, on, h);
+    }
+    fn check_row(&mut self, id: i32, label: &str, hint: &str, on: bool, h: i32) {
         let y = self.row(h);
         let c = self.m.check(id, &tr(label), hint, false, on);
         // カードの角にかからないように, 内側に置く
@@ -408,6 +441,15 @@ impl<'a> Page<'a> {
         let d = self.m.drop(id, items.0, items.1);
         surface(d, |p| p.card);
         self.at(d, self.right() - width, cy - CTL_H / 2, width, CTL_H);
+    }
+    /// Webのカードでは, 選びの上に名前を置けるようにする
+    fn card_drop(&mut self, id: i32, label: &str, items: (Vec<String>, usize), x: i32, y: i32, w: i32) {
+        let l = self.m.label(label);
+        surface(l, |p| p.card);
+        self.at(l, x, y + 1, w, 19);
+        let d = self.m.drop(id, items.0, items.1);
+        surface(d, |p| p.card);
+        self.at(d, x, y + 20, w, 26);
     }
     /// 枠付きの入力欄
     fn field(&mut self, id: i32, text: &str, style: i32, x: i32, y: i32, w: i32, h: i32) -> HWND {
@@ -1133,6 +1175,17 @@ fn alias_rows(c: &Config) -> Vec<String> {
     apps.chain(cmds).collect()
 }
 
+fn fallback_rows(c: &Config) -> Vec<String> {
+    c.fallback.iter().map(|row| {
+        let fields = c.fallback_fields(row);
+        let [name, opens, key] = fields.cells();
+        let opens = if fields.url.is_none() { tr(opens) } else { opens.replace(['\t', '\r', '\n', '\0'], " ") };
+        let key = if fields.key.trim().is_empty() { tr(key) } else { key.replace(['\t', '\r', '\n', '\0'], " ") };
+        let name = name.replace(['\t', '\r', '\n', '\0'], " ");
+        format!("{name}\t{opens}\t{key}")
+    }).collect()
+}
+
 fn open_with_rows(c: &Config) -> Vec<String> {
     c.open_with
         .iter()
@@ -1269,9 +1322,7 @@ fn build(hwnd: HWND, hinst: windows::Win32::Foundation::HINSTANCE, a: OpenArgs, 
         p.card();
         let k = &c.keys;
         for (i, (label, v)) in KEY_LABELS.iter().zip([&k.chatgpt, &k.google, &k.write, &k.admin, &k.terminal]).enumerate() {
-            let items = ENTER_KEY_CHOICES.iter().map(|c| if c.is_empty() { tr("Not used") } else { c.replace('+', " + ") }).collect();
-            let cur = parse_enter_key(v).and_then(|mods| ENTER_KEY_CHOICES.iter().position(|c| parse_enter_key(c) == Some(mods))).unwrap_or(0);
-            p.select(ID_KEYS + i as i32, label, "", (items, cur));
+            p.select(ID_KEYS + i as i32, label, "", (enter_key_items("Not used"), enter_key_index(v)));
         }
         p.end_card();
         sections.push(p.finish());
@@ -1404,25 +1455,42 @@ fn build(hwnd: HWND, hinst: windows::Win32::Foundation::HINSTANCE, a: OpenArgs, 
         p.title("Web");
         p.group("Browser", "Bookmarks are read from both browsers, in these profiles.");
         p.card();
-        p.select(ID_BROWSER, "Browser", "", key_items(&BROWSERS, &c.browser.browser));
-        p.select(ID_OPEN_IN, "Open pages in", "", key_items(&OPEN_IN, &c.browser.open_in));
-        for (id, list, cur, label) in [(ID_PROFILE, &profiles, &c.browser.chrome_profile, "Chrome profile"), (ID_EDGE_PROFILE, &edge_profiles, &c.browser.edge_profile, "Edge profile")] {
+        let left = p.x + 16;
+        let col = (p.w - 48) / 2;
+        let right = p.right() - col;
+        let y = p.row(50);
+        p.card_drop(ID_BROWSER, "Browser", key_items(&BROWSERS, &c.browser.browser), left, y, col);
+        p.card_drop(ID_OPEN_IN, "Open pages in", key_items(&OPEN_IN, &c.browser.open_in), right, y, col);
+        let y = p.row(50);
+        for (id, list, cur, label, x) in [(ID_PROFILE, &profiles, &c.browser.chrome_profile, "Chrome profile", left), (ID_EDGE_PROFILE, &edge_profiles, &c.browser.edge_profile, "Edge profile", right)] {
             let names = list.iter().map(|(d, n)| profile_label(d, n)).collect();
-            p.select(id, label, "", (names, list.iter().position(|(d, _)| d == cur).unwrap_or(0)));
+            let sel = list.iter().position(|(d, _)| d == cur).unwrap_or(0);
+            p.card_drop(id, label, (names, sel), x, y, col);
         }
-        p.end_card();
+        p.end_card_with_gap(8);
         p.group("ChatGPT", "");
         p.card();
-        p.select_with_width(ID_GPT_MODE, "How to open ChatGPT", "", key_items(&GPT_MODES, &c.chatgpt.mode), 320);
-        p.check(ID_GPT_AUTO_SEND, "Send automatically", "Only after checking the question is in the input box", c.chatgpt.auto_send);
-        p.check(ID_GPT_HIDE, "Hide Markdown marks", "In long questions, except on the line you edit", c.chatgpt.hide_marks);
+        let y = p.row(50);
+        p.card_drop(ID_GPT_MODE, "How to open ChatGPT", key_items(&GPT_MODES, &c.chatgpt.mode), left, y, 320);
         let label = "Restore defaults";
         let width = button_w(label, 64);
-        let cy = p.row(50) + 25;
         let reset = p.m.button(ID_GPT_RESET, label);
         surface(reset, |p| p.card);
-        p.at(reset, p.right() - width, cy - CTL_H / 2, width, CTL_H);
-        p.end_card();
+        p.at(reset, p.right() - width, y + 20, width, 26);
+        p.check_row(ID_GPT_AUTO_SEND, "Send automatically", "Only after checking the question is in the input box", c.chatgpt.auto_send, 38);
+        p.check_row(ID_GPT_HIDE, "Hide Markdown marks", "In long questions, except on the line you edit", c.chatgpt.hide_marks, 38);
+        p.end_card_with_gap(8);
+        p.group_with_hint_height("When nothing matches", FALLBACK_HINT, 32);
+        let bar = vec![
+            Bar::Button(ID_FALLBACK_ADD, "Add…"),
+            Bar::Button(ID_FALLBACK_EDIT, "Edit"),
+            Bar::Button(ID_FALLBACK_DEL, "Remove"),
+            Bar::Button(ID_FALLBACK_UP, "Move up"),
+            Bar::Button(ID_FALLBACK_DOWN, "Move down"),
+        ];
+        let (name_w, key_w) = (110, 110);
+        let opens_w = BODY_W - 2 * 14 - name_w - key_w;
+        p.list(ID_FALLBACKS, &fallback_rows(c), &[name_w, opens_w], &["Name", "Opens", "Key"], 3, bar);
         sections.push(p.finish());
     }
     // Aliases(自作コマンドもここ. K44)
@@ -1513,7 +1581,7 @@ impl Settings {
                 bottom = sec.h;
             }
         }
-        for id in [ID_ROOTS, ID_SKIP, ID_NAMES, ID_APPDIRS, ID_OPENWITH, ID_ALIASES, ID_YOUR_ACTIONS, ID_OPEN_EXT] {
+        for id in [ID_ROOTS, ID_SKIP, ID_NAMES, ID_APPDIRS, ID_OPENWITH, ID_ALIASES, ID_YOUR_ACTIONS, ID_OPEN_EXT, ID_FALLBACKS] {
             unsafe { SendMessageW(item(self.hwnd, id), LB_SETITEMHEIGHT, Some(WPARAM(0)), Some(LPARAM(s(ITEM_H, d) as isize))) };
         }
         place(&self.footer, 0, client_h - FOOT_H + 14, d);
@@ -1646,8 +1714,8 @@ impl Settings {
         self.redraw_status();
     }
 
-    /// 画面の値から設定を作る. 間違いのある欄は前の値のままにし, 間違いの文も返す
-    fn collect(&self) -> (Config, Option<String>) {
+    /// 画面の値を, 確かめる前の設定にまとめる
+    fn draft(&self) -> Config {
         let h = self.hwnd;
         let mut c = self.work.clone();
         let t = |id: i32| text(item(h, id)).trim().to_string();
@@ -1683,12 +1751,12 @@ impl Settings {
                 _ => c.menu.folder = list,
             }
         }
-        let key = |i: i32| ENTER_KEY_CHOICES.get(drop_sel(item(h, ID_KEYS + i))).copied().unwrap_or("").to_string();
-        c.keys.chatgpt = key(0);
-        c.keys.google = key(1);
-        c.keys.write = key(2);
-        c.keys.admin = key(3);
-        c.keys.terminal = key(4);
+        let key = |i: i32, old: &str| enter_key_value(item(h, ID_KEYS + i), old);
+        c.keys.chatgpt = key(0, &c.keys.chatgpt);
+        c.keys.google = key(1, &c.keys.google);
+        c.keys.write = key(2, &c.keys.write);
+        c.keys.admin = key(3, &c.keys.admin);
+        c.keys.terminal = key(4, &c.keys.terminal);
         c.tools.terminal = self.terminal_name();
         c.open.folder = self.folder_app_name();
         c.chatgpt.hide_marks = checked(item(h, ID_GPT_HIDE));
@@ -1699,6 +1767,12 @@ impl Settings {
         c.browser.chrome_profile = dir(&self.profiles, ID_PROFILE);
         c.browser.edge_profile = dir(&self.edge_profiles, ID_EDGE_PROFILE);
         c.chatgpt.mode = selected_key(item(h, ID_GPT_MODE), &GPT_MODES);
+        c
+    }
+
+    /// 間違いのある欄は前の値のままにし, 間違いの文も返す
+    fn collect(&self) -> (Config, Option<String>) {
+        let mut c = self.draft();
         let err = c.validate().err();
         if err.is_some() {
             c = self.without_mistakes(c);
@@ -1747,12 +1821,18 @@ impl Settings {
             }
             // ファイルを読み直した形で持つ(読むだけの古い項目の違いで, 作り直さないように)
             let c = Config::parse(&text).unwrap_or(c);
+            let fallback_changed = c.fallback != self.orig.fallback || c.google != self.orig.google ||
+                c.keys.chatgpt != self.orig.keys.chatgpt || c.keys.google != self.orig.keys.google;
             if self.written.len() >= 8 {
                 self.written.remove(0);
             }
             self.written.push(c.clone());
             self.orig = c.clone();
             self.work = c;
+            if fallback_changed {
+                self.refresh_fallbacks(list_sel(item(self.hwnd, ID_FALLBACKS)));
+                storage::log(&format!("settings: fallback {} rows", self.work.fallback.len()));
+            }
         }
         let auto = on != self.autostart;
         if auto {
@@ -1883,6 +1963,14 @@ impl Settings {
                 let (ext, app) = self.work.open.ext.iter().nth(i)?;
                 Some(Task::Editor(EditKind::OpenExt { orig: Some(ext.clone()), ext: ext.clone(), app: app.clone() }))
             }
+            ID_FALLBACKS => {
+                let row = self.work.fallback.get(i)?;
+                let fields = self.work.fallback_fields(row);
+                Some(Task::Editor(EditKind::Fallback {
+                    index: Some(i), builtin: row.builtin.clone(),
+                    name: fields.name.into(), url: fields.url.unwrap_or_default().into(), key: fields.key.into(),
+                }))
+            }
             _ => None,
         }
     }
@@ -2011,6 +2099,19 @@ impl Settings {
                 self.work.open.ext.insert(ext, app.clone());
                 self.refresh_open_ext(Some(i));
             }
+            EditKind::Fallback { index, name, url, key, .. } => {
+                let mut c = self.draft();
+                let i = c.set_fallback(*index, name, url, key)?;
+                for (id, old, new) in [(ID_KEYS, &self.work.keys.chatgpt, &c.keys.chatgpt), (ID_KEYS + 1, &self.work.keys.google, &c.keys.google)] {
+                    if old != new {
+                        set_drop(item(self.hwnd, id), enter_key_items("Not used"), enter_key_index(new));
+                    }
+                }
+                self.work.keys = c.keys;
+                self.work.google = c.google;
+                self.work.fallback = c.fallback;
+                self.refresh_fallbacks(Some(i));
+            }
             EditKind::AiAction => unreachable!(),
         }
         Ok(())
@@ -2042,6 +2143,24 @@ impl Settings {
         for (id, enabled) in [(ID_ACTION_EDIT, action), (ID_ACTION_DEL, action), (ID_EXT_ADD, has_apps), (ID_EXT_EDIT, ext && has_apps), (ID_EXT_DEL, ext)] {
             unsafe { let _ = EnableWindow(item(self.hwnd, id), enabled); }
         }
+        self.update_fallback_buttons();
+    }
+
+    fn update_fallback_buttons(&self) {
+        let sel = list_sel(item(self.hwnd, ID_FALLBACKS));
+        let count = self.work.fallback.len();
+        for (id, enabled) in [
+            (ID_FALLBACK_EDIT, sel.is_some()), (ID_FALLBACK_DEL, sel.is_some()),
+            (ID_FALLBACK_UP, sel.is_some_and(|i| i > 0)),
+            (ID_FALLBACK_DOWN, sel.is_some_and(|i| i + 1 < count)),
+        ] {
+            unsafe { let _ = EnableWindow(item(self.hwnd, id), enabled); }
+        }
+    }
+
+    fn refresh_fallbacks(&self, selected: Option<usize>) {
+        refill_selected(item(self.hwnd, ID_FALLBACKS), &fallback_rows(&self.work), selected);
+        self.update_fallback_buttons();
     }
 
     fn refresh_action_scripts(&mut self) {
@@ -2164,7 +2283,7 @@ impl Settings {
                     self.add_name(ID_NAME_EDIT, ID_NAMES);
                     return vec![];
                 }
-                for t in [ID_ALIASES, ID_OPENWITH, ID_YOUR_ACTIONS, ID_OPEN_EXT] {
+                for t in [ID_ALIASES, ID_OPENWITH, ID_YOUR_ACTIONS, ID_OPEN_EXT, ID_FALLBACKS] {
                     if f == item(self.hwnd, t) {
                         return self.edit_selected(t).into_iter().collect();
                     }
@@ -2220,12 +2339,35 @@ impl Settings {
                 self.remove_selected(ID_ALIASES);
                 vec![]
             }
+            ID_FALLBACK_ADD => vec![Task::Editor(EditKind::Fallback {
+                index: None, builtin: None, name: String::new(), url: String::new(), key: String::new(),
+            })],
+            ID_FALLBACK_EDIT => self.edit_selected(ID_FALLBACKS).into_iter().collect(),
+            ID_FALLBACK_DEL => {
+                if let Some(i) = list_sel(item(self.hwnd, ID_FALLBACKS)) {
+                    if self.work.remove_fallback(i) {
+                        self.refresh_fallbacks(Some(i));
+                    }
+                }
+                vec![]
+            }
+            ID_FALLBACK_UP | ID_FALLBACK_DOWN => {
+                let offset = if id == ID_FALLBACK_UP { -1 } else { 1 };
+                if let Some(i) = list_sel(item(self.hwnd, ID_FALLBACKS)).and_then(|i| self.work.move_fallback(i, offset)) {
+                    self.refresh_fallbacks(Some(i));
+                }
+                vec![]
+            }
+            ID_FALLBACKS if code == LBN_SELCHANGE => {
+                self.update_fallback_buttons();
+                vec![]
+            }
             // 一覧をダブルクリック
             ID_YOUR_ACTIONS | ID_OPEN_EXT if code == LBN_SELCHANGE => {
                 self.update_edit_buttons();
                 vec![]
             }
-            ID_ALIASES | ID_OPENWITH | ID_YOUR_ACTIONS | ID_OPEN_EXT if code == LBN_DBLCLK => self.edit_selected(id).into_iter().collect(),
+            ID_ALIASES | ID_OPENWITH | ID_YOUR_ACTIONS | ID_OPEN_EXT | ID_FALLBACKS if code == LBN_DBLCLK => self.edit_selected(id).into_iter().collect(),
             // キーワードの例を, 打った文字に合わせる
             _ if (ID_PFX..ID_PFX + PREFIX_LABELS.len() as i32).contains(&id) && code == EN_CHANGE => {
                 let i = (id - ID_PFX) as usize;
@@ -2457,6 +2599,7 @@ enum EditKind {
     OpenWith { index: Option<usize>, ow: OpenWith },
     UrlAction { orig: ActionUrlRef, kind: RowKind, action: UrlAction },
     OpenExt { orig: Option<String>, ext: String, app: String },
+    Fallback { index: Option<usize>, builtin: Option<String>, name: String, url: String, key: String },
     AiAction,
 }
 
@@ -2542,9 +2685,18 @@ fn open_editor(owner: HWND, kind: EditKind) {
         EditKind::UrlAction { .. } => "Edit URL action",
         EditKind::OpenExt { orig: None, .. } => "Add extension",
         EditKind::OpenExt { .. } => "Edit extension",
+        EditKind::Fallback { index: None, .. } => "Add fallback",
+        EditKind::Fallback { .. } => "Edit fallback",
         EditKind::AiAction => "Create with AI",
     };
     let ai = matches!(kind, EditKind::AiAction);
+    let focus_id = match &kind {
+        EditKind::AiAction => E_VALUE,
+        EditKind::Fallback { builtin: Some(builtin), .. } => {
+            if builtin == "chatgpt" { E_KIND } else { E_VALUE }
+        }
+        _ => E_NAME,
+    };
     let style = WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_CLIPCHILDREN;
     let hinst = unsafe { GetModuleHandleW(None).unwrap_or_default() };
     let t = WStr::new(&tr(title));
@@ -2645,6 +2797,20 @@ fn open_editor(owner: HWND, kind: EditKind) {
             bottom = p.y;
             base = p.finish();
         }
+        EditKind::Fallback { index, builtin, name, url, key } => {
+            let (x, y) = p.form("Name");
+            p.field(E_NAME, name, if builtin.is_some() { ES_READONLY } else { 0 }, x, y, full, CTL_H);
+            if index.is_none() {
+                p.form_hint("Type ChatGPT or Google to add it back.");
+            }
+            if builtin.as_deref() != Some("chatgpt") {
+                p.form_edit("URL", E_VALUE, url, full);
+                p.form_hint(QUERY_HINT);
+            }
+            p.form_drop("Key", E_KIND, enter_key_items("None"), enter_key_index(key));
+            bottom = p.y;
+            base = p.finish();
+        }
         EditKind::AiAction => {
             p.form_drop("For", E_KIND, tr_all(&ACTION_KINDS), 0);
             let y = p.y;
@@ -2673,7 +2839,7 @@ fn open_editor(owner: HWND, kind: EditKind) {
     let submit = if ai { "Ask ChatGPT" } else { "OK" };
     let ok = m.button(ID_SAVE, submit);
     let ok_w = button_w(submit, 100);
-    let wide_error = matches!(kind, EditKind::UrlAction { .. } | EditKind::OpenExt { .. } | EditKind::AiAction);
+    let wide_error = matches!(kind, EditKind::UrlAction { .. } | EditKind::OpenExt { .. } | EditKind::Fallback { .. } | EditKind::AiAction);
     let error_pos = (err, X, bottom + 4, if wide_error { FW } else { FW - 220 }, 36);
     if wide_error {
         bottom += 36;
@@ -2714,7 +2880,7 @@ fn open_editor(owner: HWND, kind: EditKind) {
         let _ = EnableWindow(owner, false);
         let _ = ShowWindow(hwnd, SW_SHOW);
         actions::set_foreground(hwnd);
-        let _ = SetFocus(Some(item(hwnd, if ai { E_VALUE } else { E_NAME })));
+        let _ = SetFocus(Some(item(hwnd, focus_id)));
         if ai {
             let _ = PostMessageW(Some(launcher), WM_APP_AI_PRELOAD, WPARAM(0), LPARAM(0));
         }
@@ -2763,6 +2929,10 @@ fn editor_values(hwnd: HWND, kind: &EditKind) -> EditKind {
             }).unwrap_or_default();
             EditKind::OpenExt { orig: orig.clone(), ext: t(E_NAME), app }
         }
+        EditKind::Fallback { index, builtin, key, .. } => EditKind::Fallback {
+            index: *index, builtin: builtin.clone(), name: t(E_NAME), url: text(item(hwnd, E_VALUE)),
+            key: enter_key_value(item(hwnd, E_KIND), key),
+        },
         EditKind::AiAction => unreachable!(),
     }
 }
@@ -2827,6 +2997,15 @@ fn editor_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT
                 }
                 ID_CANCEL => close_editor(),
                 E_KIND if code == CBN_SELCHANGE => editor_show_mode(hwnd),
+                E_NAME if code == EN_CHANGE => {
+                    let adding = EDITOR.with(|e| e.borrow().as_ref().is_some_and(|e| matches!(e.kind, EditKind::Fallback { index: None, .. })));
+                    if adding {
+                        let custom = config::fallback_builtin_for_name(&text(item(hwnd, E_NAME))).is_none();
+                        for id in [E_VALUE, E_KIND] {
+                            unsafe { let _ = EnableWindow(item(hwnd, id), custom); }
+                        }
+                    }
+                }
                 E_BROWSE => {
                     // エイリアスの窓ではファイルかフォルダー(K71), アプリの窓ではexe
                     let alias = EDITOR.with(|e| e.borrow().as_ref().is_some_and(|e| matches!(e.kind, EditKind::Alias { .. })));

@@ -360,6 +360,94 @@ impl Fallback {
     }
 }
 
+/// 設定画面の一覧と編集窓で使う値
+pub struct FallbackFields<'a> {
+    pub name: &'a str,
+    pub url: Option<&'a str>,
+    pub key: &'a str,
+}
+
+impl<'a> FallbackFields<'a> {
+    pub fn cells(&self) -> [&'a str; 3] {
+        [self.name, self.url.unwrap_or("(built in)"), if self.key.trim().is_empty() { "None" } else { self.key }]
+    }
+}
+
+/// 追加の窓でこの名前を打つと, 同梱の行を戻す
+pub fn fallback_builtin_for_name(name: &str) -> Option<&'static str> {
+    ["chatgpt", "google"].into_iter().find(|builtin| builtin.eq_ignore_ascii_case(name.trim()))
+}
+
+impl Config {
+    pub fn fallback_fields<'a>(&'a self, row: &'a Fallback) -> FallbackFields<'a> {
+        match row.builtin.as_deref() {
+            Some("chatgpt") => FallbackFields { name: "ChatGPT", url: None, key: &self.keys.chatgpt },
+            Some("google") => FallbackFields { name: "Google", url: Some(&self.google.url), key: &self.keys.google },
+            _ => FallbackFields {
+                name: row.name.as_deref().unwrap_or_default().trim(),
+                url: row.url.as_deref(),
+                key: row.key.as_deref().unwrap_or_default(),
+            },
+        }
+    }
+
+    /// 追加か編集. 確かめに通ったときだけ値を置き換える
+    pub fn set_fallback(&mut self, index: Option<usize>, name: &str, url: &str, key: &str) -> Result<usize, String> {
+        let mut next = self.clone();
+        let selected = if let Some(i) = index {
+            let row = next.fallback.get_mut(i).ok_or("The fallback is no longer in the list.")?;
+            match row.builtin.as_deref() {
+                Some("chatgpt") => next.keys.chatgpt = key.to_string(),
+                Some("google") => {
+                    if url != next.google.url {
+                        validate_fallback_url("Google", url.trim())?;
+                        next.google.url = url.trim().to_string();
+                    }
+                    next.keys.google = key.to_string();
+                }
+                _ => *row = custom_fallback(name, url, key),
+            }
+            i
+        } else {
+            let row = match fallback_builtin_for_name(name) {
+                Some(builtin) => Fallback { builtin: Some(builtin.into()), ..Fallback::default() },
+                None => custom_fallback(name, url, key),
+            };
+            next.fallback.push(row);
+            next.fallback.len() - 1
+        };
+        next.validate()?;
+        *self = next;
+        Ok(selected)
+    }
+
+    pub fn move_fallback(&mut self, index: usize, offset: isize) -> Option<usize> {
+        let to = index.checked_add_signed(offset)?;
+        if index >= self.fallback.len() || to >= self.fallback.len() {
+            return None;
+        }
+        self.fallback.swap(index, to);
+        Some(to)
+    }
+
+    pub fn remove_fallback(&mut self, index: usize) -> bool {
+        if index >= self.fallback.len() {
+            return false;
+        }
+        self.fallback.remove(index);
+        true
+    }
+}
+
+fn custom_fallback(name: &str, url: &str, key: &str) -> Fallback {
+    Fallback {
+        builtin: None,
+        name: Some(name.trim().to_string()),
+        url: Some(url.trim().to_string()),
+        key: (!key.trim().is_empty()).then(|| key.to_string()),
+    }
+}
+
 fn default_fallbacks() -> Vec<Fallback> {
     ["chatgpt", "google"].into_iter().map(|name| Fallback {
         builtin: Some(name.into()),
@@ -1200,9 +1288,7 @@ impl Config {
                 return Err("A fallback needs a name.".into());
             }
             let url = fallback.url.as_deref().unwrap_or_default();
-            if !(url.starts_with("http://") || url.starts_with("https://")) || !url.contains("{q}") {
-                return Err(format!("Fallback \"{name}\" needs a URL with {{q}}."));
-            }
+            validate_fallback_url(name, url)?;
             if earlier.iter().filter_map(|f| f.name.as_deref()).any(|n| n.trim().eq_ignore_ascii_case(name)) {
                 return Err(format!("Fallback \"{name}\" is listed twice."));
             }
@@ -1216,6 +1302,14 @@ impl Config {
     /// 自分で足した差し込みのうち, キーの組が一致するもの
     pub fn fallback_for_key(&self, mods: u8) -> Option<&Fallback> {
         self.fallback.iter().find(|f| f.key.as_deref().and_then(parse_enter_key) == Some(mods))
+    }
+}
+
+fn validate_fallback_url(name: &str, url: &str) -> Result<(), String> {
+    if (url.starts_with("http://") || url.starts_with("https://")) && url.contains("{q}") {
+        Ok(())
+    } else {
+        Err(format!("Fallback \"{name}\" needs a URL with {{q}}."))
     }
 }
 
@@ -1236,6 +1330,86 @@ fn validate_enter_key(label: &str, key: &str, used: &mut Vec<u8>) -> Result<(), 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const WIKI_FALLBACK_URL: &str = "https://wiki.example.com/search?q={q}";
+
+    #[test]
+    fn fallback_settings_cells_use_the_shared_urls_and_keys() {
+        let cfg = Config::parse(r#"
+            [google]
+            url = 'https://example.com/google?q={q}'
+            [keys]
+            google = ''
+            [[fallback]]
+            builtin = 'chatgpt'
+            [[fallback]]
+            name = ' Wiki '
+            url = 'https://wiki.example.com/search?q={q}'
+            [[fallback]]
+            builtin = 'google'
+        "#).unwrap();
+        let cells: Vec<_> = cfg.fallback.iter().map(|row| cfg.fallback_fields(row).cells()).collect();
+        assert_eq!(cells, [
+            ["ChatGPT", "(built in)", "Ctrl+Enter"],
+            ["Wiki", WIKI_FALLBACK_URL, "None"],
+            ["Google", "https://example.com/google?q={q}", "None"],
+        ]);
+        let defaults = Config::parse("").unwrap();
+        let cells: Vec<_> = defaults.fallback.iter().map(|row| defaults.fallback_fields(row).cells()).collect();
+        assert_eq!(cells, [
+            ["ChatGPT", "(built in)", "Ctrl+Enter"],
+            ["Google", defaults.google.url.as_str(), "Ctrl+Alt+Enter"],
+        ]);
+    }
+
+    #[test]
+    fn fallback_settings_move_remove_and_restore_round_trip() {
+        let mut cfg = Config::default();
+        assert!(cfg.remove_fallback(1));
+        assert!(cfg.remove_fallback(0));
+        assert!(!cfg.remove_fallback(0));
+        assert!(Config::parse(&to_toml(&cfg)).unwrap().fallback.is_empty());
+        assert_eq!(cfg.set_fallback(None, " Wiki ", WIKI_FALLBACK_URL, "").unwrap(), 0);
+        assert_eq!(cfg.set_fallback(None, " Google ", "", "").unwrap(), 1);
+        assert_eq!(cfg.set_fallback(None, "ChatGPT", "", "").unwrap(), 2);
+        assert_eq!(cfg.move_fallback(2, 1), None);
+        assert_eq!(cfg.move_fallback(0, -1), None);
+        assert_eq!(cfg.move_fallback(1, -1), Some(0));
+        assert_eq!(cfg.move_fallback(1, 1), Some(2));
+        let reread = Config::parse(&to_toml(&cfg)).unwrap();
+        assert_eq!(reread.fallback, cfg.fallback);
+        let cells: Vec<_> = reread.fallback.iter().map(|row| reread.fallback_fields(row).cells()).collect();
+        assert_eq!(cells, [
+            ["Google", reread.google.url.as_str(), "Ctrl+Alt+Enter"],
+            ["ChatGPT", "(built in)", "Ctrl+Enter"],
+            ["Wiki", WIKI_FALLBACK_URL, "None"],
+        ]);
+    }
+
+    #[test]
+    fn fallback_settings_edits_update_shared_values_only_after_validation() {
+        let mut cfg = Config::default();
+        let before = cfg.clone();
+        assert_eq!(cfg.set_fallback(None, "Wiki", WIKI_FALLBACK_URL, "Ctrl+Enter").unwrap_err(), "Key Ctrl+Enter is used twice.");
+        assert_eq!(cfg.set_fallback(None, "chatgpt", "", "").unwrap_err(), "Fallback \"chatgpt\" is listed twice.");
+        assert_eq!(cfg.set_fallback(Some(1), "Google", "https://example.com/", "").unwrap_err(), "Fallback \"Google\" needs a URL with {q}.");
+        assert_eq!(cfg, before);
+
+        cfg.set_fallback(Some(0), "Different name", "", "").unwrap();
+        cfg.set_fallback(Some(1), "Different name", "https://example.com/google?q={q}", "Ctrl+Enter").unwrap();
+        cfg.set_fallback(None, "Wiki", WIKI_FALLBACK_URL, "Alt+Shift+Enter").unwrap();
+        assert_eq!(cfg.keys.chatgpt, "");
+        assert_eq!(cfg.keys.google, "Ctrl+Enter");
+        assert_eq!(cfg.google.url, "https://example.com/google?q={q}");
+        assert_eq!(cfg.fallback[..2], before.fallback);
+        assert_eq!(cfg.fallback[2].key.as_deref(), Some("Alt+Shift+Enter"));
+        assert_eq!(Config::parse(&to_toml(&cfg)).unwrap(), cfg);
+
+        // 手で設定した同梱と同じ名前のURLは, 編集しても同梱に変えない
+        cfg.set_fallback(Some(2), "Google", WIKI_FALLBACK_URL, "").unwrap();
+        assert_eq!(cfg.fallback[2].builtin, None);
+        assert_eq!(cfg.fallback[2].name.as_deref(), Some("Google"));
+    }
 
     #[test]
     fn fallback_settings_round_trip_in_order() {
