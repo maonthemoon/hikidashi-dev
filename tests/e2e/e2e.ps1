@@ -16,7 +16,11 @@ New-Item -ItemType Directory -Force -Path $cfgDir | Out-Null
 # ChatGPTには送らない(ログインしていない. 貼って入ったのを確かめるところまでを見る. K108)
 "[chatgpt]`nauto_send = false`n" | Set-Content -Encoding utf8NoBOM (Join-Path $cfgDir "config.toml")
 $log = Join-Path $cfgDir "hikidashi.log"
-function Get-Log { if (Test-Path $log) { Get-Content $log -Raw } else { "" } }
+# Get-Logは, ケースの中ではそのケースの始まりから後のログだけを返す(前のケースの行を拾わないため). 起動時の行を見るときはGet-E2EFullLog
+Set-E2ELog $log
+function Get-Log { Get-CaseLog }
+# ケースの中で開いたブラウザーは, ケースの終わりに閉じる(残ると次のケースの先読みが新しい窓を見つけられない. v1-fallbackの8c)
+Set-E2ECaseCleanup -Processes @("msedge", "chrome")
 
 # ランチャーの窓(見えているもの). 設定画面などはタイトルで分ける. パスの吹き出し(K102)は窓の種類で除く
 function Get-Launcher { Get-AppWindows | Where-Object { $_.Width -ge 300 -and $_.ClassName -ne "tooltips_class32" -and $_.Title -notlike "*settings*" -and $_.Title -notlike "*設定*" -and $_.Title -notlike "*mode buttons*" } | Select-Object -First 1 }
@@ -411,7 +415,7 @@ try {
 
     # K88: [ui] mode_buttonsの読み書き(ログで見る)と, ?の一覧のBoxのアイコン(箱. 画像で見る)
     Invoke-Case "10 モードのボタンの設定" {
-        Check "10 起動時のログに初めの5個" ((Get-Log) -match "config: mode buttons file, box, calc, chatgpt, calendar")
+        Check "10 起動時のログに初めの5個" ((Get-E2EFullLog) -match "config: mode buttons file, box, calc, chatgpt, calendar")
         $n = (Get-Log).Length
         $orig = Set-ModeButtons "['file', 'file']"
         Check "10 同じ名前の2回は書き間違い" (Wait-Until { (Get-LogSince $n) -match "config error: [^\r\n]*mode_buttons" } 6000)
@@ -1051,7 +1055,7 @@ try {
         Start-Sleep -Milliseconds 1500
         Save-Screen "20d kill(kill kの印)" | Out-Null
         Clear-Input; [E2E]::Press($VK.Back); Start-Sleep -Milliseconds 200
-        $wsl = (Get-Log) -match "wsl index: Some"
+        $wsl = (Get-E2EFullLog) -match "wsl index: Some"
         $n = (Get-Log).Length
         [E2E]::Type("w ")
         Start-Sleep -Milliseconds 1200
