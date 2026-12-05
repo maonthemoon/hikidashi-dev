@@ -1548,6 +1548,222 @@ try {
         Check "v28 落ちない" (-not $script:E2EProc.HasExited)
     } $reset
 
+    # ---- v1の11章の4(辞書のデータ, 辞書モード, 拡張の一覧, snap. X28)で使う道具 ----
+    $dictDir = Join-Path $cfgDir "extensions\dict"
+    $extDir = Join-Path $cfgDir "extensions"
+    $v29fb = "[[fallback]]`nbuiltin = `"chatgpt`"`n[[fallback]]`nbuiltin = `"google`"`n[[fallback]]`nname = `"E2E wiki`"`nurl = `"https://example.com/?q={q}`"`n"
+    # 辞書のデータ: タブ区切り(UTF-8, BOMあり. 見出しの行あり)と, Shift_JISのCSV(2行目はよみが空で読めない)
+    function Write-V1Dict {
+        New-Item -ItemType Directory -Force -Path $dictDir | Out-Null
+        $tsv = "よみ`t表記`t説明`nQZLNA`t低雑音増幅器`tLow Noise Amplifier. 受信の最初の増幅器`nふがほげ`t北棟会議室`t三階の奥の会議室`n"
+        [IO.File]::WriteAllText((Join-Path $dictDir "glossary.tsv"), $tsv, [Text.UTF8Encoding]::new($true))
+        [Text.Encoding]::RegisterProvider([Text.CodePagesEncodingProvider]::Instance)
+        $csv = "ぴよぴよ,検収係,`"納品物を確かめる係, 二階`"`r`n,表記だけ,よみがない`r`n"
+        [IO.File]::WriteAllText((Join-Path $dictDir "glossary.csv"), $csv, [Text.Encoding]::GetEncoding(932))
+    }
+    function Remove-V1Dict { Remove-Item $dictDir -Recurse -Force -ErrorAction SilentlyContinue }
+    function Get-LastSearch([int]$n) { ((Get-LogSince $n) -split "`n") | Where-Object { $_ -match "search: `"" } | Select-Object -Last 1 }
+    # 入力を空にして(モードも抜けて)打ち, 最後のsearch:の行を返す
+    function Search-Text([string]$Text, [int]$Wait = 1500) {
+        Clear-Input; [E2E]::Press($VK.Back); Start-Sleep -Milliseconds 200
+        $n = (Get-Log).Length
+        [E2E]::Type($Text)
+        Start-Sleep -Milliseconds $Wait
+        $last = Get-LastSearch $n
+        Write-Host "  $Text -> $last"
+        return $last
+    }
+    # キーを押して開いたメニューのmenu:の行を返す
+    function Get-MenuAfter([int]$n) {
+        Wait-Until { (Get-LogSince $n) -match "(?m)^\d+ menu: " } 3000 | Out-Null
+        Start-Sleep -Milliseconds 300
+        $m = ([regex]::Match((Get-LogSince $n), '(?m)(?<=^\d+ )menu: [^\r\n]*')).Value
+        Write-Host "  $m"
+        return $m
+    }
+    # 入力を空にして打ち, →で開いたメニューのmenu:の行を返す
+    function Open-ListMenu([string]$Text) {
+        if (-not (Open-Launcher)) { return "" }
+        Search-Text $Text | Out-Null
+        $n = (Get-Log).Length
+        [E2E]::Press($VK.Right)
+        return (Get-MenuAfter $n)
+    }
+    $lookupItems = 'items=Ask ChatGPT \| Search Google \| Search E2E wiki \| Copy word \| Copy reading \| Copy description$'
+
+    # X28: 辞書のデータ(extensions\dict). ふつうの検索の広げ方に足す. 読めない行はファイル名と行番号をログに. 直したら次に出したときに読み直す
+    Invoke-Case "v29 辞書のデータ" {
+        Remove-V1Dict
+        New-Item -ItemType Directory -Force -Path (Join-Path $v1base "北棟会議室") | Out-Null
+        $orig = Set-V1Config ""
+        Write-V1Dict
+        $n = (Get-Log).Length
+        if (Open-Launcher) {
+            Check "v29a 辞書のデータを読む(3語, 2ファイル)" (Wait-Until { (Get-LogSince $n) -match "dict: 3 words from 2 files" } 6000)
+            Check "v29a 読めない行はファイル名と行番号" ((Get-LogSince $n) -match "dict: glossary\.csv line 2: needs a reading and a word")
+            $last = Search-Text "fugahoge"
+            Check "v29b ふつうの検索で辞書のデータの語に広がる" ($last -match 'mode all [^\r\n]*top "北棟会議室"')
+            Close-Launcher
+        } else { Check "v29a 窓が開く" $false }
+        Remove-Item (Join-Path $dictDir "glossary.csv") -Force -ErrorAction SilentlyContinue
+        $n = (Get-Log).Length
+        if (Open-Launcher) {
+            Check "v29c ファイルを消したら次に出したときに読み直す" (Wait-Until { (Get-LogSince $n) -match "dict: 2 words from 1 files" } 6000)
+            Close-Launcher
+        } else { Check "v29c 窓が開く" $false }
+        Remove-V1Dict
+        Restore-Config $orig
+        Start-Sleep -Milliseconds 1000
+        Check "v29 落ちない" (-not $script:E2EProc.HasExited)
+    } $reset
+
+    # X28: 辞書モード(dic). 全部の語, よみ・表記・説明で引く, Enterで調べる先の一覧, よみが英字なら前に付けて渡す
+    Invoke-Case "v30 辞書モード" {
+        Remove-V1Dict
+        $orig = Set-V1Config $v29fb
+        Write-V1Dict
+        $n = (Get-Log).Length
+        if (Open-Launcher) {
+            Wait-Until { (Get-LogSince $n) -match "dict: 3 words from 2 files" } 6000 | Out-Null
+            $last = Search-Text "dic "
+            Check "v30a dicだけなら全部の語をファイルの名前の順に" ($last -match 'mode dict rows 3 [^\r\n]*top "検収係"')
+            Save-Screen "v30a dic(全部の語. 下の帯に読めない行が赤い字)" | Out-Null
+            $n = (Get-Log).Length
+            [E2E]::Type("qzlna")
+            Start-Sleep -Milliseconds 1200
+            $last = Get-LastSearch $n
+            Write-Host "  qzlna -> $last"
+            Check "v30b よみで引ける" ($last -match 'mode dict rows 1 [^\r\n]*top "低雑音増幅器"')
+            Save-Screen "v30b dic qzlna(表記と, よみ · 説明)" | Out-Null
+            $n = (Get-Log).Length
+            [E2E]::Press($VK.Enter)
+            $menu = Get-MenuAfter $n
+            Check "v30c Enterで調べる先の一覧" ($menu -match ('^menu: "低雑音増幅器" kind=\w+ ' + $lookupItems))
+            Save-Screen "v30c 調べる先の一覧" | Out-Null
+            if (Select-MenuItem $menu "Search E2E wiki") {
+                $n = (Get-Log).Length
+                [E2E]::Press($VK.Enter)
+                Check "v30d よみが英字なら前に付けて渡す" (Wait-Until { (Get-LogSince $n) -match 'dict: look up "QZLNA 低雑音増幅器" with "E2E wiki"' } 3000)
+                Start-Sleep -Milliseconds 1500
+            } else { Check "v30d 一覧にSearch E2E wikiがある" $false }
+        } else { Check "v30a 窓が開く" $false }
+        if (Open-Launcher) {
+            $last = Search-Text "dic jushin"
+            Check "v30e 説明も探す(受信)" ($last -match 'mode dict rows \d+ [^\r\n]*top "低雑音増幅器"')
+            $last = Search-Text "dic kenshu"
+            Check "v30f 表記も探す(検収)" ($last -match 'mode dict rows \d+ [^\r\n]*top "検収係"')
+            Close-Launcher
+        } else { Check "v30e 窓が開く" $false }
+        Remove-V1Dict
+        Restore-Config $orig
+        Get-Process msedge, chrome -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+        Start-Sleep -Milliseconds 1000
+        Check "v30 落ちない" (-not $script:E2EProc.HasExited)
+    } $reset
+
+    # X28: 拡張の一覧(items). 本体が探すための語でも絞る. →の一番下にRefresh list. ないファイルの行は操作を出さない(X11)
+    Invoke-Case "v31 拡張の一覧" {
+        $orig = Set-V1Config ""
+        New-Item -ItemType Directory -Force -Path $extDir | Out-Null
+        $js = @'
+let n = 0;
+export const meta = { title: "E2E list", keyword: "e2elist", refresh: 3600 };
+export function items(ctx) {
+  n++;
+  // 2回目からは1.5秒かける(読み直す間の帯を撮るため)
+  if (n > 1) { const t = Date.now(); while (Date.now() - t < 1500) {} }
+  return [
+    { id: "a", title: "E2E read " + n, subtitle: "count", kind: "text", value: "read " + n },
+    { id: "b", title: "北棟の議事録", subtitle: "url row", words: ["minutes"], kind: "url", value: "https://example.com/minutes" },
+    { id: "c", title: "Missing file", subtitle: "path that does not exist", kind: "file", value: "C:\\e2e-roots\\nope\\missing.txt" }
+  ];
+}
+'@
+        $js | Set-Content -Encoding utf8NoBOM (Join-Path $extDir "e2elist.js")
+        $n = (Get-Log).Length
+        if (Open-Launcher) {
+            Clear-Input
+            [E2E]::Type("e2elist ")
+            Check "v31a 一覧を読む" (Wait-Until { (Get-LogSince $n) -match "ext: items e2elist 3 rows in \d+ ms" } 6000)
+            Start-Sleep -Milliseconds 500
+            Save-Screen "v31a 拡張の一覧" | Out-Null
+            Search-Text "e2elist missing" | Out-Null
+            Save-Screen "v31c ないファイルの行(2行目 Not found)" | Out-Null
+            Close-Launcher
+        } else { Check "v31a 窓が開く" $false }
+        $l = Open-ListMenu "e2elist minutes"
+        Check "v31b 探すための語で絞れ, →の一番下にRefresh list" ($l -match '^menu: "北棟の議事録" kind=url items=.* \| Refresh list$')
+        Close-Launcher
+        $l = Open-ListMenu "e2elist missing"
+        Check "v31c ないファイルの行は操作を出さない(X11)" ($l -match '^menu: "Missing file" kind=file items=Refresh list$')
+        Close-Launcher
+        $l = Open-ListMenu "e2elist read"
+        Check "v31d 1回目の一覧" ($l -match '^menu: "E2E read 1"')
+        if (Select-MenuItem $l "Refresh list") {
+            $n = (Get-Log).Length
+            [E2E]::Press($VK.Enter)
+            Check "v31d Refresh listで読み直す" (Wait-Until { (Get-LogSince $n) -match 'list: refresh "e2elist" \(menu\)' } 3000)
+            Start-Sleep -Milliseconds 400
+            Save-Screen "v31d 読み直す間(前の一覧のまま, 下の帯にUpdating E2E list…)" | Out-Null
+            Check "v31d 読み直した" (Wait-Until { (Get-LogSince $n) -match "ext: items e2elist 3 rows" } 6000)
+            Close-Launcher
+            $l = Open-ListMenu "e2elist read"
+            Check "v31e 読み直した一覧" ($l -match '^menu: "E2E read 2"')
+            Close-Launcher
+        } else { Check "v31d メニューにRefresh listがある" $false }
+        Remove-Item (Join-Path $extDir "e2elist.js") -Force -ErrorAction SilentlyContinue
+        Restore-Config $orig
+        Start-Sleep -Milliseconds 1000
+        Check "v31 落ちない" (-not $script:E2EProc.HasExited)
+    } $reset
+
+    # X28: 計算のほかの行もCtrl+Sで保存する. snapで開くと元の行と同じ動き(種類と値を残す)
+    Invoke-Case "v32 snapで行を保存" {
+        Remove-V1Dict
+        $orig = Set-V1Config $v29fb
+        Write-V1Dict
+        $n = (Get-Log).Length
+        if (Open-Launcher) {
+            Wait-Until { (Get-LogSince $n) -match "dict: 3 words from 2 files" } 6000 | Out-Null
+            $last = Search-Text "v1kinddir"
+            $n = (Get-Log).Length
+            [E2E]::Press($VK.S, $VK.Ctrl)
+            Check "v32a ふつうの検索の行を保存" (Wait-Until { (Get-LogSince $n) -match 'snapshot: saved "v1kinddir" \(\d+ rows\)' } 3000)
+            Start-Sleep -Milliseconds 300
+            Save-Screen "v32a 保存した(下の帯)" | Out-Null
+            $last = Search-Text "dic qzlna"
+            $n = (Get-Log).Length
+            [E2E]::Press($VK.S, $VK.Ctrl)
+            Check "v32b 辞書モードの行を保存" (Wait-Until { (Get-LogSince $n) -match 'snapshot: saved "(dic )?qzlna" \(1 rows\)' } 3000)
+            $last = Search-Text "snap "
+            Check "v32c snapの1行目は辞書の行" ($last -match 'mode snap rows \d+ [^\r\n]*top "(dic )?qzlna \u2192 低雑音増幅器"')
+            Save-Screen "v32c snapの一覧" | Out-Null
+            [E2E]::Press($VK.Enter)
+            Start-Sleep -Milliseconds 800
+            $n = (Get-Log).Length
+            [E2E]::Press($VK.Enter)
+            $menu = Get-MenuAfter $n
+            Check "v32d 保存した辞書の行もEnterで調べる先の一覧" ($menu -match ('^menu: "低雑音増幅器" kind=\w+ ' + $lookupItems))
+            Close-Launcher
+        } else { Check "v32a 窓が開く" $false }
+        if (Open-Launcher) {
+            $last = Search-Text "snap v1kinddir"
+            Check "v32e snapで探せる" ($last -match 'mode snap rows \d+ [^\r\n]*top "v1kinddir \u2192 v1kinddir"')
+            [E2E]::Press($VK.Enter)
+            Start-Sleep -Milliseconds 800
+            Save-Screen "v32e 保存したふつうの検索の行" | Out-Null
+            $n = (Get-Log).Length
+            [E2E]::Press($VK.Right)
+            $menu = Get-MenuAfter $n
+            Check "v32f 保存したフォルダーの行は元のフォルダーのメニュー" ($menu -match '^menu: "v1kinddir" kind=folder items=Copy file \| Copy path')
+            Close-Launcher
+        } else { Check "v32e 窓が開く" $false }
+        Remove-V1Dict
+        Restore-Config $orig
+        Start-Sleep -Milliseconds 1000
+        Check "v32 落ちない" (-not $script:E2EProc.HasExited)
+    } $reset
+
     # K77: 検索の入力欄に画像を貼ると書く窓. 書く窓はほかの窓が前に出ても閉じず, Escで閉じ, 出し直すと文と画像を全部選んだ形
     Invoke-Case "8 書く窓はEscまで閉じない" {
         $opened = Open-Launcher
