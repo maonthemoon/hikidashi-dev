@@ -8,6 +8,7 @@
     doc: (color) => `<svg viewBox="0 0 28 28" aria-hidden="true"><rect x="5" y="2" width="19" height="24" rx="3" fill="#fff" stroke="#d1cfc5"/><rect x="2" y="13" width="14" height="10" rx="2" fill="${C[color]}"/><path d="M18 8h3M18 12h3M18 16h3" stroke="#d1cfc5"/></svg>`,
     folder: () => `<svg viewBox="0 0 28 28" aria-hidden="true"><rect x="2" y="6" width="11" height="6" rx="2" fill="#d9b06c"/><rect x="2" y="9" width="24" height="16" rx="3" fill="${C.sand}"/></svg>`,
     chat: () => `<svg viewBox="0 0 28 28" aria-hidden="true"><rect x="2.8" y="4.8" width="22.4" height="15.4" rx="5.5" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M8 20v6l6-6z" fill="currentColor"/><circle cx="9.8" cy="12.8" r="1.3" fill="currentColor"/><circle cx="14.8" cy="12.8" r="1.3" fill="currentColor"/><circle cx="19.8" cy="12.8" r="1.3" fill="currentColor"/></svg>`,
+    gear: () => `<svg viewBox="0 0 28 28" aria-hidden="true"><circle cx="14" cy="14" r="4" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M14 3.5v3.2M14 21.3v3.2M3.5 14h3.2M21.3 14h3.2M6.6 6.6l2.2 2.2M19.2 19.2l2.2 2.2M6.6 21.4l2.2-2.2M19.2 8.8l2.2-2.2" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>`,
     calc: () => `<svg viewBox="0 0 28 28" aria-hidden="true"><rect x="4.8" y="2.8" width="18.4" height="22.4" rx="4" fill="none" stroke="currentColor" stroke-width="1.6"/><rect x="8" y="6" width="12" height="5" fill="currentColor"/><g fill="currentColor"><rect x="8" y="14" width="2.6" height="2.6"/><rect x="12.6" y="14" width="2.6" height="2.6"/><rect x="17.2" y="14" width="2.6" height="2.6"/><rect x="8" y="19" width="2.6" height="2.6"/><rect x="12.6" y="19" width="2.6" height="2.6"/><rect x="17.2" y="19" width="2.6" height="2.6"/></g></svg>`,
   };
   const icon = (spec) => { const [k, ...a] = spec.split(":"); return ICONS[k](...a); };
@@ -25,24 +26,29 @@
 
   // ---------- 場面(台本) ----------
   const APPS = [
-    row("app:clay:P", "PowerPoint", "", "app"),
-    row("app:sky:A", "Power Automate", "", "app"),
-    row("app:ink:S", "PowerShell", "", "app"),
+    row("app:clay:P", "PowerPoint", "App", "app"),
+    row("app:sky:A", "Power Automate", "App", "app"),
+    row("app:ink:S", "PowerShell", "App", "app"),
     row("doc:clay", "提案_PowerPoint用テンプレート.potx", DOCS + "\\テンプレート", "file"),
   ];
+  // 並びはHikidashiと同じ(crates/coreのsearch_simに同じファイルを入れて確かめた. 2026-12-05)
   const kai = [
-    row("doc:clay", "会議資料_11月.pptx", DOCS + "\\プロジェクトA", "file", [0]),
-    row("doc:sky", "定例会議_議事録.docx", DOCS + "\\会議", "file", [2]),
-    row("doc:olive", "開発計画.xlsx", DOCS + "\\プロジェクトA", "file", [0]),
     row("folder", "会議", DOCS, "folder", [0]),
+    row("doc:olive", "開発計画.xlsx", DOCS + "\\プロジェクトA", "file", [0]),
+    row("doc:clay", "会議資料_11月.pptx", DOCS + "\\プロジェクトA", "file", [0]),
+    row("gear", "Recovery", "回復 · Windows settings", "setting"),
+    row("gear", "Display", "解像度 · Windows settings", "setting"),
   ];
   const kaigi = [
-    row("doc:sky", "定例会議_議事録.docx", DOCS + "\\会議", "file", [2, 3]),
     row("doc:clay", "会議資料_11月.pptx", DOCS + "\\プロジェクトA", "file", [0, 1]),
     row("folder", "会議", DOCS, "folder", [0, 1]),
+    row("doc:sky", "定例会議_議事録.docx", DOCS + "\\会議", "file", [2, 3]),
   ];
   const chatRow = (q) => row("chat", q, "No results · Enter to ask ChatGPT · Ctrl+Alt+Enter for Google", "ChatGPT");
   const calc = (v, note) => row("calc", v, note, "copy");
+
+  // MIPI(K111). 帯の行だけが出て, 下の帯に Enter の説明(Copy SSC + 23 bits)
+  const MIPI_W = [{ icon: "", band: [["SSC", "10", "ssc"], ["SA", "0110", "sa"], ["CMD", "010", "cmd"], ["ADDR", "11100", "addr"], ["P", "1", "p"], ["DATA", "00111000", "data"], ["P", "0", "p"], ["B", "0", "b"]], hint: "Copy SSC + 23 bits", actions: true }];
 
   // 計算のモードに入ったときの例(Hikidashiでは7行. デモは5行)
   const CALC_NONE = [];
@@ -51,8 +57,8 @@
     {
       id: "romaji",
       tab: "ローマ字で日本語",
-      caption: "<strong>日本語入力を切り替えずに, 日本語のファイルを探す.</strong> <code>kaigi</code>で「会議」. 打ちかけの<code>kai</code>から, 会, 開なども広げて探します.",
-      steps: [{ type: "kaigi", rows: (q) => (q.length < 3 ? [] : q === "kai" ? kai : kaigi) }, { key: "Enter" }, { open: { kind: "word", file: "定例会議_議事録.docx", doc: "minutes" } }],
+      caption: "<strong>日本語入力を切り替えずに, 日本語のファイルを探す.</strong> <code>kaigi</code>で「会議」. 打ちかけの<code>kai</code>から, 会, 開なども広げて探します. <kbd>↓</kbd>で選んで<kbd>Enter</kbd>で開きます.",
+      steps: [{ type: "kaigi", rows: (q) => (q.length < 3 ? [] : q === "kai" ? kai : kaigi) }, { key: "↓", select: 1 }, { key: "↓", select: 2 }, { key: "Enter" }, { open: { kind: "word", file: "定例会議_議事録.docx", doc: "minutes" } }],
     },
     {
       id: "path",
@@ -63,13 +69,13 @@
     {
       id: "chat",
       tab: "ChatGPTに聞く",
-      caption: "<strong>見つからなければ, そのままChatGPTへ.</strong> 一致がなければ, 打った文を入れてChatGPTを開きます. 送るのは自分の<kbd>Enter</kbd>. Googleは<kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Enter</kbd>.",
+      caption: "<strong>見つからなければ, そのままChatGPTへ.</strong> 一致がなければ, <kbd>Enter</kbd>で, 打った文を入れたChatGPTが出ます(打っている間に裏で読み込んでおきます). 送るのは自分の<kbd>Enter</kbd>. Googleは<kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Enter</kbd>.",
       steps: [{ key: "半角/全角" }, { ime: [["Dohertyと", "Dohertyと"], ["ETの", "ETの"], ["ちがいは", "違いは"]], rows: (q) => (q.length < 3 ? [] : [chatRow(q)]) }, { key: "Enter" }, { open: { kind: "chat", q: "DohertyとETの違いは", draft: true } }, { key: "Enter" }, { open: { kind: "chat", q: "DohertyとETの違いは" } }],
     },
     {
       id: "long",
       tab: "長い質問",
-      caption: "<strong>続きの長い質問は, 整えて見ながら書く.</strong> <code>c </code>か<kbd>Shift</kbd>+<kbd>Enter</kbd>で書くウィンドウ. Markdownの印は, 書き終えた行から隠れて整います.",
+      caption: "<strong>続きの長い質問は, 整えて見ながら書く.</strong> <code>c </code>か<kbd>Shift</kbd>+<kbd>Enter</kbd>で書くウィンドウ. Markdownの印は隠れて, 見出しや箇条書きの形で見えます(書いている行の<code>**</code>などは薄く残します).",
       steps: [{ type: "c", rows: () => [] }, { key: "Space" }, { compose: ["## PAの方式の選び方", "**端末用**のPAで, 平均出力の効率を上げたいです.", "- バックオフは`8dB`", "- DohertyとET, どちらが向いていますか?"] }, { key: "Enter" }, { open: { kind: "chat", long: true, draft: true } }, { key: "Enter" }, { open: { kind: "chat", long: true } }],
     },
     {
@@ -81,15 +87,14 @@
     {
       id: "calc",
       tab: "計算",
-      caption: "<strong>計算のモードで, 進数もRFも.</strong> <code>=</code>と空白で計算のモード. 16進数, dBm, VSWR, 共振, MIPI RFFEのビット列と値. <kbd>Enter</kbd>で結果をコピーします.",
+      caption: "<strong>計算のモードで, 進数もRFも.</strong> <code>=</code>と空白で計算のモード. 16進数, dBm, VSWR, 共振. MIPI RFFEは値をビットの並びの順に打つと, 欄ごとに色を分けたビット列. <kbd>Enter</kbd>で結果をコピーします.",
       steps: [
         { type: "=", short: true, rows: () => [] }, { mode: "calc", rows: [] },
         { type: "0x1F", rows: (q) => (q === "0x1F" ? [calc("31", "dec"), calc("0001 1111", "bin")] : CALC_NONE) }, { clear: true },
         { type: "10dBm", rows: (q) => (q === "10dBm" ? [calc("10 mW", "Power"), calc("1 V", "Peak voltage at Z0 = 50 Ω · Vrms 707.1 mV · Vpp 2 V")] : CALC_NONE) }, { clear: true },
         { type: "vswr 1.5", rows: (q) => (q === "vswr 1.5" ? [calc("13.98 dB", "Return loss"), calc("0.200", "|Γ| reflection coefficient"), calc("4.00 %", "Reflected power"), calc("0.1773 dB", "Mismatch loss")] : CALC_NONE) }, { clear: true },
         { type: "10nH 2.4G", rows: (q) => (q === "10nH 2.4G" ? [calc("0.4398 pF", "Capacitance C = 1/(ω²L) for resonance")] : CALC_NONE) }, { clear: true },
-        { type: "mipi 01100101110010011100000", fast: true, rows: (q) => (q.length >= 28 ? [calc("SSC  0110 010 11100 1  00111000 0  0", "SA · CMD · ADDR · P    DATA · P    B"), calc("Register Write", "SA 0x6 · 0x1C PM_TRIG ← 0x38 · Active, mask 111, trig 000 · 23 bits"), calc("Command frame   SA 0x6 · Register Write · 0x1C PM_TRIG", "0110 010 11100 1 · parity OK"), calc("Data frame   0x38", "00111000 0 · parity OK · Active, mask 111, trig 000")] : CALC_NONE) }, { clear: true },
-        { type: "mipi sa=6 addr=1C data=38", fast: true, rows: (q) => (q === "mipi sa=6 addr=1C data=38" ? [calc("0110 010 11100 1  00111000 0  0", "Register Write · SA 0x6 · 0x1C PM_TRIG ← 0x38"), calc("0110 0000 0000 1  00011100 0  00111000 0  0", "Extended Register Write · SA 0x6 · 0x1C PM_TRIG ← 0x38")] : CALC_NONE) }, { key: "Enter" },
+        { type: "mipi 6 w 1C 38", fast: true, rows: (q) => (q === "mipi 6 w 1C 38" ? MIPI_W : CALC_NONE) }, { key: "Enter" },
       ],
     },
   ];
@@ -106,15 +111,36 @@
   const caption = root.querySelector(".demo-caption");
 
   const nameHtml = (name, bold) => [...name].map((c, i) => (bold && bold.includes(i) ? `<b>${esc(c)}</b>` : esc(c))).join("");
-  const rowsHtml = (rows) => rows.map((r, i) => `<li class="row${i === 0 ? " is-sel" : ""}"><span class="icon">${icon(r.icon)}</span><span>` +
+  const selOf = (rows) => Math.max(0, rows.findIndex((r) => r.sel));
+  const bandHtml = (band) => `<span class="band">${band.map(([l, b, k]) => `<span class="seg seg--${k}"><small>${esc(l)}</small>${esc(b)}</span>`).join("")}</span>`;
+  const rowsHtml = (rows) => { const sel = selOf(rows); return rows.map((r, i) => (r.band
+    ? `<li class="row row--band${i === sel ? " is-sel" : ""}">${bandHtml(r.band)}</li>`
+    : `<li class="row${i === sel ? " is-sel" : ""}"><span class="icon">${icon(r.icon)}</span><span>` +
     `<div class="row__name">${nameHtml(r.name, r.bold)}</div>${r.sub ? `<div class="row__sub">${esc(r.sub)}</div>` : ""}</span>` +
-    `<span class="row__tag">${esc(r.tag)}</span></li>`).join("");
+    `<span class="row__tag">${esc(r.tag)}</span></li>`)).join(""); };
+  // 下の帯(Hikidashiのhelp::shortcut_hintsと同じ)
+  function hints(text, rows, chip) {
+    const r = rows[selOf(rows)];
+    if (r && r.band) return [["Enter", r.hint], ...(r.actions ? [["→", "Actions"]] : [])];
+    if (chip === "calc") return [["Enter", "Copy"], ["Ctrl+S", "Save"]];
+    if (chip) return [];
+    if (!text) return [["?", "Help"], ["↑", "History"]];
+    if (!r) return [];
+    return [["Enter", r.tag === "ChatGPT" ? "Ask ChatGPT" : "Open"], ["→", "Actions"], ["Tab", "Complete"]];
+  }
+  const CHIPS = { calc: ["calc", "="] };
+  const PLACEHOLDER = { "": "Search apps, files, bookmarks, or paste a path", calc: "Calculate: 0x1F, 10dBm, (12+3)*4, mipi" };
 
   function showLauncher(text, rows, glow, chip, comp) {
     win.className = "win";
-    win.innerHTML = `<div class="win__input${glow ? " is-glow" : ""}">` + (chip ? `<span class="win__chip">${chip}</span>` : `<span class="win__chip is-faint">mode</span>`) +
-      (text || comp ? `<span class="win__text">${esc(text)}${comp ? `<u>${esc(comp)}</u>` : ""}</span>` : chip ? "" : `<span class="win__placeholder">Search apps, files, bookmarks, or paste a path</span>`) +
-      `<span class="caret" aria-hidden="true"></span></div><ul class="win__rows">${rowsHtml(rows)}</ul>`;
+    const [cname, cpre] = CHIPS[chip] || [chip, ""];
+    const hs = comp ? [] : hints(text, rows, chip);
+    const ph = text || comp ? "" : PLACEHOLDER[chip || ""] || "";
+    // 空のときは, カーソルが先で薄い案内文があと(Hikidashiと同じ)
+    win.innerHTML = `<div class="win__input${glow ? " is-glow" : ""}">` + (chip ? `<span class="win__chip">${esc(cname)}${cpre ? ` <span class="win__pre">${esc(cpre)}</span>` : ""}</span>` : `<span class="win__chip is-all">All<i aria-hidden="true">▾</i></span>`) +
+      (text || comp ? `<span class="win__text">${esc(text)}${comp ? `<u>${esc(comp)}</u>` : ""}</span><span class="caret" aria-hidden="true"></span>` : `<span class="caret" aria-hidden="true"></span>` + (ph ? `<span class="win__placeholder">${esc(ph)}</span>` : "")) +
+      `</div><ul class="win__rows">${rowsHtml(rows)}</ul>` +
+      (hs.length ? `<div class="win__status">${hs.map(([k, l]) => `<span><b>${esc(k)}</b> ${esc(l)}</span>`).join(" · ")}</div>` : "");
     win.hidden = false;
     if (glow) requestAnimationFrame(() => requestAnimationFrame(() => win.querySelector(".win__input")?.classList.remove("is-glow")));
   }
@@ -122,8 +148,12 @@
   // Markdownの1行. 書いている行は印をそのまま(薄く)見せ, 書き終えた行は印を隠して整える(Hikidashiと同じ)
   function mdLine(line, active) {
     if (active) {
-      const html = esc(line).replace(/^(## |- )/, '<span class="mark">$1</span>').replace(/(\*\*|`)/g, '<span class="mark">$1</span>');
-      return `<p>${html}<span class="caret" aria-hidden="true"></span></p>`;
+      // 行頭の印(## と - )は書き終えたら整え, 文中の印(** と `)は書いている間は薄く見せる(Hikidashiと同じ)
+      let cls = "", body = line;
+      if (line.startsWith("## ") && line.length > 3) { cls = "h2"; body = line.slice(3); }
+      else if (line.startsWith("- ") && line.length > 2) { cls = "li"; body = line.slice(2); }
+      const html = esc(body).replace(/(\*\*|`)/g, '<span class="mark">$1</span>');
+      return `<p class="${cls}">${html}<span class="caret" aria-hidden="true"></span></p>`;
     }
     let cls = "", body = line;
     if (line.startsWith("## ")) { cls = "h2"; body = line.slice(3); }
@@ -175,9 +205,9 @@
         `</div></div></div>`;
     }
     // ChatGPT(ブラウザー)
-    // アドレス欄は, ブラウザーと同じく日本語や空白をそのまま見せる(長い質問も?q=で開く. K22)
+    // 裏で開いておいたChatGPTに文を貼るので, アドレス欄は chatgpt.com だけ(K108)
     const q = o.long ? "## PAの方式の選び方 **端末用**のPAで, 平均出力の効率を上げたいです. - バックオフは`8dB` - DohertyとET, どちらが向いていますか?" : o.q;
-    const url = "chatgpt.com/?q=" + q;
+    const url = "chatgpt.com";
     const user = o.long
       ? `<div class="ap-user"><div class="h">PAの方式の選び方</div><strong>端末用</strong>のPAで, 平均出力の効率を上げたいです.<ul><li>バックオフは<code>8dB</code></li><li>DohertyとET, どちらが向いていますか?</li></ul></div>`
       : `<div class="ap-user">${esc(o.q)}</div>`;
@@ -185,8 +215,8 @@
       ? `<div class="ap-bot"><p>低い出力まで効率を上げたいなら<strong>ET</strong>, 電源側を簡単にしたいなら<strong>Doherty</strong>が候補です.</p><p>ETは信号の帯域が広いほど, 電源側の効率が課題になります.</p><div class="ap-dots"><i></i><i></i><i></i></div></div>`
       : `<div class="ap-bot"><p>Dohertyは負荷変調で, ETは電源電圧を包絡線に合わせて, バックオフの効率を上げます.</p></div>`;
     return `<div class="ap-btabs"><div class="ap-btab"><i></i>ChatGPT</div><div class="ap-bplus">+</div><span style="flex:1"></span>${CTL.replace("ap-title__ctl", "ap-title__ctl")}</div>` +
-      `<div class="ap-addr"><span>&#x2190;</span><span>&#x2192;</span><span>&#x21BB;</span><div class="ap-addr__box"><b>${esc(url.split("/?")[0])}</b>${esc("/?" + url.split("/?")[1])}</div></div>` +
-      // draft: ?q=で開いた直後. 文は入力欄に入ったままで, 送るのは使う人のEnter(K105)
+      `<div class="ap-addr"><span>&#x2190;</span><span>&#x2192;</span><span>&#x21BB;</span><div class="ap-addr__box"><b>${esc(url)}</b></div></div>` +
+      // draft: 出した直後. 文は入力欄に貼ったままで, 送るのは使う人のEnter(K105, K108)
       (o.draft
         ? `<div class="ap-chat"><div class="ap-chat__flow"></div><div class="ap-ask" style="color:var(--app-text);display:block;line-height:38px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(q)}</div></div>`
         : `<div class="ap-chat"><div class="ap-chat__flow">${user}${bot}</div><div class="ap-ask">Ask anything</div></div>`);
@@ -289,6 +319,12 @@
         }
         showCompose(done.slice(0, -1), done[done.length - 1]);
         await wait(1200, id);
+      } else if (st.select !== undefined) {
+        await press(st.key, id);
+        keycap.hidden = true;
+        rows = rows.map((r, i) => ({ ...r, sel: i === st.select }));
+        showLauncher(text, rows, false, chip);
+        await wait(700, id);
       } else if (st.key) {
         await press(st.key, id);
         if (st.key === "Enter") { win.hidden = true; }

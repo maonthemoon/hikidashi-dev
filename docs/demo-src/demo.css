@@ -22,6 +22,8 @@
   --win-mode-line: #c4c1b6; --win-mode-text: #87867f; /* 絞っていないときのmodeの印(K84) */
   --win-accent: var(--clay);
   --win-accent-text: var(--clay-deep);
+  --win-match: var(--win-text); /* 一致した字. ライトは黒の太字, ダークはクレイ色の太字(K102) */
+  --win-blue: #2c84db; --win-gold: #c9a227; --win-ok-bg: #e1ead2; /* MIPIの帯(theme.rs) */
   --desk-h: 440px;
   --key-fs: 15px;
 }
@@ -29,11 +31,13 @@
   :root:not([data-theme="light"]) {
   --win-bg: #1f1e1d; --win-subtle: #262624; --win-muted: #30302e; --win-text: #faf9f5; --win-text2: #d1cfc5; --win-text3: #9c9a92;
   --win-border: #3d3d3a; --win-faint: #30302e; --win-accent-text: #e8956f; --win-mode-line: #3d3d3a; --win-mode-text: #9c9a92;
+  --win-match: var(--win-accent-text); --win-blue: #5da3e8; --win-gold: #d9b54a; --win-ok-bg: #35412a;
   }
 }
 :root[data-theme="dark"] {
   --win-bg: #1f1e1d; --win-subtle: #262624; --win-muted: #30302e; --win-text: #faf9f5; --win-text2: #d1cfc5; --win-text3: #9c9a92;
   --win-border: #3d3d3a; --win-faint: #30302e; --win-accent-text: #e8956f; --win-mode-line: #3d3d3a; --win-mode-text: #9c9a92;
+  --win-match: var(--win-accent-text); --win-blue: #5da3e8; --win-gold: #d9b54a; --win-ok-bg: #35412a;
 }
 
 /* ---- デモ ---- */
@@ -67,7 +71,10 @@
 .win__input::after { content: ""; position: absolute; inset: auto 0 0; height: 1px; background: var(--win-faint); transition: background 600ms var(--ease), height 600ms var(--ease); }
 .win__input.is-glow::after { background: var(--win-accent); height: 2px; transition: none; }
 .win__chip { flex: none; font-size: var(--win-sub-fs); background: var(--win-muted); border-radius: var(--radius-xs); padding: 2px var(--space-8); }
-.win__chip.is-faint { background: transparent; border: 1px dashed var(--win-mode-line); color: var(--win-mode-text); padding: 1px calc(var(--space-8) - 1px); }
+/* 絞っていないときのモードの印は「All ▾」(押すとモードのボタンが出る. K84) */
+.win__chip.is-all { background: transparent; border: 1px solid var(--win-border); color: var(--win-text2); padding: 1px calc(var(--space-8) - 1px); }
+.win__chip.is-all i { font-style: normal; font-size: 0.7em; margin-left: 0.5em; color: var(--win-text3); vertical-align: 0.1em; }
+.win__pre { color: var(--win-text3); }
 .win__text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .win__placeholder { color: var(--win-text3); overflow: hidden; text-overflow: ellipsis; }
 .caret { display: inline-block; width: 1px; height: 1.2em; margin-left: 1px; vertical-align: -0.2em; background: var(--win-text); animation: blink 1s steps(1) infinite; }
@@ -76,12 +83,28 @@
 .win__rows { list-style: none; margin: 0; padding: var(--win-list-pad); border-top: 0; }
 .win__rows:empty { display: none; }
 .row { height: var(--win-row-h); display: grid; grid-template-columns: var(--win-icon) minmax(0, 1fr) auto; align-items: center; gap: var(--space-12); padding-inline: var(--space-12); border-radius: var(--radius-sm); }
+.row { position: relative; }
 .row.is-sel { background: var(--win-muted); }
+.demo .win .row.is-sel::after { content: ""; position: absolute; left: 4px; top: 8px; bottom: 8px; width: 3px; border-radius: 2px; background: var(--win-accent); }
 .row__name { font-size: var(--win-name-fs); line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.row__name b { font-weight: var(--weight-bold); }
+.row__name b { font-weight: var(--weight-bold); color: var(--win-match); }
 .row__sub { font-size: var(--win-sub-fs); line-height: 1.3; color: var(--win-text3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .row__tag { font-size: var(--win-sub-fs); color: var(--win-text3); }
 .row__tag.is-warn { color: var(--win-accent-text); }
+/* 下の案内の帯(キーは濃く, 説明は薄く) */
+.win__status { height: var(--win-status-h); display: flex; align-items: center; gap: 0.4em; padding-inline: var(--win-pad-x); background: var(--win-subtle); font-size: var(--win-sub-fs); color: var(--win-text3); white-space: pre; overflow: hidden; }
+.win__status b { font-weight: var(--weight-regular, 400); color: var(--win-text2); }
+/* MIPIの帯の行: 欄ごとに色の付いた箱. 上に欄の名前, 下にビット(K111) */
+.row--band { display: flex; align-items: center; padding-left: 14px; }
+.band { display: flex; gap: 4px; }
+.seg { display: grid; justify-items: center; gap: 1px; min-width: 22px; padding: 3px 6px; border-radius: 3px; font-family: var(--font-mono); font-size: 12px; line-height: 1.25; color: var(--win-text); }
+.seg small { font-family: var(--font-sans, inherit); font-size: 11px; color: var(--win-text2); }
+.seg--ssc, .seg--b { background: var(--win-bg); border: 1px solid var(--win-border); padding: 2px 5px; }
+.seg--sa { background: color-mix(in srgb, var(--win-accent) 30%, var(--win-bg)); }
+.seg--cmd { background: color-mix(in srgb, var(--win-blue) 22%, var(--win-bg)); }
+.seg--addr { background: color-mix(in srgb, var(--win-gold) 32%, var(--win-bg)); }
+.seg--data { background: var(--win-ok-bg); }
+.seg--p { background: color-mix(in srgb, var(--win-text) 32%, var(--win-bg)); }
 .icon { width: var(--win-icon); height: var(--win-icon); display: grid; place-items: center; }
 .icon svg { width: 100%; height: 100%; display: block; }
 

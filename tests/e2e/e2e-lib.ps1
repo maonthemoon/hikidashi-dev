@@ -173,6 +173,9 @@ $script:E2EExternal = @()
 $script:E2ESeen = @()
 $script:E2ESkipped = 0
 $script:E2EShotNo = 0
+$script:E2ECleanupProcs = @()
+$script:E2ELogPath = ""
+$script:E2ECaseLogStart = 0
 $script:E2EScreens = if ($env:E2E_SCREENS) { $env:E2E_SCREENS } else { Join-Path (Get-Location) "e2e-screens" }
 New-Item -ItemType Directory -Force -Path $script:E2EScreens | Out-Null
 
@@ -264,14 +267,45 @@ function Test-E2ECase([string]$Name) {
     return (@($c -split '[,\s]+') -contains $id)
 }
 
+# ケースの後始末. ケースの中で起動した, 名前を挙げたプロセス(例: ブラウザー)を, ケースの終わりに止める.
+# ケースが開いたままにした窓が次のケースの判定に響かないようにするため(例: 残ったブラウザーで, 次のケースが新しい窓を見つけられない).
+# ケースの前から動いていたものは止めない.
+#   Set-E2ECaseCleanup -Processes @("msedge", "chrome")
+function Set-E2ECaseCleanup([string[]]$Processes) { $script:E2ECleanupProcs = $Processes }
+function Get-E2ECleanupPids { @(Get-Process $script:E2ECleanupProcs -ErrorAction SilentlyContinue | ForEach-Object { $_.Id }) }
+
+# アプリのログ. 設定すると, Get-CaseLogがケースの始まりから後のログだけを返す.
+# 前のケースが書いた行を拾って判定を誤らないようにするため. 起動時の行など, 前からの行を見るときはGet-E2EFullLog.
+#   Set-E2ELog (Join-Path $env:APPDATA "MyApp\app.log")
+function Set-E2ELog([string]$Path) { $script:E2ELogPath = $Path }
+function Get-E2EFullLog { if ($script:E2ELogPath -and (Test-Path $script:E2ELogPath)) { Get-Content $script:E2ELogPath -Raw } else { "" } }
+function Get-CaseLog {
+    $l = Get-E2EFullLog
+    # ログが作り直されて短くなったときは, 全部を返す
+    if ($l.Length -ge $script:E2ECaseLogStart) { $l.Substring($script:E2ECaseLogStart) } else { $l }
+}
+
 # 1つの確認のまとまり. 例外が出ても次のまとまりに進む. Resetで次に持ち越さない状態に戻す.
 # Select-E2ECasesで選ばれていないケースは回さない
 function Invoke-Case([string]$Name, [scriptblock]$Body, [scriptblock]$Reset = $null) {
     $script:E2ESeen += ($Name.Trim() -split '\s+')[0]
     if (-not (Test-E2ECase $Name)) { $script:E2ESkipped++; return }
+    $script:E2ECaseLogStart = (Get-E2EFullLog).Length
+    $before = if ($script:E2ECleanupProcs) { Get-E2ECleanupPids } else { @() }
     try { & $Body }
     catch { Check "$Name (例外: $_)" $false }
-    finally { if ($Reset) { try { & $Reset } catch { Write-Host "  戻せません: $_" } } }
+    finally {
+        if ($Reset) { try { & $Reset } catch { Write-Host "  戻せません: $_" } }
+        if ($script:E2ECleanupProcs) {
+            $new = @(Get-E2ECleanupPids | Where-Object { $before -notcontains $_ })
+            if ($new.Count -gt 0) {
+                Write-Host ("  後始末: ケースの中で起動した " + ($script:E2ECleanupProcs -join ", ") + " を止める($($new.Count)個)")
+                $new | ForEach-Object { Stop-Process -Id $_ -Force -ErrorAction SilentlyContinue }
+                Start-Sleep -Milliseconds 500
+            }
+        }
+        $script:E2ECaseLogStart = 0
+    }
 }
 
 # 最後に呼ぶ. アプリを止め, ログを出し, 結果で終了コードを決める
