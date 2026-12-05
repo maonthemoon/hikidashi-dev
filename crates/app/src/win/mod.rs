@@ -736,10 +736,10 @@ impl App {
     /// 新しい行にする. 選んでいた項目がまだあれば選んだままにする
     fn set_rows(&mut self, rows: Vec<Row>, tables: Vec<Arc<FileTable>>) {
         // 同じ入力のまま(先に出した一覧にファイルの結果が足された)で, 自分で選びを動かしていたときだけ保つ
-        let keep = if self.user_moved { self.rows.get(self.sel).and_then(|r| r.learn_key.clone()) } else { None };
+        let keep = selected_row_index(self.user_moved.then(|| self.rows.get(self.sel)).flatten(), &rows);
         self.rows = rows;
         self.tables = tables;
-        self.sel = keep.and_then(|k| self.rows.iter().position(|r| r.learn_key.as_deref() == Some(&k))).unwrap_or(0);
+        self.sel = keep.unwrap_or(0);
         self.top = 0;
         self.ensure_visible();
         self.layout();
@@ -934,7 +934,7 @@ impl App {
             let path = router::row_value(row, self)?;
             hikidashi_core::openwith::enter_app(&self.config, &path, is_dir).map(|app| app.name.as_str())
         });
-        let hints = help::shortcut_hints(self.mode, &self.edit_text(), has_results, selected.map(|row| &row.action), open_in, &KEYS);
+        let hints = help::shortcut_hints(self.mode, &self.edit_text(), has_results, selected, open_in, &KEYS);
         (!hints.is_empty()).then_some(StatusText::Shortcuts(hints))
     }
 
@@ -1373,7 +1373,7 @@ impl App {
                 sub,
                 sub_bold: vec![],
                 sub_full_path: None,
-                tag: "copy",
+                tag: "copy".into(),
                 positions: vec![],
                 action: Action::Copy(all.clone()),
                 kind: Some(RowKind::Text),
@@ -2762,7 +2762,7 @@ impl App {
         } else if matches!(self.mode, Mode::Calc | Mode::Clipboard | Mode::Google | Mode::Snapshot) || self.script_view {
             None
         } else {
-            let is_dir = self.row_is_dir(&row) || row.tag == "folder";
+            let is_dir = self.row_is_dir(&row) || row.tag() == "folder";
             let path = match &row.action {
                 Action::File { .. } | Action::Path(_) => self.row_path(&row),
                 _ => None,
@@ -2812,7 +2812,7 @@ impl App {
         }
     }
 
-    /// Enter(修飾キーなし)と, 修飾キーを足したEnter. 修飾キーで何をするかは設定の`[keys]`で決める(2026-11-24)
+    /// Enter(修飾キーなし)と, 修飾キーを足したEnter. キーの割り当ては設定の`[keys]`と`[[fallback]]`で決める
     fn on_enter(&mut self, mods: u8, repeat: bool) {
         let _d = diag::doing("Enter (open)");
         if self.ai_offer.showing && (repeat || mods != 0) {
@@ -2832,8 +2832,18 @@ impl App {
         let action = if mods == 0 { None } else {
             match self.config.keys.action_of(mods) {
                 Some(a) => Some(a),
-                // 決めていない組み合わせは何もしない
-                None => return,
+                None => {
+                    if q.is_empty() {
+                        return;
+                    }
+                    if let Some((name, url)) = self.config.fallback_for_key(mods).and_then(|f| f.search_url(&q)) {
+                        match Self::open_url(&url, Some(name), &self.config) {
+                            Ok(()) => self.finish(None),
+                            Err(e) => self.fail(e),
+                        }
+                    }
+                    return;
+                }
             }
         };
         match action {
@@ -3075,13 +3085,20 @@ impl App {
             }
             Action::ChatGpt(q) => self.chatgpt_preload.ask_chatgpt(hwnd, q, &cfg),
             Action::Google { query, .. } => actions::google(query, &cfg),
-            Action::OpenUrl(u) => actions::open_url(u, &cfg),
+            Action::OpenUrl(u) => Self::open_url(u, row.fallback_name(), &cfg),
             Action::Run(c) => actions::run_command(c),
         };
         match r {
             Ok(()) => self.finish(row.learn_key.clone()),
             Err(e) => self.fail(e),
         }
+    }
+
+    fn open_url(url: &str, fallback_name: Option<&str>, cfg: &Config) -> Result<(), String> {
+        if let Some(name) = fallback_name {
+            storage::log(&format!("fallback: open {name:?}"));
+        }
+        actions::open_url(url, cfg)
     }
 
     /// アプリがすでに動いていれば, その窓(C3). exeのパスで比べる
@@ -3352,7 +3369,8 @@ impl App {
                 None => Ok(()),
             },
             MenuAct::Open => match (&row.action, &item) {
-                (Action::BoxUrl { url, .. }, _) | (Action::OpenUrl(url), _) => actions::open_url(url, &cfg),
+                (Action::OpenUrl(url), _) => Self::open_url(url, row.fallback_name(), &cfg),
+                (Action::BoxUrl { url, .. }, _) => actions::open_url(url, &cfg),
                 (Action::Appointment { entry_id, .. }, _) => {
                     outlook::open(entry_id);
                     Ok(())
@@ -3542,6 +3560,38 @@ impl App {
                 _ => {}
             }
         }
+    }
+}
+
+fn selected_row_index(previous: Option<&Row>, rows: &[Row]) -> Option<usize> {
+    let previous = previous?;
+    if let Some(key) = &previous.learn_key {
+        return rows.iter().position(|row| row.learn_key.as_ref() == Some(key));
+    }
+    rows.iter().position(|row| row.learn_key.is_none() && row.tag == previous.tag && row.action == previous.action)
+}
+
+#[cfg(test)]
+mod row_selection_tests {
+    use super::*;
+
+    fn fallback(name: &str, url: &str) -> Row {
+        Row {
+            name: "query".into(), sub: format!("Search {name}"), sub_bold: vec![], sub_full_path: None,
+            tag: hikidashi_core::router::RowTag::Fallback(name.into()), positions: vec![],
+            action: Action::OpenUrl(url.into()), kind: Some(hikidashi_core::router::RowKind::Url),
+            learn_key: None, warn: false, icon: hikidashi_core::router::Icon::Symbol(hikidashi_core::router::Sym::Globe),
+            score: 0, parts: Default::default(),
+        }
+    }
+
+    #[test]
+    fn selection_keeps_fallback_by_tag_and_action() {
+        let old = fallback("Wiki", "https://example.com/?q=query");
+        let rows = [fallback("Other", "https://other.example/?q=query"), old.clone()];
+        assert_eq!(selected_row_index(Some(&old), &rows), Some(1));
+        assert_eq!(selected_row_index(Some(&old), &[fallback("Wiki", "https://different.example/?q=query")]), None);
+        assert_eq!(selected_row_index(None, &rows), None);
     }
 }
 

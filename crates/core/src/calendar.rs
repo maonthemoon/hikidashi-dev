@@ -225,7 +225,7 @@ pub fn filter<'a>(events: &'a [Event], query: &str, now: u64, tz: i64) -> Vec<&'
 
 fn row(name: String, sub: String, tag: &'static str, action: Action) -> Row {
     let kind = matches!(&action, Action::Copy(s) if !s.is_empty()).then_some(RowKind::Text);
-    Row { name, sub, sub_bold: vec![], sub_full_path: None, tag, positions: vec![], action, kind, learn_key: None, warn: false, icon: Icon::Calendar, score: 0, parts: Default::default() }
+    Row { name, sub, sub_bold: vec![], sub_full_path: None, tag: tag.into(), positions: vec![], action, kind, learn_key: None, warn: false, icon: Icon::Calendar, score: 0, parts: Default::default() }
 }
 
 /// 何もしない行(`Enter`を押しても何も起きない)
@@ -375,7 +375,7 @@ mod tests {
         assert_eq!(r.len(), 6);
         assert!(matches!(r[2].action, Action::Appointment { ended: true, .. }));
         assert_eq!(r[3].name, "13:00 now");
-        assert_eq!(r[3].tag, "Outlook");
+        assert_eq!(r[3].tag(), "Outlook");
         assert_eq!(r[3].icon, Icon::Calendar);
         assert_eq!(r[3].action, Action::Appointment {
             entry_id: "id-now".into(), start: WED + 13 * H, ended: false, copy: "12/2 (Wed) 13:00-14:00 now".into(),

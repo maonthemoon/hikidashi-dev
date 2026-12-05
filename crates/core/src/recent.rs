@@ -49,7 +49,7 @@ fn rows_from(learn: &Learn, ctx: &Ctx, limit: usize) -> Vec<Row> {
                 sub: it.sub.clone(),
                 sub_bold: vec![],
                 sub_full_path: None,
-                tag: it.kind.tag(),
+                tag: it.kind.tag().into(),
                 positions: vec![],
                 action: Action::Item { source: src, index },
                 kind: item_row_kind(it),
@@ -68,7 +68,7 @@ fn rows_from(learn: &Learn, ctx: &Ctx, limit: usize) -> Vec<Row> {
                 sub: parent.to_string(),
                 sub_bold: vec![],
                 sub_full_path: None,
-                tag: if is_dir { "folder" } else { "file" },
+                tag: (if is_dir { "folder" } else { "file" }).into(),
                 positions: vec![],
                 action: Action::Path(full.clone()),
                 kind: Some(RowKind::for_path(is_dir)),
@@ -136,10 +136,10 @@ mod tests {
         let r = rows(&ctx);
         let names: Vec<&str> = r.iter().map(|x| x.name.as_str()).collect();
         assert_eq!(names, vec!["Board", "Report.xlsx", "Word", "Docs"]);
-        assert_eq!(r[0].tag, "bookmark");
+        assert_eq!(r[0].tag(), "bookmark");
         assert_eq!(r[1].sub, r"C:\Docs");
-        assert_eq!(r[1].tag, "file");
-        assert_eq!(r[3].tag, "folder");
+        assert_eq!(r[1].tag(), "file");
+        assert_eq!(r[3].tag(), "folder");
         assert!(matches!(r[2].action, Action::Item { source: Source::Apps, index: 1 }));
         assert_eq!(r[2].learn_key.as_deref(), Some("app:c:\\start\\word.lnk"));
     }

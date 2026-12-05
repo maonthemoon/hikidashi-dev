@@ -276,7 +276,7 @@ fn plain_row(name: &str, sub: &str, tag: &'static str, action: Action, icon: Ico
         Action::ScriptLine(_) => Some(RowKind::Text),
         _ => None,
     };
-    Row { name: name.to_string(), sub: sub.to_string(), sub_bold: vec![], sub_full_path: None, tag, positions: vec![], action, kind, learn_key: None, warn, icon, score: 0, parts: Default::default() }
+    Row { name: name.to_string(), sub: sub.to_string(), sub_bold: vec![], sub_full_path: None, tag: tag.into(), positions: vec![], action, kind, learn_key: None, warn, icon, score: 0, parts: Default::default() }
 }
 
 /// 引数を取る`run`のスクリプトの名前(キーワード, ファイル名, タイトル)のあとに文字があれば, 実行の行を作る
@@ -469,7 +469,7 @@ impl ListCache {
                     (None, Some(p)) => ("file", Icon::Path(p.clone()), RowKind::File),
                     _ => ("copy", Icon::Calc, RowKind::Text),
                 };
-                Row { name: e.title.clone(), sub: e.subtitle.clone(), sub_bold: vec![], sub_full_path: None, tag, positions, action: entry_action(e), kind: Some(kind), learn_key: None, warn: false, icon, score: 0, parts: Default::default() }
+                Row { name: e.title.clone(), sub: e.subtitle.clone(), sub_bold: vec![], sub_full_path: None, tag: tag.into(), positions, action: entry_action(e), kind: Some(kind), learn_key: None, warn: false, icon, score: 0, parts: Default::default() }
             })
             .collect()
     }

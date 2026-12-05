@@ -146,7 +146,7 @@ impl App {
         let (_, script) = self.ai_offer.offer.as_ref()?;
         Some(Row {
             name: format!("Save as an action: {}", script.title), sub: subtitle(script),
-            sub_bold: vec![], sub_full_path: None, tag: "new", positions: vec![],
+            sub_bold: vec![], sub_full_path: None, tag: "new".into(), positions: vec![],
             action: Action::SaveAiScript, kind: None, learn_key: None, warn: true,
             icon: Icon::Symbol(Sym::Add), score: 0, parts: Default::default(),
         })

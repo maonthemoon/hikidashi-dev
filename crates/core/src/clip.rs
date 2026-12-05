@@ -178,7 +178,7 @@ pub fn rows(h: &ClipHistory, query: &str, now: u64, tz: i64, exists: impl Fn(&st
                     (name, format!("{head} · {when} · {parent}"), icon)
                 }
             };
-            Row { name, sub, sub_bold: vec![], sub_full_path: None, tag: "paste", positions: vec![], action: Action::Clip(e.id), kind: Some(RowKind::Text), learn_key: None, warn: false, icon, score: 0, parts: Default::default() }
+            Row { name, sub, sub_bold: vec![], sub_full_path: None, tag: "paste".into(), positions: vec![], action: Action::Clip(e.id), kind: Some(RowKind::Text), learn_key: None, warn: false, icon, score: 0, parts: Default::default() }
         })
         .collect()
 }
@@ -279,7 +279,7 @@ mod tests {
         assert_eq!(r[0].name.chars().count(), NAME_CHARS + 1);
         assert!(r[0].name.ends_with('…'));
         assert_eq!(r[0].sub, "Text · 3 min ago");
-        assert_eq!(r[0].tag, "paste");
+        assert_eq!(r[0].tag(), "paste");
         assert_eq!(r[1].name, "x.txt");
         assert_eq!(r[1].sub, r"Unavailable · 3 min ago · C:\gone");
         assert_eq!(r[2].name, "見積.xlsx +2");

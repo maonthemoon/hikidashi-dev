@@ -416,7 +416,7 @@ mod tests {
             assert_eq!(items[0].icon, Icon::Symbol(Sym::Search));
             assert_eq!(items[2].icon, Icon::Symbol(Sym::Help));
             let prefix = format!("{} ", (keyword.prefix)(&cfg.prefix));
-            let row = help.iter().find(|row| row.tag == "keyword" && row.action == crate::router::Action::Fill(prefix.clone())).unwrap();
+            let row = help.iter().find(|row| row.tag() == "keyword" && row.action == crate::router::Action::Fill(prefix.clone())).unwrap();
             assert_eq!(items[1].name, row.name);
             assert_eq!(items[1].icon, row.icon);
         }

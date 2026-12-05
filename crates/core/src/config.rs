@@ -21,6 +21,8 @@ pub struct Config {
     pub chrome: Option<Chrome>,
     pub chatgpt: ChatGpt,
     pub google: Google,
+    /// 一致がないときに出す行. 設定ファイルの順に並べる
+    pub fallback: Vec<Fallback>,
     /// Enterに修飾キーを足したときにすること(2026-11-24)
     pub keys: Keys,
     pub tools: Tools,
@@ -340,6 +342,31 @@ pub struct Keys {
     pub terminal: String,
 }
 
+#[derive(Debug, Clone, Default, Deserialize, PartialEq)]
+#[serde(default, deny_unknown_fields)]
+pub struct Fallback {
+    pub builtin: Option<String>,
+    pub name: Option<String>,
+    pub url: Option<String>,
+    pub key: Option<String>,
+}
+
+impl Fallback {
+    /// 自分で足した差し込みの名前と, 検索語を入れたURL
+    pub fn search_url(&self, text: &str) -> Option<(&str, String)> {
+        let name = self.name.as_deref()?.trim();
+        let url = self.url.as_deref()?.replace("{q}", &url_encode(text.trim()));
+        Some((name, url))
+    }
+}
+
+fn default_fallbacks() -> Vec<Fallback> {
+    ["chatgpt", "google"].into_iter().map(|name| Fallback {
+        builtin: Some(name.into()),
+        ..Fallback::default()
+    }).collect()
+}
+
 impl Default for Keys {
     fn default() -> Self {
         Keys {
@@ -391,18 +418,20 @@ pub fn format_enter_key(mods: u8) -> String {
 pub const ENTER_KEY_CHOICES: [&str; 8] = ["", "Ctrl+Enter", "Shift+Enter", "Alt+Enter", "Ctrl+Shift+Enter", "Ctrl+Alt+Enter", "Alt+Shift+Enter", "Ctrl+Alt+Shift+Enter"];
 
 impl Keys {
+    fn bindings(&self) -> [(&str, &str, KeyAction); 5] {
+        [
+            ("ChatGPT", &self.chatgpt, KeyAction::ChatGpt),
+            ("Google", &self.google, KeyAction::Google),
+            ("Long question", &self.write, KeyAction::Write),
+            ("Run as administrator", &self.admin, KeyAction::Admin),
+            ("Terminal", &self.terminal, KeyAction::Terminal),
+        ]
+    }
+
     /// キーの組に当たる操作
     pub fn action_of(&self, mods: u8) -> Option<KeyAction> {
-        [
-            (&self.chatgpt, KeyAction::ChatGpt),
-            (&self.google, KeyAction::Google),
-            (&self.write, KeyAction::Write),
-            (&self.admin, KeyAction::Admin),
-            (&self.terminal, KeyAction::Terminal),
-        ]
-        .into_iter()
-        .find(|(k, _)| parse_enter_key(k) == Some(mods))
-        .map(|(_, a)| a)
+        self.bindings().into_iter()
+            .find_map(|(_, key, action)| (parse_enter_key(key) == Some(mods)).then_some(action))
     }
 
     /// その操作のキー(案内に出す). 使わないなら空
@@ -607,6 +636,7 @@ impl Default for Config {
             chrome: None,
             chatgpt: ChatGpt::default(),
             google: Google::default(),
+            fallback: default_fallbacks(),
             keys: Keys::default(),
             tools: Tools::default(),
             open_with: crate::openwith::defaults(),
@@ -744,6 +774,8 @@ impl Config {
             return Err(ConfigError::at(src, action_url_offset(src, kind, index), &error));
         }
         crate::modering::validate_buttons(&c.ui.mode_buttons).map_err(ConfigError)?;
+        let used = c.keys.bindings().into_iter().filter_map(|(_, key, _)| parse_enter_key(key)).collect();
+        c.validate_fallbacks(used).map_err(ConfigError)?;
         c.migrate();
         Ok(c)
     }
@@ -846,6 +878,10 @@ pub fn to_toml(c: &Config) -> String {
     line("# Save this file and Hikidashi reloads it right away. Lines starting with # are comments.");
     line("# Saving from the Settings window rewrites this file, so your own comments are not kept.");
     line("");
+    if c.fallback.is_empty() {
+        line("fallback = []");
+        line("");
+    }
     if c.open_with.is_empty() {
         // 一覧を全部消したとき(書かないと初めの一覧に戻るため)
         line("open_with = []");
@@ -951,6 +987,17 @@ pub fn to_toml(c: &Config) -> String {
     line("[google]");
     line(&format!("url = {}", q(&c.google.url)));
     line("");
+    if c.fallback != default_fallbacks() {
+        for fallback in &c.fallback {
+            line("[[fallback]]");
+            for (name, value) in [("builtin", &fallback.builtin), ("name", &fallback.name), ("url", &fallback.url), ("key", &fallback.key)] {
+                if let Some(value) = value {
+                    line(&format!("{name} = {}", q(value)));
+                }
+            }
+            line("");
+        }
+    }
     line("# What Enter does with Ctrl, Shift or Alt. Write it like \"Ctrl+Alt+Enter\". Leave empty to turn it off.");
     line("# chatgpt: ask ChatGPT even when something matches. google: search Google.");
     line("# write: start a long question (new line). admin: run as administrator. terminal: open the folder in a terminal.");
@@ -1126,28 +1173,127 @@ impl Config {
         if !term.is_empty() && !self.open_with.iter().any(|o| o.name.eq_ignore_ascii_case(term)) {
             return Err(format!("Terminal \"{term}\" is not in the \"Open with\" list."));
         }
-        let k = &self.keys;
-        let keys = [("ChatGPT", &k.chatgpt), ("Google", &k.google), ("Long question", &k.write), ("Run as administrator", &k.admin), ("Terminal", &k.terminal)];
-        let mut used: Vec<u8> = vec![];
-        for (label, v) in keys {
-            if v.trim().is_empty() {
+        let mut used = Vec::new();
+        for (label, key, _) in self.keys.bindings() {
+            validate_enter_key(label, key, &mut used)?;
+        }
+        self.validate_fallbacks(used)
+    }
+
+    fn validate_fallbacks(&self, mut used: Vec<u8>) -> Result<(), String> {
+        for (i, fallback) in self.fallback.iter().enumerate() {
+            let earlier = &self.fallback[..i];
+            if let Some(builtin) = fallback.builtin.as_deref() {
+                if !matches!(builtin, "chatgpt" | "google") {
+                    return Err(format!("Fallback \"{builtin}\" is not built in (use chatgpt or google)."));
+                }
+                if earlier.iter().any(|f| f.builtin.as_deref() == Some(builtin)) {
+                    return Err(format!("Fallback \"{builtin}\" is listed twice."));
+                }
+                if fallback.name.is_some() || fallback.url.is_some() || fallback.key.is_some() {
+                    return Err(format!("Fallback \"{builtin}\" cannot have name, url or key."));
+                }
                 continue;
             }
-            let Some(m) = parse_enter_key(v) else {
-                return Err(format!("Key for {label} must look like \"Ctrl+Enter\" (Ctrl, Shift, Alt and Enter)."));
-            };
-            if used.contains(&m) {
-                return Err(format!("Key {} is used twice.", format_enter_key(m)));
+            let name = fallback.name.as_deref().unwrap_or_default().trim();
+            if name.is_empty() {
+                return Err("A fallback needs a name.".into());
             }
-            used.push(m);
+            let url = fallback.url.as_deref().unwrap_or_default();
+            if !(url.starts_with("http://") || url.starts_with("https://")) || !url.contains("{q}") {
+                return Err(format!("Fallback \"{name}\" needs a URL with {{q}}."));
+            }
+            if earlier.iter().filter_map(|f| f.name.as_deref()).any(|n| n.trim().eq_ignore_ascii_case(name)) {
+                return Err(format!("Fallback \"{name}\" is listed twice."));
+            }
+            if let Some(key) = &fallback.key {
+                validate_enter_key(name, key, &mut used)?;
+            }
         }
         Ok(())
     }
+
+    /// 自分で足した差し込みのうち, キーの組が一致するもの
+    pub fn fallback_for_key(&self, mods: u8) -> Option<&Fallback> {
+        self.fallback.iter().find(|f| f.key.as_deref().and_then(parse_enter_key) == Some(mods))
+    }
+}
+
+fn validate_enter_key(label: &str, key: &str, used: &mut Vec<u8>) -> Result<(), String> {
+    if key.trim().is_empty() {
+        return Ok(());
+    }
+    let Some(mods) = parse_enter_key(key) else {
+        return Err(format!("Key for {label} must look like \"Ctrl+Enter\" (Ctrl, Shift, Alt and Enter)."));
+    };
+    if used.contains(&mods) {
+        return Err(format!("Key {} is used twice.", format_enter_key(mods)));
+    }
+    used.push(mods);
+    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fallback_settings_round_trip_in_order() {
+        let defaults = Config::parse("").unwrap();
+        assert_eq!(defaults.fallback, default_fallbacks());
+        let explicit_defaults = Config::parse("[[fallback]]\nbuiltin = 'chatgpt'\n[[fallback]]\nbuiltin = 'google'").unwrap();
+        assert_eq!(explicit_defaults, defaults);
+        assert!(!to_toml(&explicit_defaults).contains("[[fallback]]"));
+
+        let cfg = Config::parse(r#"
+            [[fallback]]
+            name = "Wiki"
+            url = "https://wiki.example.com/search?q={q}"
+            key = "Ctrl+Alt+Shift+Enter"
+
+            [[fallback]]
+            builtin = "google"
+        "#).unwrap();
+        let saved = to_toml(&cfg);
+        assert_eq!(saved.matches("[[fallback]]").count(), 2);
+        assert_eq!(Config::parse(&saved).unwrap(), cfg);
+        assert_eq!(cfg.fallback[0].name.as_deref(), Some("Wiki"));
+        assert_eq!(cfg.fallback[1].builtin.as_deref(), Some("google"));
+        assert_eq!(cfg.fallback_for_key(KEY_CTRL | KEY_ALT | KEY_SHIFT), cfg.fallback.first());
+        assert_eq!(cfg.fallback_for_key(KEY_CTRL), None);
+        assert_eq!(cfg.fallback_for_key(0), None);
+
+        let empty = Config::parse("fallback = []").unwrap();
+        assert!(empty.fallback.is_empty());
+        assert_eq!(Config::parse(&to_toml(&empty)).unwrap(), empty);
+    }
+
+    #[test]
+    fn invalid_fallback_settings_are_rejected_on_load_and_save() {
+        let wiki = "[[fallback]]\nname = 'Wiki'\nurl = 'https://wiki.example.com/search?q={q}'\n";
+        let other = "[[fallback]]\nname = 'Other'\nurl = 'http://example.com/search?q={q}'\n";
+        let cases = [
+            ("[[fallback]]\nbuiltin = 'other'".into(), "Fallback \"other\" is not built in (use chatgpt or google)."),
+            ("[[fallback]]\nbuiltin = 'google'\n[[fallback]]\nbuiltin = 'google'".into(), "Fallback \"google\" is listed twice."),
+            ("[[fallback]]\nbuiltin = 'chatgpt'\nname = ''".into(), "Fallback \"chatgpt\" cannot have name, url or key."),
+            ("[[fallback]]\nbuiltin = 'chatgpt'\nurl = ''".into(), "Fallback \"chatgpt\" cannot have name, url or key."),
+            ("[[fallback]]\nbuiltin = 'chatgpt'\nkey = ''".into(), "Fallback \"chatgpt\" cannot have name, url or key."),
+            ("[[fallback]]".into(), "A fallback needs a name."),
+            ("[[fallback]]\nname = ' '".into(), "A fallback needs a name."),
+            ("[[fallback]]\nname = 'Wiki'".into(), "Fallback \"Wiki\" needs a URL with {q}."),
+            ("[[fallback]]\nname = 'Wiki'\nurl = 'ftp://example.com/?q={q}'".into(), "Fallback \"Wiki\" needs a URL with {q}."),
+            ("[[fallback]]\nname = 'Wiki'\nurl = 'https://example.com/'".into(), "Fallback \"Wiki\" needs a URL with {q}."),
+            (format!("{wiki}{wiki}"), "Fallback \"Wiki\" is listed twice."),
+            (format!("{wiki}key = 'Alt+W'"), "Key for Wiki must look like \"Ctrl+Enter\" (Ctrl, Shift, Alt and Enter)."),
+            (format!("{wiki}key = 'control+Enter'"), "Key Ctrl+Enter is used twice."),
+            (format!("{wiki}key = 'Ctrl+Alt+Shift+Enter'\n{other}key = 'shift+alt+ctrl+enter'"), "Key Ctrl+Shift+Alt+Enter is used twice."),
+        ];
+        for (src, error) in cases {
+            let cfg: Config = toml::from_str(&src).unwrap();
+            assert_eq!(cfg.validate().unwrap_err(), error);
+            assert_eq!(Config::parse(&src).unwrap_err().0, error);
+        }
+    }
 
     #[test]
     fn template_parses() {

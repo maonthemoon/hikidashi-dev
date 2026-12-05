@@ -144,7 +144,7 @@ impl Ext {
         h.list()
             .into_iter()
             .filter(|m| m.calc && m.keyword.to_lowercase().starts_with(&t) && !taken.contains(&m.keyword.to_lowercase()))
-            .map(|m| Row { name: m.keyword.clone(), sub: m.title.clone(), sub_bold: vec![], sub_full_path: None, tag: "try", positions: vec![], action: Action::Fill(format!("{} ", m.keyword)), kind: None, learn_key: None, warn: false, icon: Icon::Calc, score: 0, parts: Default::default() })
+            .map(|m| Row { name: m.keyword.clone(), sub: m.title.clone(), sub_bold: vec![], sub_full_path: None, tag: "try".into(), positions: vec![], action: Action::Fill(format!("{} ", m.keyword)), kind: None, learn_key: None, warn: false, icon: Icon::Calc, score: 0, parts: Default::default() })
             .collect()
     }
 
@@ -312,7 +312,7 @@ fn make_row(r: &ExtRow) -> Row {
         (Some(u), None) => ("url", Action::OpenUrl(u.trim().to_string()), Icon::Web, Some(RowKind::Url)),
         (None, None) => (if r.copy.is_empty() { "" } else { "copy" }, Action::Copy(r.copy.clone()), Icon::Calc, Some(RowKind::Text)),
     };
-    Row { name: r.title.clone(), sub: r.subtitle.clone(), sub_bold: vec![], sub_full_path: None, tag, positions: vec![], action, kind, learn_key: None, warn: false, icon, score: 0, parts: Default::default() }
+    Row { name: r.title.clone(), sub: r.subtitle.clone(), sub_bold: vec![], sub_full_path: None, tag: tag.into(), positions: vec![], action, kind, learn_key: None, warn: false, icon, score: 0, parts: Default::default() }
 }
 
 #[cfg(test)]

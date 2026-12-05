@@ -52,7 +52,7 @@ pub enum Event<'a> {
 
 pub fn event(input: &str, event: Event<'_>, state: State, rows: &[Row]) -> Option<String> {
     let mut log = match event {
-        Event::Enter { index, row } => format!("search: enter {input:?} picked #{} {} {:?}", index + 1, row.tag, row.name),
+        Event::Enter { index, row } => format!("search: enter {input:?} picked #{} {} {:?}", index + 1, row.tag(), row.name),
         Event::Left if input.is_empty() => return None,
         Event::Left => format!("search: left {input:?}"),
     };
@@ -74,7 +74,7 @@ pub(crate) fn ranked_rows(rows: &[Row]) -> impl Iterator<Item = String> + '_ {
     rows.iter().take(TOP_LIMIT).enumerate().map(|(index, row)| {
         // パスの表記はそのままにし, 改行があっても1件を1行に収める.
         let sub = row.sub.replace(['\r', '\n'], " ");
-        format!("#{} {} {:?} {sub}  score {} ({})", index + 1, row.tag, row.name, row.score, row.parts)
+        format!("#{} {} {:?} {sub}  score {} ({})", index + 1, row.tag(), row.name, row.score, row.parts)
     })
 }
 
@@ -90,7 +90,7 @@ mod tests {
             sub: r"C:\work".into(),
             sub_bold: vec![],
             sub_full_path: None,
-            tag: "folder",
+            tag: "folder".into(),
             positions: vec![],
             action: Action::Path(r"C:\work\notes".into()),
             kind: Some(RowKind::Folder),

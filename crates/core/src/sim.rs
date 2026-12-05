@@ -448,7 +448,7 @@ impl Expectation {
                 (count != 1).then(|| format!("exactly one row for {} (found {count})", label(unique, path.as_deref())))
             }
             Self::Tag { tag, name, path } => {
-                let found = rows.iter().any(|row| row.tag == tag && matches(row, name, path.as_deref(), tables));
+                let found = rows.iter().any(|row| row.tag() == tag && matches(row, name, path.as_deref(), tables));
                 (!found).then(|| format!("{} with tag {tag:?}", label(name, path.as_deref())))
             }
         }
@@ -516,7 +516,7 @@ mod tests {
         Row {
             name: name.into(),
             sub: sub.into(),
-            tag,
+            tag: tag.into(),
             action,
             kind,
             sub_bold: vec![],

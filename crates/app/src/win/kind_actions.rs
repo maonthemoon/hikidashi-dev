@@ -153,7 +153,7 @@ impl App {
         let mut row = cscripts::running_row(&script.title);
         row.name = script.title;
         row.sub = sub.into();
-        row.tag = "script";
+        row.tag = "script".into();
         self.kind_actions.confirmation = Some(Confirmation {
             path: script.path, preview: scripts::preview(&bytes), row, bytes, menu, value,
         });

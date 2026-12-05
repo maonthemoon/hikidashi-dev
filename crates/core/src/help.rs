@@ -13,7 +13,7 @@ const KEYWORD_TAGS: [&str; 5] = ["keyword", "command", "extension", "script", "a
 /// キーワードの行なら, 右端のタグに出すキーワード(`cal`など)と, 後ろに空白を打つか(画面の側で印にする. K74).
 /// `{q}`のないエイリアスは空白を打たずに使うので, 印を付けない(K85)
 pub fn keyword_chip(row: &Row) -> Option<(&str, bool)> {
-    if !KEYWORD_TAGS.contains(&row.tag) {
+    if !KEYWORD_TAGS.contains(&row.tag()) {
         return None;
     }
     match &row.action {
@@ -37,7 +37,7 @@ impl Entry {
                 sub: sub.to_string(),
                 sub_bold: vec![],
                 sub_full_path: None,
-                tag,
+                tag: tag.into(),
                 positions: vec![],
                 action,
                 kind,
@@ -58,7 +58,7 @@ impl Entry {
         let fields = [
             self.row.name.to_lowercase(),
             self.row.sub.to_lowercase(),
-            self.row.tag.to_lowercase(),
+            self.row.tag().to_lowercase(),
             self.alias.to_lowercase(),
         ];
         words.iter().all(|word| fields.iter().any(|field| field.contains(word)))
@@ -88,17 +88,19 @@ pub struct SearchKeys<'a> {
 
 /// キーと説明を表示順に返す. 割り当てのない項目は出さない.
 pub fn shortcut_hints<'a>(
-    mode: Mode, text: &str, has_results: bool, selected: Option<&Action>, open_in: Option<&str>, keys: &SearchKeys<'a>,
+    mode: Mode, text: &str, has_results: bool, selected: Option<&Row>, open_in: Option<&str>, keys: &SearchKeys<'a>,
 ) -> Vec<(&'a str, Cow<'static, str>)> {
     use Cow::Borrowed;
     let mut hints = match mode {
         Mode::All if text.is_empty() => vec![(keys.help, Borrowed("Help")), (keys.history, Borrowed("History"))],
         Mode::All if filter_words(mode, text).is_some() => vec![],
         Mode::All | Mode::App | Mode::File | Mode::Bookmark | Mode::Wsl | Mode::Box if has_results => {
-            let enter = match (selected, open_in) {
-                (Some(Action::ChatGpt(_)), _) => Borrowed("Ask ChatGPT"),
-                (Some(Action::Copy(_)), _) => Borrowed("Copy"),
-                (_, Some(name)) => Cow::Owned(format!("Open in {name}")),
+            let enter = match (selected.and_then(Row::fallback_name), selected.map(|row| &row.action), open_in) {
+                (Some(name), _, _) => Cow::Owned(format!("Search {name}")),
+                (_, Some(Action::ChatGpt(_)), _) => Borrowed("Ask ChatGPT"),
+                (_, Some(Action::Google { .. }), _) => Borrowed("Search Google"),
+                (_, Some(Action::Copy(_)), _) => Borrowed("Copy"),
+                (_, _, Some(name)) => Cow::Owned(format!("Open in {name}")),
                 _ => Borrowed("Open"),
             };
             vec![(keys.enter, enter), (keys.actions, Borrowed("Actions")), (keys.complete, Borrowed("Complete"))]
@@ -414,7 +416,8 @@ mod tests {
     }
 
     fn hints(mode: Mode, text: &str, has_results: bool, selected: Option<&Action>, keys: &SearchKeys<'static>) -> Vec<(&'static str, &'static str)> {
-        shortcut_hints(mode, text, has_results, selected, None, keys).into_iter().map(|(key, label)| match label {
+        let row = selected.map(|action| Entry::new("query", "", "", COMMAND_ICON, action.clone(), "").row);
+        shortcut_hints(mode, text, has_results, row.as_ref(), None, keys).into_iter().map(|(key, label)| match label {
             Cow::Borrowed(label) => (key, label),
             Cow::Owned(_) => panic!("unexpected app name"),
         }).collect()
@@ -446,6 +449,7 @@ mod tests {
         let keys = SearchKeys { help: "?", history: "↑", enter: "Enter", actions: "→", complete: "Tab", save: "Ctrl+S" };
         for (action, description) in [
             (Action::ChatGpt("zzqqxx".into()), "Ask ChatGPT"),
+            (Action::Google { query: "zzqqxx".into(), config: Default::default() }, "Search Google"),
             (Action::Copy("Files: 42".into()), "Copy"),
             (Action::Path(r"C:\note.txt".into()), "Open"),
         ] {
@@ -455,10 +459,23 @@ mod tests {
     }
 
     #[test]
+    fn search_shortcuts_name_the_selected_url_fallback() {
+        let cfg = Config::parse(r#"
+            [[fallback]]
+            name = "E2E wiki"
+            url = "https://example.com/?q={q}"
+        "#).unwrap();
+        let rows = router::fallback_rows("query", &cfg);
+        let keys = SearchKeys { help: "?", history: "↑", enter: "Enter", actions: "→", complete: "Tab", save: "Ctrl+S" };
+        let hints = shortcut_hints(Mode::All, "query", true, rows.first(), None, &keys);
+        assert_eq!(hints[0], ("Enter", Cow::Borrowed("Search E2E wiki")));
+    }
+
+    #[test]
     fn search_shortcuts_name_the_enter_app() {
         let keys = SearchKeys { help: "?", history: "↑", enter: "Enter", actions: "→", complete: "Tab", save: "Ctrl+S" };
-        let open = Action::Path(r"C:\note.txt".into());
-        let hints = shortcut_hints(Mode::File, "note", true, Some(&open), Some("Notepad"), &keys);
+        let row = Entry::new("note", "", "", COMMAND_ICON, Action::Path(r"C:\note.txt".into()), "").row;
+        let hints = shortcut_hints(Mode::File, "note", true, Some(&row), Some("Notepad"), &keys);
         assert_eq!(hints[0], ("Enter", Cow::Borrowed("Open in Notepad")));
         assert_eq!(hints[1], ("→", Cow::Borrowed("Actions")));
     }
@@ -484,12 +501,12 @@ mod tests {
         assert_eq!(all[0].sub, "App alias");
         assert_eq!(all[2].sub, "https://tracker.example.com/{q}");
         assert_eq!(all[3].sub, r"C:\m.xlsx");
-        assert!(all.iter().all(|r| r.tag == "alias"));
+        assert!(all.iter().all(|r| r.tag() == "alias"));
         assert_eq!(rows(&cfg, &src, vec![], "alias tracker.example.com"), all[2..3]);
         let help = rows(&cfg, &src, vec![], "tracker.example.com");
         assert_eq!(names(&help), ["tracker"]);
         assert_eq!(help[0].sub, all[2].sub);
-        assert_eq!(help[0].tag, "command");
+        assert_eq!(help[0].tag(), "command");
         // アプリの別名: Enterでそのアプリ. 見つからなければ語を入れるだけ
         let Action::Alias { query: false, then, .. } = &all[0].action else { panic!("{:?}", all[0].action) };
         assert_eq!(**then, Action::Item { source: Source::Apps, index: 0 });
@@ -529,7 +546,7 @@ mod tests {
             (33..46, "calc"),
             (46..68, "syntax"),
         ] {
-            assert!(rows[range].iter().all(|row| row.tag == tag));
+            assert!(rows[range].iter().all(|row| row.tag() == tag));
         }
 
         let items = builtin::system_items();
@@ -566,7 +583,7 @@ mod tests {
         let calc = build(&cfg, " ?  計算 ");
         assert_eq!(calc.len(), 14);
         assert_eq!(calc[0].name, "Calculator");
-        assert!(calc[1..].iter().all(|row| row.tag == "calc"));
+        assert!(calc[1..].iter().all(|row| row.tag() == "calc"));
         let kind = build(&cfg, "? kind");
         assert_eq!(kind.len(), 12);
         assert!(kind.iter().all(|row| row.name.starts_with("kind:")));
@@ -674,7 +691,7 @@ mod tests {
         let manual = include_str!("../../../docs/manual.html");
         let cfg = Config::default();
         let all = build(&cfg, "?");
-        for row in all.iter().filter(|row| row.tag == "key") {
+        for row in all.iter().filter(|row| row.tag() == "key") {
             let Action::Manual(id) = &row.action else { panic!("{}: {:?}", row.name, row.action) };
             assert!(manual.contains(&format!("id=\"{id}\"")), "{id}");
         }
@@ -686,7 +703,7 @@ mod tests {
             ("administrator", "admin", "Ctrl+Shift+Enter", "keys"),
             ("terminal", "terminal", "Alt+Enter", "keys"),
         ] {
-            let key_rows = |cfg| build(cfg, &format!("? {search}")).into_iter().filter(|row| row.tag == "key").collect::<Vec<_>>();
+            let key_rows = |cfg| build(cfg, &format!("? {search}")).into_iter().filter(|row| row.tag() == "key").collect::<Vec<_>>();
             assert_eq!(names(&key_rows(&cfg)), [default]);
             let assigned = Config::parse(&format!("[keys]\n{key} = 'Alt+Shift+Enter'")).unwrap();
             let changed = key_rows(&assigned);
@@ -707,7 +724,7 @@ chatgpt = " \t "
 google = " \tCtrl+Alt+Enter\t "
 "#).unwrap();
         let rows = build(&cfg, "?");
-        let keys: Vec<&str> = rows.iter().filter(|row| row.tag == "key").map(|row| row.name.as_str()).collect();
+        let keys: Vec<&str> = rows.iter().filter(|row| row.tag() == "key").map(|row| row.name.as_str()).collect();
         assert_eq!(keys, ["Shift+Enter", "Ctrl+Alt+Enter", "Ctrl+Shift+Enter", "Alt+Enter", "Tab", "→", "Ctrl+S", "↑", "Backspace"]);
     }
 }

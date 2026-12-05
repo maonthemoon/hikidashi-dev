@@ -423,7 +423,7 @@ fn icon_of(row: &Row) -> (Option<String>, char) {
         Icon::Kind(Kind::Folder) => Some(super::icons::FOLDER_KEY.to_string()),
         _ => None,
     };
-    (path, line_glyph(&row.icon, row.tag == "folder"))
+    (path, line_glyph(&row.icon, row.tag() == "folder"))
 }
 
 pub(super) fn line_glyph(icon: &Icon, is_folder: bool) -> char {
@@ -804,7 +804,7 @@ fn draw_row(hdc: HDC, app: &mut App, row: &Row, index: Option<usize>, selected: 
             Action::Item { source: Source::Processes, index } => app.item_ref(Source::Processes, index).and_then(kill::counted_tag),
             _ => None,
         };
-        let tag = counted.as_deref().unwrap_or(row.tag);
+        let tag = counted.as_deref().unwrap_or_else(|| row.tag());
         let tx = row_tag_left(hdc, app, tag, pad, w);
         let mut trc = RECT { left: tx, top: y, right: w - pad - s(12, d), bottom: y + rh };
         draw_text(hdc, app.fonts.tag, tag, if row.warn || confirm { pal().accent_text } else { pal().text_tertiary }, &mut trc, DT_VCENTER | DT_RIGHT);
@@ -885,7 +885,7 @@ fn row_text_rect(hdc: HDC, app: &App, y: i32, left: i32, right: i32, name_h: i32
 }
 
 fn uses_path_ellipsis(row: &Row) -> bool {
-    row.sub_bold.is_empty() && row.tag != Kind::Process.tag() && row.sub.contains('\\')
+    row.sub_bold.is_empty() && row.tag() != Kind::Process.tag() && row.sub.contains('\\')
 }
 
 fn is_path_row(row: &Row) -> bool {
@@ -948,7 +948,7 @@ pub(super) fn path_tip_at(app: &App, index: usize, x: i32, y: i32) -> Option<(&s
             return None;
         }
         let left = row_text_left(pad, d);
-        let right = row_tag_left(hdc, app, row.tag, pad, rc.right) - s(12, d);
+        let right = row_tag_left(hdc, app, row.tag(), pad, rc.right) - s(12, d);
         let (_, sub) = row_text_rect(hdc, app, row_y, left, right, text_height(hdc, app.fonts.name));
         let on_sub = x >= sub.left && x < sub.right && y >= sub.top && y < sub.bottom;
         let show = on_sub && match &row.sub_full_path {
