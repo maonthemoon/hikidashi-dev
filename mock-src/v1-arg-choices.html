@@ -1,0 +1,295 @@
+<title>引数の候補のモック(v1の11章の5)</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700&family=Noto+Serif+JP:wght@700&display=swap">
+<link rel="stylesheet" href="mock-kit.css">
+<style>
+  /* 画面の中: 架空のデスクトップとHikidashiのウィンドウ(大きさはtheme.rsの値: 幅680, 入力欄60, 行52, 上下の余白6, 下の行30) */
+  .mk-layer--over { z-index: 10; }
+  .desk { position: absolute; inset: 0; background: var(--sc-wall); }
+  .bar { position: absolute; left: 0; right: 0; bottom: 0; height: 40px; background: #f3efe7; border-top: 1px solid #dcd8ce; }
+  .hk { position: absolute; left: 160px; top: 20px; width: 680px; background: var(--app-bg); border: 1px solid var(--app-border); border-radius: 10px; overflow: hidden; color: var(--app-text); box-shadow: 0 12px 32px rgba(20,20,19,.22); }
+  .hk__input { height: 60px; display: flex; align-items: center; padding: 0 20px; gap: 10px; font-size: 20px; border-bottom: 1px solid var(--app-border-faint); white-space: nowrap; overflow: hidden; }
+  .caret { display: inline-block; width: 1.5px; height: 24px; background: var(--app-text); vertical-align: -5px; margin-left: 1px; }
+  .chip { height: 26px; padding: 0 8px; border-radius: 6px; font-size: 13px; display: inline-flex; align-items: center; gap: 6px; flex: none; white-space: nowrap; border: 1px solid #b8b4aa; color: var(--app-text2); }
+  .chip.act { background: var(--app-muted); border-color: transparent; color: var(--app-text); }
+  .chip .n { color: var(--app-text3); }
+  .ph { color: #a19f97; }
+  .ghost { color: #b3b0a7; }
+  .cnt { margin-left: auto; font-size: 13px; color: var(--app-text3); }
+  .list { padding: 6px 0; }
+  .row { height: 52px; display: flex; align-items: center; padding: 0 20px; gap: 12px; position: relative; }
+  .row.c { height: 40px; }
+  .row.is-sel { background: #e8e6dc; }
+  .row.is-sel::before { content: ""; position: absolute; left: 6px; top: 8px; bottom: 8px; width: 3px; border-radius: 2px; background: var(--app-accent); }
+  .row.none .nm b { color: var(--app-text3); }
+  .ico { width: 28px; height: 28px; border-radius: 6px; display: grid; place-items: center; font-size: 13px; color: #5e5d59; flex: none; }
+  .ico.ln svg { width: 20px; height: 20px; fill: none; stroke: #5e5d59; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
+  .ico.pdf { background: #c8463d; color: #fff; font-size: 10px; font-weight: 700; }
+  .nm { flex: 1; min-width: 0; }
+  .nm b { display: block; font-size: 15px; font-weight: 400; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .nm b .m { font-weight: 700; }
+  .nm b .dim { color: var(--app-text3); }
+  .nm small { display: block; font-size: 13px; color: var(--app-text3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .kind { font-size: 13px; color: var(--app-text3); white-space: nowrap; }
+  .mhead { height: 22px; display: flex; align-items: flex-end; padding: 0 20px 2px; font-size: 12px; color: var(--app-text3); }
+  .cmd { margin: 2px 0 0; padding: 7px 20px; border-top: 1px solid var(--app-border-faint); font: 12.5px/1.4 ui-monospace, Consolas, monospace; color: var(--app-text2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .cmd .v { color: var(--app-text); font-weight: 700; }
+  .cmd .p { color: #a19f97; }
+  .status { height: 30px; background: var(--app-subtle); display: flex; align-items: center; padding: 0 20px; font-size: 13px; color: var(--app-text3); white-space: nowrap; overflow: hidden; gap: 14px; }
+  .status .k { color: var(--app-text2); }
+  .status .r { margin-left: auto; }
+  /* Windows Terminal(一般的な形) */
+  .term { position: absolute; left: 110px; top: 40px; width: 780px; height: 420px; background: #1e1e1e; border-radius: 8px; overflow: hidden; box-shadow: 0 12px 32px rgba(20,20,19,.3); color: #d6d6d6; font: 13px/1.6 ui-monospace, Consolas, monospace; }
+  .term__bar { height: 32px; background: #2b2b2b; display: flex; align-items: center; padding: 0 12px; font: 12px "Noto Sans JP", sans-serif; color: #bbb; }
+  .term__body { padding: 12px 16px; white-space: pre; }
+  .term .g { color: #7fc77f; } .term .b { color: #7fb2e6; }
+  .fixed { margin: 0; padding-left: 1.2em; color: var(--pg-text2); }
+  .fixed li { margin: 4px 0; }
+  section.box { background: var(--pg-surface); border: 1px solid var(--pg-line); border-radius: 10px; padding: 14px 18px; min-width: 0; overflow: hidden; }
+  section.box h2 { margin: 0 0 6px; font-size: 16px; }
+  section.box pre { margin: 6px 0; font-size: 12.5px; overflow-x: auto; max-width: 100%; white-space: pre; }
+</style>
+
+<main class="mk-page">
+  <header class="mk-head">
+    <h1>引数の候補のモック(v1の11章の5)</h1>
+    <p>スクリプトが入力を聞くときに, 選べる値の一覧(候補)を出せるようにします. 例は「WSLのフォルダーを選んで, そこでCopilotをskill付きで起動する」スクリプトと, 前に作った「コメントを付けて提出」に宛先の候補を足したものです. 1〜5の案を選んで, 場面を進めて見てください. 決めたら「回答をコピー」の中身を貼り付けてください. フォルダー名, 部署名, ファイル名は架空です. 携帯では画面を横にスクロールして見られます.</p>
+  </header>
+  <section class="box">
+    <h2>決まっていること(このモックの前提)</h2>
+    <ul class="fixed">
+      <li>入力の聞き方は11章の2で決めたとおり(X22): 上の入力欄で1つずつ聞き, <code>Enter</code>で次, <code>Esc</code>で前. このモックで決めるのは, そこに候補をどう出すか.</li>
+      <li>候補を付けられるのはスクリプトの入力だけ. 設定のエイリアス(<code>jira {q}</code>など)には付けない(X19で, 1行のコマンドを書く設定は作らないと決めたため).</li>
+      <li>候補の照合は, ふつうの検索と同じ(ローマ字で日本語にも一致する. よく選ぶものが上に来る).</li>
+      <li>動かす前に, 下の帯の上に, 動かすスクリプトと入った値を出す(8章).</li>
+      <li>候補を読むのに時間がかかるとき(共有フォルダー, 拡張の一覧)は, 11章の4の一覧と同じく下の帯に<code>Loading…</code>を出す.</li>
+    </ul>
+    <h2 style="margin-top:12px">こちらで決めた前提(違えば教えてください)</h2>
+    <ul class="fixed">
+      <li>候補はスクリプトの先頭の<code>@hikidashi.argument</code>の行に書く. 候補の取り先は次の5つ.
+        <ul>
+          <li><code>choices=a,b,c</code>: 書いた値の一覧.</li>
+          <li><code>from=folder:C:\work</code>: Windowsか共有フォルダーの中のフォルダー.</li>
+          <li><code>from=wsl:~/project</code>: WSLの中のフォルダー. 今の<code>w </code>のモードの索引を使うので, 打つたびに<code>wsl.exe</code>を呼ばない.</li>
+          <li><code>from=csv:C:\…\部署.csv#1</code>: CSVの列.</li>
+          <li><code>from=list:wiki</code>: 拡張の一覧かlistのスクリプトの行(11章の4). JavaScriptで作る候補はこの形にする.</li>
+        </ul>
+      </li>
+      <li>キーワードのスクリプト(<code>cop</code>など)も, 入力を2つ以上書けるようにする(今は1つだけ).</li>
+    </ul>
+    <p>例のスクリプト(<code>scripts\copilot.ps1</code>):</p>
+    <pre># @hikidashi.title Copilotで作業
+# @hikidashi.keyword cop
+# @hikidashi.argument Folder from=wsl:~/project
+# @hikidashi.argument Skill choices=codex-loop,ui-mock,minutes
+# @hikidashi.wait none
+wt.exe wsl.exe --cd $args[0] -- copilot --skill $args[1]</pre>
+  </section>
+  <div id="mock"></div>
+</main>
+
+<script src="mock-kit.js"></script>
+<script>
+(() => {
+  const { parts, esc } = Mock;
+  const groups = [
+    { key: "look", title: "1. 候補の出し方", options: [
+      { value: "list", label: "A 入力欄の下に行で並べる", note: "ふつうの検索と同じ見た目. 打つと絞られ, ↓↑で選んで Enter. 何があるかが見える." },
+      { value: "ghost", label: "B 入力欄の中に薄く続きを出す", note: "1番の候補の続きが薄く出て, Tab で入る. 次の候補は Tab をもう一度. 画面は静かだが, ほかに何があるかは見えない." },
+    ] },
+    { key: "kw", title: "2. キーワードのスクリプト(cop)の入れ方", options: [
+      { value: "seq", label: "A cop で Enter のあと, 1つずつ聞く", note: "種類ごとの操作(X22)と同じ聞き方. 値に空白があってもよい. Enter が1回増える." },
+      { value: "inline", label: "B cop のあとに続けて打つ(空白で次の入力へ)", note: "cop kake ui と続けて打てる. 空白が区切りなので, 空白のある値は \" で囲む." },
+    ] },
+    { key: "free", title: "3. 候補にない文字を打ったとき", options: [
+      { value: "any", label: "A そのまま使える(一番下に Use “…” の行)", note: "候補にない宛先やフォルダーも渡せる. 打ち間違えてもそのまま動く." },
+      { value: "only", label: "B 候補からだけ選べる", note: "一致がなければ No match で, Enter では進まない. 間違った値を渡さない." },
+      { value: "decl", label: "C スクリプトが決める(choices= は候補だけ, ほかは自由)", note: "書く人が選べる. 例の宛先(CSV)は自由, Skill は候補だけ. 書き方が1つ増える(only を付けると候補だけ)." },
+    ] },
+    { key: "folder", title: "4. フォルダーの候補", options: [
+      { value: "one", label: "A すぐ下の段だけ", note: "~/project なら work と scratch の2つ. kakeibo を選ぶには, 宣言を ~/project/work にする." },
+      { value: "drill", label: "B 中へ入っていく(→ か /)", note: "work を選んで → で中へ. エクスプローラーに近い. 深い所は手数が増える." },
+      { value: "all", label: "C 下の段(3段まで)を全部から探す", note: "kake だけで ~/project/work/kakeibo が出る. 似た名前が多いと行が増える." },
+    ] },
+    { key: "prev", title: "5. 前に使った値", options: [
+      { value: "top", label: "A 何も打っていないとき, 候補の上に新しい順で(5件まで)", note: "いつも同じフォルダーなら Enter だけで済む. 時計の印で区別する." },
+      { value: "ghost", label: "B 今のまま(前回の値を薄く出し, Tab で使う. X22)", note: "前回の1つだけ. 候補の並びは書いた順か名前の順のまま." },
+    ] },
+  ];
+
+  const FOLDER = '<svg viewBox="0 0 20 20"><path d="M2.5 5.5a1 1 0 0 1 1-1h4l1.5 1.5h7.5a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1h-13a1 1 0 0 1-1-1z"/></svg>';
+  const CODE = '<svg viewBox="0 0 20 20"><path d="M7 6l-4 4 4 4"/><path d="M13 6l4 4-4 4"/></svg>';
+  const CLOCK = '<svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="7"/><path d="M10 6v4l2.5 2"/></svg>';
+  const TAG = '<svg viewBox="0 0 20 20"><path d="M3 10.5V4a1 1 0 0 1 1-1h6.5l6.5 6.5-7.5 7.5z"/><circle cx="7" cy="7" r="1.2"/></svg>';
+  const PEN = '<svg viewBox="0 0 20 20"><path d="M4 16l1-4 8-8 3 3-8 8z"/><path d="M11.5 5.5l3 3"/></svg>';
+  const PEOPLE = '<svg viewBox="0 0 20 20"><circle cx="8" cy="7" r="3"/><path d="M2.5 16.5c.6-3 2.8-4.5 5.5-4.5s4.9 1.5 5.5 4.5"/><path d="M13 4.5a3 3 0 0 1 0 5.5"/><path d="M15 12.5c1.3.7 2.1 2 2.5 4"/></svg>';
+
+  // WSLのフォルダー(架空). 3段まで
+  const WSL_ALL = ["work", "scratch", "work/kakeibo", "work/kakeibo-app", "work/dotfiles", "work/notes", "scratch/20261204_kakeibo-test", "scratch/20261201_csv-check"];
+  const WSL_RECENT = ["work/notes", "work/dotfiles"];
+  const SKILLS = ["codex-loop", "ui-mock", "minutes"];
+  const SKILL_RECENT = ["minutes"];
+  const DEPTS = ["営業部", "設計部", "品質保証部", "生産技術部", "総務部"];
+  const DEPT_RECENT = ["営業部"];
+  const DEPT_READ = { "営業部": "eigyoubu", "設計部": "sekkeibu", "品質保証部": "hinshitsuhoshoubu", "生産技術部": "seisangijutsubu", "総務部": "soumubu" };
+
+  const initial = () => ({ ex: "cop", phase: "type", typed: "cop", arg: 0, vals: ["", ""], key: "" });
+  const steps = [
+    { caption: "<strong><code>cop</code> と打つ.</strong> スクリプト「Copilotで作業」の行が出る. 2行目に入力の名前(Folder, Skill).",
+      apply(S) { S.key = "c o p"; } },
+    { caption: "<strong><code>Enter</code>(2.でBなら空白).</strong> 1つ目の入力 Folder を聞き, WSLのフォルダーの候補を出す(1., 4., 5.).",
+      apply(S, c) { S.key = c.kw === "inline" ? "Space" : "Enter"; S.phase = "arg"; S.typed = ""; } },
+    { caption: "<strong><code>kake</code> と打つ.</strong> 候補が絞られる(4.でBなら <code>work</code> → で中へ入ってから).",
+      apply(S, c) { S.key = c.folder === "drill" ? "w o r k → k a k e" : "k a k e"; S.typed = c.folder === "drill" ? "work/kake" : "kake"; } },
+    { caption: "<strong><code>Enter</code> で決める.</strong> 2つ目の入力 Skill を聞く. 下の帯の上に, 入った値が出る.",
+      apply(S, c) { S.key = c.look === "ghost" ? "Tab Enter" : "Enter"; S.vals[0] = "~/project/work/kakeibo"; S.arg = 1; S.typed = ""; } },
+    { caption: "<strong><code>ui</code> と打つ.</strong> ui-mock に絞られる.",
+      apply(S) { S.key = "u i"; S.typed = "ui"; } },
+    { caption: "<strong><code>Enter</code> で動かす.</strong> 待たないスクリプトなので, Hikidashi は閉じ, Windows Terminal で Copilot が始まる.",
+      apply(S) { S.key = "Enter"; S.vals[1] = "ui-mock"; S.phase = "run"; } },
+    { caption: "<strong>別の例: 種類ごとの操作.</strong> 見積書で → の「コメントを付けて提出」. コメントのあとの宛先(to)に, CSVの部署の列を候補で出す.",
+      apply(S) { S.ex = "submit"; S.phase = "arg"; S.arg = 1; S.typed = ""; S.vals = ["第2版です", ""]; S.key = "Enter"; } },
+    { caption: "<strong><code>sekkei</code> と打つ.</strong> ローマ字で「設計部」に一致する.",
+      apply(S) { S.key = "s e k k e i"; S.typed = "sekkei"; } },
+    { caption: "<strong>候補にない <code>本社 総務課</code> と打つ.</strong> どう扱うかは3.",
+      apply(S) { S.key = "IME"; S.typed = "本社 総務課"; } },
+  ];
+
+  const mark = (text, q) => {
+    if (!q) return esc(text);
+    const i = text.toLowerCase().indexOf(q.toLowerCase());
+    return i < 0 ? `<span class="m">${esc(text)}</span>` : esc(text.slice(0, i)) + `<span class="m">${esc(text.slice(i, i + q.length))}</span>` + esc(text.slice(i + q.length));
+  };
+  function row(icon, name, sub, kind, sel, cls = "row") {
+    return `<div class="${cls}${sel ? " is-sel" : ""}"><span class="ico ln">${icon}</span><span class="nm"><b>${name}</b>${sub ? `<small>${esc(sub)}</small>` : ""}</span><span class="kind">${esc(kind)}</span></div>`;
+  }
+  const band = (keys, right = "") => `<div class="status">${keys.map((h) => { const [k, ...w] = h.split(" "); return `<span><span class="k">${esc(k)}</span> ${esc(w.join(" "))}</span>`; }).join("")}${right ? `<span class="r">${esc(right)}</span>` : ""}</div>`;
+
+  // 今の入力の候補: [{icon, label(html), value, recent}]
+  function candidates(S, c) {
+    const q = S.typed;
+    const freeOk = c.free === "any" || (c.free === "decl" && !(S.ex === "cop" && S.arg === 1));
+    let out = [];
+    if (S.ex === "cop" && S.arg === 0) {
+      let pool, qq = q;
+      if (c.folder === "one") pool = WSL_ALL.filter((f) => !f.includes("/"));
+      else if (c.folder === "drill") {
+        const [dir, rest] = q.includes("/") ? [q.slice(0, q.lastIndexOf("/")), q.slice(q.lastIndexOf("/") + 1)] : ["", q];
+        pool = WSL_ALL.filter((f) => dir ? f.startsWith(dir + "/") && !f.slice(dir.length + 1).includes("/") : !f.includes("/"));
+        qq = rest;
+      } else pool = WSL_ALL;
+      if (!q && c.prev === "top") out = WSL_RECENT.map((f) => ({ icon: CLOCK, label: `<span class="dim">~/project/</span>${esc(f)}`, value: f, recent: true }));
+      out = out.concat(pool.filter((f) => !qq || f.split("/").pop().includes(qq)).filter((f) => !(out.some((o) => o.value === f)))
+        .map((f) => ({ icon: FOLDER, label: `<span class="dim">~/project/${esc(f.includes("/") ? f.slice(0, f.lastIndexOf("/") + 1) : "")}</span>${mark(f.split("/").pop(), qq)}`, value: f, drill: c.folder === "drill" && !f.includes("/") })));
+    } else if (S.ex === "cop") {
+      if (!q && c.prev === "top") out = SKILL_RECENT.map((s) => ({ icon: CLOCK, label: esc(s), value: s, recent: true }));
+      out = out.concat(SKILLS.filter((s) => !q || s.includes(q)).filter((s) => !out.some((o) => o.value === s)).map((s) => ({ icon: TAG, label: mark(s, q), value: s })));
+    } else {
+      if (!q && c.prev === "top") out = DEPT_RECENT.map((s) => ({ icon: CLOCK, label: esc(s), value: s, recent: true }));
+      out = out.concat(DEPTS.filter((d) => !q || DEPT_READ[d].startsWith(q) || d.includes(q)).filter((d) => !out.some((o) => o.value === d)).map((d) => ({ icon: PEOPLE, label: mark(d, /^[a-z]+$/.test(q) ? "" : q).replace(/^(?!<)/, "") , value: d, hit: !!q })));
+      out.forEach((o) => { if (o.hit && /^[a-z]+$/.test(q)) o.label = `<span class="m">${esc(o.value)}</span>`; });
+    }
+    return { out, freeOk };
+  }
+
+  function launcher(S, c) {
+    const NAMES = S.ex === "cop" ? ["Folder", "Skill"] : ["comment", "to (optional)"];
+    const title = S.ex === "cop" ? "Copilotで作業" : "コメントを付けて提出";
+    let chip = `<span class="chip">All ▾</span>`, input = "", body = "", foot = "", cnt = "";
+    if (S.phase === "type") {
+      input = esc(S.typed) + `<span class="caret"></span>`;
+      body = `<div class="list">${row(CODE, `<span class="m">cop</span>`, "Copilotで作業 · Folder, Skill", "script", true)}</div>`;
+      foot = band(["Enter Run", "→ Actions"]);
+      return frame(chip, input, body, foot);
+    }
+    const { out, freeOk } = candidates(S, c);
+    const inline = S.ex === "cop" && c.kw === "inline";
+    const n = S.ex === "cop" ? `${S.arg + 1}/2` : "2/2";
+    const q = S.typed;
+    // 入力欄
+    let ghostRest = "";
+    if (c.look === "ghost") {
+      const top = out.find((o) => !o.recent || !q) || null;
+      const recentGhost = c.prev === "ghost" && !q ? (S.ex === "cop" ? (S.arg === 0 ? "~/project/work/notes" : "minutes") : "営業部") : "";
+      if (recentGhost) ghostRest = recentGhost;
+      else if (top && q) {
+        const full = S.ex === "cop" && S.arg === 0 ? top.value.split("/").pop() : top.value;
+        ghostRest = full.toLowerCase().startsWith(q.split("/").pop().toLowerCase()) ? full.slice(q.split("/").pop().length) : (top ? " → " + full : "");
+      } else if (top) ghostRest = S.ex === "cop" && S.arg === 0 ? "~/project/" + top.value : top.value;
+      if (out.length) cnt = `<span class="cnt">${out.length > 1 ? `1/${out.length} · Tab` : "Tab"}</span>`;
+    } else if (c.prev === "ghost" && !q) {
+      ghostRest = S.ex === "cop" ? (S.arg === 0 ? "~/project/work/notes" : "minutes") : "営業部";
+    }
+    const ph = !q && !ghostRest ? `<span class="ph">${esc(NAMES[S.arg])}</span>` : "";
+    if (inline) {
+      const before = "cop " + (S.arg === 1 ? "kakeibo " : "");
+      input = esc(before + q) + `<span class="caret"></span>` + (ghostRest ? `<span class="ghost">${esc(ghostRest)}</span>` : "") + (!q && !ghostRest ? `<span class="ph"> ${esc(NAMES[S.arg])}</span>` : "");
+    } else {
+      chip = `<span class="chip act">${esc(title)} › <span class="n">${n}</span></span>`;
+      input = esc(q) + `<span class="caret"></span>` + (ghostRest ? `<span class="ghost">${esc(ghostRest)}</span>` : "") + ph + (c.prev === "ghost" && !q && c.look === "list" ? `<span class="ph"> · ${esc(NAMES[S.arg])}</span>` : "");
+    }
+    // 下の行
+    let rows = "";
+    if (S.ex === "submit") rows += `<div class="list" style="padding-bottom:0">` + `<div class="row c"><span class="ico pdf">PDF</span><span class="nm"><b>見積書_v2.pdf</b></span><span class="kind">file</span></div></div>`;
+    if (c.look === "list") {
+      if (inline) rows += `<div class="mhead">${esc(NAMES[S.arg])} ${n}</div>`;
+      let list = "";
+      let selDone = false;
+      const recentCount = out.filter((o) => o.recent).length;
+      out.slice(0, 7).forEach((o, i) => {
+        if (i === 0 && o.recent) list += `<div class="mhead">Recent</div>`;
+        if (recentCount && i === recentCount) list += `<div class="mhead">${S.ex === "cop" && S.arg === 0 ? "~/project" : S.ex === "cop" ? "Skills" : "部署.csv"}</div>`;
+        list += row(o.icon, o.label + (o.drill ? ` <span class="dim">›</span>` : ""), "", o.recent ? "recent" : "", !selDone);
+        selDone = true;
+      });
+      if (q && !out.length) {
+        if (freeOk) list += "";
+        else list += row(PEN, "No match", "", "", false, "row c none");
+      }
+      if (q && freeOk) list += row(PEN, `Use “${esc(S.ex === "cop" && S.arg === 0 ? "~/project/" + q : q)}”`, "", "as typed", !selDone, "row c");
+      rows += `<div class="list">${list.replace(/class="row(?! c)/g, 'class="row c')}</div>`;
+    } else if (q && !out.length) {
+      rows += `<div class="list">${row(PEN, freeOk ? `Enter で “${esc(q)}” をそのまま使う` : "No match", "", "", false, "row c none")}</div>`;
+    }
+    // 動かすもの
+    const v0 = S.ex === "cop" ? (S.vals[0] || (S.arg === 0 && out[0] ? "~/project/" + out[0].value : "")) : S.vals[0];
+    const curPick = c.look === "list" && out[0] ? (S.ex === "cop" && S.arg === 0 ? "~/project/" + out[0].value : out[0].value) : (q && !out.length ? q : "");
+    const vals = S.ex === "cop"
+      ? [S.arg === 0 ? curPick : S.vals[0], S.arg === 1 ? curPick : ""]
+      : ["第2版です", curPick];
+    const show = (v, i) => v ? `<span class="v">"${esc(v)}"</span>` : `<span class="p">&lt;${esc(NAMES[i].replace(" (optional)", ""))}&gt;</span>`;
+    rows += `<div class="cmd">${S.ex === "cop" ? "copilot.ps1" : "submit.ps1 \"…\\見積書_v2.pdf\""} ${vals.map(show).join(" ")}</div>`;
+    const keys = c.look === "list"
+      ? ["Enter " + (S.ex === "cop" && S.arg === 0 ? "Next" : "Run"), "↓↑ Choose"].concat(c.folder === "drill" && S.ex === "cop" && S.arg === 0 ? ["→ Open"] : []).concat(["Esc Back"])
+      : ["Tab Complete", "Enter " + (S.ex === "cop" && S.arg === 0 ? "Next" : "Run"), "Esc Back"];
+    let right = "";
+    if (q && !out.length && !freeOk) right = "Choose from the list";
+    foot = band(keys, right);
+    return frame(chip, input + cnt, rows, foot);
+  }
+  function frame(chip, input, body, foot) {
+    return `<div class="hk"><div class="hk__input">${chip}<span style="flex:1;min-width:0;display:flex;align-items:center;overflow:hidden">${input}</span></div>${body}${foot}</div>`;
+  }
+  function term() {
+    return `<div class="term"><div class="term__bar">kakeibo — Ubuntu</div><div class="term__body"><span class="g">me@pc</span>:<span class="b">~/project/work/kakeibo</span>$ copilot --skill ui-mock
+
+  Copilot CLI
+  Skill: ui-mock
+  &gt; </div></div>`;
+  }
+
+  Mock.page({
+    id: "hikidashi-v1-arg-choices", title: "引数の候補のモック", root: document.getElementById("mock"), W: 1000, H: 580, groups, steps, initial,
+    defaults: { look: "list", kw: "seq", free: "any", folder: "all", prev: "top" },
+    focus: (S, c, stage) => stage.querySelector(".term, .hk"),
+    render(S, c, ctx) {
+      let app = `<div class="desk"></div><div class="bar"></div>`;
+      app += S.phase === "run" ? term() : launcher(S, c);
+      ctx.layer("app").innerHTML = app;
+      ctx.layer("over").innerHTML = parts.keycap(S.key);
+    },
+  });
+})();
+</script>
