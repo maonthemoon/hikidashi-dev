@@ -495,6 +495,7 @@ impl App {
         // 引数を取るスクリプト(`ff 語`)の行は一番上に出す
         if mode == Mode::All {
             if let Some(r) = cscripts::arg_row(&self.scripts, text) {
+                router::drop_fallback_rows(&mut rows, text, &self.config);
                 rows.insert(0, r);
             }
         }

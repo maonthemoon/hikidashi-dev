@@ -771,6 +771,13 @@ pub fn fallback_rows(text: &str, cfg: &Config) -> Vec<Row> {
     }).collect()
 }
 
+/// 引数を取るスクリプトの行を上に足すときは, 一致がないときの行を外す(X27).
+/// スクリプトを動かすつもりで打った文字なので, 差し込みの行は使わないため
+pub fn drop_fallback_rows(rows: &mut Vec<Row>, text: &str, cfg: &Config) {
+    let fallbacks = fallback_rows(text.trim(), cfg);
+    rows.retain(|row| !fallbacks.contains(row));
+}
+
 /// 自分で足した差し込みの行
 fn url_fallback_row(text: &str, fallback: &config::Fallback) -> Option<Row> {
     let text = text.trim();
@@ -2014,6 +2021,20 @@ mod tests {
         // `&`は検索欄では絞り込みに使う. URLの組み立てはキーからも使う.
         let rows = fallback_rows("  日本語 & rust  ", &w.cfg);
         assert_eq!(rows[1].action, Action::OpenUrl("https://wiki.example.com/search?q=%E6%97%A5%E6%9C%AC%E8%AA%9E%20%26%20rust".into()));
+    }
+
+    #[test]
+    fn script_argument_rows_drop_fallbacks() {
+        let mut w = world();
+        w.cfg = Config::parse("[[fallback]]\nbuiltin = 'chatgpt'\n[[fallback]]\nname = 'Wiki'\nurl = 'https://wiki.example.com/?q={q}'\n[[fallback]]\nbuiltin = 'google'").unwrap();
+        let (_, mut rows) = run(&w, "note abc");
+        assert_eq!(rows.len(), 3);
+        drop_fallback_rows(&mut rows, "note abc", &w.cfg);
+        assert!(rows.is_empty());
+        w.apps = Catalog::new(vec![Item::new(Kind::App, "Notepad", "", r"C:\notepad.lnk")]);
+        let (_, mut rows) = run(&w, "Notepad");
+        drop_fallback_rows(&mut rows, "Notepad", &w.cfg);
+        assert_eq!(names(&rows), ["Notepad"]);
     }
 
     #[test]
