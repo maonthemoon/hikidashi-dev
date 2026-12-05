@@ -1523,6 +1523,8 @@ try {
             Close-Launcher
         } else { Check "v28e 窓が開く" $false }
         Restore-Config $orig
+        # 開いたブラウザーを閉じる. 残すと次のケース8の先読みが新しいウィンドウを見つけられず, 10秒ほかの窓が前に出られない
+        Get-Process msedge, chrome -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
         Start-Sleep -Milliseconds 1000
         Check "v28 落ちない" (-not $script:E2EProc.HasExited)
     } $reset
@@ -1552,7 +1554,7 @@ try {
         Save-Screen "8a Shift+Enterで書く窓(文を引き継ぐ)" | Out-Null
         # ほかの窓(メモ帳)を前に出しても, 書く窓は見えたまま
         $np = Start-Process notepad -PassThru
-        Wait-Until { -not (Get-Launcher).Foreground } 5000 | Out-Null
+        Check "8b メモ帳が前に出る" (Wait-Until { -not (Get-Launcher).Foreground } 5000)
         Start-Sleep -Milliseconds 1000
         Check "8b ほかの窓が前に出ても書く窓は閉じない" ([bool](Get-Launcher))
         Save-Screen "8b メモ帳が前(書く窓は一番手前のまま)" | Out-Null
