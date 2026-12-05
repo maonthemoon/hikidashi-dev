@@ -1522,6 +1522,21 @@ try {
             Check "v28e ChatGPTが1番目でないので先読みしない" (-not ($l -match "chatgpt: preloading"))
             Close-Launcher
         } else { Check "v28e 窓が開く" $false }
+        # 引数を取るスクリプトの行が出ているときは差し込みを出さない(X27). スクリプトは窓を出すときに読み直す
+        $kwOut = Join-Path $v1base "kw-out.txt"
+        Write-V1Script "e2e-kw.ps1" @("title E2E kw", "keyword e2ekw", "argument note") $kwOut
+        if (Open-Launcher) {
+            Clear-Input
+            $n = (Get-Log).Length
+            [E2E]::Type("e2ekw $none")
+            Start-Sleep -Milliseconds 1500
+            $last = ((Get-LogSince $n) -split "`n") | Where-Object { $_ -match "search: " } | Select-Object -Last 1
+            Write-Host "  $last"
+            Check "v28f スクリプトの行だけで差し込みなし" ($last -match "search: `"e2ekw $none`" mode all rows 1 [^\r\n]*top `"$none`"")
+            Save-Screen "v28f スクリプトの行(差し込みなし)" | Out-Null
+            Close-Launcher
+        } else { Check "v28f 窓が開く" $false }
+        Remove-Item (Join-Path $v1scripts "e2e-kw.ps1") -Force -ErrorAction SilentlyContinue
         Restore-Config $orig
         # 開いたブラウザーを閉じる. 残すと次のケース8の先読みが新しいウィンドウを見つけられず, 10秒ほかの窓が前に出られない
         Get-Process msedge, chrome -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
