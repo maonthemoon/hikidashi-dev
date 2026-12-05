@@ -1,0 +1,287 @@
+//! スクリプトと拡張の一覧を裏で読み, 読み直し中も前の結果を使う.
+
+use super::{clipboard, scripts, storage, App, HWND, LPARAM, WPARAM, SearchFiles};
+use hikidashi_core::router::{Row, RowKind};
+use hikidashi_core::scripts::{self as cscripts, ListCache, ListEntry, Script, TIMEOUT_SECS};
+use hikidashi_ext::{ExtHost, ExtMeta, ItemKind};
+use std::collections::HashMap;
+use std::path::Path;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
+
+pub const WM_APP_LIST: u32 = 0x8000 + 42;
+
+#[derive(Clone)]
+pub enum Target {
+    Script(Script),
+    Extension(ExtMeta),
+}
+
+#[derive(Clone, PartialEq, Eq, Hash)]
+enum Key {
+    Script(String),
+    Extension(String),
+}
+
+impl Target {
+    fn key(&self) -> Key {
+        match self {
+            Self::Script(s) => Key::Script(s.path.clone()),
+            Self::Extension(m) => Key::Extension(m.name.clone()),
+        }
+    }
+
+    fn keyword(&self) -> &str {
+        match self {
+            Self::Script(s) => s.keyword.as_deref().unwrap_or_default(),
+            Self::Extension(m) => &m.keyword,
+        }
+    }
+
+    fn title(&self) -> &str {
+        match self {
+            Self::Script(s) => &s.title,
+            Self::Extension(m) => &m.title,
+        }
+    }
+
+    fn refresh_secs(&self) -> u64 {
+        match self {
+            Self::Script(s) => s.refresh_secs,
+            Self::Extension(m) => m.refresh_secs,
+        }
+    }
+
+    fn key_prefix(&self) -> String {
+        match self {
+            Self::Script(_) => format!("list:{}", self.keyword()),
+            Self::Extension(m) => format!("ext:{}", m.name),
+        }
+    }
+}
+
+#[derive(Default)]
+struct State {
+    cache: Option<Arc<ListCache>>,
+    fetched: Option<Instant>,
+    running: bool,
+    queued: bool,
+    error: Option<String>,
+}
+
+#[derive(Clone, Default)]
+pub struct Lists(Arc<Mutex<HashMap<Key, Arc<Mutex<State>>>>>);
+
+impl Lists {
+    fn state(&self, target: &Target) -> Arc<Mutex<State>> {
+        self.0.lock().unwrap().entry(target.key()).or_default().clone()
+    }
+
+    pub fn retain_scripts(&self, scripts: &[Script]) {
+        self.0.lock().unwrap().retain(|key, _| match key {
+            Key::Script(path) => scripts.iter().any(|s| s.path == *path),
+            Key::Extension(_) => true,
+        });
+    }
+}
+
+pub struct View {
+    target: Target,
+    query: String,
+}
+
+pub struct Request {
+    lists: Lists,
+    target: Target,
+    host: Option<Arc<ExtHost>>,
+    hwnd: isize,
+}
+
+impl Request {
+    fn ensure(self, reason: Option<&str>) {
+        let state = self.lists.state(&self.target);
+        {
+            let mut st = state.lock().unwrap();
+            if let Some(reason) = reason {
+                storage::log(&format!("list: refresh {:?} ({reason})", self.target.keyword()));
+            }
+            if st.running {
+                st.queued |= reason.is_some();
+                return;
+            }
+            if reason.is_none() && st.fetched.is_some_and(|t| t.elapsed().as_secs() < self.target.refresh_secs()) {
+                return;
+            }
+            st.running = true;
+        }
+        let h = self.hwnd;
+        let worker = state.clone();
+        let spawned = std::thread::Builder::new().name("list-read".into()).spawn(move || loop {
+            let (result, log) = self.read();
+            let mut st = worker.lock().unwrap();
+            st.fetched = Some(Instant::now());
+            match result {
+                Ok(cache) => {
+                    st.cache = Some(Arc::new(cache));
+                    st.error = None;
+                }
+                Err(error) => st.error = Some(error),
+            }
+            let again = std::mem::take(&mut st.queued);
+            st.running = again;
+            drop(st);
+            unsafe {
+                let _ = PostMessageW(Some(HWND(h as *mut _)), WM_APP_LIST, WPARAM(0), LPARAM(0));
+            }
+            if let Some(line) = log {
+                storage::log(&line);
+            }
+            if !again {
+                break;
+            }
+        });
+        if let Err(error) = spawned {
+            let mut st = state.lock().unwrap();
+            st.fetched = Some(Instant::now());
+            st.running = false;
+            st.queued = false;
+            st.error = Some(error.to_string());
+        }
+    }
+
+    pub fn after_action(self) {
+        self.ensure(Some("after action"));
+    }
+
+    fn read(&self) -> (Result<ListCache, String>, Option<String>) {
+        let (entries, log) = match &self.target {
+            Target::Script(s) => (read_script(s), None),
+            Target::Extension(m) => {
+                let result = self.read_ext(m);
+                let log = match &result {
+                    Ok((rows, elapsed)) => format!("ext: items {} {} rows in {} ms", m.name, rows.len(), elapsed.as_millis()),
+                    Err(error) => format!("ext: items {} failed: {error}", m.name),
+                };
+                (result.map(|(rows, _)| rows), Some(log))
+            }
+        };
+        (entries.map(|rows| ListCache::new(rows, &self.target.key_prefix())), log)
+    }
+
+    fn read_ext(&self, meta: &ExtMeta) -> Result<(Vec<ListEntry>, Duration), String> {
+        let host = self.host.as_ref().ok_or("Extension host is unavailable")?;
+        let clip = if meta.clipboard { clipboard::read_text(HWND(self.hwnd as *mut _)) } else { None };
+        let result = host.items(&meta.name, clip).recv().map_err(|e| e.to_string())?;
+        for (number, reason) in result.skipped {
+            storage::log(&format!("ext: {} item {number}: {reason}", meta.name));
+        }
+        let rows = result.rows?.into_iter().map(|row| {
+            let kind = match row.kind {
+                ItemKind::File => RowKind::File,
+                ItemKind::Folder => RowKind::Folder,
+                ItemKind::App => RowKind::App,
+                ItemKind::Url => RowKind::Url,
+                ItemKind::Text => RowKind::Text,
+            };
+            ListEntry { id: row.id, title: row.title, subtitle: row.subtitle, words: row.words,
+                target: Some((kind, row.value)), ..Default::default() }
+        }).collect();
+        Ok((rows, result.elapsed))
+    }
+}
+
+fn read_script(s: &Script) -> Result<Vec<ListEntry>, String> {
+    let o = scripts::run(s, "");
+    let error = if let Some(error) = o.spawn_error {
+        error
+    } else if o.timed_out {
+        format!("Stopped after {TIMEOUT_SECS} seconds")
+    } else if o.exit_code.is_some_and(|c| c != 0) {
+        let last = cscripts::output_lines(&o.stderr).pop().unwrap_or_default();
+        format!("Exit code {}. {}", o.exit_code.unwrap_or(-1), last)
+    } else {
+        return Ok(cscripts::parse_list(&o.stdout));
+    };
+    storage::log(&format!("scripts: list {} failed: {error}", s.path));
+    Err(error)
+}
+
+pub fn path_exists(path: &str) -> bool {
+    if path.starts_with("\\\\") {
+        return true;
+    }
+    Path::new(path).exists()
+}
+
+impl App {
+    fn list_request(&self, target: &Target) -> Request {
+        Request { lists: self.lists.clone(), target: target.clone(), host: self.ext.host(), hwnd: self.hwnd.0 as isize }
+    }
+
+    pub(super) fn open_list(&mut self, target: Target, query: String) -> Vec<Row> {
+        self.list_request(&target).ensure(None);
+        self.list_view = Some(View { target, query });
+        self.list_rows().unwrap_or_default()
+    }
+
+    pub(super) fn list_rows(&self) -> Option<Vec<Row>> {
+        let view = self.list_view.as_ref().filter(|_| !self.script_view)?;
+        let state = self.lists.state(&view.target);
+        let (cache, error) = {
+            let st = state.lock().unwrap();
+            (st.cache.clone(), if st.running { None } else { st.error.clone() })
+        };
+        Some(match (cache, error) {
+            (Some(cache), _) => {
+                let input = self.input();
+                let text = self.edit_text();
+                let (_, query) = self.search_query(&input, &text);
+                let boost = self.learn.for_query(query, super::util::now_secs());
+                cache.rows(&view.query, self.dicts(), &boost, path_exists)
+            }
+            (None, Some(error)) => vec![cscripts::error_row(&error)],
+            (None, None) => vec![cscripts::loading_row()],
+        })
+    }
+
+    pub(super) fn list_status(&self) -> Option<String> {
+        let view = self.list_view.as_ref().filter(|_| !self.script_view && self.menu.is_none() && !self.entering_action())?;
+        let state = self.lists.state(&view.target);
+        let st = state.lock().unwrap();
+        (st.running && st.cache.is_some()).then(|| format!("Updating {}…", view.target.title()))
+    }
+
+    pub(super) fn is_list_row(&self, row: &Row) -> bool {
+        self.list_view.is_some() && !self.script_view && row.learn_key.is_some()
+    }
+
+    pub(super) fn refresh_list_from_menu(&mut self) {
+        if let Some(view) = &self.list_view {
+            self.list_request(&view.target).ensure(Some("menu"));
+        }
+        self.close_menu_to_list();
+    }
+
+    pub(super) fn list_request_after_action(&self, row: &Row) -> Option<Request> {
+        if !self.is_list_row(row) {
+            return None;
+        }
+        let target = &self.list_view.as_ref()?.target;
+        match target {
+            Target::Extension(m) if m.refresh_after_action => Some(self.list_request(target)),
+            _ => None,
+        }
+    }
+
+    pub(super) fn on_list(&mut self) {
+        if !self.visible() || self.composing() || self.entering_action() || self.menu.is_some() {
+            return;
+        }
+        if let Some(rows) = self.list_rows() {
+            self.set_rows(rows, vec![]);
+            let text = self.edit_text();
+            self.log_search_results(&text, self.mode, SearchFiles::NotSearched, &self.rows);
+        }
+    }
+}

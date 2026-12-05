@@ -180,6 +180,7 @@ pub const SUB_FONT: i32 = 13;
 pub const TAG_FONT: i32 = 13;
 pub const STATUS_H: i32 = 30;
 pub const MENU_TITLE_H: i32 = 28;
+pub const LIST_SEPARATOR_H: i32 = 9;
 pub const SCRIPT_PREVIEW_LINE: i32 = 19;
 pub const SCRIPT_PREVIEW_PAD: i32 = 8;
 /// 長い質問を書く窓(K22)の上と下の余白, 中身の最小の高さ

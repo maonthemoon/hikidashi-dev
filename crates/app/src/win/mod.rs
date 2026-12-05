@@ -13,6 +13,7 @@ mod icons;
 mod i18n;
 mod indexer;
 mod kind_actions;
+mod lists;
 mod mode_ring;
 mod mode_slots;
 mod net;
@@ -152,6 +153,7 @@ pub enum MenuAct {
     /// 設定画面のAliasesを開く(`? alias`の行. K91)
     EditAliases,
     KindAction(KindActionType),
+    RefreshList,
 }
 
 pub struct Menu {
@@ -160,6 +162,7 @@ pub struct Menu {
     pub sel: usize,
     pub row: Row,
     pub actions_start: Option<usize>,
+    refresh_start: Option<usize>,
     row_index: usize,
     search_top: Vec<Row>,
 }
@@ -207,6 +210,8 @@ pub struct App {
     pub mode: Mode,
     pub rows: Vec<Row>,
     pub sel: usize,
+    /// Refresh listを選んだEnterのキーリピートを, キーを離すまで無視する.
+    refresh_enter_held: bool,
     /// 見えている最初の行(9行目からのスクロール. C2)
     pub top: usize,
     /// マウスの最後の位置(画面の座標). 動いたときだけ選びを動かす
@@ -286,7 +291,8 @@ pub struct App {
     /// スクリプトのフォルダー
     scripts: Vec<Script>,
     scripts_sig: Vec<(String, Option<SystemTime>)>,
-    lists: scripts::Lists,
+    lists: lists::Lists,
+    list_view: Option<lists::View>,
     /// `run`のスクリプトの仕事の番号と結果. 結果の行を出している間はtrue
     script_job: u64,
     script_view: bool,
@@ -525,6 +531,7 @@ impl App {
         self.script_view = false;
         self.unpicked_view = false;
         self.ext.begin_refresh();
+        self.list_view = None;
         if let Some(row) = self.ai_offer_row() {
             self.searcher.cancel();
             self.pending = None;
@@ -701,14 +708,7 @@ impl App {
         let Some((i, rest)) = cscripts::list_target(&self.scripts, text) else { return self.ext_rows(text) };
         let rest = rest.to_string();
         let s = self.scripts.get(i)?.clone();
-        scripts::ensure_list(&self.lists, &s, self.hwnd);
-        let g = self.lists.lock().unwrap();
-        let st = g.get(&s.path)?;
-        Some(match (&st.cache, &st.error) {
-            (Some(c), _) => c.rows(&rest, self.dicts()),
-            (None, Some(e)) => vec![cscripts::error_row(e)],
-            (None, None) => vec![cscripts::loading_row()],
-        })
+        Some(self.open_list(lists::Target::Script(s), rest))
     }
 
     fn show_calendar_rows(&mut self, text: &str, log: bool) {
@@ -863,6 +863,9 @@ impl App {
         if self.composing() || self.ai_offer.showing {
             return None;
         }
+        if let Some(updating) = self.list_status() {
+            return Some((updating, false));
+        }
         if let Some(error) = self.dict_line_error() {
             return Some((error.skipped_message(), true));
         }
@@ -996,6 +999,9 @@ impl App {
         }
         if self.menu.as_ref().is_some_and(|m| m.actions_start.is_some()) {
             h += theme::MENU_TITLE_H;
+        }
+        if self.menu.as_ref().is_some_and(|m| m.refresh_start.is_some()) {
+            h += theme::LIST_SEPARATOR_H;
         }
         if let Some(confirm) = &self.kind_actions.confirmation {
             h += theme::SCRIPT_PREVIEW_PAD * 4 + theme::SCRIPT_PREVIEW_LINE * (confirm.preview.len() as i32 + 1);
@@ -1186,6 +1192,7 @@ impl App {
         self.snap_view = None;
         self.calendar_top = None;
         self.ext.reset();
+        self.list_view = None;
         unsafe {
             let _ = ShowWindow(self.hwnd, SW_HIDE);
             let _ = KillTimer(Some(self.hwnd), TIMER_QUICK);
@@ -1592,12 +1599,14 @@ impl App {
         let rh = scale(theme::ROW_H, d);
         let (y, n, off) = if let Some(m) = &self.menu {
             let mut y = y - scale(theme::INPUT_H, d) - scale(theme::MENU_TITLE_H, d) - pad;
-            if let Some(start) = m.actions_start {
-                let heading = start as i32 * rh;
-                if y >= heading {
-                    y -= scale(theme::MENU_TITLE_H, d);
-                    if y < heading {
-                        return None;
+            for (start, height) in [(m.actions_start, theme::MENU_TITLE_H), (m.refresh_start, theme::LIST_SEPARATOR_H)] {
+                if let Some(start) = start {
+                    let heading = start as i32 * rh;
+                    if y >= heading {
+                        y -= scale(height, d);
+                        if y < heading {
+                            return None;
+                        }
                     }
                 }
             }
@@ -2671,6 +2680,13 @@ impl App {
         self.hide();
     }
 
+    fn finish_row(&mut self, row: &Row) {
+        if let Some(request) = self.list_request_after_action(row) {
+            request.after_action();
+        }
+        self.finish(row.learn_key.clone());
+    }
+
     fn fail(&mut self, msg: String) {
         storage::log(&format!("error: {msg}"));
         self.message = Some((msg, true));
@@ -2818,6 +2834,9 @@ impl App {
         }
         self.wait_pending();
         let Some(row) = self.rows.get(self.sel).cloned() else { return };
+        if self.is_list_row(&row) && cscripts::list_path_missing(&row, lists::path_exists) {
+            return;
+        }
         let file_like = match &row.action {
             Action::File { .. } | Action::Path(_) | Action::BoxUrl { local: Some(_), .. } => true,
             Action::Item { source, index } => self.item(*source, *index).is_some_and(|it| matches!(it.kind, Kind::File | Kind::Folder)),
@@ -2830,20 +2849,23 @@ impl App {
             None => Err("No terminal found. Install WezTerm or Windows Terminal, or add one in Settings > Apps".into()),
         };
         match r {
-            Ok(()) => self.finish(row.learn_key.clone()),
+            Ok(()) => self.finish_row(&row),
             Err(e) => self.fail(e),
         }
     }
 
     /// Enter(修飾キーなし)と, 修飾キーを足したEnter. キーの割り当ては設定の`[keys]`と`[[fallback]]`で決める
     fn on_enter(&mut self, mods: u8, repeat: bool) {
+        if repeat && self.refresh_enter_held {
+            return;
+        }
         let _d = diag::doing("Enter (open)");
         if self.ai_offer.showing && (repeat || mods != 0) {
             return;
         }
         if repeat && self.menu.as_ref().is_some_and(|menu| {
             matches!(menu.row.action, Action::Dict(_))
-                || menu.items.get(menu.sel).is_some_and(|item| matches!(item.act, MenuAct::KindAction(_)))
+                || menu.items.get(menu.sel).is_some_and(|item| matches!(item.act, MenuAct::KindAction(_) | MenuAct::RefreshList))
         }) {
             return;
         }
@@ -2937,6 +2959,10 @@ impl App {
     }
 
     fn run_row(&mut self, row: &Row, admin: bool) {
+        let in_list = self.is_list_row(row);
+        if in_list && cscripts::list_path_missing(row, lists::path_exists) {
+            return;
+        }
         if let Action::Dict(entry) = &row.action {
             self.open_dict_menu(row.clone(), entry.lookup_menu(&self.config));
             return;
@@ -3037,7 +3063,7 @@ impl App {
                 return;
             }
             // `Running…`などの, 何もしない行
-            Action::Copy(s) if s.is_empty() => return,
+            Action::Copy(s) if s.is_empty() && !in_list => return,
             _ => {}
         }
         let r: Result<(), String> = match action {
@@ -3088,6 +3114,9 @@ impl App {
                     Kind::Window => Ok(()),
                 }
             }
+            Action::Path(p) if row.kind == Some(RowKind::App) => {
+                if admin { actions::run_as_admin(p, "") } else { actions::launch_app(p) }
+            }
             Action::File { .. } | Action::Path(_) => {
                 let (p, is_dir) = match action {
                     Action::File { table, id } => {
@@ -3126,7 +3155,7 @@ impl App {
             Action::Run(c) => actions::run_command(c),
         };
         match r {
-            Ok(()) => self.finish(row.learn_key.clone()),
+            Ok(()) => self.finish_row(row),
             Err(e) => self.fail(e),
         }
     }
@@ -3188,7 +3217,10 @@ impl App {
         use icons::glyph as g;
         let mi = |label: &str, glyph: char, act: MenuAct| MenuItem { label: label.into(), key: String::new(), glyph, act };
         let mut items = Vec::new();
+        use cscripts::ListMenu;
+        let list_menu = cscripts::list_menu(&row, self.is_list_row(&row), lists::path_exists);
         match (row.kind, &row.action) {
+            (_, _) if list_menu == ListMenu::RefreshOnly => {}
             // 拡張の行: コピー項目. URLがあれば Open in browser と Copy URL も出す.
             (_, _) if self.ext.view => {
                 if let Some(copies) = self.ext.copies.get(self.sel).filter(|copies| !copies.is_empty()) {
@@ -3310,7 +3342,7 @@ impl App {
                 }
             }
             (_, Action::Copy(s)) => {
-                if !s.is_empty() {
+                if !s.is_empty() || list_menu == ListMenu::WithRefresh {
                     items.push(mi("Copy", g::COPY, MenuAct::CopyText(s.clone())));
                 }
             }
@@ -3344,7 +3376,7 @@ impl App {
             (_, Action::ScriptRun { .. } | Action::Fill(_) | Action::Manual(_) | Action::Run(_) | Action::File { .. } | Action::Path(_) | Action::SaveAiScript | Action::Dict(_)) => {}
         }
         let first_action = items.len();
-        if let Some(kind) = row.kind {
+        if let Some(kind) = row.kind.filter(|_| list_menu != ListMenu::RefreshOnly) {
             let value = (kind == RowKind::File).then(|| router::row_value(&row, self)).flatten();
             let ext = value.as_deref().and_then(|p| Path::new(p).extension()?.to_str());
             for action in actions_for(kind, ext, &self.scripts, &self.config) {
@@ -3355,10 +3387,13 @@ impl App {
                 items.push(MenuItem { label: action.title, key: String::new(), glyph, act: MenuAct::KindAction(action.action) });
             }
         }
+        let actions_start = (first_action < items.len()).then_some(first_action);
+        if list_menu != ListMenu::Standard {
+            items.push(mi("Refresh list", paint::line_glyph(&router::Icon::Symbol(router::Sym::Reload), false), MenuAct::RefreshList));
+        }
         if items.is_empty() {
             return;
         }
-        let actions_start = (first_action < items.len()).then_some(first_action);
         self.show_row_menu(format!("Actions: {}", row.name), row, items, actions_start);
     }
 
@@ -3381,13 +3416,24 @@ impl App {
         } else {
             Vec::new()
         };
-        self.menu = Some(Menu { title, items, sel: 0, row, actions_start, row_index: self.sel, search_top });
+        let refresh_start = items.last().filter(|item| item.act == MenuAct::RefreshList)
+            .and_then(|_| (items.len() > 1).then_some(items.len() - 1));
+        self.menu = Some(Menu { title, items, sel: 0, row, actions_start, refresh_start, row_index: self.sel, search_top });
         self.layout();
     }
 
     fn run_menu(&mut self, menu: Menu, act: &MenuAct) {
         let _d = diag::doing("Tab menu: run");
         let row = &menu.row;
+        if *act == MenuAct::RefreshList {
+            self.refresh_enter_held = true;
+            self.refresh_list_from_menu();
+            return;
+        }
+        if self.is_list_row(row) && cscripts::list_path_missing(row, lists::path_exists) {
+            self.close_menu_to_list();
+            return;
+        }
         // 一覧に替えるだけは, 窓を閉じない
         if let MenuAct::OpenWithList = act {
             let path = self.row_path(row);
@@ -3432,7 +3478,7 @@ impl App {
             _ => None,
         };
         let r: Result<(), String> = match act {
-            MenuAct::OpenWithList | MenuAct::KindAction(_) | MenuAct::DictLookup(_) => Ok(()),
+            MenuAct::OpenWithList | MenuAct::KindAction(_) | MenuAct::DictLookup(_) | MenuAct::RefreshList => Ok(()),
             MenuAct::AssocInvoke(i) => match (self.assoc.get(*i), &path) {
                 (Some(h), Some(p)) => {
                     storage::log(&format!("open with {}: {p}", h.name));
@@ -3461,7 +3507,10 @@ impl App {
             },
             MenuAct::NewInstance => match &item {
                 Some(it) => actions::launch_app(&it.target),
-                None => Ok(()),
+                None => match router::row_value(row, self) {
+                    Some(target) => actions::launch_app(&target),
+                    None => Ok(()),
+                },
             },
             MenuAct::Reveal => match (&item, &path) {
                 (Some(it), _) if it.kind == Kind::App && !it.args.is_empty() && it.args != "store" => actions::reveal(&it.args),
@@ -3511,7 +3560,7 @@ impl App {
             MenuAct::Google => actions::google(self.edit_text().trim(), &cfg),
         };
         match r {
-            Ok(()) => self.finish(row.learn_key.clone()),
+            Ok(()) => self.finish_row(row),
             Err(e) => self.fail(e),
         }
     }
@@ -3547,6 +3596,7 @@ impl App {
         menu.title = format!("Open with: {}", menu.row.name);
         menu.items = items;
         menu.actions_start = None;
+        menu.refresh_start = None;
         menu.sel = 0;
         self.menu = Some(menu);
         self.layout();
@@ -3947,8 +3997,7 @@ impl App {
         self.scripts_sig = sig;
         self.scripts = scripts::load();
         storage::log(&format!("scripts: {} loaded", self.scripts.len()));
-        let paths: Vec<String> = self.scripts.iter().map(|s| s.path.clone()).collect();
-        self.lists.lock().unwrap().retain(|k, _| paths.contains(k));
+        self.lists.retain_scripts(&self.scripts);
         self.rebuild_commands();
     }
 
@@ -4044,9 +4093,12 @@ impl App {
 
     fn close_menu_to_list(&mut self) {
         self.menu = None;
-        self.layout();
         if std::mem::take(&mut self.dict_refresh_pending) {
             self.refresh();
+        } else if let Some(rows) = self.list_rows() {
+            self.set_rows(rows, vec![]);
+        } else {
+            self.layout();
         }
     }
 
@@ -4055,7 +4107,12 @@ impl App {
         let taken = self.ext_taken();
         let (hwnd, gen) = (self.hwnd, self.gen);
         let calc = self.mode == Mode::Calc;
-        self.ext.rows(text, &taken, calc, hwnd, gen, &self.rows)
+        let (meta, rest) = self.ext.find(text, &taken, calc)?;
+        if meta.items {
+            Some(self.open_list(lists::Target::Extension(meta), rest))
+        } else {
+            self.ext.rows(meta, &rest, hwnd, gen, &self.rows)
+        }
     }
 
     /// 拡張の結果が届いた. 今の入力の結果なら出す
@@ -4091,16 +4148,6 @@ impl App {
                 self.show_calendar_rows(&self.edit_text(), true);
             } else {
                 self.layout();
-            }
-        }
-    }
-
-    /// `list`のスクリプトの結果がそろった. その一覧を見ているなら出し直す
-    fn on_script_list(&mut self) {
-        if self.visible() && !self.composing() && !self.script_view && !self.entering_action() && self.menu.is_none() && self.mode == Mode::All {
-            let text = self.edit_text();
-            if cscripts::list_target(&self.scripts, &text).is_some() {
-                self.refresh();
             }
         }
     }
@@ -4222,8 +4269,8 @@ fn wndproc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESUL
                 }
                 Some(LRESULT(0))
             }
-            scripts::WM_APP_SCRIPT_LIST => {
-                app.on_script_list();
+            lists::WM_APP_LIST => {
+                app.on_list();
                 Some(LRESULT(0))
             }
             outlook::WM_APP_CALENDAR => {
@@ -4598,6 +4645,9 @@ fn edit_proc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM, _id: us
                 return LRESULT(0);
             }
         }
+        WM_KEYUP | WM_SYSKEYUP if wparam.0 as u16 == VK_RETURN.0 => {
+            with_app(|app| app.refresh_enter_held = false);
+        }
         WM_MOUSEWHEEL => {
             // 入力欄にフォーカスがあってもホイールで一覧を動かす(C2)
             if let Ok(parent) = unsafe { GetParent(hwnd) } {
@@ -4950,7 +5000,8 @@ pub fn run() {
         selection_wait: None,
         scripts: vec![],
         scripts_sig: vec![],
-        lists: Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
+        lists: lists::Lists::default(),
+        list_view: None,
         script_job: 0,
         script_view: false,
         unpicked_view: false,
@@ -4983,6 +5034,7 @@ pub fn run() {
         mode: Mode::All,
         rows: vec![],
         sel: 0,
+        refresh_enter_held: false,
         top: 0,
         last_mouse: (i32::MIN, i32::MIN),
         path_tip_tracking: false,

@@ -2,7 +2,8 @@
 //! 出力の行の読み取り. ファイルの読み込みとプロセスの実行は画面の側(アプリ)が行う.
 
 use crate::catalog::{Catalog, Item, Kind};
-use crate::router::{Action, Icon, Row, RowKind, MAX_ROWS};
+use crate::learn::LearnBoost;
+use crate::router::{Action, Icon, Row, RowKind, ScoreParts, MAX_ROWS};
 use crate::search::Prepared;
 
 /// 見出しを探す行数
@@ -377,8 +378,11 @@ fn tail(s: &str, n: usize) -> Vec<String> {
 /// `list`の1件
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct ListEntry {
+    pub id: String,
     pub title: String,
     pub subtitle: String,
+    pub words: Vec<String>,
+    pub target: Option<(RowKind, String)>,
     pub url: Option<String>,
     pub path: Option<String>,
     pub copy: Option<String>,
@@ -404,7 +408,19 @@ pub fn parse_list_line(line: &str) -> Option<ListEntry> {
         let v: serde_json::Value = serde_json::from_str(line.trim()).ok()?;
         let get = |k: &str| v.get(k).and_then(|x| x.as_str()).map(str::trim).filter(|s| !s.is_empty()).map(str::to_string);
         let title = get("title")?;
-        return Some(ListEntry { title, subtitle: get("subtitle").unwrap_or_default(), url: get("url"), path: get("path"), copy: get("copy") });
+        let words = v.get("words").and_then(|words| {
+            words.as_array()?.iter().map(|word| word.as_str().map(str::to_owned)).collect()
+        }).unwrap_or_default();
+        let target = v.get("kind").and_then(|kind| {
+            let kind = RowKind::ALL.into_iter().find(|k| Some(k.as_str()) == kind.as_str())?;
+            let value = v.get("value")?.as_str()?;
+            Some((kind, value.to_string()))
+        });
+        return Some(ListEntry {
+            id: v.get("id").and_then(|id| id.as_str()).unwrap_or_default().to_string(),
+            title, subtitle: get("subtitle").unwrap_or_default(),
+            words, target, url: get("url"), path: get("path"), copy: get("copy"),
+        });
     }
     let mut it = line.split('\t');
     let title = it.next()?.trim().to_string();
@@ -428,14 +444,49 @@ pub fn parse_list(text: &str) -> Vec<ListEntry> {
     text.lines().filter_map(parse_list_line).take(MAX_LIST_ENTRIES).collect()
 }
 
-/// `Enter`の動き: urlがあれば開く, pathがあれば開く, なければcopy(なければtitle)をコピー
+impl ListEntry {
+    fn kind_value(&self) -> (RowKind, &str) {
+        if let Some((kind, value)) = &self.target {
+            (*kind, value)
+        } else if let Some(url) = &self.url {
+            (RowKind::Url, url)
+        } else if let Some(path) = &self.path {
+            (RowKind::File, path)
+        } else {
+            (RowKind::Text, self.copy.as_deref().unwrap_or(&self.title))
+        }
+    }
+}
+
+/// 行の種類に応じて開くかコピーする. 以前の出力はurl, path, copyの順に使う.
 pub fn entry_action(e: &ListEntry) -> Action {
-    if let Some(u) = &e.url {
-        Action::OpenUrl(u.clone())
-    } else if let Some(p) = &e.path {
-        Action::Path(p.clone())
+    let (kind, value) = e.kind_value();
+    match kind {
+        RowKind::File | RowKind::Folder | RowKind::App => Action::Path(value.into()),
+        RowKind::Url => Action::OpenUrl(value.into()),
+        RowKind::Text => Action::Copy(value.into()),
+    }
+}
+
+pub fn list_path_missing(row: &Row, exists: impl Fn(&str) -> bool) -> bool {
+    matches!(row.kind, Some(RowKind::File | RowKind::Folder))
+        && matches!(&row.action, Action::Path(path) if !exists(path))
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ListMenu {
+    Standard,
+    WithRefresh,
+    RefreshOnly,
+}
+
+pub fn list_menu(row: &Row, in_list: bool, exists: impl Fn(&str) -> bool) -> ListMenu {
+    if !in_list {
+        ListMenu::Standard
+    } else if list_path_missing(row, exists) {
+        ListMenu::RefreshOnly
     } else {
-        Action::Copy(e.copy.clone().unwrap_or_else(|| e.title.clone()))
+        ListMenu::WithRefresh
     }
 }
 
@@ -446,30 +497,45 @@ pub struct ListCache {
 }
 
 impl ListCache {
-    pub fn new(entries: Vec<ListEntry>) -> ListCache {
-        let items = entries.iter().map(|e| Item::new(Kind::Command, e.title.clone(), e.subtitle.clone(), String::new())).collect();
+    pub fn new(entries: Vec<ListEntry>, key_prefix: &str) -> ListCache {
+        let items = entries.iter().map(|e| {
+            let id = if e.id.is_empty() { &e.title } else { &e.id };
+            let mut item = Item::new(Kind::Command, e.title.clone(), e.subtitle.clone(), format!("{key_prefix}:{id}"));
+            item.keys.clone_from(&e.words);
+            item
+        }).collect();
         ListCache { catalog: Catalog::new(items), entries }
     }
 
     /// `query`で絞った行(点数順). 空なら先頭から
-    pub fn rows(&self, query: &str, dict: crate::migemo::Dicts<'_>) -> Vec<Row> {
+    pub fn rows(&self, query: &str, dict: crate::migemo::Dicts<'_>, boost: &LearnBoost<'_>, exists: impl Fn(&str) -> bool) -> Vec<Row> {
         let q = query.trim();
-        let order: Vec<(usize, Vec<u32>)> = if q.is_empty() {
-            (0..self.entries.len().min(MAX_ROWS)).map(|i| (i, vec![])).collect()
+        let order: Vec<(usize, Vec<u32>, ScoreParts)> = if q.is_empty() {
+            (0..self.entries.len().min(MAX_ROWS)).map(|i| (i, vec![], ScoreParts::default())).collect()
         } else {
             let p = Prepared::new(q, dict);
-            self.catalog.search(&p, MAX_ROWS, |_| true).into_iter().map(|h| (h.index, h.positions)).collect()
+            self.catalog.search_with_learning(&p, MAX_ROWS, |_| true, |item| boost.boost(&item.target))
+                .into_iter().map(|(h, learn)| (h.index, h.positions, ScoreParts { matched: h.score, learn, ..Default::default() })).collect()
         };
         order
             .into_iter()
-            .map(|(i, positions)| {
+            .map(|(i, positions, parts)| {
                 let e = &self.entries[i];
-                let (tag, icon, kind) = match (&e.url, &e.path) {
-                    (Some(_), _) => ("url", Icon::Web, RowKind::Url),
-                    (None, Some(p)) => ("file", Icon::Path(p.clone()), RowKind::File),
-                    _ => ("copy", Icon::Calc, RowKind::Text),
+                let (kind, value) = e.kind_value();
+                let (tag, icon) = match kind {
+                    RowKind::Url => ("url", Icon::Web),
+                    RowKind::File | RowKind::Folder | RowKind::App => (kind.as_str(), Icon::Path(value.into())),
+                    RowKind::Text => ("copy", Icon::Calc),
                 };
-                Row { name: e.title.clone(), sub: e.subtitle.clone(), sub_bold: vec![], sub_full_path: None, tag: tag.into(), positions, action: entry_action(e), kind: Some(kind), learn_key: None, warn: false, icon, score: 0, parts: Default::default() }
+                let mut row = Row {
+                    name: e.title.clone(), sub: e.subtitle.clone(), sub_bold: vec![], sub_full_path: None,
+                    tag: tag.into(), positions, action: entry_action(e), kind: Some(kind),
+                    learn_key: Some(self.catalog.items[i].target.clone()), warn: false, icon, score: parts.matched + parts.learn, parts,
+                };
+                if list_path_missing(&row, &exists) {
+                    row.sub = "Not found".into();
+                }
+                row
             })
             .collect()
     }
@@ -673,11 +739,77 @@ mod tests {
 
     #[test]
     fn list_cache_filters_by_title() {
-        let c = ListCache::new(parse_list("Release notes\t\t\nBudget 2024\t\t\nOnboarding\t\t\n"));
-        assert_eq!(c.rows("", Default::default()).len(), 3);
-        let r = c.rows("bud", Default::default());
+        let c = ListCache::new(parse_list("Release notes\t\t\nBudget 2024\t\t\nOnboarding\t\t\n"), "list:docs");
+        let learn = crate::learn::Learn::default();
+        let rows = |q| c.rows(q, Default::default(), &learn.for_query(q, 0), |_| true);
+        assert_eq!(rows("").len(), 3);
+        let r = rows("bud");
         assert_eq!(r.len(), 1);
         assert_eq!(r[0].name, "Budget 2024");
-        assert!(c.rows("zzz", Default::default()).is_empty());
+        assert!(rows("zzz").is_empty());
+    }
+
+    #[test]
+    fn list_json_prefers_typed_values_and_uses_words_and_ids() {
+        let entries = parse_list(r#"
+{"id":"minutes-2026","title":"北棟の議事録","subtitle":"Team notes","words":["minutes"],"kind":"url","value":"https://example.com/minutes","path":"C:\\legacy.txt"}
+{"title":"Project folder","kind":"folder","value":"C:\\Project"}
+{"id":"editor","title":"Editor","kind":"app","value":"editor.exe"}
+{"title":"Template","kind":"text","value":"new text","url":"https://example.com/old","copy":"old text"}
+Legacy file	Report	C:\docs\report.xlsx
+"#);
+        let c = ListCache::new(entries, "list:docs");
+        let learn = crate::learn::Learn::default();
+        let rows = c.rows("", Default::default(), &learn.for_query("", 0), |_| true);
+        let expected = [
+            (RowKind::Url, "url", Icon::Web, Action::OpenUrl("https://example.com/minutes".into()), "list:docs:minutes-2026"),
+            (RowKind::Folder, "folder", Icon::Path(r"C:\Project".into()), Action::Path(r"C:\Project".into()), "list:docs:Project folder"),
+            (RowKind::App, "app", Icon::Path("editor.exe".into()), Action::Path("editor.exe".into()), "list:docs:editor"),
+            (RowKind::Text, "copy", Icon::Calc, Action::Copy("new text".into()), "list:docs:Template"),
+            (RowKind::File, "file", Icon::Path(r"C:\docs\report.xlsx".into()), Action::Path(r"C:\docs\report.xlsx".into()), "list:docs:Legacy file"),
+        ];
+        assert_eq!(rows.len(), expected.len());
+        for (row, (kind, tag, icon, action, key)) in rows.iter().zip(expected) {
+            assert_eq!((row.kind, row.tag(), &row.icon, &row.action, row.learn_key.as_deref()),
+                (Some(kind), tag, &icon, &action, Some(key)));
+        }
+        let hits = c.rows("minutes", Default::default(), &learn.for_query("docs minutes", 0), |_| true);
+        assert_eq!(hits.len(), 1);
+        assert_eq!((&*hits[0].name, &*hits[0].sub), ("北棟の議事録", "Team notes"));
+    }
+
+    #[test]
+    fn list_uses_user_dict_and_learning_for_matching_rows() {
+        let c = ListCache::new(parse_list(
+            "Zeta 開発\nAlpha 開発\nOther\n"
+        ), "ext:project");
+        let mut user = crate::userdict::UserDict::default();
+        user.add_file("words.tsv", crate::userdict::Format::Tsv, "dev\t開発");
+        let dicts = crate::migemo::Dicts { user: Some(&user), main: None };
+        let mut learn = crate::learn::Learn::default();
+        learn.record("project dev", "ext:project:Alpha 開発", 0);
+        let rows = c.rows("dev", dicts, &learn.for_query("project dev", 0), |_| true);
+        let names: Vec<_> = rows.iter().map(|row| row.name.as_str()).collect();
+        assert_eq!(names, ["Alpha 開発", "Zeta 開発"]);
+    }
+
+    #[test]
+    fn missing_list_paths_keep_only_refresh_in_the_menu() {
+        let c = ListCache::new(parse_list(r#"
+{"id":"missing-file","title":"Reference","subtitle":"Attachment","kind":"file","value":"lost.txt"}
+{"title":"Archive","kind":"folder","value":"archive"}
+{"title":"Project","subtitle":"Current work","kind":"folder","value":"project"}
+{"title":"Editor","kind":"app","value":"editor.exe"}
+"#), "ext:docs");
+        let exists = |path: &str| path == "project";
+        let learn = crate::learn::Learn::default();
+        let rows = c.rows("", Default::default(), &learn.for_query("", 0), exists);
+        assert_eq!((&*rows[0].sub, rows[0].kind, rows[0].learn_key.as_deref()),
+            ("Not found", Some(RowKind::File), Some("ext:docs:missing-file")));
+        assert_eq!(rows[1].sub, "Not found");
+        assert_eq!(rows[2].sub, "Current work");
+        assert_eq!(rows[3].sub, "");
+        let menus: Vec<_> = rows.iter().map(|row| list_menu(row, true, exists)).collect();
+        assert_eq!(menus, [ListMenu::RefreshOnly, ListMenu::RefreshOnly, ListMenu::WithRefresh, ListMenu::WithRefresh]);
     }
 }

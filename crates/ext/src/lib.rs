@@ -27,6 +27,9 @@ use std::time::{Duration, Instant, SystemTime};
 pub const MAX_ROWS: usize = 50;
 /// 1回の`search`の制限時間
 pub const SEARCH_TIMEOUT: Duration = Duration::from_millis(200);
+pub const ITEMS_TIMEOUT: Duration = Duration::from_millis(3000);
+/// `hikidashi_core::scripts::MAX_LIST_ENTRIES`と同じ上限
+const MAX_LIST_ENTRIES: usize = 5000;
 /// ファイルを読み込む(モジュールの最上位を実行する)ときの制限時間
 const LOAD_TIMEOUT: Duration = Duration::from_millis(1000);
 const MEMORY_LIMIT: usize = 32 * 1024 * 1024;
@@ -44,6 +47,35 @@ pub struct ExtMeta {
     pub calc: bool,
     /// 計算のモードで, 0と1(と空白, `_`)だけがこの数以上なら, keywordなしでもこの拡張に渡す(0なら渡さない)
     pub calc_bits: usize,
+    pub items: bool,
+    pub ignores_search: bool,
+    pub refresh_secs: u64,
+    pub refresh_after_action: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ItemKind {
+    File,
+    Folder,
+    App,
+    Url,
+    Text,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ExtItem {
+    pub id: String,
+    pub title: String,
+    pub subtitle: String,
+    pub words: Vec<String>,
+    pub kind: ItemKind,
+    pub value: String,
+}
+
+pub struct ItemsResult {
+    pub rows: Result<Vec<ExtItem>, String>,
+    pub skipped: Vec<(usize, String)>,
+    pub elapsed: Duration,
 }
 
 /// 結果の1行
@@ -114,6 +146,7 @@ pub struct SearchResult {
 enum Cmd {
     Reload(Option<Sender<()>>),
     Search { keyword: String, query: String, clipboard: Option<String>, generation: u64, reply: Sender<SearchResult> },
+    Items { name: String, clipboard: Option<String>, reply: Sender<ItemsResult> },
     Quit,
 }
 
@@ -175,10 +208,14 @@ impl ExtHost {
 
     /// `reload`して, 終わるまで待つ
     pub fn reload_wait(&self) {
-        let (t, r) = channel();
-        if self.tx.send(Cmd::Reload(Some(t))).is_ok() {
-            let _ = r.recv();
-        }
+        let _ = self.reload_async().recv();
+    }
+
+    /// 読み直しを頼み, 終了の通知を別のスレッドでも待てるようにする
+    pub fn reload_async(&self) -> Receiver<()> {
+        let (reply, rx) = channel();
+        let _ = self.tx.send(Cmd::Reload(Some(reply)));
+        rx
     }
 
     /// 非同期に`search`する. 結果は返り値の`Receiver`に1回だけ届く.
@@ -194,6 +231,13 @@ impl ExtHost {
             generation,
             reply,
         });
+        rx
+    }
+
+    /// ファイル名で指定した拡張の一覧を読む. 入力が変わっても実行する.
+    pub fn items(&self, name: &str, clipboard: Option<String>) -> Receiver<ItemsResult> {
+        let (reply, rx) = channel();
+        let _ = self.tx.send(Cmd::Items { name: name.to_string(), clipboard, reply });
         rx
     }
 }
@@ -271,6 +315,7 @@ fn worker(dirs: Vec<PathBuf>, rx: Receiver<Cmd>, shared: Arc<Mutex<Shared>>, lat
         }
         // 読み直しを先に済ませ, 検索は最新の1件だけ実行する
         let mut last_search = None;
+        let mut items = Vec::new();
         let mut quit = false;
         let mut acks = Vec::new();
         let mut want_reload = false;
@@ -282,6 +327,7 @@ fn worker(dirs: Vec<PathBuf>, rx: Receiver<Cmd>, shared: Arc<Mutex<Shared>>, lat
                     acks.extend(a);
                 }
                 s @ Cmd::Search { .. } => last_search = Some(s),
+                Cmd::Items { name, clipboard, reply } => items.push((name, clipboard, reply)),
             }
         }
         if quit {
@@ -294,12 +340,15 @@ fn worker(dirs: Vec<PathBuf>, rx: Receiver<Cmd>, shared: Arc<Mutex<Shared>>, lat
             let _ = a.send(());
         }
         if let Some(Cmd::Search { keyword, query, clipboard, generation, reply }) = last_search {
-            if generation < latest.load(Ordering::SeqCst) {
-                continue; // もっと新しい要求がある
+            if generation >= latest.load(Ordering::SeqCst) {
+                let options = shared.lock().unwrap().options.clone();
+                let rows = run_search(&guard, &st.exts, &keyword, &query, clipboard, &options);
+                let _ = reply.send(SearchResult { generation, rows });
             }
+        }
+        for (name, clipboard, reply) in items {
             let options = shared.lock().unwrap().options.clone();
-            let rows = run_search(&guard, &st.exts, &keyword, &query, clipboard, &options);
-            let _ = reply.send(SearchResult { generation, rows });
+            let _ = reply.send(run_items(&guard, st.exts.get(&name), clipboard, &options));
         }
     }
     st.exts.clear();
@@ -405,11 +454,17 @@ fn load_file(rt: &Runtime, guard: &Guard, name: &str, path: &Path, stamp: Stamp)
         if meta.is_undefined() {
             return Err("metaがexportされていない".into());
         }
+        let items: Value = m.get("items").map_err(d)?;
         let search: Value = m.get("search").map_err(|_| "searchがexportされていない".to_string())?;
-        let Some(search) = search.into_function() else {
-            return Err("searchが関数ではない".into());
-        };
-        c.globals().set("__hikidashi_search", search).map_err(d)?;
+        let has_items = !items.is_undefined();
+        let ignores_search = has_items && !search.is_undefined();
+        if has_items {
+            let f = items.into_function().ok_or("itemsが関数ではない")?;
+            c.globals().set("__hikidashi_items", f).map_err(d)?;
+        } else {
+            let f = search.into_function().ok_or("searchが関数ではない")?;
+            c.globals().set("__hikidashi_search", f).map_err(d)?;
+        }
         let json = c.json_stringify(meta).map_err(d)?;
         let json = json.map(|s| s.to_string().unwrap_or_default()).unwrap_or_default();
         let v: serde_json::Value = serde_json::from_str(&json).map_err(|_| "metaがオブジェクトではない".to_string())?;
@@ -421,7 +476,10 @@ fn load_file(rt: &Runtime, guard: &Guard, name: &str, path: &Path, stamp: Stamp)
         let clipboard = v.get("clipboard").and_then(|x| x.as_bool()).unwrap_or(false);
         let calc = v.get("calc").and_then(|x| x.as_bool()).unwrap_or(false);
         let calc_bits = v.get("calcBits").and_then(|x| x.as_u64()).unwrap_or(0) as usize;
-        Ok(ExtMeta { name: name.to_string(), keyword, title, clipboard, calc, calc_bits })
+        let refresh_secs = v.get("refresh").and_then(|x| x.as_f64()).map_or(1800, |s| s.max(10.0) as u64);
+        let refresh_after_action = v.get("refresh_after_action").and_then(|x| x.as_bool()).unwrap_or(false);
+        Ok(ExtMeta { name: name.to_string(), keyword, title, clipboard, calc, calc_bits,
+            items: has_items, ignores_search, refresh_secs, refresh_after_action })
     });
     guard.disarm();
     Ok(Loaded { meta: r?, stamp, ctx })
@@ -432,20 +490,16 @@ fn run_search(guard: &Guard, exts: &HashMap<String, Loaded>, keyword: &str, quer
     let mut cands: Vec<&Loaded> = exts.values().filter(|l| l.meta.keyword.to_lowercase() == kw).collect();
     cands.sort_by(|a, b| a.meta.name.cmp(&b.meta.name));
     let Some(l) = cands.first() else { return Vec::new() };
+    if l.meta.items {
+        return Vec::new();
+    }
     let label = if l.meta.title.is_empty() { l.meta.name.clone() } else { l.meta.title.clone() };
     let cb = if l.meta.clipboard { clipboard.unwrap_or_default() } else { String::new() };
     guard.arm(SEARCH_TIMEOUT);
     let r = l.ctx.with(|c| -> Result<Vec<ExtRow>, String> {
         let d = |e| describe(&c, guard, e, SEARCH_TIMEOUT);
         let f: Function = c.globals().get("__hikidashi_search").map_err(d)?;
-        let o = Object::new(c.clone()).map_err(d)?;
-        o.set("clipboard", cb).map_err(d)?;
-        o.set("raw", query).map_err(d)?;
-        let opts = Object::new(c.clone()).map_err(d)?;
-        for (k, v) in options.get(&l.meta.name).into_iter().flatten() {
-            opts.set(k.as_str(), v.as_str()).map_err(d)?;
-        }
-        o.set("options", opts).map_err(d)?;
+        let o = call_context(&c, query, Some(&cb), options.get(&l.meta.name)).map_err(d)?;
         let v: Value = f.call((query.trim().to_string(), o)).map_err(d)?;
         if !v.is_array() {
             return Err("返り値が配列ではない".into());
@@ -460,6 +514,112 @@ fn run_search(guard: &Guard, exts: &HashMap<String, Loaded>, keyword: &str, quer
         Ok(rows) => rows,
         Err(e) => vec![ExtRow::error(&label, &e)],
     }
+}
+
+fn call_context<'js>(c: &Ctx<'js>, raw: &str, clipboard: Option<&str>, options: Option<&BTreeMap<String, String>>) -> rquickjs::Result<Object<'js>> {
+    let ctx = Object::new(c.clone())?;
+    if let Some(text) = clipboard {
+        ctx.set("clipboard", text)?;
+    }
+    ctx.set("raw", raw)?;
+    let opts = Object::new(c.clone())?;
+    for (key, value) in options.into_iter().flatten() {
+        opts.set(key.as_str(), value.as_str())?;
+    }
+    ctx.set("options", opts)?;
+    Ok(ctx)
+}
+
+fn run_items(guard: &Guard, loaded: Option<&Loaded>, clipboard: Option<String>, options: &Options) -> ItemsResult {
+    let start = Instant::now();
+    let mut skipped = Vec::new();
+    let rows = match loaded.filter(|l| l.meta.items) {
+        Some(l) => {
+            let clip = l.meta.clipboard.then(|| clipboard.as_deref().unwrap_or_default());
+            guard.arm(ITEMS_TIMEOUT);
+            let rows = l.ctx.with(|c| -> Result<Vec<ExtItem>, String> {
+                let describe_error = |e| describe(&c, guard, e, ITEMS_TIMEOUT);
+                let f: Function = c.globals().get("__hikidashi_items").map_err(describe_error)?;
+                let ctx = call_context(&c, "", clip, options.get(&l.meta.name)).map_err(describe_error)?;
+                let value: Value = f.call((ctx,)).map_err(describe_error)?;
+                let items = value.as_array().ok_or("返り値が配列ではない")?;
+                let mut rows = Vec::new();
+                for i in 0..array_len(items).map_err(describe_error)? {
+                    if guard.check() {
+                        return Err(format!("時間切れ({}ms)", ITEMS_TIMEOUT.as_millis()));
+                    }
+                    let item = items.get(i).and_then(read_item);
+                    match item {
+                        Ok(item) => rows.push(item),
+                        Err(err) => {
+                            let reason = describe_error(err);
+                            if guard.fired.load(Ordering::SeqCst) {
+                                return Err(reason);
+                            }
+                            if skipped.len() < 5 {
+                                skipped.push((i + 1, reason));
+                            }
+                        }
+                    }
+                    if rows.len() == MAX_LIST_ENTRIES {
+                        break;
+                    }
+                }
+                if guard.check() {
+                    Err(format!("時間切れ({}ms)", ITEMS_TIMEOUT.as_millis()))
+                } else {
+                    Ok(rows)
+                }
+            });
+            guard.disarm();
+            rows
+        }
+        None => Err("itemsがexportされていない".into()),
+    };
+    ItemsResult { rows, skipped, elapsed: start.elapsed() }
+}
+
+fn read_item(value: Value<'_>) -> rquickjs::Result<ExtItem> {
+    let item = value.as_object().ok_or_else(|| rquickjs::Error::new_from_js("item", "object"))?;
+    let field = |key: &'static str| -> rquickjs::Result<Option<String>> {
+        let value: Value = item.get(key)?;
+        if value.is_undefined() {
+            return Ok(None);
+        }
+        let s = value.as_string().ok_or_else(|| rquickjs::Error::new_from_js(key, "string"))?;
+        Ok(Some(s.to_string()?))
+    };
+    let title = field("title")?.filter(|s| !s.trim().is_empty())
+        .ok_or_else(|| rquickjs::Error::new_from_js("empty or missing title", "non-empty title"))?;
+    let kind = match field("kind")?.as_deref() {
+        Some("file") => ItemKind::File,
+        Some("folder") => ItemKind::Folder,
+        Some("app") => ItemKind::App,
+        Some("url") => ItemKind::Url,
+        Some("text") | None => ItemKind::Text,
+        Some(kind) => return Err(rquickjs::Error::new_from_js_message("kind", "list item kind", kind)),
+    };
+    let words: Value = item.get("words")?;
+    let words = if words.is_undefined() {
+        Vec::new()
+    } else {
+        let words = words.as_array().ok_or_else(|| rquickjs::Error::new_from_js("words", "string array"))?;
+        let len = array_len(words)?;
+        (0..len).map(|i| words.get(i)).collect::<rquickjs::Result<Vec<_>>>()?
+    };
+    Ok(ExtItem {
+        id: field("id")?.unwrap_or_default(),
+        subtitle: field("subtitle")?.unwrap_or_default(),
+        value: field("value")?.unwrap_or_else(|| title.clone()),
+        title,
+        words,
+        kind,
+    })
+}
+
+fn array_len(array: &rquickjs::Array<'_>) -> rquickjs::Result<usize> {
+    let len: f64 = array.as_object().get("length")?;
+    Ok(len as usize)
 }
 
 fn rows_from_json(v: &serde_json::Value) -> Vec<ExtRow> {

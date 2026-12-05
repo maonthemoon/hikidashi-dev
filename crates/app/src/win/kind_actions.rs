@@ -101,7 +101,7 @@ impl App {
             }
         };
         match result {
-            Ok(()) => self.finish(menu.row.learn_key),
+            Ok(()) => self.finish_row(&menu.row),
             Err(err) => self.fail(err),
         }
     }
@@ -314,6 +314,7 @@ impl App {
         let start = Instant::now();
         let child = scripts::spawn_action(&script, &value, args, &cwd)
             .map_err(|err| format!("Could not start {}: {err}", script.title))?;
+        let refresh = self.list_request_after_action(&menu.row);
         match wait {
             ScriptWait::Start => self.finish(menu.row.learn_key),
             ScriptWait::None => self.show_action_started(menu, &script.title),
@@ -328,6 +329,9 @@ impl App {
             let elapsed = finished_at.duration_since(start);
             let exit = outcome.exit_code.unwrap_or(-1);
             storage::log(&format!("action: finished \"{}\" exit={exit} after={}ms", script.title, elapsed.as_millis()));
+            if let Some(request) = refresh {
+                request.after_action();
+            }
             let completion = match wait {
                 ScriptWait::Start => return,
                 ScriptWait::Output => Completion::Output(job, outcome),

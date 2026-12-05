@@ -526,6 +526,11 @@ pub fn paint(app: &mut App) {
                     }
                     y += s(MENU_TITLE_H, d);
                 }
+                if menu.refresh_start == Some(i) {
+                    let top = y + s(LIST_SEPARATOR_H / 2, d);
+                    fill(mem, &RECT { left: s(PAD_X, d), top, right: w - s(PAD_X, d), bottom: top + 1 }, pal().border_faint);
+                    y += s(LIST_SEPARATOR_H, d);
+                }
                 let rr = RECT { left: pad, top: y, right: w - pad, bottom: y + s(ROW_H, d) };
                 if i == menu.sel {
                     draw_selected_row(mem, &rr, d);

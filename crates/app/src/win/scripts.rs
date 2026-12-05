@@ -2,9 +2,8 @@
 
 use super::storage;
 use hikidashi_core::aiprompt::{self, AiScript};
-use hikidashi_core::scripts::{self, Lang, RunOutcome, Script, ScriptMode, ScriptWait, TIMEOUT_SECS};
+use hikidashi_core::scripts::{self, Lang, RunOutcome, Script, ScriptWait, TIMEOUT_SECS};
 use hikidashi_core::trust::Trust;
-use std::collections::HashMap;
 use std::io::{self, Read, Write};
 use std::os::windows::fs::OpenOptionsExt;
 use std::os::windows::process::CommandExt;
@@ -12,9 +11,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
-use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::Win32::Globalization::{MultiByteToWideChar, CP_ACP, MULTI_BYTE_TO_WIDE_CHAR_FLAGS};
-use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 /// 読む出力の大きさの上限(バイト)
@@ -24,8 +21,6 @@ const MAX_SOURCE: u64 = 256 * 1024;
 
 /// スクリプトが終わった(`run`の結果). wparamは仕事の番号
 pub const WM_APP_SCRIPT: u32 = 0x8000 + 41;
-/// `list`の結果がそろった
-pub const WM_APP_SCRIPT_LIST: u32 = 0x8000 + 42;
 
 pub fn dir() -> PathBuf {
     storage::data_dir().join("scripts")
@@ -306,56 +301,4 @@ fn collect_output(mut child: Child, bounded: bool) -> (RunOutcome, Instant) {
     o.stdout = scripts::decode(&out, system_cp);
     o.stderr = scripts::decode(&err, system_cp);
     (o, finished)
-}
-
-/// `list`のスクリプトごとの, 結果の覚え
-#[derive(Default)]
-pub struct ListState {
-    pub cache: Option<Arc<scripts::ListCache>>,
-    pub fetched: Option<Instant>,
-    pub running: bool,
-    pub error: Option<String>,
-}
-
-pub type Lists = Arc<Mutex<HashMap<String, ListState>>>;
-
-/// `list`のスクリプトの結果が古い(または一度もない)なら, 裏で動かし直す. 動かしたらtrue
-pub fn ensure_list(lists: &Lists, s: &Script, hwnd: HWND) -> bool {
-    debug_assert!(s.mode == ScriptMode::List);
-    {
-        let mut g = lists.lock().unwrap();
-        let st = g.entry(s.path.clone()).or_default();
-        let stale = st.fetched.is_none_or(|t| t.elapsed().as_secs() >= s.refresh_secs);
-        if st.running || !stale {
-            return false;
-        }
-        st.running = true;
-    }
-    let (lists, s, h) = (lists.clone(), s.clone(), hwnd.0 as isize);
-    let _ = std::thread::Builder::new().name("script-list".into()).spawn(move || {
-        let o = run(&s, "");
-        let mut g = lists.lock().unwrap();
-        let st = g.entry(s.path.clone()).or_default();
-        st.running = false;
-        st.fetched = Some(Instant::now());
-        if let Some(e) = &o.spawn_error {
-            st.error = Some(e.clone());
-        } else if o.timed_out {
-            st.error = Some(format!("Stopped after {TIMEOUT_SECS} seconds"));
-        } else if o.exit_code.is_some_and(|c| c != 0) {
-            let last = scripts::output_lines(&o.stderr).pop().unwrap_or_default();
-            st.error = Some(format!("Exit code {}. {}", o.exit_code.unwrap_or(-1), last));
-        } else {
-            st.error = None;
-            st.cache = Some(Arc::new(scripts::ListCache::new(scripts::parse_list(&o.stdout))));
-        }
-        if let Some(e) = &st.error {
-            storage::log(&format!("scripts: list {} failed: {e}", s.path));
-        }
-        drop(g);
-        unsafe {
-            let _ = PostMessageW(Some(HWND(h as *mut _)), WM_APP_SCRIPT_LIST, WPARAM(0), LPARAM(0));
-        }
-    });
-    true
 }

@@ -637,3 +637,102 @@ fn 計算のモードで使えるかはmetaで決まる() {
     let v: Vec<(String, bool)> = h.list().into_iter().map(|m| (m.keyword, m.calc)).collect();
     assert_eq!(v, vec![("a".into(), true), ("b".into(), false), ("mipi".into(), true)]);
 }
+
+#[test]
+fn itemsは既定の欄と文脈を読み使えない件だけを飛ばす() {
+    let d = tmpdir("items-fields");
+    fs::write(d.join("notes.js"), r#"
+        export const meta = { keyword: "notes" };
+        export function items(ctx) {
+            if ("clipboard" in ctx || ctx.raw !== "" || ctx.options.prefix !== "Doc") throw "bad context";
+            return [
+                { title: ctx.options.prefix },
+                { title: "" },
+                null,
+                { title: "Bad words", words: ["valid", 2] },
+                { title: "Bad kind", kind: "other" },
+                { get title() { throw "unreadable"; } },
+                { title: "Wrong id", id: 42 },
+                { id: "minutes", title: "議事録", subtitle: "Team notes", words: ["minutes"], kind: "url",
+                  value: "https://example.com/minutes", extra: 1n }
+            ];
+        }
+    "#).unwrap();
+    let h = ExtHost::start(vec![d]);
+    h.set_options([("notes".into(), [("prefix".into(), "Doc".into())].into())].into());
+    let result = h.items("notes", Some("private".into())).recv().unwrap();
+    assert_eq!(result.rows.unwrap(), [
+        ExtItem { id: "".into(), title: "Doc".into(), subtitle: "".into(), words: vec![],
+            kind: ItemKind::Text, value: "Doc".into() },
+        ExtItem { id: "minutes".into(), title: "議事録".into(), subtitle: "Team notes".into(),
+            words: vec!["minutes".into()], kind: ItemKind::Url, value: "https://example.com/minutes".into() },
+    ]);
+    let numbers: Vec<_> = result.skipped.iter().map(|(n, _)| *n).collect();
+    assert_eq!(numbers, [2, 3, 4, 5, 6]);
+    assert_eq!(result.skipped[4].1, "unreadable");
+    let meta = &h.list()[0];
+    assert_eq!(meta.refresh_secs, 1800);
+    assert!(!meta.refresh_after_action);
+}
+
+#[test]
+fn itemsとsearchがあればitemsを使い更新間隔に下限がある() {
+    let d = tmpdir("items-mode");
+    fs::write(d.join("mixed.js"), r#"
+        export const meta = { keyword: "dual", clipboard: true, refresh: 1, refresh_after_action: true };
+        let calls = 0;
+        export function items(ctx) { return [{title: ctx.clipboard + " " + ++calls}]; }
+        export function search() { throw "search ran"; }
+    "#).unwrap();
+    fs::write(d.join("slow.js"), r#"
+        export const meta = { keyword: "slow", refresh: 99 };
+        export function items() { return []; }
+    "#).unwrap();
+    let h = ExtHost::start(vec![d]);
+    let metas = h.list();
+    let meta = &metas[0];
+    assert!(meta.items && meta.ignores_search);
+    assert_eq!(meta.refresh_secs, 10);
+    assert!(meta.refresh_after_action);
+    assert_eq!(metas[1].refresh_secs, 99);
+    assert!(run(&h, "dual", "query", None).is_empty());
+    for call in 1..=2 {
+        let result = h.items("mixed", Some("Clip".into())).recv().unwrap();
+        assert_eq!(result.rows.unwrap()[0].title, format!("Clip {call}"));
+    }
+}
+
+#[test]
+fn itemsは使える先頭5000件を返す() {
+    let d = tmpdir("items-limit");
+    fs::write(d.join("many.js"), r#"
+        export const meta = { keyword: "many" };
+        export function items() {
+            return [null, ...Array.from({length: 5010}, (_, i) => ({title: "Entry " + i}))];
+        }
+    "#).unwrap();
+    let h = ExtHost::start(vec![d]);
+    let result = h.items("many", None).recv().unwrap();
+    let rows = result.rows.unwrap();
+    assert_eq!(rows.len(), 5000);
+    assert_eq!(rows.first().unwrap().title, "Entry 0");
+    assert_eq!(rows.last().unwrap().title, "Entry 4999");
+}
+
+#[test]
+fn itemsの無限ループは時間切れになり次は読める() {
+    let d = tmpdir("items-timeout");
+    fs::write(d.join("spin.js"), r#"
+        export const meta = { keyword: "spin" };
+        let first = true;
+        export function items() {
+            if (first) { first = false; while (true) {} }
+            return [{title: "Ready"}];
+        }
+    "#).unwrap();
+    let h = ExtHost::start(vec![d]);
+    let result = h.items("spin", None).recv_timeout(Duration::from_secs(6)).unwrap();
+    assert_eq!(result.rows.unwrap_err(), "時間切れ(3000ms)");
+    assert!(result.elapsed >= Duration::from_millis(2800));
+    assert_eq!(h.items("spin", None).recv().unwrap().rows.unwrap()[0].title, "Ready");
+}

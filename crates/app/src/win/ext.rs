@@ -78,9 +78,12 @@ fn log_once(logged: &Mutex<HashSet<String>>, msg: String) {
     }
 }
 
-fn log_errors(host: &ExtHost, logged: &Mutex<HashSet<String>>) {
+fn log_load_messages(host: &ExtHost, logged: &Mutex<HashSet<String>>) {
     for (name, reason) in host.errors() {
         log_once(logged, format!("ext: could not load {name}: {reason}"));
+    }
+    for meta in host.list().into_iter().filter(|m| m.ignores_search) {
+        log_once(logged, format!("ext: {} has both items and search; search is ignored", meta.name));
     }
 }
 
@@ -123,7 +126,7 @@ impl Ext {
         let _ = std::thread::Builder::new().name("ext-start".into()).spawn(move || {
             write_bundled();
             let host = Arc::new(ExtHost::start(vec![user_dir(), bundled_dir()]));
-            log_errors(&host, &logged);
+            log_load_messages(&host, &logged);
             host.set_options(options.lock().unwrap().clone());
             *slot.lock().unwrap() = Some(host);
         });
@@ -170,21 +173,27 @@ impl Ext {
         self.completes.clear();
     }
 
-    fn host(&self) -> Option<Arc<ExtHost>> {
+    pub(super) fn host(&self) -> Option<Arc<ExtHost>> {
         self.host.lock().unwrap().clone()
     }
 
     /// 窓を出すたびに読み直し(変わったものだけ), 読めないものと名前の重なりをログに書く
     pub fn reload(&self, taken: &[String]) {
         let Some(h) = self.host() else { return };
-        log_errors(&h, &self.logged);
+        log_load_messages(&h, &self.logged);
         for m in h.list() {
             let kw = m.keyword.to_lowercase();
             if taken.contains(&kw) {
                 log_once(&self.logged, format!("ext: {} keyword \"{}\" is ignored (a prefix or a script uses it)", m.name, kw));
             }
         }
-        h.reload();
+        let done = h.reload_async();
+        let logged = self.logged.clone();
+        std::thread::spawn(move || {
+            if done.recv().is_ok() {
+                log_load_messages(&h, &logged);
+            }
+        });
     }
 
     /// 一覧を作り直す前に呼ぶ
@@ -203,34 +212,34 @@ impl Ext {
 
     /// 入力が`keyword `で始まる拡張と, そのあとの文字. `taken`(接頭辞とスクリプトのkeyword. 小文字)と重なるものは使わない
     /// `calc`(計算のモード)なら`meta.calc`のものだけ
-    fn find(&self, text: &str, taken: &[String], calc: bool) -> Option<(ExtMeta, String)> {
+    pub(super) fn find(&mut self, text: &str, taken: &[String], calc: bool) -> Option<(ExtMeta, String)> {
         let host = self.host()?;
         let text = text.trim_start();
-        host.list().into_iter().find_map(|m| {
+        let found = host.list().into_iter().find_map(|m| {
             let kw = m.keyword.to_lowercase();
             if taken.contains(&kw) || (calc && !m.calc) {
                 return None;
             }
             // 計算のモードでは, 長いビット列をそのまま受け, keywordだけでも使い方を出す
-            if calc && is_bits(text, m.calc_bits) {
+            if calc && !m.items && is_bits(text, m.calc_bits) {
                 return Some((m.clone(), text.trim().to_string()));
             }
             let head = text.get(..m.keyword.len())?;
             let rest = text.get(m.keyword.len()..)?;
-            if head.to_lowercase() == kw && (rest.starts_with(char::is_whitespace) || calc && rest.is_empty()) {
+            if head.to_lowercase() == kw && (rest.starts_with(char::is_whitespace) || calc && !m.items && rest.is_empty()) {
                 Some((m.clone(), rest.trim_start().to_string()))
             } else {
                 None
             }
-        })
+        });
+        if found.as_ref().is_none_or(|(m, _)| m.items) {
+            self.active = None;
+        }
+        found
     }
 
     /// 拡張の行を出す入力なら, 検索を頼んで(待たない)今の行を返す. 届くまでは前の行か`Loading…`
-    pub fn rows(&mut self, text: &str, taken: &[String], calc: bool, hwnd: HWND, gen: u64, current: &[Row]) -> Option<Vec<Row>> {
-        let Some((meta, rest)) = self.find(text, taken, calc) else {
-            self.active = None;
-            return None;
-        };
+    pub fn rows(&mut self, meta: ExtMeta, rest: &str, hwnd: HWND, gen: u64, current: &[Row]) -> Option<Vec<Row>> {
         let host = self.host()?;
         let kw = meta.keyword.to_lowercase();
         // クリップボードは, 入力がこの拡張に入った最初に1回だけ読む
@@ -239,7 +248,7 @@ impl Ext {
             self.active = Some((kw.clone(), clip));
         }
         let clip = if meta.clipboard { self.active.as_ref().and_then(|a| a.1.clone()) } else { None };
-        let rx = host.search(&meta.keyword, &rest, clip, gen);
+        let rx = host.search(&meta.keyword, rest, clip, gen);
         self.pending = Some(gen);
         let (slot, h) = (self.result.clone(), hwnd.0 as isize);
         let _ = std::thread::Builder::new().name("ext-wait".into()).spawn(move || {
