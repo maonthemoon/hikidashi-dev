@@ -10,7 +10,7 @@ fn main() {
     println!("parse: {} entries, {:?}", d.len(), t.elapsed());
     for q in ["kaigi", "kaig", "shiryou", "houkokusho", "teirei", "kak", "disupurei", "pwpt"] {
         let t = Instant::now();
-        let e = migemo::expand(q, Some(&d));
+        let e = migemo::expand(q, migemo::Dicts::main(&d));
         println!("{q}: {} words, {:?}, first: {:?}", e.words().len(), t.elapsed(), &e.words()[..e.words().len().min(8)]);
     }
 }

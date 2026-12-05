@@ -452,7 +452,7 @@ impl ListCache {
     }
 
     /// `query`で絞った行(点数順). 空なら先頭から
-    pub fn rows(&self, query: &str, dict: Option<&crate::migemo::Dict>) -> Vec<Row> {
+    pub fn rows(&self, query: &str, dict: crate::migemo::Dicts<'_>) -> Vec<Row> {
         let q = query.trim();
         let order: Vec<(usize, Vec<u32>)> = if q.is_empty() {
             (0..self.entries.len().min(MAX_ROWS)).map(|i| (i, vec![])).collect()
@@ -674,10 +674,10 @@ mod tests {
     #[test]
     fn list_cache_filters_by_title() {
         let c = ListCache::new(parse_list("Release notes\t\t\nBudget 2024\t\t\nOnboarding\t\t\n"));
-        assert_eq!(c.rows("", None).len(), 3);
-        let r = c.rows("bud", None);
+        assert_eq!(c.rows("", Default::default()).len(), 3);
+        let r = c.rows("bud", Default::default());
         assert_eq!(r.len(), 1);
         assert_eq!(r[0].name, "Budget 2024");
-        assert!(c.rows("zzz", None).is_empty());
+        assert!(c.rows("zzz", Default::default()).is_empty());
     }
 }

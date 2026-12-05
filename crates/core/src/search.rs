@@ -2,7 +2,7 @@
 
 use crate::fuzzy::{self, Match, MatchTier};
 use crate::learn::BOOST_PREFIX_MIN;
-use crate::migemo::{self, Dict, Expansion};
+use crate::migemo::{self, Dicts, Expansion};
 
 /// 1回の入力について一度だけ作る, 検索語の準備.
 pub struct Prepared {
@@ -17,14 +17,18 @@ pub struct Prepared {
 }
 
 impl Prepared {
-    pub fn new(text: &str, dict: Option<&Dict>) -> Prepared {
+    pub fn new(text: &str, dicts: Dicts<'_>) -> Prepared {
         let chars = fuzzy::prepare_query(text);
         let trimmed = text.trim();
         let spaced = trimmed.chars().any(char::is_whitespace)
             .then(|| trimmed.chars().map(fuzzy::lower_char).collect());
         let ascii = if chars.iter().all(|c| c.is_ascii()) { Some(chars.iter().map(|c| *c as u8).collect()) } else { None };
-        let e = migemo::expand(text, dict);
-        let translations = dict.and_then(|dict| Translations::new(text, dict));
+        let e = migemo::expand(text, dicts);
+        let translations = if dicts.main.is_some() || dicts.user.is_some_and(|d| !d.entries().is_empty()) {
+            Translations::new(text, dicts)
+        } else {
+            None
+        };
         Prepared { text: text.to_string(), chars, spaced, ascii, migemo: if e.is_empty() { None } else { Some(e) }, translations }
     }
 
@@ -49,7 +53,7 @@ struct Translation {
 }
 
 impl Translations {
-    fn new(query: &str, dict: &Dict) -> Option<Self> {
+    fn new(query: &str, dicts: Dicts<'_>) -> Option<Self> {
         let mut tokens = query.split_whitespace().peekable();
         let first = tokens.next()?;
         let multiple = tokens.peek().is_some();
@@ -58,15 +62,15 @@ impl Translations {
         for token in std::iter::once(first).chain(tokens) {
             let lower = fuzzy::lower_str(token);
             let mut choices: Vec<_> = if token.is_ascii() {
-                dict.japanese(&lower).map(|word| Translation {
+                dicts.japanese(&lower).map(|word| Translation {
                     text: fuzzy::lower_str(word),
                     tier: if migemo::is_katakana(word) { MatchTier::ExpandedKatakana } else { MatchTier::Expanded },
                 }).collect()
             } else {
-                dict.english(token).map(|word| Translation { text: word.to_string(), tier: MatchTier::Expanded }).collect()
+                dicts.english(token).map(|word| Translation { text: fuzzy::lower_str(word), tier: MatchTier::Expanded }).collect()
             };
             if multiple {
-                let romaji = migemo::expand(token, Some(dict));
+                let romaji = migemo::expand(token, dicts);
                 choices.extend(romaji.words().iter().map(|word| Translation {
                     text: fuzzy::lower_str(word),
                     tier: MatchTier::Expanded,
@@ -142,12 +146,13 @@ pub fn match_name(p: &Prepared, name: &str, lower: &str, ascii: bool) -> Option<
         (None, true) => None,
         _ => fuzzy::score_with_spaces(&p.chars, p.spaced.as_deref(), name, lower),
     };
-    if ascii && p.translations.as_ref().is_none_or(|t| !t.ascii) {
+    let migemo = p.migemo.as_ref().filter(|e| !ascii || e.has_ascii);
+    if ascii && migemo.is_none() && p.translations.as_ref().is_none_or(|t| !t.ascii) {
         return direct;
     }
     // 短い入力で長い辞書の語に一致しても, 同じ位置に連続して入力が合う点数より下げる.
     let max_base = fuzzy::contiguous_base(p.chars.len()) - 16;
-    let romaji = p.migemo.as_ref().filter(|_| !ascii).and_then(|e| e.find(name)).map(|pos| {
+    let romaji = migemo.and_then(|e| e.find(name)).map(|pos| {
         let base = (110 + 8 * pos.len() as i32).min(max_base);
         let score = base + fuzzy::contiguous_start_bonus(name, pos[0] as usize);
         Match { tier: MatchTier::Expanded, score, positions: pos }
@@ -222,9 +227,11 @@ impl<T, S: Copy + Ord> TopK<T, S> {
 mod tests {
     use super::*;
     use crate::fuzzy::lower_str;
+    use crate::migemo::Dict;
+    use crate::userdict::{Format, UserDict};
 
     fn m(q: &str, name: &str) -> Option<Match> {
-        let p = Prepared::new(q, None);
+        let p = Prepared::new(q, Default::default());
         match_name(&p, name, &lower_str(name), name.is_ascii())
     }
 
@@ -234,14 +241,29 @@ mod tests {
         assert!(m("pwpt", "メモ").is_none());
         assert!(m("pawa-", "パワーポイント").is_some());
         assert!(m("会議", "定例会議.xlsx").is_some());
-        // 英字の名前にはMigemoを使わない
+        // 同梱の辞書がないときのかなの展開は英字の名前には一致しない
         assert!(m("pawa-", "power").is_none());
+    }
+
+    #[test]
+    fn user_english_reading_expands_only_as_a_whole_word() {
+        let mut user = UserDict::default();
+        user.add_file("terms.csv", Format::Csv, "QzLNA2,低雑音増幅器\n");
+        let dicts = Dicts { user: Some(&user), main: None };
+        let name = "低雑音増幅器.docx";
+        let find = |query| match_name(&Prepared::new(query, dicts), name, name, false);
+
+        assert_eq!(find("qzlna2").unwrap().positions, [0, 1, 2, 3, 4, 5]);
+        assert!(find("QZLNA2").is_some());
+        assert!(find("qzlna").is_none());
+        assert!(find("qzlna2s").is_none());
+        assert!(find("qz lna2").is_none());
     }
 
     #[test]
     fn direct_match_scores_above_expansion_at_the_same_position() {
         let dict = Dict::parse("かいぎ /会議資料作成手順/");
-        let p = Prepared::new("kai", Some(&dict));
+        let p = Prepared::new("kai", crate::migemo::Dicts::main(&dict));
         for (direct_prefix, expanded_prefix) in [("", ""), ("議事録_", "議事録_"), ("議事録", "foo"), ("abc", "議事録")] {
             let matched = |prefix, suffix| {
                 let name = format!("{prefix}{suffix}");
@@ -258,7 +280,7 @@ mod tests {
     #[test]
     fn direct_and_expanded_matches_use_the_higher_score() {
         let dict = Dict::parse("かいぎ /会議/");
-        let p = Prepared::new("kai", Some(&dict));
+        let p = Prepared::new("kai", crate::migemo::Dicts::main(&dict));
         for (name, positions) in [("kai_会議.docx", vec![0, 1, 2]), ("会議xxkai.docx", vec![0, 1])] {
             let matched = match_name(&p, name, &lower_str(name), false).unwrap();
             assert_eq!(matched.tier, MatchTier::Direct);
@@ -273,7 +295,7 @@ mod tests {
             "test /テスト/試験/\nTEST /検査/\nmeeting /ミーティング/会議/\n",
         ));
         let matched = |query, name: &str| {
-            let p = Prepared::new(query, Some(&dict));
+            let p = Prepared::new(query, crate::migemo::Dicts::main(&dict));
             match_name(&p, name, &lower_str(name), name.is_ascii())
         };
         for (query, name, tier, end) in [
@@ -313,7 +335,7 @@ mod tests {
             ("test memo", "テスト.覚書.docx"),
             ("テスト plan", "test　plan.xlsx"),
         ] {
-            let p = Prepared::new(query, Some(&dict));
+            let p = Prepared::new(query, crate::migemo::Dicts::main(&dict));
             let m = match_name(&p, name, &lower_str(name), name.is_ascii()).unwrap_or_else(|| panic!("{query} {name}"));
             assert_eq!(m.tier, MatchTier::Expanded, "{query} {name}");
         }
@@ -323,7 +345,7 @@ mod tests {
             ("テスト plan", "test_weekly_plan.xlsx"),
             ("kaigi memo", "会_議_memo.docx"),
         ] {
-            let p = Prepared::new(query, Some(&dict));
+            let p = Prepared::new(query, crate::migemo::Dicts::main(&dict));
             assert!(match_name(&p, name, &lower_str(name), name.is_ascii()).is_none(), "{query} {name}");
         }
     }

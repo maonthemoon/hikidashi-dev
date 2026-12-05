@@ -20,7 +20,7 @@ pub const WM_APP_EXT: u32 = 0x8000 + 43;
 const BUNDLED: &[(&str, &str)] = &[("mipi.js", include_str!("../../../../extensions/mipi.js"))];
 
 /// 利用者の拡張のフォルダー(作らない)
-fn user_dir() -> PathBuf {
+pub(super) fn user_dir() -> PathBuf {
     storage::data_dir().join("extensions")
 }
 

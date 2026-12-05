@@ -210,17 +210,17 @@ mod tests {
     #[test]
     fn name_and_alias() {
         let c = cat();
-        let p = Prepared::new("pwpt", None);
+        let p = Prepared::new("pwpt", Default::default());
         let h = c.search(&p, 8, |_| true);
         assert_eq!(c.items[h[0].index].name, "PowerPoint");
         assert_eq!(h[0].positions, vec![0, 2, 5, 9]);
 
-        let p = Prepared::new("winword", None);
+        let p = Prepared::new("winword", Default::default());
         let h = c.search(&p, 8, |_| true);
         assert_eq!(c.items[h[0].index].name, "Word");
         assert_eq!(h[0].via.as_deref(), Some("winword"));
 
-        let p = Prepared::new("calc", None);
+        let p = Prepared::new("calc", Default::default());
         let h = c.search(&p, 8, |_| true);
         assert_eq!(c.items[h[0].index].name, "電卓");
     }
@@ -228,7 +228,7 @@ mod tests {
     #[test]
     fn filter_by_kind() {
         let c = cat();
-        let p = Prepared::new("p", None);
+        let p = Prepared::new("p", Default::default());
         let h = c.search(&p, 8, |it| it.kind == Kind::Bookmark);
         assert_eq!(h.len(), 1);
         assert_eq!(c.items[h[0].index].name, "Project board");

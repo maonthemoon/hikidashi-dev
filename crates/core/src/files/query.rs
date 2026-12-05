@@ -2,7 +2,7 @@
 
 use super::{FileTable, Glob, FLAG_ASCII, FLAG_DIR};
 use crate::fuzzy::{self, lower_str, Match};
-use crate::migemo::Dict;
+use crate::migemo::Dicts;
 use crate::search::{match_name, Prepared};
 
 pub struct FileQuery<'a> {
@@ -36,7 +36,7 @@ impl<'a> FileQuery<'a> {
         self.implicit_and_only
     }
 
-    pub fn prepare(self, dict: Option<&Dict>, now: u32) -> FileSearch {
+    pub fn prepare(self, dict: Dicts<'_>, now: u32) -> FileSearch {
         match self.expression {
             Some(expr) => FileSearch(Expr::map(expr, &|atom| atom.prepare(dict, now))),
             None => FileSearch(Expr::Term(Term::Name(Prepared::new(self.input, dict)))),
@@ -168,7 +168,7 @@ impl<'a> Atom<'a> {
         Self::Name(text)
     }
 
-    fn prepare(self, dict: Option<&Dict>, now: u32) -> Term {
+    fn prepare(self, dict: Dicts<'_>, now: u32) -> Term {
         match self {
             Self::Name(text) => Term::Name(Prepared::new(text, dict)),
             Self::QuotedName(text) => Term::QuotedName(lower_str(text)),

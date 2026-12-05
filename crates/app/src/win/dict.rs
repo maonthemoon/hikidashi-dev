@@ -6,8 +6,14 @@
 use super::indexer::{post_to, Shared, STATUS_DICT, WM_APP_INDEX};
 use super::storage;
 use hikidashi_core::migemo::Dict;
-use std::path::PathBuf;
-use std::sync::{Arc, OnceLock};
+use hikidashi_core::userdict::{Format, UserDict};
+use std::ffi::OsString;
+use std::fs;
+use std::io;
+use std::path::{Path, PathBuf};
+use std::sync::mpsc::{self, Sender};
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::SystemTime;
 use windows::Win32::Foundation::HWND;
 use windows::Win32::Globalization::{MultiByteToWideChar, MULTI_BYTE_TO_WIDE_CHAR_FLAGS};
 
@@ -19,6 +25,9 @@ pub const FILE_NAME: &str = "SKK-JISYO.L";
 const MIN_ENTRIES: usize = 50_000;
 /// EUC-JP(JIS X 0208と0212)
 const CP_EUC_JP: u32 = 20932;
+const CP932: u32 = 932;
+
+pub const WM_APP_USER_DICT: u32 = 0x8000 + 14;
 
 pub fn path() -> PathBuf {
     storage::install_dir().join(FILE_NAME)
@@ -87,16 +96,22 @@ fn load(bytes: &[u8]) -> Result<Dict, String> {
 }
 
 fn decode_euc_jp(bytes: &[u8]) -> Result<String, String> {
+    decode(bytes, CP_EUC_JP).map_err(|e| format!("EUC-JP: {e}"))
+}
+
+fn decode(bytes: &[u8], code_page: u32) -> windows::core::Result<String> {
     let flags = MULTI_BYTE_TO_WIDE_CHAR_FLAGS(0);
     unsafe {
-        let n = MultiByteToWideChar(CP_EUC_JP, flags, bytes, None);
+        let n = MultiByteToWideChar(code_page, flags, bytes, None);
         if n <= 0 {
-            return Err(format!("EUC-JP: {}", windows::core::Error::from_thread()));
+            return Err(windows::core::Error::from_thread());
         }
         let mut buf = vec![0u16; n as usize];
-        let n = MultiByteToWideChar(CP_EUC_JP, flags, bytes, Some(&mut buf));
-        buf.truncate(n.max(0) as usize);
-        Ok(String::from_utf16_lossy(&buf))
+        let n = MultiByteToWideChar(code_page, flags, bytes, Some(&mut buf));
+        if n <= 0 {
+            return Err(windows::core::Error::from_thread());
+        }
+        Ok(String::from_utf16_lossy(&buf[..n as usize]))
     }
 }
 
@@ -111,4 +126,94 @@ fn save(p: &PathBuf, bytes: &[u8]) {
         let _ = std::fs::remove_file(&tmp);
         storage::log(&format!("dictionary: could not save {}", p.display()));
     }
+}
+
+pub struct UserDictionary {
+    pub current: Arc<UserDict>,
+    request: Sender<()>,
+    ready: Arc<Mutex<Option<UserDict>>>,
+}
+
+impl UserDictionary {
+    pub fn start(hwnd: HWND) -> Self {
+        let (request, requests) = mpsc::channel();
+        let ready = Arc::new(Mutex::new(None));
+        let result = ready.clone();
+        let h = hwnd.0 as isize;
+        let dir = super::ext::user_dir().join("dict");
+        let _ = std::thread::Builder::new().name("user-dict".into()).spawn(move || {
+            let mut previous = None;
+            while requests.recv().is_ok() {
+                while requests.try_recv().is_ok() {}
+                let Ok(files) = dict_files(&dir) else { continue };
+                if previous.as_ref() == Some(&files) {
+                    continue;
+                }
+                let mut dict = UserDict::default();
+                let mut loaded = 0;
+                for file in &files {
+                    let path = dir.join(&file.name);
+                    let format = Format::for_path(&path);
+                    let Ok(bytes) = fs::read(&path) else { continue };
+                    let text = match std::str::from_utf8(&bytes) {
+                        Ok(text) => std::borrow::Cow::Borrowed(text),
+                        Err(_) => {
+                            let code_page = if format == Format::Skk { CP_EUC_JP } else { CP932 };
+                            let Ok(text) = decode(&bytes, code_page) else { continue };
+                            std::borrow::Cow::Owned(text)
+                        }
+                    };
+                    dict.add_file(&file.name.to_string_lossy(), format, &text);
+                    loaded += 1;
+                }
+                // 読んでいる間に置き換わったファイルも, 次に窓を出したときに確認する.
+                previous = (loaded == files.len()).then_some(files);
+                for error in dict.errors().iter().take(20) {
+                    storage::log(&format!("dict: {} line {}: {}", error.file, error.line, error.reason));
+                }
+                let words = dict.entries().len();
+                *result.lock().unwrap() = Some(dict);
+                post_to(h, WM_APP_USER_DICT);
+                storage::log(&format!("dict: {words} words from {loaded} files"));
+            }
+        });
+        let dictionary = Self { current: Arc::new(UserDict::default()), request, ready };
+        dictionary.reload();
+        dictionary
+    }
+
+    pub fn reload(&self) {
+        let _ = self.request.send(());
+    }
+
+    pub fn finish(&mut self) -> bool {
+        let Some(dict) = self.ready.lock().unwrap().take() else { return false };
+        self.current = Arc::new(dict);
+        true
+    }
+}
+
+#[derive(PartialEq, Eq)]
+struct DictFile {
+    name: OsString,
+    len: u64,
+    modified: SystemTime,
+}
+
+fn dict_files(dir: &Path) -> io::Result<Vec<DictFile>> {
+    let entries = match fs::read_dir(dir) {
+        Ok(entries) => entries,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(e) => return Err(e),
+    };
+    let mut files = Vec::new();
+    for entry in entries {
+        let entry = entry?;
+        let metadata = entry.metadata()?;
+        if metadata.is_file() {
+            files.push(DictFile { name: entry.file_name(), len: metadata.len(), modified: metadata.modified()? });
+        }
+    }
+    files.sort_by_cached_key(|file| (file.name.to_string_lossy().to_lowercase(), file.name.clone()));
+    Ok(files)
 }

@@ -4,7 +4,7 @@ use crate::builtin;
 use crate::catalog::{Catalog, Item, Kind};
 use crate::files::{FileQuery, FileTable};
 use crate::learn::Learn;
-use crate::migemo::Dict;
+use crate::migemo::{Dict, Dicts};
 use crate::router::{self, Action, Ctx, Env, FileScope, PathKind, Row, Sources, MAX_ROWS};
 use crate::search::Prepared;
 use crate::searchlog::ranked_rows;
@@ -132,14 +132,14 @@ impl World {
         })
     }
 
-    fn search<'a>(&'a self, case: &Case, dict: Option<&Dict>) -> Result<(Vec<Row>, Vec<&'a FileTable>), String> {
+    fn search<'a>(&'a self, case: &Case, dicts: Dicts<'_>) -> Result<(Vec<Row>, Vec<&'a FileTable>), String> {
         let now = u64::try_from(i128::from(self.now) + i128::from(case.now_offset_days) * SECONDS_PER_DAY)
             .map_err(|_| format!("case {:?}: now_offset_days puts the time outside the UNIX seconds range", case.id))?;
         let (mode, text) = router::parse(&case.input, &self.prefixes);
         if help::filter_words(mode, text).is_some() {
             return Err(format!("case {:?}: the help list is outside the simulator's scope", case.id));
         }
-        let dict = dict.filter(|_| case.dict);
+        let dict = if case.dict { dicts } else { Dicts::default() };
         let prep = Prepared::new(text.trim(), dict);
         let scoped: &[FileTable] = match router::file_scope(mode, &case.input, text) {
             Some(FileScope::User) => &self.user,
@@ -483,7 +483,7 @@ pub fn run(path: &Path, only: Option<&str>, show: Option<&str>, mut out: impl Wr
     let mut report = Report::default();
     let output_error = |e| format!("could not write results: {e}");
     for case in cases {
-        let (rows, tables) = world.search(case, dict.as_ref())?;
+        let (rows, tables) = world.search(case, Dicts { main: dict.as_ref(), user: None })?;
         let failures: Vec<_> = case.expect.iter().filter_map(|expect| expect.failure(&rows, &tables)).collect();
         if failures.is_empty() {
             report.ok += 1;
@@ -638,7 +638,7 @@ mod tests {
             assert_eq!(table.path(0), r"D:\");
             assert_eq!(table.path((count + 2) as u32), format!(r"D:\{label}\work\report-{count:05}.pdf"));
             let result = table.search_query(
-                &FileQuery::parse("kind:folder modified:1d").prepare(None, 100_000),
+                &FileQuery::parse("kind:folder modified:1d").prepare(Default::default(), 100_000),
                 MAX_ROWS,
                 &AtomicBool::new(false),
                 false,
@@ -711,7 +711,7 @@ mod tests {
             known_ng: None,
             expect: vec![],
         };
-        let (rows, tables) = world.search(&case, None).unwrap();
+        let (rows, tables) = world.search(&case, Dicts::default()).unwrap();
         assert_eq!(tables.len(), 2);
         assert_eq!(rows.len(), 2);
         assert_eq!(rows[1].name, "old_weekly_status_report_memo.txt");
@@ -719,7 +719,7 @@ mod tests {
         assert_eq!(rows[1].sub, r"D:\archive");
 
         world.user = load_file_tables(&path, false).unwrap();
-        let (rows, _) = world.search(&case, None).unwrap();
+        let (rows, _) = world.search(&case, Dicts::default()).unwrap();
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].name, "report_001.txt");
     }
@@ -739,14 +739,14 @@ mod tests {
             known_ng: None,
             expect: vec![],
         };
-        let (rows, _) = world.search(&case, Some(&dict)).unwrap();
+        let (rows, _) = world.search(&case, Dicts::main(&dict)).unwrap();
         assert_eq!(rows[0].name, "定例会議.xlsx");
         case.dict = false;
-        let (rows, _) = world.search(&case, Some(&dict)).unwrap();
+        let (rows, _) = world.search(&case, Dicts::main(&dict)).unwrap();
         assert!(rows.iter().all(|row| row.name != "定例会議.xlsx"));
 
         let match_name = |query, name: &str| {
-            let prepared = Prepared::new(query, Some(&dict));
+            let prepared = Prepared::new(query, crate::migemo::Dicts::main(&dict));
             crate::search::match_name(&prepared, name, &crate::fuzzy::lower_str(name), name.is_ascii())
         };
         for (query, name) in [

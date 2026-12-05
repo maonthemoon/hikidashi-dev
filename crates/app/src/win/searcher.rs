@@ -2,7 +2,8 @@
 
 use hikidashi_core::files::{FileHit, FileQuery, FileTable};
 use hikidashi_core::learn::Learn;
-use hikidashi_core::migemo::Dict;
+use hikidashi_core::migemo::{Dict, Dicts};
+use hikidashi_core::userdict::UserDict;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -18,6 +19,7 @@ pub struct Job {
     pub dirs_only: bool,
     pub tables: Vec<Arc<FileTable>>,
     pub learn: Arc<Learn>,
+    pub user_dict: Arc<UserDict>,
 }
 
 /// 検索の結果. `tables`は検索に使った索引(番号の意味がずれないように一緒に持つ)
@@ -78,7 +80,8 @@ fn worker(rx: Receiver<Job>, result: Arc<Mutex<Option<Done>>>, cancel_slot: Arc<
         let cancel = cancel_slot.lock().unwrap().clone();
         let t0 = Instant::now();
         let now = super::util::now_secs();
-        let query = FileQuery::parse(&job.text).prepare(dict.get(), now.min(u64::from(u32::MAX)) as u32);
+        let dicts = Dicts { user: Some(&job.user_dict), main: dict.get() };
+        let query = FileQuery::parse(&job.text).prepare(dicts, now.min(u64::from(u32::MAX)) as u32);
         let boost = job.learn.for_query(&job.text, now);
         let mut hits = Vec::new();
         for (i, t) in job.tables.iter().enumerate() {

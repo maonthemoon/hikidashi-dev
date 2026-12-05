@@ -4,7 +4,7 @@
 use crate::catalog::Kind;
 use crate::fuzzy::{self, lower_str};
 use crate::learn::LearnBoost;
-use crate::migemo::{self, Dict};
+use crate::migemo::{self, Dicts};
 use crate::search::{match_rank, MatchRank, Prepared, TopK};
 
 mod query;
@@ -283,7 +283,7 @@ impl Glob {
         })
     }
     /// ローマ字を日本語の名前にも広げる.
-    fn expand_romaji(&mut self, dict: Option<&Dict>) {
+    fn expand_romaji(&mut self, dict: Dicts<'_>) {
         for seg in &mut self.segs {
             let e = migemo::expand(&seg[0], dict);
             seg.extend(e.words().iter().map(|w| w.to_lowercase()));
@@ -433,6 +433,7 @@ pub fn table_from_wsl_list(root_unc: &str, list: &str) -> FileTable {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::migemo::Dict;
 
     fn sample() -> FileTable {
         let mut t = FileTable::new('\\');
@@ -469,14 +470,14 @@ mod tests {
     fn search_files() {
         let t = sample();
         let cancel = AtomicBool::new(false);
-        let h = t.search(&Prepared::new("prop", None), 8, &cancel);
+        let h = t.search(&Prepared::new("prop", Default::default()), 8, &cancel);
         assert_eq!(t.name(h[0].id), "proposal.docx");
-        let h = t.search(&Prepared::new("doc", None), 8, &cancel);
+        let h = t.search(&Prepared::new("doc", Default::default()), 8, &cancel);
         // 名前の先頭が一致したフォルダーが上
         assert_eq!(t.name(h[0].id), "Documents");
-        let h = t.search(&Prepared::new("会議", None), 8, &cancel);
+        let h = t.search(&Prepared::new("会議", Default::default()), 8, &cancel);
         assert_eq!(t.name(h[0].id), "会議資料.xlsx");
-        let h = t.search_query(&FileQuery::parse("o").prepare(None, 0), 8, &cancel, true);
+        let h = t.search_query(&FileQuery::parse("o").prepare(Default::default(), 0), 8, &cancel, true);
         assert!(h.iter().all(|x| t.is_dir(x.id)));
     }
 
@@ -488,7 +489,7 @@ mod tests {
             t.push(Some(root), &format!("file_{i:05}_{}.txt", if i % 997 == 0 { "target" } else { "x" }), false, 0);
         }
         let cancel = AtomicBool::new(false);
-        let h = t.search(&Prepared::new("target", None), 100, &cancel);
+        let h = t.search(&Prepared::new("target", Default::default()), 100, &cancel);
         assert_eq!(h.len(), 51);
     }
 
@@ -555,7 +556,7 @@ mod tests {
     }
 
     fn names(t: &FileTable, q: &str) -> Vec<String> {
-        let query = FileQuery::parse(q).prepare(None, NOW);
+        let query = FileQuery::parse(q).prepare(Default::default(), NOW);
         let cancel = AtomicBool::new(false);
         t.search_query(&query, 50, &cancel, false).iter().map(|h| t.name(h.id).to_string()).collect()
     }
@@ -625,7 +626,7 @@ mod tests {
         let mut glob = Glob::new("kaigi*.pdf");
         let dict = Dict::parse("かいぎ /会議/\n");
         assert!(!glob.matches("会議資料.pdf"));
-        glob.expand_romaji(Some(&dict));
+        glob.expand_romaji(Dicts::main(&dict));
         assert!(glob.matches("会議資料.pdf") && glob.matches("カイギ.pdf") && glob.matches("kaigi.pdf"));
         assert!(!glob.matches("会議資料.docx") && !glob.matches("定例会議.pdf"));
     }
@@ -738,7 +739,7 @@ mod tests {
         t.push(Some(project), "Plans & Review.pdf", false, NOW);
         assert_eq!(names(&t, "in:\"project alpha\" & \"Plan & Review\""), vec!["会議 Plan & Review.pdf"]);
         assert_eq!(names(&t, "in:\"project alpha\" \"Plan & Review\""), vec!["会議 Plan & Review.pdf"]);
-        let query = FileQuery::parse("\"Plan & Review\" & ext:pdf").prepare(None, NOW);
+        let query = FileQuery::parse("\"Plan & Review\" & ext:pdf").prepare(Default::default(), NOW);
         let hits = t.search_query(&query, 50, &AtomicBool::new(false), false);
         assert_eq!(hits[0].id, id);
         assert_eq!(hits[0].positions, (3..16).collect::<Vec<_>>());
@@ -779,7 +780,7 @@ mod tests {
             let chars: Vec<char> = q.chars().collect();
             for n in 1..=chars.len() {
                 let text: String = chars[..n].iter().collect();
-                let p = Prepared::new(&text, None);
+                let p = Prepared::new(&text, Default::default());
                 let t0 = std::time::Instant::now();
                 let h = t.search(&p, 50, &cancel);
                 let el = t0.elapsed().as_secs_f64();

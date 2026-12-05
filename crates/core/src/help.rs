@@ -408,7 +408,7 @@ mod tests {
             env: &TestEnv,
         };
         let (_, text) = router::parse(input, &cfg.prefixes());
-        router::build(input, &ctx, &Prepared::new(text.trim(), None), &[]).1
+        router::build(input, &ctx, &Prepared::new(text.trim(), Default::default()), &[]).1
     }
 
     fn names(rows: &[Row]) -> Vec<&str> {

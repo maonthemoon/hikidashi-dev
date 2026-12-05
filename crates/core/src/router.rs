@@ -1412,10 +1412,10 @@ mod tests {
     }
 
     fn run_query(w: &World, input: &str, selected: Option<Mode>) -> (Mode, Vec<Row>) {
-        run_query_with_dict(w, input, selected, None)
+        run_query_with_dict(w, input, selected, Default::default())
     }
 
-    fn run_query_with_dict(w: &World, input: &str, selected: Option<Mode>, dict: Option<&crate::migemo::Dict>) -> (Mode, Vec<Row>) {
+    fn run_query_with_dict(w: &World, input: &str, selected: Option<Mode>, dict: crate::migemo::Dicts<'_>) -> (Mode, Vec<Row>) {
         let tables = [&w.table];
         let ctx = Ctx {
             config: &w.cfg,
@@ -1729,13 +1729,13 @@ mod tests {
         w.table.push(Some(root), "議事録_kaigi.docx", false, 0);
         w.table.push(Some(root), "K_A_I_G_I.docx", false, 0);
 
-        let (_, rows) = run_query_with_dict(&w, "kaigi", None, Some(&dict));
+        let (_, rows) = run_query_with_dict(&w, "kaigi", None, crate::migemo::Dicts::main(&dict));
         assert_eq!(names(&rows), ["議事録_kaigi.docx", "Zoom", "定例会議.xlsx", "K_A_I_G_I.docx"]);
         assert_eq!(rows[1].sub, "web会議");
         assert!(rows[3].parts.matched > rows[1].parts.matched);
 
         w.learn.record("kai", r"path:c:\work\k_a_i_g_i.docx", 0);
-        let (_, rows) = run_query_with_dict(&w, "kaigi", None, Some(&dict));
+        let (_, rows) = run_query_with_dict(&w, "kaigi", None, crate::migemo::Dicts::main(&dict));
         assert_eq!(rows[0].name, "K_A_I_G_I.docx");
     }
 
@@ -1752,7 +1752,7 @@ mod tests {
         }
 
         let search = |w: &World, query, dict| run_query_with_dict(w, query, Some(Mode::File), dict).1;
-        let rows = search(&w, "test", Some(&dict));
+        let rows = search(&w, "test", crate::migemo::Dicts::main(&dict));
         assert_eq!(names(&rows), [
             "test.xlsx", "test_plan.xlsx", "unit_test.py", "テスト仕様書.xlsx", "結合テスト.xlsx", "試験結果.xlsx",
         ]);
@@ -1763,18 +1763,18 @@ mod tests {
             ("テスト", "test_plan.xlsx"),
             ("フロアプラン", "floorplan_v2.pdf"),
         ] {
-            assert!(names(&search(&w, query, Some(&dict))).contains(&name), "{query}");
-            assert!(!names(&search(&w, query, None)).contains(&name), "{query}");
+            assert!(names(&search(&w, query, crate::migemo::Dicts::main(&dict))).contains(&name), "{query}");
+            assert!(!names(&search(&w, query, Default::default())).contains(&name), "{query}");
         }
         for (query, name) in [
             ("floo", "フロアプラン.pdf"),
             ("会議", "meeting.txt"),
             ("tesuto", "test.xlsx"),
         ] {
-            assert!(!names(&search(&w, query, Some(&dict))).contains(&name), "{query}");
+            assert!(!names(&search(&w, query, crate::migemo::Dicts::main(&dict))).contains(&name), "{query}");
         }
         w.learn.record("test", r"path:c:\work\試験結果.xlsx", 0);
-        assert_eq!(search(&w, "test", Some(&dict))[0].name, "試験結果.xlsx");
+        assert_eq!(search(&w, "test", crate::migemo::Dicts::main(&dict))[0].name, "試験結果.xlsx");
     }
 
     #[test]
@@ -1790,7 +1790,7 @@ mod tests {
             ("テスト", "Test dashboard", "bookmark"),
             ("meeting", "会議メモ", "run"),
         ] {
-            let (_, rows) = run_query_with_dict(&w, query, None, Some(&dict));
+            let (_, rows) = run_query_with_dict(&w, query, None, crate::migemo::Dicts::main(&dict));
             assert!(rows.iter().any(|row| row.name == name && row.tag() == tag), "{query}");
         }
     }
@@ -1803,7 +1803,7 @@ mod tests {
         w.table.push(Some(root), "見積", true, 0);
         w.table.push(Some(root), "見積_v3.xlsx", false, 0);
 
-        let (_, rows) = run_query_with_dict(&w, "mitsu", None, Some(&dict));
+        let (_, rows) = run_query_with_dict(&w, "mitsu", None, crate::migemo::Dicts::main(&dict));
         assert_eq!(names(&rows), ["見積", "見積_v3.xlsx"]);
         assert_eq!(rows[0].tag(), "folder");
         assert_eq!(rows[1].tag(), "file");
@@ -1884,7 +1884,7 @@ mod tests {
             w.learn.record("ka", &format!(r"path:c:\work\{name}"), 0);
         }
 
-        let (_, rows) = run_query_with_dict(&w, "kai", None, Some(&dict));
+        let (_, rows) = run_query_with_dict(&w, "kai", None, crate::migemo::Dicts::main(&dict));
         assert_eq!(names(&rows[..2]), ["議事録kai.xlsx", "foo会議.xlsx"]);
         assert!(rows[0].parts.learn > 0);
         assert_eq!(rows[0].parts.learn, rows[1].parts.learn);
@@ -2578,7 +2578,7 @@ mod tests {
         bookmarks.extend([prior, exact, unmatched]);
         w.bms = Catalog::new(bookmarks);
 
-        let prep = Prepared::new("rep", None);
+        let prep = Prepared::new("rep", Default::default());
         let base = w.bms.search(&prep, MAX_ROWS + 2, |_| true);
         assert_eq!(base.len(), MAX_ROWS + 2);
         assert_eq!(base[MAX_ROWS].index, MAX_ROWS);
@@ -2642,7 +2642,7 @@ mod tests {
         }
         let name = "old_weekly_status_report_memo.txt";
         let id = table.push(Some(root), name, false, 0);
-        let query = FileQuery::parse("report").prepare(None, 0);
+        let query = FileQuery::parse("report").prepare(Default::default(), 0);
         let base = table.search_query(&query, MAX_ROWS, &AtomicBool::new(false), false);
         assert_eq!(base.len(), MAX_ROWS);
         assert!(base.iter().all(|hit| hit.id != id));
@@ -2673,7 +2673,7 @@ mod tests {
         let key = r"path:c:\work\b0_pac";
 
         for input in ["b0_", "b0_p"] {
-            let query = FileQuery::parse(input).prepare(None, 0);
+            let query = FileQuery::parse(input).prepare(Default::default(), 0);
             let base = w.table.search_query(&query, MAX_ROWS, &AtomicBool::new(false), false);
             assert_eq!(base.len(), MAX_ROWS);
             assert!(base.iter().all(|hit| hit.id != pac), "{input}");
@@ -2721,7 +2721,7 @@ mod tests {
         }
         let name = format!("report_{last:03}.txt");
         let key = format!(r"path:c:\reports\{name}");
-        let query = FileQuery::parse("report").prepare(None, 0);
+        let query = FileQuery::parse("report").prepare(Default::default(), 0);
         let base = table.search_query(&query, last, &AtomicBool::new(false), false);
         assert!(base.iter().all(|hit| hit.score == base[0].score));
         assert!(base[..MAX_ROWS].iter().all(|hit| table.name(hit.id) != name));

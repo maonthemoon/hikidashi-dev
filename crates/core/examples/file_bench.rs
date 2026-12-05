@@ -29,7 +29,7 @@ fn main() {
     let cancel = AtomicBool::new(false);
     for q in ["r", "re", "rep", "repo", "rpt", "kaigi", "kaigishiryou", "zzzz", "会議", "sch_lay"] {
         let t0 = Instant::now();
-        let p = Prepared::new(q, Some(&dict));
+        let p = Prepared::new(q, hikidashi_core::migemo::Dicts::main(&dict));
         let h = t.search(&p, 50, &cancel);
         let el = t0.elapsed();
         println!("{q:>14}: {:>6.1} ms, top: {:?}", el.as_secs_f64() * 1000.0, h.first().map(|x| t.name(x.id)));

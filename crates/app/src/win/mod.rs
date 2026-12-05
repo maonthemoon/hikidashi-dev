@@ -48,7 +48,7 @@ use hikidashi_core::hotkey::{tray_tip, Hotkey, State, MOD_ALT, MOD_CONTROL, MOD_
 use hikidashi_core::kind_actions::{actions_for, KindActionType};
 use hikidashi_core::kill::{self, ExplorerAction};
 use hikidashi_core::learn::{History, Learn};
-use hikidashi_core::migemo::Dict;
+use hikidashi_core::migemo::{Dict, Dicts};
 use hikidashi_core::modering::{self, RingKeyAction, RingKind};
 use hikidashi_core::pathlike;
 use hikidashi_core::router::{self, Action, Ctx, Env, FileScope, Mode, PathKind, Row, RowKind, RowLookup, Source, Sources};
@@ -176,6 +176,8 @@ pub struct App {
     shared: Arc<Shared>,
     searcher: Searcher,
     dict: Arc<OnceLock<Dict>>,
+    user_dict: dict::UserDictionary,
+    user_dict_refresh_pending: bool,
     pub config: Config,
     pub config_error: Option<String>,
     /// 塗ってある色がダークか
@@ -490,7 +492,7 @@ impl App {
             }
             return help::rows(&self.config, &help::HelpSources { system: &self.system, apps: &self.apps, commands: &self.commands }, plugins, words);
         }
-        let prep = Prepared::new(text.trim(), self.dict.get());
+        let prep = Prepared::new(text.trim(), self.dicts());
         let mut rows = self.with_ctx(tables, |ctx| router::build_for_mode(mode, text, ctx, &prep, hits));
         // 引数を取るスクリプト(`ff 語`)の行は一番上に出す
         if mode == Mode::All {
@@ -500,6 +502,10 @@ impl App {
             }
         }
         rows
+    }
+
+    fn dicts(&self) -> Dicts<'_> {
+        Dicts { user: Some(&self.user_dict.current), main: self.dict.get() }
     }
 
     /// 入力が変わったら一覧を作り直す. ファイルの検索は別スレッドに頼み, 速いものを先に出す(J1)
@@ -584,7 +590,14 @@ impl App {
             };
             let tables = self.shared.snapshot_slot(slot);
             if !tables.is_empty() {
-                self.searcher.submit(Job { gen: self.gen, text: query.1.trim().to_string(), dirs_only: false, tables, learn: self.learn.clone() });
+                self.searcher.submit(Job {
+                    gen: self.gen,
+                    text: query.1.trim().to_string(),
+                    dirs_only: false,
+                    tables,
+                    learn: self.learn.clone(),
+                    user_dict: self.user_dict.current.clone(),
+                });
                 files = true;
             }
         }
@@ -688,7 +701,7 @@ impl App {
         let g = self.lists.lock().unwrap();
         let st = g.get(&s.path)?;
         Some(match (&st.cache, &st.error) {
-            (Some(c), _) => c.rows(&rest, self.dict.get()),
+            (Some(c), _) => c.rows(&rest, self.dicts()),
             (None, Some(e)) => vec![cscripts::error_row(e)],
             (None, None) => vec![cscripts::loading_row()],
         })
@@ -1890,8 +1903,7 @@ impl App {
                 true
             }
             v if v == VK_LEFT.0 && self.menu.is_some() => {
-                self.menu = None;
-                self.layout();
+                self.close_menu_to_list();
                 true
             }
             // Tab: 選んだ行を入力欄に入れて, 続きを打てるようにする(補完)
@@ -1908,8 +1920,7 @@ impl App {
                     self.dismiss_esc_held = true;
                     self.refresh();
                 } else if self.menu.is_some() {
-                    self.menu = None;
-                    self.layout();
+                    self.close_menu_to_list();
                 } else {
                     self.dismiss();
                 }
@@ -3944,6 +3955,27 @@ impl App {
     fn reload_ext(&mut self) {
         let taken = self.ext_taken();
         self.ext.reload(&taken);
+        self.user_dict.reload();
+    }
+
+    fn on_user_dict(&mut self) {
+        if self.user_dict.finish() {
+            if self.menu.is_some() {
+                self.user_dict_refresh_pending = true;
+            } else if self.visible() && !self.composing() && !self.capture
+                && !self.script_view && !self.entering_action()
+            {
+                self.refresh();
+            }
+        }
+    }
+
+    fn close_menu_to_list(&mut self) {
+        self.menu = None;
+        self.layout();
+        if std::mem::take(&mut self.user_dict_refresh_pending) {
+            self.refresh();
+        }
     }
 
     /// `keyword `で始まる入力なら拡張の行(結果が届くまでは前の行か`Loading…`)
@@ -4106,6 +4138,10 @@ fn wndproc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESUL
             }
             ext::WM_APP_EXT => {
                 app.on_ext();
+                Some(LRESULT(0))
+            }
+            dict::WM_APP_USER_DICT => {
+                app.on_user_dict();
                 Some(LRESULT(0))
             }
             scripts::WM_APP_SCRIPT_LIST => {
@@ -4816,6 +4852,8 @@ pub fn run() {
         shared: shared.clone(),
         searcher,
         dict,
+        user_dict: dict::UserDictionary::start(hwnd),
+        user_dict_refresh_pending: false,
         commands: Catalog::new(command_items(&config)),
         sel_hotkey: None,
         sel_registered: false,

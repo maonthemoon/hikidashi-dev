@@ -8,6 +8,7 @@ pub mod pathlike;
 pub mod prompt;
 pub mod manual;
 pub mod migemo;
+pub mod userdict;
 pub mod romaji;
 pub mod catalog;
 pub mod kill;

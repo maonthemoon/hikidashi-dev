@@ -69,7 +69,7 @@ fn ranked_file_search_speed() {
                 for time in &mut times {
                     let start = Instant::now();
                     let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs();
-                    let query = FileQuery::parse(q).prepare(Some(&dict), now.min(u64::from(u32::MAX)) as u32);
+                    let query = FileQuery::parse(q).prepare(hikidashi_core::migemo::Dicts::main(&dict), now.min(u64::from(u32::MAX)) as u32);
                     let boost = learn.for_query(q, now);
                     let mut hits = Vec::new();
                     for (i, table) in tables.iter().enumerate() {
