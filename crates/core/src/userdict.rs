@@ -35,7 +35,7 @@ pub struct Entry {
 
 impl Entry {
     pub fn lookup_query(&self) -> String {
-        if self.reading.is_ascii() {
+        if !self.reading.is_empty() && self.reading.is_ascii() {
             format!("{} {}", self.reading, self.word)
         } else {
             self.word.clone()
@@ -67,7 +67,7 @@ impl Entry {
         router::fallback_row(&self.lookup_query(), cfg, fallback)
     }
 
-    fn row(&self, score: i32, positions: Vec<u32>) -> Row {
+    pub(crate) fn row(&self, score: i32, positions: Vec<u32>) -> Row {
         Row {
             name: self.word.clone(),
             sub: if self.description.is_empty() { self.reading.clone() } else { format!("{} · {}", self.reading, self.description) },

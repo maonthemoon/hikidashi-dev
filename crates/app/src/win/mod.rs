@@ -681,8 +681,8 @@ impl App {
         }
         // 保存した結果: 開いているときは保存した行, そうでなければ一覧
         if self.mode == Mode::Snapshot {
-            if let Some(e) = self.snap_view.as_deref().and_then(|i| self.snaps.get(i)) {
-                return Some(hikidashi_core::snapshot::view_rows(e));
+            if let Some(e) = self.snap_view.as_deref().and_then(|i| self.snaps.get_key(i)) {
+                return Some(snapshot::view_rows(e, |path| Path::new(path).exists()));
             }
             self.snap_view = None;
             return Some(snapshot::rows(&self.snaps, text, &self.config.prefix.calc, util::now_secs(), util::tz_offset_secs()));
@@ -2021,7 +2021,7 @@ impl App {
                 }
                 false
             }
-            // Ctrl+S: 出ている結果(計算, 拡張, スクリプト)を保存する
+            // Ctrl+S: 出ている結果を保存する
             v if ctrl && !shift && !alt && v == b'S' as u16 => {
                 self.save_snapshot();
                 true
@@ -2750,11 +2750,16 @@ impl App {
         self.row_path(row)
     }
 
+    /// 一覧を出してから消えたパスも, 操作の直前に確かめる.
+    fn saved_path_missing(&self, row: &Row) -> bool {
+        self.snap_view.is_some() && cscripts::list_path_missing(row, |path| Path::new(path).exists())
+    }
+
     /// 行がフォルダーか(ファイルやフォルダーの行だけ)
     fn row_is_dir(&self, row: &Row) -> bool {
         match &row.action {
             // UNCやWSLのパスは種類を推定しているため, 実体を調べる.
-            Action::Path(p) => Path::new(p).is_dir(),
+            Action::Path(p) if self.snap_view.is_none() => Path::new(p).is_dir(),
             _ => match row.kind {
                 Some(RowKind::Folder) => true,
                 _ => false,
@@ -2834,7 +2839,7 @@ impl App {
         }
         self.wait_pending();
         let Some(row) = self.rows.get(self.sel).cloned() else { return };
-        if self.is_list_row(&row) && cscripts::list_path_missing(&row, lists::path_exists) {
+        if self.saved_path_missing(&row) || (self.is_list_row(&row) && cscripts::list_path_missing(&row, lists::path_exists)) {
             return;
         }
         let file_like = match &row.action {
@@ -2960,7 +2965,7 @@ impl App {
 
     fn run_row(&mut self, row: &Row, admin: bool) {
         let in_list = self.is_list_row(row);
-        if in_list && cscripts::list_path_missing(row, lists::path_exists) {
+        if self.saved_path_missing(row) || (in_list && cscripts::list_path_missing(row, lists::path_exists)) {
             return;
         }
         if let Action::Dict(entry) = &row.action {
@@ -2973,6 +2978,7 @@ impl App {
         }
         let item = match action {
             Action::Item { source, index } => self.item(*source, *index),
+            Action::Path(path) if row.kind == Some(RowKind::App) => self.apps.items.iter().find(|it| it.kind == Kind::App && it.target == *path).cloned(),
             _ => None,
         };
         let log_pick = |app: &Self| {
@@ -3115,7 +3121,18 @@ impl App {
                 }
             }
             Action::Path(p) if row.kind == Some(RowKind::App) => {
-                if admin { actions::run_as_admin(p, "") } else { actions::launch_app(p) }
+                if admin {
+                    actions::run_as_admin(p, "")
+                } else if let Some(it) = item.as_ref() {
+                    if let Some(h) = self.running_window(it) {
+                        actions::switch_to(h);
+                        Ok(())
+                    } else {
+                        actions::launch_app(p)
+                    }
+                } else {
+                    actions::launch_app(p)
+                }
             }
             Action::File { .. } | Action::Path(_) => {
                 let (p, is_dir) = match action {
@@ -3123,7 +3140,7 @@ impl App {
                         let Some(p) = self.file_path(*table, *id) else { return };
                         (p, Some(self.tables[*table].is_dir(*id)))
                     }
-                    Action::Path(p) => (p.clone(), None),
+                    Action::Path(p) => (p.clone(), self.snap_view.as_ref().map(|_| row.kind == Some(RowKind::Folder))),
                     _ => unreachable!(),
                 };
                 if !Path::new(&p).exists() && !actions::is_wsl_path(&p) {
@@ -3209,6 +3226,9 @@ impl App {
             return;
         }
         let Some(row) = self.rows.get(self.sel).cloned() else { return };
+        if self.saved_path_missing(&row) {
+            return;
+        }
         if let Action::Dict(entry) = &row.action {
             let menu = entry.lookup_menu(&self.config);
             self.open_dict_menu(row, menu);
@@ -3337,7 +3357,7 @@ impl App {
                 if !s.is_empty() {
                     items.push(mi("Copy", g::COPY, MenuAct::CopyText(s.clone())));
                 }
-                if let Some(e) = self.snap_view.as_deref().and_then(|i| self.snaps.get(i)) {
+                if let Some(e) = self.snap_view.as_deref().and_then(|i| self.snaps.get_key(i)) {
                     items.push(mi("Copy all", g::COPY, MenuAct::CopyText(Snapshots::copy_all(&e.rows))));
                 }
             }
@@ -3349,7 +3369,7 @@ impl App {
             // 保存した結果の一覧の行
             (_, Action::SnapOpen(input)) => {
                 items.push(mi("Open", g::OPEN, MenuAct::SnapOpen(input.clone())));
-                if let Some(e) = self.snaps.get(input) {
+                if let Some(e) = self.snaps.get_key(input) {
                     items.push(mi("Copy all", g::COPY, MenuAct::CopyText(Snapshots::copy_all(&e.rows))));
                 }
                 items.push(mi("Delete", g::KILL, MenuAct::SnapDelete(input.clone())));
@@ -3430,7 +3450,7 @@ impl App {
             self.refresh_list_from_menu();
             return;
         }
-        if self.is_list_row(row) && cscripts::list_path_missing(row, lists::path_exists) {
+        if self.saved_path_missing(row) || (self.is_list_row(row) && cscripts::list_path_missing(row, lists::path_exists)) {
             self.close_menu_to_list();
             return;
         }
@@ -3458,7 +3478,7 @@ impl App {
             return;
         }
         if let MenuAct::SnapDelete(input) = act {
-            self.snaps.remove(input);
+            self.snaps.remove_key(input);
             let _ = storage::save_snapshots(&self.snaps);
             self.refresh();
             return;
@@ -3907,40 +3927,50 @@ impl App {
 
     /// `Ctrl+S`: 出ている結果を, そのときの入力と行ごと保存する. 行がなければ何もしない
     fn save_snapshot(&mut self) {
-        let kind = if self.script_view {
-            "script"
-        } else if self.ext.view {
-            "ext"
-        } else if self.mode == Mode::Calc {
-            "calc"
-        } else {
-            return;
-        };
+        let input = self.input();
+        let text = self.edit_text();
+        let (mode, query) = self.search_query(&input, &text);
+        let list = self.list_view.as_ref().map(|view| &view.target);
+        let extension = self.ext.view || matches!(list, Some(lists::Target::Extension(_)));
+        let script = self.script_view || matches!(list, Some(lists::Target::Script(_)));
+        let Some(kind) = snapshot::save_kind(mode, query, extension, script) else { return };
         self.wait_pending();
         if !self.wait_ext() {
             return;
         }
-        let ext = self.ext.view;
         let rows: Vec<SnapRow> = self
             .rows
             .iter()
             .enumerate()
-            .filter_map(|(i, r)| {
-                let copy = match &r.action {
-                    Action::Manual(_) => return None,
-                    _ if ext => self.ext.enter_copies.get(i).cloned().unwrap_or_default(),
-                    Action::Copy(s) if !s.is_empty() => s.clone(),
-                    Action::ScriptLine(s) => s.clone(),
-                    _ => return None,
+            .filter_map(|(i, row)| {
+                let copy = if self.ext.view {
+                    if self.ext.guides.get(i).is_some_and(|guide| !guide.is_empty()) {
+                        return None;
+                    }
+                    let copy = self.ext.enter_copies.get(i)?;
+                    if matches!(&row.action, Action::Copy(text) if text.is_empty())
+                        && !self.ext.bands.get(i).is_some_and(|band| !band.is_empty())
+                        && !self.ext.copies.get(i).is_some_and(|copies| !copies.is_empty())
+                    {
+                        return None;
+                    }
+                    Some(copy.as_str())
+                } else {
+                    None
                 };
-                Some(SnapRow { name: r.name.clone(), sub: r.sub.clone(), copy })
+                SnapRow::capture(row, kind, self, &self.clips, copy)
             })
             .collect();
-        let input = self.input();
-        let Some(message) = snapshot::saved_message(&input, &self.config.prefix.calc, &rows) else { return };
+        let message = if mode == Mode::Calc {
+            snapshot::saved_message(&input, &self.config.prefix.calc, &rows)
+        } else {
+            snapshot::message(query, &rows)
+        };
+        let Some(message) = message else { return };
         let row_count = rows.len();
         let mut snaps = self.snaps.clone();
-        if !snaps.add(&input, kind, rows, util::now_secs()) {
+        let key = if mode == Mode::Calc { &input } else { query };
+        if !snaps.add(key, kind, rows, util::now_secs()) {
             return;
         }
         if let Err(err) = storage::save_snapshots(&snaps) {
@@ -3948,14 +3978,14 @@ impl App {
             return;
         }
         self.snaps = snaps;
-        storage::log(&format!("snapshot: saved \"{input}\" ({row_count} rows)"));
+        storage::log(&format!("snapshot: saved \"{query}\" ({row_count} rows)"));
         self.message = Some((message, false));
         self.layout();
     }
 
     /// 保存した結果を開く. 入力欄はそのままで, 一覧だけ保存した行にする
     fn open_snapshot(&mut self, input: &str) {
-        if self.snaps.get(input).is_none() {
+        if self.snaps.get_key(input).is_none() {
             return;
         }
         self.snap_view = Some(input.to_string());

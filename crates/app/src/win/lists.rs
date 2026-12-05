@@ -87,7 +87,7 @@ impl Lists {
 }
 
 pub struct View {
-    target: Target,
+    pub(super) target: Target,
     query: String,
 }
 
