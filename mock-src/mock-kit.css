@@ -101,3 +101,14 @@ body { background: var(--pg-bg); color: var(--pg-text); font-family: var(--font)
 .mk-keycap[hidden] { display: block !important; opacity: 0; }
 
 @media (prefers-reduced-motion: reduce) { .mk-stage *, .mk-stage *::before, .mk-stage *::after { transition: none !important; animation: none !important; } }
+
+/* 軸の欄の小さな画面(軸に scenes があるとき). 案を押すとその場で描き直す */
+.mk-options:has(.mk-peeks) { grid-template-columns: 1fr; }
+.mk-peeks { display: grid; grid-template-columns: 1fr; gap: 12px; align-items: start; }
+.mk-peek { margin: 0; min-width: 0; display: grid; gap: 6px; }
+.mk-peek__box { position: relative; overflow: hidden; border-radius: 8px; background: var(--sc-wall); box-shadow: 0 0 0 1px var(--pg-line); max-width: 100%; }
+.mk-peek figcaption { font-size: 12.5px; color: var(--pg-text3); }
+.mk-jump { font: inherit; font-size: 12px; padding: 1px 8px; margin-right: 4px; border-radius: 6px; border: 1px solid var(--pg-line); background: var(--pg-surface); color: var(--pg-text2); cursor: pointer; }
+.mk-jump:hover { border-color: var(--pg-text3); }
+.mk-sub { margin: 8px 0 0; font-size: 16px; }
+.mk-axes { display: inline-block; margin-left: 6px; padding: 0 8px; border-radius: 6px; background: var(--pg-chip); color: var(--pg-text2); font-size: 13px; }

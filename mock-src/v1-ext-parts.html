@@ -93,8 +93,9 @@
 <main class="mk-page">
   <header class="mk-head">
     <h1>拡張の部品のモック(v1の11章の6)</h1>
-    <p>拡張が, 行の操作(タスクを完了にするなど)を動かして結果を1行で返し, 設定の項目(トークンなど)を持ち, 宣言した送り先と通信し, 選んだ行の詳しい内容(文字だけ)を返せるようにします. 例はAsanaの自分のタスク(A1), Confluenceの記事を打ちながら探す(C1), Teamsにメモを送る(T1)です. 画面の中のタスクと記事は架空です. 軸ごとに案を選び, 最後に「回答をコピー」で貼ってください.</p>
+    <p>拡張が, 行の操作(タスクを完了にするなど)を動かして結果を1行で返し, 設定の項目(トークンなど)を持ち, 宣言した送り先と通信し, 選んだ行の詳しい内容(文字だけ)を返せるようにします. 例はAsanaの自分のタスク(A1), Confluenceの記事を打ちながら探す(C1), Teamsにメモを送る(T1)です. 画面の中のタスクと記事は架空です. 下の軸ごとの欄で A/B/C を押すと, その軸に関係する場面の画面がその場で切り替わります(再生しなくても比べられます). 場面の番号を押すと, 下の「通しで見る」でその場面から流れを追えます. 選んだら, 一番下の「回答をコピー」で貼ってください.</p>
   </header>
+  <div id="mock"></div>
   <section class="box2">
     <h2>決まっていること(このモックの前提)</h2>
     <ul class="fixed">
@@ -104,7 +105,7 @@
       <li>通信をする拡張の<code>search</code>は, 打つのが止まってから(拡張が書く待ち時間. 既定300ms)呼び, 制限時間を200msから3秒に延ばす(案).</li>
       <li>設定の項目は, 文字と選択肢と秘密の3種類. 秘密でない項目は<code>config.toml</code>の<code>[ext.&lt;ファイル名&gt;]</code>(今の<code>ctx.options</code>と同じ所), 秘密はWindowsのDPAPIで暗号化して別のファイル(<code>%APPDATA%\Hikidashi\secrets.dat</code>. 案)に保存する. 秘密は<code>config.toml</code>にもログにも書かない.</li>
     </ul>
-    <p>拡張の書き方(案):</p>
+    <details><summary>拡張の書き方(案)</summary>
     <pre>export const meta = {
   title: "Asana", keyword: "as", items: true, refresh_secs: 600,
   net: ["https://app.asana.com/api/"],
@@ -124,9 +125,8 @@ export function detail(row, ctx) { return "…"; }   // 文字だけ
 export function complete(row, ctx) {              // 選んだときだけ. 送ってよい
   ctx.http({ method: "PUT", url: "…", body: JSON.stringify({ data: { completed: true } }) });
   return { message: "Completed: " + row.title, refresh: true };
-}</pre>
+}</pre></details>
   </section>
-  <div id="mock"></div>
 </main>
 
 <script src="mock-kit.js"></script>
@@ -134,38 +134,38 @@ export function complete(row, ctx) {              // 選んだときだけ. 送�
 (() => {
   const { parts, esc } = Mock;
   const groups = [
-    { key: "after", title: "1. 操作が終わったあとのウィンドウ", options: [
+    { key: "after", title: "1. 操作が終わったあとのウィンドウ", scenes: [5, 6], options: [
       { value: "stay", label: "A 開いたまま. 下の帯に結果の1行", note: "続けて次のタスクも完了にできる. 一覧は読み直され, 完了したタスクが消える. メモを送ったあとは Esc で閉じる." },
       { value: "close", label: "B すぐ閉じる. 結果はWindowsの通知の吹き出し", note: "ほかのランチャーと同じく, 選んだら閉じる. 結果は右下に出る(X24の終わりの通知と同じ). 続けて操作するには開き直す." },
       { value: "ext", label: "C 拡張が操作ごとに決める(書かなければA)", note: "タスクの完了は開いたまま, メモを送るのは閉じる, のように使い分けられる. 拡張を書く人が決めることが1つ増える." },
     ] },
-    { key: "wait", title: "2. 操作の結果を待つ間(通信で1〜2秒)", options: [
+    { key: "wait", title: "2. 操作の結果を待つ間(通信で1〜2秒)", scenes: [4], options: [
       { value: "row", label: "A 選んだ行の印が回り, 下の帯に Completing…", note: "どの行を処理中か分かる. 待つ間も打てる(打つと操作は続き, 結果だけが帯に出る)." },
       { value: "band", label: "B 下の帯に Completing… だけ", note: "行は変わらない. どの行の処理か帯の字で読む." },
     ] },
-    { key: "need", title: "3. 必要な設定(トークン)がまだないとき", options: [
+    { key: "need", title: "3. 必要な設定(トークン)がまだないとき", scenes: [7], options: [
       { value: "row", label: "A 一覧の代わりに1行: Set up Asana. Enter で設定画面のその項目を開く", note: "Enter 1回で入れる所へ行ける. 2行目に何が要るか(Personal access token)を書く." },
       { value: "band", label: "B 一覧は空で, 下の帯に赤い字", note: "設定画面は自分で開く(→ Settings). 何が足りないかは帯の字で読む." },
     ] },
-    { key: "pos", title: "4. 詳しい内容(タスクの説明, 記事の初めの数行)の位置", options: [
+    { key: "pos", title: "4. 詳しい内容(タスクの説明, 記事の初めの数行)の位置", scenes: [2], options: [
       { value: "side", label: "A 右に欄を足す(ウィンドウが940に広がる)", note: "一覧と並べて読める. ウィンドウの幅が変わるので, 位置が左にずれる." },
       { value: "under", label: "B 一覧の下に欄(5行分)", note: "幅は680のまま. 一覧が見える行の数が減る." },
       { value: "full", label: "C 一覧の代わりに出す(← で一覧に戻る)", note: "長い文も読める. 一覧と同時には見えない." },
     ] },
-    { key: "when", title: "5. 詳しい内容を出すとき", options: [
+    { key: "when", title: "5. 詳しい内容を出すとき", scenes: [0, 3], options: [
       { value: "auto", label: "A 行を選ぶと出す(詳しい内容のある拡張だけ)", note: "↓ で選び直すたびに変わる. 選んで0.3秒止まってから問い合わせる. 出すまで Loading…." },
-      { value: "key", label: "B → のメニューの Show details で出す", note: "見たいときだけ問い合わせる. 1手増える. C(一覧の代わり)ならこちらが自然." },
+      { value: "key", label: "B → のメニューの Show details で出す", note: "見たいときだけ問い合わせる. 1手増える. 出したあとの見た目は 4. のとおり. C(一覧の代わり)ならこちらが自然." },
     ] },
-    { key: "place", title: "6. 設定画面での拡張の設定の項目の置き場", options: [
+    { key: "place", title: "6. 設定画面での拡張の設定の項目の置き場", scenes: [8], options: [
       { value: "stack", label: "A 新しい節 Extensions に, 拡張ごとに見出しと項目を縦に並べる", note: "全部が1ページで見える. 拡張が増えると長くなる. 11章の7でオン/オフとエラーを見出しの横に足す." },
       { value: "pick", label: "B 新しい節 Extensions の上に拡張の一覧, 選んだ拡張の項目をその下に", note: "拡張が多くても短い. 一覧の行にキーワードと状態(Needs setup など)を出せる. 11章の7の一覧もこの形にする." },
     ] },
-    { key: "secret", title: "7. 秘密の項目(トークン)の見せ方", options: [
+    { key: "secret", title: "7. 秘密の項目(トークン)の見せ方", scenes: [9, 10], options: [
       { value: "change", label: "A Saved と Change… ボタン. 押すと空の欄が出る", note: "入れた値は二度と画面に出ない. 直すときは入れ直す." },
       { value: "dots", label: "B ●●● の欄で直接直せる. Show で中身を見せる", note: "打ち間違いを確かめられる. 画面に出せる分, 横から見られる." },
       { value: "blank", label: "C 空の欄に薄い字 Saved. Type to replace", note: "ボタンがなく短い. 何も打たなければ今の値のまま." },
     ] },
-    { key: "typing", title: "8. 打っている間に問い合わせている間(cf 測定 など)", options: [
+    { key: "typing", title: "8. 打っている間に問い合わせている間(cf 測定 など)", scenes: [11, 13], options: [
       { value: "band", label: "A 前の結果のまま, 下の帯に Searching Confluence…", note: "行が動かない. 初めの1回は行が空で帯だけ." },
       { value: "row", label: "B 一番上に Searching… の行(印が回る)", note: "目に入りやすい. 結果が来るたびに行が入れ替わり, 選んでいた行がずれる." },
     ] },
@@ -190,9 +190,9 @@ export function complete(row, ctx) {              // 選んだときだけ. 送�
   const steps = [
     { caption: "<strong><code>as</code> と空白を打つ.</strong> Asanaの拡張の一覧(自分のタスク. 期限の順). 詳しい内容の位置(4.)と出すとき(5.).",
       apply(S) { S.mode = "as"; S.token = "ok"; S.detail = "show"; } },
-    { caption: "<strong><code>↓</code> で2つ目を選ぶ.</strong> 詳しい内容を問い合わせている間.",
+    { caption: "<strong><code>↓</code> で2つ目を選ぶ.</strong> 詳しい内容を問い合わせている間(5.のBは, → のメニューで Show details を選んだあと).",
       apply(S) { S.key = "↓"; S.sel = 1; S.detail = "loading"; } },
-    { caption: "<strong>届いた.</strong> 2つ目のタスクの説明. ブラウザーを開かずに読める.",
+    { caption: "<strong>届いた.</strong> 2つ目のタスクの説明. ブラウザーを開かずに読める(5.のBは, Show details を選んだあと).",
       apply(S) { S.key = ""; S.detail = "show"; } },
     { caption: "<strong>1つ目に戻して <code>→</code>.</strong> 拡張の操作(Complete task)が, 種類 url の操作(Open, Copy link)と並ぶ.",
       apply(S) { S.sel = 0; S.key = "↑ →"; S.menu = true; S.detail = ""; } },
@@ -238,9 +238,9 @@ export function complete(row, ctx) {              // 選んだときだけ. 送�
     return `<h4>${esc(it.t)}</h4>${esc(it.d)}`;
   }
   function withDetail(S, c, rowsFn, items, chip, hint) {
-    // 5.のBのときは, → Show details を押した体で見せる(押したキーに出す)
+    // 5.のBのときは, 2つ目のタスク(場面2, 3)だけ → Show details を選んだあととして見せる
     const it = items[S.sel];
-    const want = S.detail && it && it.d !== "";
+    const want = (c.when === "auto" || (S.mode === "as" && S.sel === 1)) && S.detail && it && it.d !== "";
     const h = hint;
     if (!want) return frame(chip, S, `<div class="list">${rowsFn(-1)}</div>`, band(h));
     if (c.pos === "side") return frame(chip, S, `<div class="body"><div class="list">${rowsFn(-1)}</div><div class="side">${detailHtml(S, it)}</div></div>`, band(h), true);
@@ -257,12 +257,11 @@ export function complete(row, ctx) {              // 選んだときだけ. 送�
     const items = TASKS.slice(3 - S.tasks);
     if (S.menu) {
       const it = items[S.sel];
-      const m = [["Open", "url"], ["Complete task", "Asana"], ["Copy link", ""], ["Copy title", ""]];
+      const m = [["Open", "url"], ["Complete task", "Asana"]].concat(c.when === "key" ? [["Show details", ""]] : []).concat([["Copy link", ""], ["Copy title", ""]]);
       const body = `<div class="mtitle">${esc(it.t)}</div><div class="list menu">${m.map((x, i) => `<div class="row${i === 0 ? " is-sel" : ""}"><span class="nm"><b>${esc(x[0])}</b></span><span class="kind">${esc(x[1])}</span></div>`).join("")}</div>`;
       return frame(chip, S, body, band(["Enter Run", "← Back"]));
     }
     let hint = ["Enter Open", "→ Actions"];
-    if (c.when === "key") hint = ["Enter Open", "→ Actions · Show details"];
     if (S.running) hint = [{ cls: "run", t: "Completing 評価ボードを返す…" }];
     if (S.done && !closes(S, c)) hint = [{ cls: "ok", t: S.done }];
     const rowsFn = () => items.map((x, i) => {
@@ -293,7 +292,7 @@ export function complete(row, ctx) {              // 選んだときだけ. 送�
       return frame(chip, S, `<div class="list">${row("!", "confluence.js: can't reach wiki.example.atlassian.net", "Check the network. Line 18: ctx.http (timed out after 3 s)", "", { cls: "err", sel: true, bad: true })}</div>`, band(["Enter Copy error"]));
     }
     const items = PAGES.slice(0, 1).concat(PAGES.slice(1));
-    const hint = c.when === "key" ? ["Enter Open", "→ Actions · Show details"] : ["Enter Open", "→ Actions"];
+    const hint = ["Enter Open", "→ Actions"];
     const rowsFn = () => items.map((x, i) => row(LINK, hlt(esc(x.t)), x.s, "page", { sel: i === S.sel, more: c.pos === "row" && i === S.sel && S.detail ? detailHtml(S, x) : "" })).join("");
     return withDetail(S, c, rowsFn, items, chip, hint);
   }
@@ -355,16 +354,13 @@ export function complete(row, ctx) {              // 選んだときだけ. 送�
     focus: (S, c, stage) => stage.querySelector(".set, .hk, .toast"),
     render(S, c, ctx) {
       let app = `<div class="desk"></div><div class="bar"></div>`;
-      // 詳しい内容の「行を広げる」はなし. 5.のBのときは, 場面1〜3と13で → Show details を押した体で見せる
       if (S.part === "settings") app += settings(S, c);
       else if (S.done && closes(S, c)) app += toast(S.done);
       else if (S.mode === "as") app += asana(S, c);
       else if (S.mode === "cf") app += confluence(S, c);
       else if (S.mode === "memo") app += memo(S, c);
       ctx.layer("app").innerHTML = app;
-      let key = S.key;
-      if (c.when === "key" && S.detail && !S.menu && !S.running && !S.done && S.part === "launch") key = (key ? key + " " : "") + "→ Show details";
-      ctx.layer("over").innerHTML = parts.keycap(key);
+      ctx.layer("over").innerHTML = parts.keycap(S.key);
     },
   });
 })();
