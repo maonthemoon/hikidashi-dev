@@ -1932,6 +1932,13 @@ export function items(ctx) {
         } else { Check "v34g 窓が開く" $false }
         Remove-Item $out -Force -ErrorAction SilentlyContinue
         if (Open-Launcher) {
+            # 続けて打つ形で空白まで打つ(1つずつ聞く形とは別の経路)
+            $n = Enter-Fresh "e2ed "
+            Check "v34j 続けて打つ形でも前に使ったフォルダーが先" (Wait-Until { (Get-LogSince $n) -match 'args: rows "" \d+ top "kakeibo-app"' } 3000)
+            Save-Screen "v34j 続けて打つ形(前に使ったものが先)" | Out-Null
+            Close-Launcher
+        } else { Check "v34j 窓が開く" $false }
+        if (Open-Launcher) {
             $n = Enter-Fresh "e2ed"
             Start-Sleep -Milliseconds 400
             [E2E]::Press($VK.Enter)
