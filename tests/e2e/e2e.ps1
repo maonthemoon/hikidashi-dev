@@ -2142,7 +2142,8 @@ export function search(q, ctx) { return [{ title: "Token ready", subtitle: "len 
 export const meta = { title: "E2E detail", keyword: "e2edet", net: ["http://127.0.0.1:18765/"], wait_ms: 300 };
 export function search(q, ctx) {
   const r = ctx.http({ url: "http://127.0.0.1:18765/search?q=" + encodeURIComponent(q) });
-  return JSON.parse(r.text).map(x => ({ id: x.id, title: x.title, copy: x.title }));
+  // idに検索語を入れる(空の検索語で先に読んだ詳しい内容を, abcの行で使い回さないため)
+  return JSON.parse(r.text).map(x => ({ id: q + "/" + x.id, title: x.title, copy: x.title }));
 }
 export function detail(row, ctx) { return "Due: 12/9\nProject: E2E\nDetail of " + row.title; }
 '@
@@ -2165,7 +2166,8 @@ export function detail(row, ctx) { return "Due: 12/9\nProject: E2E\nDetail of " 
             Check "v38b 詳しい内容を読む" (Wait-Until { (Get-LogSince $n) -match 'ext: detail "e2edet" \d+ms \d+ chars' } 5000)
             $w = Get-Launcher
             Write-Host ("  幅: " + $w.Width)
-            Check "v38b ウィンドウが940に広がる" ($w -and $w.Width -ge 900 -and $w.Width -le 980)
+            # Actionsのマシンは96DPIなので, DPIで割った幅はそのままの画素数
+            Check "v38b ウィンドウが940に広がる" ($w -and $w.Width -ge 936 -and $w.Width -le 944)
             Start-Sleep -Milliseconds 300
             Save-Screen "v38b 右の欄に詳しい内容" | Out-Null
             Clear-Input; [E2E]::Press($VK.Back)
@@ -2173,7 +2175,7 @@ export function detail(row, ctx) { return "Due: 12/9\nProject: E2E\nDetail of " 
             Start-Sleep -Milliseconds 1200
             $w = Get-Launcher
             Write-Host ("  幅(ふつうの検索): " + $w.Width)
-            Check "v38c 詳しい内容のない行では680に戻る" ($w -and $w.Width -ge 640 -and $w.Width -le 720)
+            Check "v38c 詳しい内容のない行では680に戻る" ($w -and $w.Width -ge 676 -and $w.Width -le 684)
         } else { Check "v38a 窓が開く" $false }
         Close-Launcher
         Remove-Item (Join-Path $extDir "e2edet.js") -Force -ErrorAction SilentlyContinue
