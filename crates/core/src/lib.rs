@@ -16,6 +16,7 @@ pub mod files;
 pub mod boxdrive;
 pub mod search;
 pub mod searchlog;
+pub mod ext_view;
 pub mod builtin;
 pub mod config;
 pub mod iconpx;

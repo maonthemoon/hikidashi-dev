@@ -13,6 +13,7 @@ use hikidashi_core::router::{split_display_name, Action, Icon, Mode, Row, Source
 use hikidashi_ext::GuidePart;
 use std::borrow::Cow;
 use std::sync::OnceLock;
+use windows::core::PCWSTR;
 use windows::Win32::Foundation::{HWND, POINT, RECT, SIZE, WPARAM};
 use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::UI::Controls::{EM_GETRECT, EM_POSFROMCHAR};
@@ -30,6 +31,8 @@ pub struct Fonts {
     pub name_bold: HFONT,
     pub sub: HFONT,
     pub sub_bold: HFONT,
+    detail_title: HFONT,
+    detail_body: HFONT,
     pub mono: HFONT,
     pub arg_command: HFONT,
     pub arg_command_bold: HFONT,
@@ -66,6 +69,8 @@ impl Fonts {
             name_bold: font(b, s(NAME_FONT, dpi), 700),
             sub: font(b, s(SUB_FONT, dpi), 400),
             sub_bold: font(b, s(SUB_FONT, dpi), 700),
+            detail_title: font(b, s(14, dpi), 700),
+            detail_body: font(b, ((27 * dpi + 96) / 192) as i32, 400),
             mono: font("Consolas", s(SUB_FONT, dpi), 400),
             arg_command: font("Consolas", (25 * dpi).div_ceil(192) as i32, 400),
             arg_command_bold: font("Consolas", (25 * dpi).div_ceil(192) as i32, 700),
@@ -81,7 +86,8 @@ impl Drop for Fonts {
     fn drop(&mut self) {
         unsafe {
             for f in [self.input, self.name, self.name_bold, self.sub, self.sub_bold, self.mono,
-                self.arg_command, self.arg_command_bold, self.arg_head, self.tag, self.icon, self.icon_small] {
+                self.detail_title, self.detail_body, self.arg_command, self.arg_command_bold, self.arg_head,
+                self.tag, self.icon, self.icon_small] {
                 let _ = DeleteObject(f.into());
             }
         }
@@ -586,13 +592,14 @@ pub fn paint(app: &mut App) {
             let confirm = app.kind_actions.confirmation.as_ref().unwrap();
             draw_script_preview(mem, app, confirm, y + pad + s(ROW_H, d), w);
         } else if !app.rows.is_empty() {
+            let list_width = app.body_list_width(w);
             y += pad;
             let vis = app.visible_rows();
             let top = app.top;
             let rows: Vec<Row> = app.rows[top..top + vis].to_vec();
             let list_top = y;
             for (i, row) in rows.iter().enumerate() {
-                draw_row(mem, app, row, Some(top + i), top + i == app.sel && !app.nothing_selected(), pad, y, w);
+                draw_row(mem, app, row, Some(top + i), top + i == app.sel && !app.nothing_selected(), pad, y, list_width);
                 y += s(ROW_H, d);
             }
             // 画面の外に行があるときは, 右端に細いスクロールの印を描く(C2)
@@ -602,7 +609,7 @@ pub fn paint(app: &mut App) {
                 let thumb = (track * vis as i32 / app.rows.len() as i32).max(s(16, d));
                 let ty = list_top + (track - thumb) * top as i32 / max_top as i32;
                 let bw = s(3, d).max(2);
-                let x = w - s(4, d) - bw / 2;
+                let x = list_width - s(4, d) - bw / 2;
                 round_fill(mem, &RECT { left: x, top: ty, right: x + bw, bottom: ty + thumb }, bw, pal().border);
             }
             y += pad;
@@ -610,7 +617,13 @@ pub fn paint(app: &mut App) {
 
         // 状態の行(索引を作っている, 設定の書き間違い, エラーなど)
         if app.menu.is_none() {
-            if let Some(status) = app.status_text() {
+            let status = app.status_text();
+            if let Some((title, result)) = app.ext_detail.panel() {
+                let bottom = h - if status.is_some() { s(STATUS_H, d) } else { 0 };
+                let panel = RECT { left: app.body_list_width(w), top: s(INPUT_H, d), right: w, bottom };
+                draw_detail(mem, app, panel, title, result);
+            }
+            if let Some(status) = status {
                 let top = h - s(STATUS_H, d);
                 if let Some((file, args)) = app.argument_command() {
                     draw_argument_command(mem, app, top, w, file, &args);
@@ -648,6 +661,79 @@ pub fn paint(app: &mut App) {
         let _ = DeleteDC(mem);
         let _ = EndPaint(app.hwnd, &ps);
     }
+}
+
+fn draw_detail(hdc: HDC, app: &App, panel: RECT, title: &str, result: Option<&Result<String, String>>) {
+    let d = app.dpi;
+    let p = pal();
+    fill(hdc, &panel, p.card);
+    fill(hdc, &RECT { right: panel.left + s(1, d).max(1), ..panel }, p.border_faint);
+    let mut body = RECT {
+        left: panel.left + s(18, d), top: panel.top + s(14, d),
+        right: panel.right - s(18, d), bottom: panel.bottom - s(14, d),
+    };
+    if body.left >= body.right || body.top >= body.bottom {
+        return;
+    }
+    let mut heading = RECT { bottom: body.top + text_height(hdc, app.fonts.detail_title), ..body };
+    draw_text(hdc, app.fonts.detail_title, title, p.text, &mut heading, DT_TOP | DT_END_ELLIPSIS);
+    body.top = heading.bottom + s(6, d);
+    let (text, color) = match result {
+        Some(Ok(text)) => (text.as_str(), p.text_secondary),
+        Some(Err(reason)) => (reason.as_str(), if is_dark() { p.danger } else { 0xB53333 }),
+        None => ("Loading…", p.text_tertiary),
+    };
+    let line_height = ((2295 * d + 4800) / 9600) as i32; // 13.5px × 1.7
+    draw_detail_lines(hdc, app.fonts.detail_body, text, color, body, line_height);
+}
+
+fn draw_detail_lines(hdc: HDC, font: HFONT, text: &str, color: u32, body: RECT, line_height: i32) {
+    let mut y = body.top + (line_height - text_height(hdc, font)) / 2;
+    unsafe {
+        let old = SelectObject(hdc, font.into());
+        SetTextColor(hdc, rgb(color));
+        'paragraphs: for paragraph in text.lines() {
+            let line: Vec<u16> = paragraph.split_whitespace().collect::<Vec<_>>().join(" ").encode_utf16().collect();
+            let mut rest = line.as_slice();
+            loop {
+                if y >= body.bottom {
+                    break 'paragraphs;
+                }
+                let n = detail_line_len(hdc, rest, body.right - body.left);
+                if n > 0 {
+                    let _ = ExtTextOutW(hdc, body.left, y, ETO_CLIPPED, Some(&body), PCWSTR(rest.as_ptr()), n as u32, None);
+                }
+                y += line_height;
+                rest = &rest[n..];
+                if rest.first() == Some(&32) {
+                    rest = &rest[1..];
+                }
+                if rest.is_empty() {
+                    break;
+                }
+            }
+        }
+        SelectObject(hdc, old);
+    }
+}
+
+fn detail_line_len(hdc: HDC, text: &[u16], width: i32) -> usize {
+    if text.is_empty() {
+        return 0;
+    }
+    let mut fit = 0;
+    unsafe {
+        let _ = GetTextExtentExPointW(hdc, PCWSTR(text.as_ptr()), text.len() as i32, width, Some(&mut fit), None, &mut SIZE::default());
+    }
+    let mut n = fit.clamp(1, text.len() as i32) as usize;
+    if n < text.len() && (0xDC00..=0xDFFF).contains(&text[n]) {
+        n = if n == 1 { 2 } else { n - 1 };
+    }
+    if n < text.len() && text[n] != 32 {
+        // スペースのある文は単語の手前で折り返す. 長い単語や日本語は幅に合わせる.
+        n = text[..n].iter().rposition(|&c| c == 32).unwrap_or(n);
+    }
+    n
 }
 
 fn draw_argument_rows(hdc: HDC, app: &mut App, mut y: i32, pad: i32, width: i32) {
@@ -1107,7 +1193,7 @@ pub(super) fn path_tip_at(app: &App, index: usize, x: i32, y: i32) -> Option<(&s
             return None;
         }
         let left = row_text_left(pad, d);
-        let right = row_tag_left(hdc, app, row.tag(), pad, rc.right) - s(12, d);
+        let right = row_tag_left(hdc, app, row.tag(), pad, app.body_list_width(rc.right)) - s(12, d);
         let (_, sub) = row_text_rect(hdc, app, row_y, left, right, text_height(hdc, app.fonts.name));
         let on_sub = x >= sub.left && x < sub.right && y >= sub.top && y < sub.bottom;
         let show = on_sub && match &row.sub_full_path {

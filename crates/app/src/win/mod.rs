@@ -10,6 +10,7 @@ mod diag;
 mod dict;
 mod ext;
 mod ext_actions;
+mod ext_detail;
 mod icons;
 mod i18n;
 mod indexer;
@@ -47,6 +48,7 @@ use hikidashi_core::compose::{normalize, question_text, Browse, Drafts, Editor};
 use hikidashi_core::markdown::{self, NewLine};
 use hikidashi_core::config::{self, Config, KeyAction, KEY_ALT, KEY_CTRL, KEY_SHIFT};
 use hikidashi_core::files::FileTable;
+use hikidashi_core::ext_view::centered_width;
 use hikidashi_core::help;
 use hikidashi_core::hotkey::{tray_tip, Hotkey, State, MOD_ALT, MOD_CONTROL, MOD_SHIFT, MOD_WIN};
 use hikidashi_core::kind_actions::{actions_for, KindActionType};
@@ -307,6 +309,7 @@ pub struct App {
     /// JavaScriptの拡張
     ext: ext::Ext,
     ext_actions: ext_actions::State,
+    ext_detail: ext_detail::State,
     /// 整える頼みが来ている(文字が変わった, カーソルが動いた)
     restyle_text: bool,
     restyle_sel: bool,
@@ -532,12 +535,14 @@ impl App {
         self.clear_action_view();
         let _d = diag::doing(format!("search ({:?}, {} chars)", self.mode, self.edit_text().chars().count()));
         self.gen += 1;
+        let user_moved = self.user_moved;
         self.user_moved = false;
         self.menu = None;
         self.confirm = None;
         self.script_view = false;
         self.unpicked_view = false;
-        if self.ext.observe_input(self.input()) {
+        let input_changed = self.ext.observe_input(self.input());
+        if input_changed {
             self.ext_actions.result = None;
         }
         self.ext.begin_refresh();
@@ -604,7 +609,12 @@ impl App {
             self.searcher.cancel();
             self.pending = None;
             self.log_search_results(&text, query.0, SearchFiles::NotSearched, &rows);
-            self.set_rows(rows, vec![]);
+            if self.ext.retains_rows() {
+                self.user_moved = user_moved && !input_changed;
+                self.layout();
+            } else {
+                self.set_rows(rows, vec![]);
+            }
             return;
         }
         if self.mode == Mode::Kill && !self.processes_fresh {
@@ -1015,6 +1025,9 @@ impl App {
             return Some(StatusText::Shortcuts(hints));
         }
         if !self.composing() && !self.ai_offer.showing && self.menu.is_none() && !self.capture && !self.script_view {
+            if let Some((title, frame)) = self.ext.searching() {
+                return Some(StatusText::ExtRunning(format!("Searching {title}…"), frame));
+            }
             if let Some((title, frame)) = self.ext_actions.running() {
                 return Some(StatusText::ExtRunning(format!("{title}…"), frame));
             }
@@ -1083,7 +1096,7 @@ impl App {
 
     fn repaint_selection(&mut self) {
         // 拡張の行は, 選びを移すと下の案内の有無が変わる.
-        if self.ext.view && self.menu.is_none() {
+        if self.menu.is_none() && (self.ext.view || self.list_ext_row(self.sel).is_some_and(|(meta, _)| meta.detail)) {
             self.layout();
         } else {
             unsafe { let _ = InvalidateRect(Some(self.hwnd), None, false); }
@@ -1096,9 +1109,13 @@ impl App {
         }
     }
 
-    /// 窓の高さと入力欄の位置を決めて描き直す
+    /// 窓と入力欄の大きさを決めて描き直す
     pub fn layout(&mut self) {
         self.hide_path_tip();
+        self.sync_ext_detail();
+        if !self.ext.view || self.composing() || self.script_view || self.entering_action() || self.capture {
+            self.ext.cancel_delayed_search(self.hwnd);
+        }
         if self.composing() {
             self.layout_compose();
             return;
@@ -1123,6 +1140,12 @@ impl App {
                 h += theme::MENU_TITLE_H + theme::STATUS_H;
             }
         }
+        let width = if self.ext_detail.panel().is_some() {
+            h = h.max(theme::INPUT_H + theme::DETAIL_MIN_HEIGHT);
+            theme::DETAIL_LIST_WIDTH + theme::DETAIL_WIDTH
+        } else {
+            theme::WIDTH
+        };
         if self.menu.as_ref().is_some_and(|m| m.actions_start.is_some()) {
             h += theme::MENU_TITLE_H;
         }
@@ -1144,17 +1167,40 @@ impl App {
         if self.status_text().is_some() && self.menu.is_none() {
             h += theme::STATUS_H;
         }
-        let height = scale(h, d);
+        self.resize_launcher(scale(width, d), scale(h, d));
+        self.position_edit();
+        unsafe { let _ = InvalidateRect(Some(self.hwnd), None, false); }
+        self.restart_path_tip_tracking();
+    }
+
+    fn resize_launcher(&self, width: i32, height: i32) {
         unsafe {
             let mut rc = RECT::default();
             let _ = GetWindowRect(self.hwnd, &mut rc);
-            if rc.bottom - rc.top != height {
-                let _ = SetWindowPos(self.hwnd, None, 0, 0, rc.right - rc.left, height, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+            let old_width = rc.right - rc.left;
+            let (x, width) = if width != old_width {
+                let mon = MonitorFromWindow(self.hwnd, MONITOR_DEFAULTTONEAREST);
+                let mut mi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
+                if GetMonitorInfoW(mon, &mut mi).as_bool() {
+                    centered_width(rc.left, old_width, width, mi.rcWork.left, mi.rcWork.right)
+                } else {
+                    (rc.left + (old_width - width) / 2, width)
+                }
+            } else {
+                (rc.left, width)
+            };
+            if (rc.left, old_width, rc.bottom - rc.top) != (x, width, height) {
+                let _ = SetWindowPos(self.hwnd, None, x, rc.top, width, height, SWP_NOZORDER | SWP_NOACTIVATE);
             }
-            self.position_edit();
-            let _ = InvalidateRect(Some(self.hwnd), None, false);
         }
-        self.restart_path_tip_tracking();
+    }
+
+    pub(super) fn body_list_width(&self, width: i32) -> i32 {
+        if self.ext_detail.panel().is_some() {
+            (width - scale(theme::DETAIL_WIDTH, self.dpi)).max(width / 2)
+        } else {
+            width
+        }
     }
 
     fn restart_path_tip_tracking(&mut self) {
@@ -1193,8 +1239,10 @@ impl App {
         let x = paint::chip_rect(self).right + scale(10, d);
         let eh = scale(theme::INPUT_FONT + 10, d);
         let y = (scale(theme::INPUT_H, d) - eh) / 2;
-        let w = scale(theme::WIDTH - theme::PAD_X, d) - x;
         unsafe {
+            let mut client = RECT::default();
+            let _ = GetClientRect(self.hwnd, &mut client);
+            let w = (client.right - scale(theme::PAD_X, d) - x).max(1);
             let mut rc = RECT::default();
             let _ = GetWindowRect(self.edit, &mut rc);
             let mut pt = [POINT { x: rc.left, y: rc.top }];
@@ -1332,7 +1380,9 @@ impl App {
         self.script_view = false;
         self.snap_view = None;
         self.calendar_top = None;
+        self.ext.cancel_delayed_search(self.hwnd);
         self.ext.reset();
+        self.ext_detail.reset(self.hwnd);
         self.ext_actions.result = None;
         self.list_view = None;
         unsafe {
@@ -1740,7 +1790,7 @@ impl App {
             let _ = GetClientRect(self.hwnd, &mut rc);
         }
         let pad = scale(theme::LIST_PAD, d);
-        if x < pad || x >= rc.right - pad {
+        if x < pad || x >= self.body_list_width(rc.right) - pad {
             return None;
         }
         let rh = scale(theme::ROW_H, d);
@@ -2309,6 +2359,8 @@ impl App {
         self.calendar_top = None;
         self.searcher.cancel();
         self.pending = None;
+        self.ext.cancel_delayed_search(self.hwnd);
+        self.sync_ext_detail();
         self.set_edit_text("");
         unsafe {
             let _ = ShowWindow(self.edit, SW_HIDE);
@@ -2490,14 +2542,13 @@ impl App {
         let body = self.compose_h.max(scale(theme::COMPOSE_MIN_BODY, d)).min(max_body);
         let height = fixed + body;
         let Some(c) = &self.compose else { return };
+        self.resize_launcher(scale(theme::WIDTH, d), height);
         unsafe {
-            let mut rc = RECT::default();
-            let _ = GetWindowRect(self.hwnd, &mut rc);
-            if rc.bottom - rc.top != height {
-                let _ = SetWindowPos(self.hwnd, None, 0, 0, rc.right - rc.left, height, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
-            }
             let x = scale(theme::PAD_X, d);
-            let _ = SetWindowPos(c.hwnd, None, x, top, scale(theme::WIDTH, d) - x - scale(8, d), body, SWP_NOZORDER | SWP_NOACTIVATE);
+            let mut client = RECT::default();
+            let _ = GetClientRect(self.hwnd, &mut client);
+            let w = (client.right - x - scale(8, d)).max(1);
+            let _ = SetWindowPos(c.hwnd, None, x, top, w, body, SWP_NOZORDER | SWP_NOACTIVATE);
             let _ = InvalidateRect(Some(self.hwnd), None, false);
         }
     }
@@ -4375,13 +4426,14 @@ impl App {
         }
     }
 
-    /// `keyword `で始まる入力なら拡張の行(結果が届くまでは前の行か`Loading…`)
+    /// `keyword `で始まる入力なら拡張の行を出す
     fn ext_rows(&mut self, text: &str) -> Option<Vec<Row>> {
         let taken = self.ext_taken();
         let (hwnd, gen) = (self.hwnd, self.gen);
         let calc = self.mode == Mode::Calc;
         let (meta, rest) = self.ext.find(text, &taken, calc)?;
         if let Some(row) = self.ext.setup_row(&meta) {
+            self.ext.cancel_delayed_search(hwnd);
             return Some(vec![row]);
         }
         if meta.items {
@@ -4397,6 +4449,7 @@ impl App {
             return;
         }
         if let Some(rows) = self.ext.take(self.gen) {
+            unsafe { let _ = KillTimer(Some(self.hwnd), ext::TIMER_SEARCH); }
             self.set_rows(rows, vec![]);
         }
     }
@@ -4404,6 +4457,10 @@ impl App {
     /// 打ってすぐEnterを押したとき, 拡張の結果がまだなら少し待つ. 届かなければfalse(何もしない)
     fn wait_ext(&mut self) -> bool {
         let Some(g) = self.ext.pending() else { return true };
+        if self.ext.searching().is_some() {
+            self.on_ext();
+            return self.ext.pending().is_none();
+        }
         if g != self.gen {
             return false;
         }
@@ -4533,6 +4590,10 @@ fn wndproc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESUL
             }
             ext::WM_APP_EXT => {
                 app.on_ext();
+                Some(LRESULT(0))
+            }
+            ext_detail::WM_APP_EXT_DETAIL => {
+                app.on_ext_detail();
                 Some(LRESULT(0))
             }
             dict::WM_APP_USER_DICT => {
@@ -4690,6 +4751,11 @@ fn wndproc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESUL
                     kind_actions::TIMER_ACTION_HIDE => app.on_action_hide(),
                     kind_actions::TIMER_ACTION_ARGUMENT => app.on_action_argument_timer(),
                     ext_actions::TIMER => app.on_ext_action_timer(),
+                    ext::TIMER_SEARCH => {
+                        app.ext.advance_search(hwnd);
+                        unsafe { let _ = InvalidateRect(Some(hwnd), None, false); }
+                    }
+                    ext_detail::TIMER => app.on_ext_detail_timer(),
                     _ => {}
                 }
                 Some(LRESULT(0))
@@ -5309,6 +5375,7 @@ pub fn run() {
         script_result: Arc::new(std::sync::Mutex::new(None)),
         ext: ext::Ext::new(),
         ext_actions: ext_actions::State::default(),
+        ext_detail: ext_detail::State::default(),
         folders: Catalog::new(builtin::folder_items(
             &builtin::FOLDER_VARS
                 .iter()

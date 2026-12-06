@@ -2,6 +2,7 @@
 //! 検索は専用のスレッドで動き, 結果は`WM_APP_EXT`で窓に知らせる(画面のスレッドでは待たない).
 
 use super::{clipboard, net, secrets, storage};
+use hikidashi_core::ext_view::wait_remaining;
 use hikidashi_core::help;
 use hikidashi_core::router::{Action, Icon, Row, RowKind, Sym};
 use hikidashi_core::scripts as cscripts;
@@ -12,10 +13,11 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
-use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
+use windows::Win32::UI::WindowsAndMessaging::{KillTimer, PostMessageW, SetTimer};
 
 /// 拡張の結果が届いた
 pub const WM_APP_EXT: u32 = 0x8000 + 43;
+pub(super) const TIMER_SEARCH: usize = 10;
 
 /// exeに埋め込んで配る拡張(ファイル名, 中身)
 const BUNDLED: &[(&str, &str)] = &[("mipi.js", include_str!("../../../../extensions/mipi.js"))];
@@ -49,6 +51,13 @@ fn write_bundled() {
 type Slot = Arc<Mutex<Option<Arc<ExtHost>>>>;
 type SearchSlot = Arc<Mutex<Option<(ExtMeta, SearchResult)>>>;
 
+struct DelayedSearch {
+    meta: ExtMeta,
+    query: String,
+    generation: u64,
+    sent: bool,
+}
+
 pub struct Ext {
     host: Slot,
     result: SearchSlot,
@@ -71,10 +80,13 @@ pub struct Ext {
     secrets: Arc<Mutex<Option<Options>>>,
     meta: Option<ExtMeta>,
     rows: Vec<(ActionRow, bool)>,
+    search_failed: bool,
     log_redactions: LogRedactions,
     pub(super) setup: Option<(String, String)>,
     setup_logged: bool,
     input: String,
+    input_changed_at: Instant,
+    delayed: Option<DelayedSearch>,
     /// 結果を待っている世代
     pending: Option<u64>,
     /// ログに書いた内容(同じものは1回だけ)
@@ -137,10 +149,13 @@ impl Ext {
             secrets: Arc::new(Mutex::new(None)),
             meta: None,
             rows: Vec::new(),
+            search_failed: false,
             log_redactions: LogRedactions::default(),
             setup: None,
             setup_logged: false,
             input: String::new(),
+            input_changed_at: Instant::now(),
+            delayed: None,
             pending: None,
             logged: Arc::new(Mutex::new(HashSet::new())),
         }
@@ -210,6 +225,8 @@ impl Ext {
             return false;
         }
         self.input = input;
+        self.input_changed_at = Instant::now();
+        self.delayed = None;
         self.setup_logged = false;
         true
     }
@@ -217,6 +234,11 @@ impl Ext {
     pub(super) fn row(&self, index: usize) -> Option<(&ExtMeta, &ActionRow, bool)> {
         let (row, enter) = self.rows.get(index)?;
         Some((self.meta.as_ref().filter(|_| self.view)?, row, *enter))
+    }
+
+    pub(super) fn detail_row(&self, index: usize) -> Option<(&ExtMeta, &ActionRow)> {
+        self.row(index).filter(|(meta, _, _)| meta.detail && !self.search_failed)
+            .map(|(meta, row, _)| (meta, row))
     }
 
     pub(super) fn log_redactions(&self) -> Option<&LogRedactions> {
@@ -255,6 +277,7 @@ impl Ext {
         self.bads.clear();
         self.completes.clear();
         self.rows.clear();
+        self.search_failed = false;
         self.meta = None;
         self.log_redactions = LogRedactions::default();
     }
@@ -285,7 +308,9 @@ impl Ext {
     /// 一覧を作り直す前に呼ぶ
     pub fn begin_refresh(&mut self) {
         self.prev_view = std::mem::take(&mut self.view) && self.setup.is_none();
-        self.pending = None;
+        if self.delayed.is_none() {
+            self.pending = None;
+        }
         self.setup = None;
     }
 
@@ -295,6 +320,7 @@ impl Ext {
         self.view = false;
         self.prev_view = false;
         self.pending = None;
+        self.delayed = None;
         self.setup = None;
         self.setup_logged = false;
         self.input.clear();
@@ -331,7 +357,7 @@ impl Ext {
         found
     }
 
-    /// 拡張の行を出す入力なら, 検索を頼んで(待たない)今の行を返す. 届くまでは前の行か`Loading…`
+    /// 拡張の行を出す入力なら, 検索を予約し, 結果が届くまで出す行を返す.
     pub fn rows(&mut self, meta: ExtMeta, rest: &str, hwnd: HWND, gen: u64, current: &[Row]) -> Option<Vec<Row>> {
         let host = self.host()?;
         let kw = meta.keyword.to_lowercase();
@@ -340,6 +366,65 @@ impl Ext {
             let clip = if meta.clipboard { clipboard::read_text(hwnd) } else { None };
             self.active = Some((kw.clone(), clip));
         }
+        self.view = true;
+        if meta.wait_ms > 0 {
+            // 索引などの更新で同じ入力を描き直しても, 同じ問い合わせを繰り返さない.
+            if self.delayed.as_ref().is_none_or(|search| search.meta != meta || search.query != rest) {
+                self.pending = Some(gen);
+                self.delayed = Some(DelayedSearch { meta, query: rest.into(), generation: gen, sent: false });
+            }
+            self.advance_search(hwnd);
+            if self.retains_rows() {
+                return Some(current.to_vec());
+            }
+            self.clear_rows();
+            return Some(vec![]);
+        }
+        self.cancel_delayed_search(hwnd);
+        self.submit_search(&host, meta, rest, hwnd, gen);
+        if self.prev_view {
+            Some(current.to_vec())
+        } else {
+            self.clear_rows();
+            Some(vec![cscripts::loading_row()])
+        }
+    }
+
+    pub(super) fn retains_rows(&self) -> bool {
+        self.view && self.prev_view && self.delayed.as_ref().zip(self.meta.as_ref())
+            .is_some_and(|(search, shown)| search.meta.name == shown.name)
+    }
+
+    pub(super) fn searching(&self) -> Option<(&str, u32)> {
+        let search = self.delayed.as_ref().filter(|_| self.view && self.pending.is_some())?;
+        Some((&search.meta.title, super::ext_actions::spin_frame(self.input_changed_at)))
+    }
+
+    pub(super) fn cancel_delayed_search(&mut self, hwnd: HWND) {
+        if self.delayed.take().is_some() {
+            self.pending = None;
+        }
+        unsafe { let _ = KillTimer(Some(hwnd), TIMER_SEARCH); }
+    }
+
+    pub(super) fn advance_search(&mut self, hwnd: HWND) {
+        unsafe { let _ = KillTimer(Some(hwnd), TIMER_SEARCH); }
+        let Some(search) = self.delayed.as_mut().filter(|_| self.view && self.pending.is_some()) else { return };
+        let now = Instant::now();
+        let remaining = wait_remaining(self.input_changed_at, now, search.meta.wait_ms);
+        if !search.sent && remaining.is_none() {
+            search.sent = true;
+            let (meta, query, gen) = (search.meta.clone(), search.query.clone(), search.generation);
+            if let Some(host) = self.host() {
+                let ms = now.duration_since(self.input_changed_at).as_millis();
+                storage::log(&format!("ext: search \"{}\" after {ms}ms", meta.name));
+                self.submit_search(&host, meta, &query, hwnd, gen);
+            }
+        }
+        unsafe { SetTimer(Some(hwnd), TIMER_SEARCH, remaining.unwrap_or(100).min(100), None); }
+    }
+
+    fn submit_search(&mut self, host: &ExtHost, meta: ExtMeta, rest: &str, hwnd: HWND, gen: u64) {
         let clip = if meta.clipboard { self.active.as_ref().and_then(|a| a.1.clone()) } else { None };
         let rx = host.search(&meta.keyword, rest, clip, gen);
         self.pending = Some(gen);
@@ -358,26 +443,22 @@ impl Ext {
                 }
             }
         });
-        self.view = true;
-        if self.prev_view {
-            Some(current.to_vec())
-        } else {
-            self.clear_rows();
-            Some(vec![cscripts::loading_row()])
-        }
     }
 
     /// 今の世代の結果が届いていれば, 行にして返す(古い世代のものは捨てる)
     pub fn take(&mut self, gen: u64) -> Option<Vec<Row>> {
         let mut g = self.result.lock().unwrap();
         let (meta, result) = g.take()?;
-        if result.generation != gen || !self.view || self.pending != Some(gen) {
+        if !self.view || self.pending != Some(result.generation)
+            || self.delayed.is_none() && result.generation != gen
+        {
             return None;
         }
         drop(g);
         self.pending = None;
         self.clear_rows();
         self.meta = Some(meta);
+        self.search_failed = result.failed;
         self.log_redactions = result.log_redactions;
         let mut rows = Vec::with_capacity(result.rows.len());
         for r in result.rows {

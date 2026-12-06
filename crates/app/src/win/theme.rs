@@ -169,6 +169,9 @@ pub const DANGER: u32 = 0xBF4D43;
 
 // 大きさ(96dpiのときのピクセル. 画面の拡大率を掛けて使う)
 pub const WIDTH: i32 = 680;
+pub const DETAIL_LIST_WIDTH: i32 = 640;
+pub const DETAIL_WIDTH: i32 = 300;
+pub const DETAIL_MIN_HEIGHT: i32 = 128;
 pub const INPUT_H: i32 = 60;
 pub const PAD_X: i32 = 20;
 pub const ROW_H: i32 = 52;

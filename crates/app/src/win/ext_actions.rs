@@ -36,7 +36,7 @@ impl State {
     }
 }
 
-fn spin_frame(started: Instant) -> u32 {
+pub(super) fn spin_frame(started: Instant) -> u32 {
     (started.elapsed().as_millis() / u128::from(FRAME_MS) % 8) as u32
 }
 

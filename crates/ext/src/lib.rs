@@ -238,6 +238,7 @@ impl ExtRow {
 pub struct SearchResult {
     pub generation: u64,
     pub rows: Vec<ExtRow>,
+    pub failed: bool,
     pub http: Vec<HttpLog>,
     pub log_redactions: LogRedactions,
 }
@@ -753,7 +754,7 @@ impl Runner<'_> {
         let loaded = exts.values().filter(|l| l.meta.keyword.to_lowercase() == kw)
             .min_by(|a, b| a.meta.name.cmp(&b.meta.name));
         let Some(l) = loaded.filter(|l| !l.meta.items) else {
-            return SearchResult { generation, rows: vec![], http: vec![], log_redactions: LogRedactions::default() };
+            return SearchResult { generation, rows: vec![], failed: false, http: vec![], log_redactions: LogRedactions::default() };
         };
         let cb = if l.meta.clipboard { clipboard.unwrap_or_default() } else { String::new() };
         let (rows, http, _, mut log_redactions) = self.invoke(l, CallKind::Search, query, Some(&cb), |c, exports, ctx, _| {
@@ -768,6 +769,7 @@ impl Runner<'_> {
             let v: serde_json::Value = serde_json::from_str(&json).map_err(|e| e.to_string())?;
             Ok(rows_from_json(&v, exports))
         });
+        let failed = rows.is_err();
         let rows = rows.unwrap_or_else(|err| {
             let label = if l.meta.title.is_empty() { &l.meta.name } else { &l.meta.title };
             vec![ExtRow::error(label, &short_error(&err))]
@@ -777,7 +779,7 @@ impl Runner<'_> {
                 .chain(row.actions.iter().map(|a| a.title.as_str()))
                 .chain(row.copies.iter().map(|c| c.label.as_str()))
         })));
-        SearchResult { generation, rows, http, log_redactions }
+        SearchResult { generation, rows, failed, http, log_redactions }
     }
 
     fn items(&self, loaded: Option<&Loaded>, clipboard: Option<String>) -> ItemsResult {
