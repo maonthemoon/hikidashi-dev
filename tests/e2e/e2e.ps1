@@ -2017,6 +2017,8 @@ export function items(ctx) {
 
     # X30: 拡張の行の操作. →のメニューに出て, 選ぶと関数が動く. 結果は下の帯(開いたまま)か, close: true なら閉じて通知. 投げたら赤い帯
     Invoke-Case "v35 拡張の行の操作" {
+        # menu: の行は [debug] search_log のときだけ出る
+        $orig = Set-V1Config ""
         Write-V1Ext "e2eact" @'
 let n = 0;
 export const meta = { title: "E2E act", keyword: "e2eact" };
@@ -2060,12 +2062,14 @@ export function boom(row, ctx) { throw new Error("boom"); }
         } else { Check "v35d メニューにBreakがある" $false }
         Close-Launcher
         Remove-Item (Join-Path $extDir "e2eact.js") -Force -ErrorAction SilentlyContinue
+        Restore-Config $orig
         Start-Sleep -Milliseconds 1000
         Check "v35 落ちない" (-not $script:E2EProc.HasExited)
     } $reset
 
     # X30, X12: 拡張の通信. 宣言した送り先だけ. 操作の中ではPOSTできる. 宣言の外は失敗
     Invoke-Case "v36 拡張の通信" {
+        $orig = Set-V1Config ""
         $job = Start-NetServer
         Write-V1Ext "e2enet" @'
 export const meta = { title: "E2E net", keyword: "e2enet", net: ["http://127.0.0.1:18765/"] };
@@ -2095,6 +2099,7 @@ export function outside(row, ctx) { ctx.http({ url: "http://127.0.0.1:18766/x" }
         } else { Check "v36b メニューにOutsideがある" $false }
         Close-Launcher
         Remove-Item (Join-Path $extDir "e2enet.js") -Force -ErrorAction SilentlyContinue
+        Restore-Config $orig
         Stop-NetServer $job
         Start-Sleep -Milliseconds 1000
         Check "v36 落ちない" (-not $script:E2EProc.HasExited)
