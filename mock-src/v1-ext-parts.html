@@ -93,7 +93,7 @@
 <main class="mk-page">
   <header class="mk-head">
     <h1>拡張の部品のモック(v1の11章の6)</h1>
-    <p>拡張が, 行の操作(タスクを完了にするなど)を動かして結果を1行で返し, 設定の項目(トークンなど)を持ち, 宣言した送り先と通信し, 選んだ行の詳しい内容(文字だけ)を返せるようにします. 例はAsanaの自分のタスク(A1), Confluenceの記事を打ちながら探す(C1), Teamsにメモを送る(T1)です. 画面の中のタスクと記事は架空です. 下の軸ごとの欄で A/B/C を押すと, その軸に関係する場面の画面がその場で切り替わります(再生しなくても比べられます). 場面の番号を押すと, 下の「通しで見る」でその場面から流れを追えます. 選んだら, 一番下の「回答をコピー」で貼ってください.</p>
+    <p>拡張が, 行の操作(タスクを完了にするなど)を動かして結果を1行で返し, 設定の項目(トークンなど)を持ち, 宣言した送り先と通信し, 選んだ行の詳しい内容(文字だけ)を返せるようにします. 例はAsanaの自分のタスク(A1), Confluenceの記事を打ちながら探す(C1), Teamsにメモを送る(T1)です. 画面の中のタスクと記事は架空です. 下の軸ごとの欄の上に, 拡張のファイルに書くこと(コード)を置きました. 引き出しが描く所は, その下の画面に青い点線で囲んであります. 拡張が書けるのは中身(文, 項目の名前など)だけで, 位置と見た目は引き出しが決めます. 軸の欄で A/B/C を押すと, その軸に関係する場面の画面がその場で切り替わります(再生しなくても比べられます). 場面の番号を押すと, 下の「通しで見る」でその場面から流れを追えます. 選んだら, 一番下の「回答をコピー」で貼ってください.</p>
   </header>
   <div id="mock"></div>
   <section class="box2">
@@ -134,38 +134,39 @@ export function complete(row, ctx) {              // 選んだときだけ. 送�
 (() => {
   const { parts, esc } = Mock;
   const groups = [
-    { key: "after", title: "1. 操作が終わったあとのウィンドウ", scenes: [5, 6], options: [
+    { key: "after", title: "1. 操作が終わったあとのウィンドウ", scenes: [5, 6], mark: "message", code: "export function complete(row, ctx) {   // → のメニューの Complete task で動く\n  ctx.http({ method: \"PUT\", url: \"https://app.asana.com/api/1.0/tasks/\" + row.id, … });\n  return { <b>message: \"Completed: \" + row.title</b>, refresh: true };\n}", options: [
       { value: "stay", label: "A 開いたまま. 下の帯に結果の1行", note: "続けて次のタスクも完了にできる. 一覧は読み直され, 完了したタスクが消える. メモを送ったあとは Esc で閉じる." },
       { value: "close", label: "B すぐ閉じる. 結果はWindowsの通知の吹き出し", note: "ほかのランチャーと同じく, 選んだら閉じる. 結果は右下に出る(X24の終わりの通知と同じ). 続けて操作するには開き直す." },
       { value: "ext", label: "C 拡張が操作ごとに決める(書かなければA)", note: "タスクの完了は開いたまま, メモを送るのは閉じる, のように使い分けられる. 拡張を書く人が決めることが1つ増える." },
     ] },
-    { key: "wait", title: "2. 操作の結果を待つ間(通信で1〜2秒)", scenes: [4], options: [
+    { key: "wait", title: "2. 操作の結果を待つ間(通信で1〜2秒)", scenes: [4], mark: "action", code: "items: … actions: [{ <b>title: \"Complete task\"</b>, run: \"complete\" }]   // 行の操作を1つ足す\n// 待つ間の印と Completing… は, 拡張は何も返さず引き出しが描く", options: [
       { value: "row", label: "A 選んだ行の印が回り, 下の帯に Completing…", note: "どの行を処理中か分かる. 待つ間も打てる(打つと操作は続き, 結果だけが帯に出る)." },
       { value: "band", label: "B 下の帯に Completing… だけ", note: "行は変わらない. どの行の処理か帯の字で読む." },
     ] },
-    { key: "need", title: "3. 必要な設定(トークン)がまだないとき", scenes: [7], options: [
+    { key: "need", title: "3. 必要な設定(トークン)がまだないとき", scenes: [7], mark: "need", code: "settings: [\n  { key: \"token\", <b>label: \"Personal access token\"</b>, secret: true, <b>required: true</b> },\n]   // required の項目が空なら, 拡張は呼ばれず引き出しが知らせる", options: [
       { value: "row", label: "A 一覧の代わりに1行: Set up Asana. Enter で設定画面のその項目を開く", note: "Enter 1回で入れる所へ行ける. 2行目に何が要るか(Personal access token)を書く." },
       { value: "band", label: "B 一覧は空で, 下の帯に赤い字", note: "設定画面は自分で開く(→ Settings). 何が足りないかは帯の字で読む." },
     ] },
-    { key: "pos", title: "4. 詳しい内容(タスクの説明, 記事の初めの数行)の位置", scenes: [2], options: [
+    { key: "pos", title: "4. 詳しい内容(タスクの説明, 記事の初めの数行)の位置", scenes: [2], mark: "detail", code: "export function detail(row, ctx) {     // 行を選んだときに呼ばれ, 文を返す\n  const t = getTask(row.id, ctx);\n  return <b>\"期限: \" + t.due + \"\\nプロジェクト: \" + t.project + \"\\n\" + t.notes</b>;\n}", options: [
       { value: "side", label: "A 右に欄を足す(ウィンドウが940に広がる)", note: "一覧と並べて読める. ウィンドウの幅が変わるので, 位置が左にずれる." },
       { value: "under", label: "B 一覧の下に欄(5行分)", note: "幅は680のまま. 一覧が見える行の数が減る." },
       { value: "full", label: "C 一覧の代わりに出す(← で一覧に戻る)", note: "長い文も読める. 一覧と同時には見えない." },
+      { value: "row", label: "D 選んだ行の位置に, 題名の下に広げて出す(dupinと同じ)", note: "目を動かさずに読める. 選んだ行が高くなり, 下の行が押し下げられる." },
     ] },
-    { key: "when", title: "5. 詳しい内容を出すとき", scenes: [0, 3], options: [
+    { key: "when", title: "5. 詳しい内容を出すとき", scenes: [0, 3], mark: "detail", code: "export function detail(row, ctx) { return <b>\"期限: …\\n…\"</b>; }   // 4. と同じ\n// いつ呼ぶか(行を選んだとき / Show details を選んだとき)は引き出しが決める", options: [
       { value: "auto", label: "A 行を選ぶと出す(詳しい内容のある拡張だけ)", note: "↓ で選び直すたびに変わる. 選んで0.3秒止まってから問い合わせる. 出すまで Loading…." },
       { value: "key", label: "B → のメニューの Show details で出す", note: "見たいときだけ問い合わせる. 1手増える. 出したあとの見た目は 4. のとおり. C(一覧の代わり)ならこちらが自然." },
     ] },
-    { key: "place", title: "6. 設定画面での拡張の設定の項目の置き場", scenes: [8], options: [
+    { key: "place", title: "6. 設定画面での拡張の設定の項目の置き場", scenes: [8], mark: "settings", code: "export const meta = { title: \"Asana\", keyword: \"as\",\n  settings: [\n    { key: \"token\", <b>label: \"Personal access token\"</b>, secret: true },\n    { key: \"project\", <b>label: \"Default project\", choices: [\"RF設計\", \"評価\"]</b> },\n  ] };   // 入れた値は ctx.settings.token, ctx.settings.project で読む", options: [
       { value: "stack", label: "A 新しい節 Extensions に, 拡張ごとに見出しと項目を縦に並べる", note: "全部が1ページで見える. 拡張が増えると長くなる. 11章の7でオン/オフとエラーを見出しの横に足す." },
       { value: "pick", label: "B 新しい節 Extensions の上に拡張の一覧, 選んだ拡張の項目をその下に", note: "拡張が多くても短い. 一覧の行にキーワードと状態(Needs setup など)を出せる. 11章の7の一覧もこの形にする." },
     ] },
-    { key: "secret", title: "7. 秘密の項目(トークン)の見せ方", scenes: [9, 10], options: [
+    { key: "secret", title: "7. 秘密の項目(トークン)の見せ方", scenes: [9, 10], mark: "secret", code: "{ key: \"token\", <b>label: \"Personal access token\", secret: true</b> }\n// secret: true の値は暗号化して保存し, 画面への出し方は引き出しが決める", options: [
       { value: "change", label: "A Saved と Change… ボタン. 押すと空の欄が出る", note: "入れた値は二度と画面に出ない. 直すときは入れ直す." },
       { value: "dots", label: "B ●●● の欄で直接直せる. Show で中身を見せる", note: "打ち間違いを確かめられる. 画面に出せる分, 横から見られる." },
       { value: "blank", label: "C 空の欄に薄い字 Saved. Type to replace", note: "ボタンがなく短い. 何も打たなければ今の値のまま." },
     ] },
-    { key: "typing", title: "8. 打っている間に問い合わせている間(cf 測定 など)", scenes: [11, 13], options: [
+    { key: "typing", title: "8. 打っている間に問い合わせている間(cf 測定 など)", scenes: [11, 13], mark: "rows", code: "export const meta = { keyword: \"cf\", net: [\"https://wiki.example.atlassian.net/\"], wait_ms: 300 };\nexport function search(query, ctx) {   // 打つのが止まって 300ms 後に呼ばれる\n  const r = ctx.http({ url: \"https://wiki.example.atlassian.net/wiki/rest/api/search?cql=title~\" + query });\n  return JSON.parse(r.text).results.map(p => (<b>{ title: p.title, subtitle: \"Confluence · \" + p.space, url: p.url }</b>));\n}   // Searching… の見せ方は引き出しが決める", options: [
       { value: "band", label: "A 前の結果のまま, 下の帯に Searching Confluence…", note: "行が動かない. 初めの1回は行が空で帯だけ." },
       { value: "row", label: "B 一番上に Searching… の行(印が回る)", note: "目に入りやすい. 結果が来るたびに行が入れ替わり, 選んでいた行がずれる." },
     ] },
@@ -221,10 +222,10 @@ export function complete(row, ctx) {              // 選んだときだけ. 送�
   ];
 
   const row = (ico, name, sub, kind, o = {}) =>
-    `<div class="row${o.sel ? " is-sel" : ""}${o.bad ? " bad" : ""}${o.more ? " tall" : ""}"><span class="ico ${o.cls || "ln"}">${ico}</span><span class="nm"><b>${name}</b><small>${esc(sub)}</small>${o.more ? `<div class="more">${o.more}</div>` : ""}</span><span class="kind">${esc(kind)}</span></div>`;
+    `<div class="row${o.sel ? " is-sel" : ""}${o.bad ? " bad" : ""}${o.more ? " tall" : ""}"${o.x ? ` data-x="${o.x}"` : ""}><span class="ico ${o.cls || "ln"}">${ico}</span><span class="nm"><b>${name}</b><small>${esc(sub)}</small>${o.more ? `<div class="more" data-x="detail">${o.more}</div>` : ""}</span><span class="kind">${esc(kind)}</span></div>`;
   function band(items, right) {
     const h = items.map((x) => {
-      if (typeof x === "object") return `<span class="${x.cls}">${esc(x.t)}</span>`;
+      if (typeof x === "object") return `<span class="${x.cls}"${x.x ? ` data-x="${x.x}"` : ""}>${esc(x.t)}</span>`;
       const i = x.indexOf(" ");
       return `<span><span class="k">${esc(x.slice(0, i))}</span> ${esc(x.slice(i + 1))}</span>`;
     }).join("");
@@ -242,33 +243,34 @@ export function complete(row, ctx) {              // 選んだときだけ. 送�
     const it = items[S.sel];
     const want = (c.when === "auto" || (S.mode === "as" && S.sel === 1)) && S.detail && it && it.d !== "";
     const h = hint;
-    if (!want) return frame(chip, S, `<div class="list">${rowsFn(-1)}</div>`, band(h));
-    if (c.pos === "side") return frame(chip, S, `<div class="body"><div class="list">${rowsFn(-1)}</div><div class="side">${detailHtml(S, it)}</div></div>`, band(h), true);
-    if (c.pos === "under") return frame(chip, S, `<div class="list">${rowsFn(-1)}</div><div class="under">${detailHtml(S, it)}</div>`, band(h));
-    return frame(chip, S, `<div class="mtitle">Details</div><div class="full">${detailHtml(S, it)}</div>`, band(["← Back", "Enter Open"]));
+    if (!want) return frame(chip, S, `<div class="list">${rowsFn(false)}</div>`, band(h));
+    if (c.pos === "row") return frame(chip, S, `<div class="list">${rowsFn(true)}</div>`, band(h));
+    if (c.pos === "side") return frame(chip, S, `<div class="body"><div class="list">${rowsFn(false)}</div><div class="side" data-x="detail">${detailHtml(S, it)}</div></div>`, band(h), true);
+    if (c.pos === "under") return frame(chip, S, `<div class="list">${rowsFn(false)}</div><div class="under" data-x="detail">${detailHtml(S, it)}</div>`, band(h));
+    return frame(chip, S, `<div class="mtitle">Details</div><div class="full" data-x="detail">${detailHtml(S, it)}</div>`, band(["← Back", "Enter Open"]));
   }
 
   function asana(S, c) {
     const chip = `<span class="chip">Asana <i>as</i></span>`;
     if (S.token === "none") {
-      if (c.need === "row") return frame(chip, S, `<div class="list">${row("!", "Set up Asana", "Needs a personal access token. Enter: open Settings › Extensions", "", { cls: "err", sel: true })}</div>`, band(["Enter Open settings"]));
-      return frame(chip, S, `<div class="list"><div class="row"><span class="nm"><small>&nbsp;</small></span></div></div>`, band([{ cls: "ng", t: "asana.js: set Personal access token in Settings › Extensions" }]));
+      if (c.need === "row") return frame(chip, S, `<div class="list">${row("!", "Set up Asana", "Needs a personal access token. Enter: open Settings › Extensions", "", { cls: "err", sel: true, x: "need" })}</div>`, band(["Enter Open settings"]));
+      return frame(chip, S, `<div class="list"><div class="row"><span class="nm"><small>&nbsp;</small></span></div></div>`, band([{ cls: "ng", t: "asana.js: set Personal access token in Settings › Extensions", x: "need" }]));
     }
     const items = TASKS.slice(3 - S.tasks);
     if (S.menu) {
       const it = items[S.sel];
       const m = [["Open", "url"], ["Complete task", "Asana"]].concat(c.when === "key" ? [["Show details", ""]] : []).concat([["Copy link", ""], ["Copy title", ""]]);
-      const body = `<div class="mtitle">${esc(it.t)}</div><div class="list menu">${m.map((x, i) => `<div class="row${i === 0 ? " is-sel" : ""}"><span class="nm"><b>${esc(x[0])}</b></span><span class="kind">${esc(x[1])}</span></div>`).join("")}</div>`;
+      const body = `<div class="mtitle">${esc(it.t)}</div><div class="list menu">${m.map((x, i) => `<div class="row${i === 0 ? " is-sel" : ""}"${x[0] === "Complete task" ? ' data-x="action"' : ""}><span class="nm"><b>${esc(x[0])}</b></span><span class="kind">${esc(x[1])}</span></div>`).join("")}</div>`;
       return frame(chip, S, body, band(["Enter Run", "← Back"]));
     }
     let hint = ["Enter Open", "→ Actions"];
     if (S.running) hint = [{ cls: "run", t: "Completing 評価ボードを返す…" }];
-    if (S.done && !closes(S, c)) hint = [{ cls: "ok", t: S.done }];
-    const rowsFn = () => items.map((x, i) => {
+    if (S.done && !closes(S, c)) hint = [{ cls: "ok", t: S.done, x: "message" }];
+    const rowsFn = (open) => items.map((x, i) => {
       const sel = i === S.sel;
       const spin = S.running && sel && c.wait === "row";
-      const more = c.pos === "row" && sel && S.detail ? detailHtml(S, x) : "";
-      return row(spin ? "" : CHECK, esc(x.t), x.s, "task", { sel, cls: spin ? "spin" : "ln", more });
+      const more = open && sel ? detailHtml(S, x) : "";
+      return row(spin ? "" : CHECK, esc(x.t), x.s, "task", { sel, cls: spin ? "spin" : "ln", more, x: "rows" });
     }).join("");
     if (S.running || S.done) return frame(chip, S, `<div class="list">${rowsFn()}</div>`, band(hint));
     return withDetail(S, c, rowsFn, items, chip, hint);
@@ -278,7 +280,7 @@ export function complete(row, ctx) {              // 選んだときだけ. 送�
     const chip = `<span class="chip">Confluence <i>cf</i></span>`;
     const q = "測定";
     const hlt = (t) => t.replace(q, `<span class=m>${q}</span>`).replace(S.text.includes("手順") ? "手順" : "\u0000", `<span class=m>手順</span>`);
-    const list = (items, offset) => items.map((x, i) => row(LINK, hlt(esc(x.t)), x.s, "page", { sel: i === 0 && !offset })).join("");
+    const list = (items, offset) => items.map((x, i) => row(LINK, hlt(esc(x.t)), x.s, "page", { sel: i === 0 && !offset, x: "rows" })).join("");
     const searching = { cls: "run", t: "Searching Confluence…" };
     if (S.cf === "wait") {
       if (c.typing === "row") return frame(chip, S, `<div class="list">${row("", "Searching…", "Confluence", "", { cls: "spin", sel: true })}</div>`, band([]));
@@ -293,13 +295,13 @@ export function complete(row, ctx) {              // 選んだときだけ. 送�
     }
     const items = PAGES.slice(0, 1).concat(PAGES.slice(1));
     const hint = ["Enter Open", "→ Actions"];
-    const rowsFn = () => items.map((x, i) => row(LINK, hlt(esc(x.t)), x.s, "page", { sel: i === S.sel, more: c.pos === "row" && i === S.sel && S.detail ? detailHtml(S, x) : "" })).join("");
+    const rowsFn = (open) => items.map((x, i) => row(LINK, hlt(esc(x.t)), x.s, "page", { sel: i === S.sel, x: "rows", more: open && i === S.sel ? detailHtml(S, x) : "" })).join("");
     return withDetail(S, c, rowsFn, items, chip, hint);
   }
 
   function memo(S, c) {
     const chip = `<span class="chip">Teams memo <i>memo</i></span>`;
-    const hint = S.done ? [{ cls: "ok", t: S.done }] : ["Enter Send"];
+    const hint = S.done ? [{ cls: "ok", t: S.done, x: "message" }] : ["Enter Send"];
     return frame(chip, S, `<div class="list">${row(SEND, "Send “牛乳を買う” to Teams", "My notes · workflow", "", { sel: true })}</div>`, band(hint));
   }
 
@@ -323,8 +325,8 @@ export function complete(row, ctx) {              // 選んだときだけ. 送�
       if (S.setting === "edit") return `<div class="box focus">2/12<span class="caret" style="height:16px;vertical-align:-3px"></span></div>`;
       return `<div class="box"><span class="ph">Saved. Type to replace</span></div>`;
     })();
-    const asanaFields = `<div class="fld"><label>Personal access token</label>${secret}</div>
-      <div class="fld"><label>Default project</label><div class="box">RF設計<span class="tail">▾</span></div></div>`;
+    const asanaFields = `<div data-x="settings"><div class="fld" data-x="secret"><label>Personal access token</label>${secret}</div>
+      <div class="fld"><label>Default project</label><div class="box">RF設計<span class="tail">▾</span></div></div></div>`;
     const cfFields = `<div class="fld"><label>Email</label><div class="box">me@example.com</div></div>
       <div class="fld"><label>API token</label><div class="inline"><span class="saved">Saved (encrypted)</span>${c.secret === "change" ? `<span class="btn">Change…</span>` : ""}</div></div>`;
     let pane;
@@ -346,7 +348,7 @@ export function complete(row, ctx) {              // 選んだときだけ. 送�
   }
 
   function toast(text) {
-    return `<div class="toast"><header><i>H</i>Hikidashi</header><b>${esc(text)}</b><p>${text.startsWith("Sent") ? "teams-memo.js" : "asana.js"}</p></div>`;
+    return `<div class="toast"><header><i>H</i>Hikidashi</header><b data-x="message">${esc(text)}</b><p>${text.startsWith("Sent") ? "teams-memo.js" : "asana.js"}</p></div>`;
   }
 
   Mock.page({

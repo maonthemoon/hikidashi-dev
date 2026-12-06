@@ -112,3 +112,13 @@ body { background: var(--pg-bg); color: var(--pg-text); font-family: var(--font)
 .mk-jump:hover { border-color: var(--pg-text3); }
 .mk-sub { margin: 8px 0 0; font-size: 16px; }
 .mk-axes { display: inline-block; margin-left: 6px; padding: 0 8px; border-radius: 6px; background: var(--pg-chip); color: var(--pg-text2); font-size: 13px; }
+/* 軸の欄のコード(拡張が書くもの)と, 画面の中でそこから描かれる部分の印 */
+.mk-code { min-width: 0; border: 1px solid var(--pg-line); border-radius: 8px; overflow: hidden; }
+.mk-code__head { padding: 6px 12px; font-size: 12.5px; color: var(--pg-text2); background: var(--pg-chip); }
+.mk-code pre { margin: 0; padding: 8px 12px; font-size: 12.5px; line-height: 1.55; overflow-x: auto; background: var(--pg-surface); color: var(--pg-text); }
+.mk-code pre b { color: #2f6fbf; font-weight: 700; }
+.mk-code__foot { padding: 6px 12px; font-size: 12.5px; color: var(--pg-text3); border-top: 1px solid var(--pg-line); }
+.mk-mark { color: #2f6fbf; font-weight: 700; }
+:root[data-theme="dark"] .mk-code pre b, :root[data-theme="dark"] .mk-mark { color: #8fb5e8; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .mk-code pre b, :root:not([data-theme="light"]) .mk-mark { color: #8fb5e8; } }
+.mk-x { outline: 2px dashed #2f6fbf !important; outline-offset: 1px; }

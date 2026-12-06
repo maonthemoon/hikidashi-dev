@@ -2,6 +2,8 @@
 //   const k = WkMock.page({ root, W, H, groups, steps, render, notes });
 // groups: [{ key, title, options: [{ value, label, note }] }]   … 案の選択. 選んだ値は render(S, choice) に渡る
 // steps:  [{ caption, apply(S) }]                                … 場面. apply で状態Sを変える(最初の場面から順に当てる)
+// 軸の欄: scenes(比べる場面の番号)があれば, その場面の画面を切り出して置く. code(拡張などが書くもの. HTML)とmark(画面の中の data-x の値. 空白区切り)があれば,
+//   コードを見せ, 画面の中でそのコードから描かれる部分(data-x がmarkに入る要素)を青い点線で囲む
 // render(S, choice, ctx): 画面を描く. ctx.layer(名前)で層の要素, ctx.flash(名前)で一度だけの動きの印
 (() => {
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
@@ -49,7 +51,9 @@
       `<section class="mk-opt" data-key="${g.key}"><h2>${esc(g.title)}</h2><div class="mk-seg" role="group" aria-label="${esc(g.title)}">` +
       g.options.map((o) => `<button type="button" id="opt-${g.key}-${o.value}" data-value="${o.value}">${esc(o.label)}</button>`).join("") +
       `</div><p></p>` +
-      (g.scenes ? `<div class="mk-peeks">${g.scenes.map((i) => `<figure class="mk-peek" data-scene="${i}"><div class="mk-peek__box"></div><figcaption></figcaption></figure>`).join("")}</div>` : "") +
+      (g.code ? `<div class="mk-code"><div class="mk-code__head">${esc(g.codeTitle || "拡張のファイルに書くこと")}</div><pre>${g.code}</pre>` +
+        `<div class="mk-code__foot">${g.mark ? "↓ 引き出しが描く所: 下の画面の<span class=\"mk-mark\">青い点線</span>の部分" : esc(g.codeNote || "")}</div></div>` : "") +
+      (g.scenes ? `<div class="mk-peeks">${g.scenes.map((i) => `<figure class="mk-peek" data-scene="${i}"${g.mark ? ` data-mark="${g.mark}"` : ""}><div class="mk-peek__box"></div><figcaption></figcaption></figure>`).join("")}</div>` : "") +
       `</section>`).join("");
     const sync = () => groups.forEach((g) => {
       const sec = el.querySelector(`[data-key="${g.key}"]`);
@@ -190,6 +194,7 @@
       const S = stateAt(i);
       render(S, ch, pctx);
       const kc = stage.querySelector(".mk-keycap"); if (kc) kc.hidden = true;
+      (g.mark || "").split(/\s+/).filter(Boolean).forEach((t) => stage.querySelectorAll(`[data-x="${t}"]`).forEach((e) => e.classList.add("mk-x")));
       cropTo(fig, stage, cfg.focus ? cfg.focus(S, ch, stage) : null, W, H);
       const cap = steps[i].caption.replace(/<[^>]+>/g, "");
       fig.querySelector("figcaption").innerHTML = `<button type="button" class="mk-jump" data-i="${i}">場面${i + 1}</button> ${esc(cap)}`;
