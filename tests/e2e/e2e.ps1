@@ -219,10 +219,12 @@ try {
         Write-Host ("  設定画面: " + $w.ToString())
         Start-Sleep -Milliseconds 800
         Save-Screen "4 設定画面" | Out-Null
-        # 左の区分の1つ目(General)をクリックしてからEndで最後(Aliases)へ
+        # 左の区分の1つ目(General)をクリックしてからEndで最後(Extensions. X30)へ行き, 1つ上のAliasesへ
         [E2E]::Click($w.X + 60, $w.Y + 70, $false)
         Start-Sleep -Milliseconds 300
         [E2E]::Press(0x23) # End
+        Start-Sleep -Milliseconds 300
+        [E2E]::Press(0x26) # Up
         Start-Sleep -Milliseconds 800
         Save-Screen "4 Aliases" | Out-Null
         # K71: Add → 種類をFileにして, 語とパスを入れてOK
