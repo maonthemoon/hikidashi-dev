@@ -99,6 +99,7 @@
   <section class="box2">
     <h2>決まっていること(このモックの前提)</h2>
     <ul class="fixed">
+      <li><b>選んだ案(2026-12-07. X30)</b>: 1=C(拡張が操作ごとに決める. 閉じるときは<code>{ message, close: true }</code>を返す. 書かなければ開いたまま), 2=A, 3=A, 4=A, 5=A, 6=B, 7=B, 8=A. 初めはこの案で表示する.</li>
       <li>v1.0.0で入れる部品はX14の6つ. この作業(11章の6)では, 設定の項目, 通信, 操作と結果の1行, 詳しい内容(文字だけ)を作る. 一覧の更新はX28で済み, Outlookのアドレス帳は8(サービス)で足す.</li>
       <li>操作が動くのは, 使う人が<code>Enter</code>か<code>→</code>のメニューで選んだときだけ(X4). 操作の制限時間は10秒(案).</li>
       <li>通信は, 拡張が<code>meta.net</code>に書いた送り先(URLの初めの部分)だけ. 打っている間(<code>search</code>, <code>items</code>, <code>detail</code>)は読み取り(GET)だけ, 送る(POST, PUT, DELETE)のは操作の中だけ(X12). 初めて使うときの許可(「打った文字を<送り先>に送ります」)は11章の7で入れる.</li>
@@ -353,6 +354,7 @@ export function complete(row, ctx) {              // 選んだときだけ. 送�
 
   Mock.page({
     id: "hikidashi-v1-ext-parts", title: "拡張の部品のモック", root: document.getElementById("mock"), W: 1000, H: 580, groups, steps, initial,
+    defaults: { after: "ext", wait: "row", need: "row", pos: "side", when: "auto", place: "pick", secret: "dots", typing: "band" },   // 決まった案(X30)
     focus: (S, c, stage) => stage.querySelector(".set, .hk, .toast"),
     render(S, c, ctx) {
       let app = `<div class="desk"></div><div class="bar"></div>`;
