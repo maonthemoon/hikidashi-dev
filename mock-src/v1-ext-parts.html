@@ -1,0 +1,371 @@
+<title>拡張の部品のモック(v1の11章の6)</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700&family=Noto+Serif+JP:wght@700&display=swap">
+<link rel="stylesheet" href="mock-kit.css">
+<style>
+  /* 画面の中: 架空のデスクトップとHikidashiのウィンドウ(大きさはtheme.rsの値: 幅680, 入力欄60, 行52, 上下の余白6, メニューの題28, 下の行30) */
+  .mk-layer--over { z-index: 10; }
+  .desk { position: absolute; inset: 0; background: var(--sc-wall); }
+  .bar { position: absolute; left: 0; right: 0; bottom: 0; height: 40px; background: #f3efe7; border-top: 1px solid #dcd8ce; }
+  .hk { position: absolute; left: 160px; top: 20px; width: 680px; background: var(--app-bg); border: 1px solid var(--app-border); border-radius: 10px; overflow: hidden; color: var(--app-text); box-shadow: 0 12px 32px rgba(20,20,19,.22); }
+  .hk.wide { left: 30px; width: 940px; }
+  .hk__input { height: 60px; display: flex; align-items: center; padding: 0 20px; gap: 10px; font-size: 20px; border-bottom: 1px solid var(--app-border-faint); }
+  .caret { display: inline-block; width: 1.5px; height: 24px; background: var(--app-text); vertical-align: -5px; margin-left: 1px; }
+  .chip { height: 26px; padding: 0 8px; border-radius: 6px; font-size: 13px; display: inline-flex; align-items: center; gap: 6px; flex: none; white-space: nowrap; border: 1px solid #b8b4aa; color: var(--app-text2); }
+  .chip i { font-style: normal; color: var(--app-text3); }
+  .body { display: flex; }
+  .list { padding: 6px 0; flex: 1; min-width: 0; }
+  .row { height: 52px; display: flex; align-items: center; padding: 0 20px; gap: 12px; position: relative; }
+  .row.is-sel { background: #e8e6dc; }
+  .row.is-sel::before { content: ""; position: absolute; left: 6px; top: 10px; bottom: 10px; width: 3px; border-radius: 2px; background: var(--app-accent); }
+  .row.bad .nm b { color: #b53333; }
+  .row.tall { height: auto; min-height: 52px; align-items: flex-start; padding-top: 8px; padding-bottom: 10px; }
+  .row.tall .ico { margin-top: 4px; }
+  .ico { width: 28px; height: 28px; border-radius: 6px; display: grid; place-items: center; font-size: 13px; color: #5e5d59; flex: none; }
+  .ico.ln svg { width: 20px; height: 20px; fill: none; stroke: #5e5d59; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
+  .ico.err { background: #f6e1dc; color: #b53333; font-weight: 700; }
+  .ico.spin { border: 2px solid #d8d4ca; border-top-color: var(--app-accent); border-radius: 50%; width: 18px; height: 18px; margin: 5px; }
+  .menu .row { height: 40px; }
+  .menu .sep { height: 1px; background: var(--app-border-faint); margin: 4px 20px; }
+  .nm { flex: 1; min-width: 0; }
+  .nm b { display: block; font-size: 15px; font-weight: 400; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .nm b .m { font-weight: 700; }
+  .nm small { display: block; font-size: 13px; color: var(--app-text3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .nm .more { margin-top: 6px; font-size: 13px; line-height: 1.6; color: var(--app-text2); white-space: pre-line; }
+  .kind { font-size: 13px; color: var(--app-text3); white-space: nowrap; }
+  .mtitle { height: 28px; display: flex; align-items: flex-end; padding: 0 20px; font-size: 13px; color: var(--app-text3); }
+  .status { height: 30px; background: var(--app-subtle); display: flex; align-items: center; padding: 0 20px; font-size: 13px; color: var(--app-text3); white-space: nowrap; overflow: hidden; gap: 14px; }
+  .status .k { color: var(--app-text2); }
+  .status .r { margin-left: auto; }
+  .status .ok { color: #3f7a3f; }
+  .status .ng { color: #b53333; }
+  .status .run { display: inline-flex; align-items: center; gap: 8px; }
+  .status .run::before { content: ""; width: 10px; height: 10px; border: 2px solid #d8d4ca; border-top-color: var(--app-accent); border-radius: 50%; }
+  /* 詳しい内容 */
+  .side { width: 300px; flex: none; border-left: 1px solid var(--app-border-faint); padding: 14px 18px; font-size: 13.5px; line-height: 1.7; color: var(--app-text2); white-space: pre-line; background: var(--app-surface); }
+  .side h4, .under h4, .full h4 { margin: 0 0 6px; font-size: 14px; color: var(--app-text); font-weight: 700; }
+  .under { border-top: 1px solid var(--app-border-faint); padding: 10px 20px 12px 60px; font-size: 13.5px; line-height: 1.7; color: var(--app-text2); white-space: pre-line; background: var(--app-surface); height: 118px; overflow: hidden; }
+  .full { padding: 14px 24px 18px; font-size: 14px; line-height: 1.8; color: var(--app-text2); white-space: pre-line; min-height: 220px; }
+  .dim { color: var(--app-text3); }
+  /* 通知の吹き出し(X24と同じ) */
+  .toast { position: absolute; right: 12px; bottom: 52px; width: 364px; background: #f9f9f9; border: 1px solid #d9d9d9; border-radius: 8px; box-shadow: 0 8px 24px rgba(0,0,0,.18); padding: 12px 14px; color: #1b1b1b; font-size: 13px; }
+  .toast header { display: flex; gap: 8px; align-items: center; font-size: 12px; color: #5c5c5c; margin-bottom: 8px; }
+  .toast header i { width: 16px; height: 16px; border-radius: 4px; background: #cc785c; color: #fff; font-style: normal; font-size: 10px; display: grid; place-items: center; }
+  .toast b { display: block; font-size: 14px; margin-bottom: 3px; }
+  .toast p { margin: 0; color: #3b3b3b; }
+  /* 設定画面 */
+  .set { position: absolute; left: 90px; top: 20px; width: 820px; height: 500px; background: var(--app-bg); border: 1px solid var(--app-border); border-radius: 10px; overflow: hidden; color: var(--app-text); box-shadow: 0 12px 32px rgba(20,20,19,.22); display: flex; flex-direction: column; }
+  .set__title { height: 36px; display: flex; align-items: center; padding: 0 16px; font-size: 13px; color: var(--app-text3); border-bottom: 1px solid var(--app-border-faint); }
+  .set__main { flex: 1; display: flex; min-height: 0; }
+  .set__nav { width: 160px; border-right: 1px solid var(--app-border-faint); padding: 8px 0; font-size: 14px; }
+  .set__nav div { height: 34px; display: flex; align-items: center; padding: 0 18px; color: var(--app-text2); }
+  .set__nav div.on { background: #e8e6dc; color: var(--app-text); font-weight: 700; }
+  .set__pane { flex: 1; padding: 16px 24px; overflow: hidden; font-size: 14px; }
+  .set__pane h3 { margin: 0 0 4px; font-size: 18px; font-family: "Noto Serif JP", serif; }
+  .set__pane h5 { margin: 16px 0 8px; font-size: 14px; display: flex; gap: 10px; align-items: baseline; }
+  .set__pane h5 small { font-weight: 400; color: var(--app-text3); font-size: 12.5px; }
+  .fld { display: grid; grid-template-columns: 190px 1fr; align-items: center; gap: 10px; margin: 6px 0; }
+  .fld label { color: var(--app-text2); font-size: 13.5px; }
+  .box { height: 30px; border: 1px solid var(--app-border); background: #fff; border-radius: 4px; display: flex; align-items: center; padding: 0 8px; font-size: 13.5px; gap: 8px; }
+  .box.focus { border-color: var(--app-accent); box-shadow: 0 0 0 2px rgba(217,119,87,.2); }
+  .box .ph { color: #a3a199; }
+  .box .tail { margin-left: auto; color: var(--app-text3); font-size: 12.5px; }
+  .btn { height: 28px; padding: 0 12px; border: 1px solid var(--app-border); border-radius: 4px; background: #fff; font-size: 13px; display: inline-flex; align-items: center; }
+  .inline { display: flex; gap: 8px; align-items: center; }
+  .saved { color: #3f7a3f; font-size: 12.5px; }
+  .extlist { border: 1px solid var(--app-border-faint); border-radius: 6px; margin: 8px 0 4px; background: #fff; }
+  .extlist div { height: 34px; display: flex; align-items: center; padding: 0 12px; gap: 12px; font-size: 13.5px; border-bottom: 1px solid var(--app-border-faint); }
+  .extlist div:last-child { border-bottom: 0; }
+  .extlist div.on { background: #e8e6dc; }
+  .extlist .kw { color: var(--app-text3); font-size: 12.5px; width: 60px; }
+  .extlist .st { margin-left: auto; color: var(--app-text3); font-size: 12.5px; }
+  .extlist .st.ng { color: #b53333; }
+  .note { color: var(--app-text3); font-size: 12.5px; margin: 2px 0 0; }
+  .fixed { margin: 0; padding-left: 1.2em; color: var(--pg-text2); }
+  .fixed li { margin: 4px 0; }
+  section.box2 { background: var(--pg-surface); border: 1px solid var(--pg-line); border-radius: 10px; padding: 14px 18px; min-width: 0; overflow: hidden; }
+  section.box2 h2 { margin: 0 0 6px; font-size: 16px; }
+  section.box2 pre { margin: 6px 0; font-size: 12.5px; overflow-x: auto; max-width: 100%; white-space: pre; }
+</style>
+
+<main class="mk-page">
+  <header class="mk-head">
+    <h1>拡張の部品のモック(v1の11章の6)</h1>
+    <p>拡張が, 行の操作(タスクを完了にするなど)を動かして結果を1行で返し, 設定の項目(トークンなど)を持ち, 宣言した送り先と通信し, 選んだ行の詳しい内容(文字だけ)を返せるようにします. 例はAsanaの自分のタスク(A1), Confluenceの記事を打ちながら探す(C1), Teamsにメモを送る(T1)です. 画面の中のタスクと記事は架空です. 軸ごとに案を選び, 最後に「回答をコピー」で貼ってください.</p>
+  </header>
+  <section class="box2">
+    <h2>決まっていること(このモックの前提)</h2>
+    <ul class="fixed">
+      <li>v1.0.0で入れる部品はX14の6つ. この作業(11章の6)では, 設定の項目, 通信, 操作と結果の1行, 詳しい内容(文字だけ)を作る. 一覧の更新はX28で済み, Outlookのアドレス帳は8(サービス)で足す.</li>
+      <li>操作が動くのは, 使う人が<code>Enter</code>か<code>→</code>のメニューで選んだときだけ(X4). 操作の制限時間は10秒(案).</li>
+      <li>通信は, 拡張が<code>meta.net</code>に書いた送り先(URLの初めの部分)だけ. 打っている間(<code>search</code>, <code>items</code>, <code>detail</code>)は読み取り(GET)だけ, 送る(POST, PUT, DELETE)のは操作の中だけ(X12). 初めて使うときの許可(「打った文字を<送り先>に送ります」)は11章の7で入れる.</li>
+      <li>通信をする拡張の<code>search</code>は, 打つのが止まってから(拡張が書く待ち時間. 既定300ms)呼び, 制限時間を200msから3秒に延ばす(案).</li>
+      <li>設定の項目は, 文字と選択肢と秘密の3種類. 秘密でない項目は<code>config.toml</code>の<code>[ext.&lt;ファイル名&gt;]</code>(今の<code>ctx.options</code>と同じ所), 秘密はWindowsのDPAPIで暗号化して別のファイル(<code>%APPDATA%\Hikidashi\secrets.dat</code>. 案)に保存する. 秘密は<code>config.toml</code>にもログにも書かない.</li>
+    </ul>
+    <p>拡張の書き方(案):</p>
+    <pre>export const meta = {
+  title: "Asana", keyword: "as", items: true, refresh_secs: 600,
+  net: ["https://app.asana.com/api/"],
+  settings: [
+    { key: "token", label: "Personal access token", secret: true },
+    { key: "project", label: "Default project", choices: ["RF設計", "評価"] },
+  ],
+};
+export function items(ctx) {                 // 読み取りだけ. ctx.settings.token
+  const r = ctx.http({ url: "https://app.asana.com/api/1.0/tasks?…",
+                       headers: { Authorization: "Bearer " + ctx.settings.token } });
+  return JSON.parse(r.text).data.map(t => ({ id: t.gid, title: t.name,
+    subtitle: "Due " + t.due_on, kind: "url", value: t.permalink_url,
+    actions: [{ title: "Complete task", run: "complete" }] }));
+}
+export function detail(row, ctx) { return "…"; }   // 文字だけ
+export function complete(row, ctx) {              // 選んだときだけ. 送ってよい
+  ctx.http({ method: "PUT", url: "…", body: JSON.stringify({ data: { completed: true } }) });
+  return { message: "Completed: " + row.title, refresh: true };
+}</pre>
+  </section>
+  <div id="mock"></div>
+</main>
+
+<script src="mock-kit.js"></script>
+<script>
+(() => {
+  const { parts, esc } = Mock;
+  const groups = [
+    { key: "after", title: "1. 操作が終わったあとのウィンドウ", options: [
+      { value: "stay", label: "A 開いたまま. 下の帯に結果の1行", note: "続けて次のタスクも完了にできる. 一覧は読み直され, 完了したタスクが消える. メモを送ったあとは Esc で閉じる." },
+      { value: "close", label: "B すぐ閉じる. 結果はWindowsの通知の吹き出し", note: "ほかのランチャーと同じく, 選んだら閉じる. 結果は右下に出る(X24の終わりの通知と同じ). 続けて操作するには開き直す." },
+      { value: "ext", label: "C 拡張が操作ごとに決める(書かなければA)", note: "タスクの完了は開いたまま, メモを送るのは閉じる, のように使い分けられる. 拡張を書く人が決めることが1つ増える." },
+    ] },
+    { key: "wait", title: "2. 操作の結果を待つ間(通信で1〜2秒)", options: [
+      { value: "row", label: "A 選んだ行の印が回り, 下の帯に Completing…", note: "どの行を処理中か分かる. 待つ間も打てる(打つと操作は続き, 結果だけが帯に出る)." },
+      { value: "band", label: "B 下の帯に Completing… だけ", note: "行は変わらない. どの行の処理か帯の字で読む." },
+    ] },
+    { key: "need", title: "3. 必要な設定(トークン)がまだないとき", options: [
+      { value: "row", label: "A 一覧の代わりに1行: Set up Asana. Enter で設定画面のその項目を開く", note: "Enter 1回で入れる所へ行ける. 2行目に何が要るか(Personal access token)を書く." },
+      { value: "band", label: "B 一覧は空で, 下の帯に赤い字", note: "設定画面は自分で開く(→ Settings). 何が足りないかは帯の字で読む." },
+    ] },
+    { key: "pos", title: "4. 詳しい内容(タスクの説明, 記事の初めの数行)の位置", options: [
+      { value: "side", label: "A 右に欄を足す(ウィンドウが940に広がる)", note: "一覧と並べて読める. ウィンドウの幅が変わるので, 位置が左にずれる." },
+      { value: "under", label: "B 一覧の下に欄(5行分)", note: "幅は680のまま. 一覧が見える行の数が減る." },
+      { value: "full", label: "C 一覧の代わりに出す(← で一覧に戻る)", note: "長い文も読める. 一覧と同時には見えない." },
+    ] },
+    { key: "when", title: "5. 詳しい内容を出すとき", options: [
+      { value: "auto", label: "A 行を選ぶと出す(詳しい内容のある拡張だけ)", note: "↓ で選び直すたびに変わる. 選んで0.3秒止まってから問い合わせる. 出すまで Loading…." },
+      { value: "key", label: "B → のメニューの Show details で出す", note: "見たいときだけ問い合わせる. 1手増える. C(一覧の代わり)ならこちらが自然." },
+    ] },
+    { key: "place", title: "6. 設定画面での拡張の設定の項目の置き場", options: [
+      { value: "stack", label: "A 新しい節 Extensions に, 拡張ごとに見出しと項目を縦に並べる", note: "全部が1ページで見える. 拡張が増えると長くなる. 11章の7でオン/オフとエラーを見出しの横に足す." },
+      { value: "pick", label: "B 新しい節 Extensions の上に拡張の一覧, 選んだ拡張の項目をその下に", note: "拡張が多くても短い. 一覧の行にキーワードと状態(Needs setup など)を出せる. 11章の7の一覧もこの形にする." },
+    ] },
+    { key: "secret", title: "7. 秘密の項目(トークン)の見せ方", options: [
+      { value: "change", label: "A Saved と Change… ボタン. 押すと空の欄が出る", note: "入れた値は二度と画面に出ない. 直すときは入れ直す." },
+      { value: "dots", label: "B ●●● の欄で直接直せる. Show で中身を見せる", note: "打ち間違いを確かめられる. 画面に出せる分, 横から見られる." },
+      { value: "blank", label: "C 空の欄に薄い字 Saved. Type to replace", note: "ボタンがなく短い. 何も打たなければ今の値のまま." },
+    ] },
+    { key: "typing", title: "8. 打っている間に問い合わせている間(cf 測定 など)", options: [
+      { value: "band", label: "A 前の結果のまま, 下の帯に Searching Confluence…", note: "行が動かない. 初めの1回は行が空で帯だけ." },
+      { value: "row", label: "B 一番上に Searching… の行(印が回る)", note: "目に入りやすい. 結果が来るたびに行が入れ替わり, 選んでいた行がずれる." },
+    ] },
+  ];
+
+  const LINK = '<svg viewBox="0 0 20 20"><path d="M8.5 11.5l3-3"/><path d="M9 6.5l1.2-1.2a3 3 0 0 1 4.3 4.3L13.3 11"/><path d="M11 13.5l-1.2 1.2a3 3 0 0 1-4.3-4.3L6.7 9"/></svg>';
+  const CHECK = '<svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="6.5"/><path d="M7.2 10.2l2 2 3.8-4"/></svg>';
+  const DOC = '<svg viewBox="0 0 20 20"><path d="M5.5 3h6l3 3v11h-9z"/><path d="M11.5 3v3h3"/><path d="M7.5 10h5M7.5 13h5"/></svg>';
+  const SEND = '<svg viewBox="0 0 20 20"><path d="M3.5 10l13-6-4.5 13-2.5-5z"/><path d="M9.5 12l7-8"/></svg>';
+  const TASKS = [
+    { t: "評価ボードを返す", s: "Due Mon 12/8 · 設備の貸し出し", d: "期限: 12/8(月)\nプロジェクト: 設備の貸し出し\n貸し出し表の返却の欄に日付を書いてから, 棚の2段目に戻す. ケーブルは同じ箱に入れる." },
+    { t: "測定データを共有フォルダーに置く", s: "Due Tue 12/9 · 評価", d: "期限: 12/9(火)\nプロジェクト: 評価\n12/5の測定の生データとグラフ. フォルダーの名前は日付_ボード名にする. 置いたらチャンネルに一言." },
+    { t: "定例の資料を作る", s: "Due Thu 12/11 · RF設計", d: "期限: 12/11(木)\nプロジェクト: RF設計\n先週の課題の進み具合を1枚. 前回の資料を写して直す." },
+  ];
+  const PAGES = [
+    { t: "測定手順(VSWR)", s: "Confluence · RF › 手順", d: "最終更新: 11/20\nネットワークアナライザーで反射を測る手順. 1. 校正キットでSOLTの校正をする. 2. DUTをつなぎ, S11を…" },
+    { t: "測定器の校正の手順", s: "Confluence · RF › 手順", d: "" },
+    { t: "測定データの置き場", s: "Confluence · RF › 共有", d: "" },
+  ];
+
+  const initial = () => ({ part: "launch", mode: "", text: "", sel: 0, key: "", tasks: 3, menu: false, running: false, done: "", detail: "", setting: "", token: "none", cf: "" });
+  const steps = [
+    { caption: "<strong><code>as</code> と空白を打つ.</strong> Asanaの拡張の一覧(自分のタスク. 期限の順). 詳しい内容の位置(4.)と出すとき(5.).",
+      apply(S) { S.mode = "as"; S.token = "ok"; S.detail = "show"; } },
+    { caption: "<strong><code>↓</code> で2つ目を選ぶ.</strong> 詳しい内容を問い合わせている間.",
+      apply(S) { S.key = "↓"; S.sel = 1; S.detail = "loading"; } },
+    { caption: "<strong>届いた.</strong> 2つ目のタスクの説明. ブラウザーを開かずに読める.",
+      apply(S) { S.key = ""; S.detail = "show"; } },
+    { caption: "<strong>1つ目に戻して <code>→</code>.</strong> 拡張の操作(Complete task)が, 種類 url の操作(Open, Copy link)と並ぶ.",
+      apply(S) { S.sel = 0; S.key = "↑ →"; S.menu = true; S.detail = ""; } },
+    { caption: "<strong>Complete task で <code>Enter</code>.</strong> 拡張の関数が Asana に完了を送る. 待つ間(2.).",
+      apply(S) { S.key = "↓ Enter"; S.menu = false; S.running = true; } },
+    { caption: "<strong>終わった.</strong> 結果の1行と, そのあとのウィンドウ(1.). 拡張が <code>refresh: true</code> を返したので一覧を読み直す.",
+      apply(S) { S.key = ""; S.running = false; S.done = "Completed: 評価ボードを返す"; S.tasks = 2; } },
+    { caption: "<strong><code>memo 牛乳を買う</code> で <code>Enter</code>.</strong> Teamsのワークフローの受け口に送る(T1). これも操作なので 1. と同じ形.",
+      apply(S) { S.mode = "memo"; S.text = "牛乳を買う"; S.key = "Enter"; S.done = "Sent to Teams: 牛乳を買う"; S.detail = ""; } },
+    { caption: "<strong>別のPCで初めて <code>as</code>.</strong> トークンをまだ入れていない(3.).",
+      apply(S) { S.mode = "as"; S.text = ""; S.key = ""; S.done = ""; S.token = "none"; S.tasks = 3; } },
+    { caption: "<strong>設定画面の拡張の項目.</strong> 置き場(6.)と秘密の見せ方(7.). 3.のAなら Enter でここに来て, トークンの欄が選ばれている.",
+      apply(S) { S.part = "settings"; S.setting = "empty"; } },
+    { caption: "<strong>トークンを貼って保存した.</strong> 暗号化して保存する. 画面にどう残るか(7.).",
+      apply(S) { S.setting = "saved"; S.token = "ok"; } },
+    { caption: "<strong>直そうとする.</strong> Aは Change… を押す, Bは欄を選ぶ, Cは欄に打つ.",
+      apply(S) { S.setting = "edit"; } },
+    { caption: "<strong><code>cf 測定</code> と打つ.</strong> Confluenceの拡張が, 打つのが止まってから記事を探す(C1). 問い合わせている間(8.).",
+      apply(S) { S.part = "launch"; S.setting = ""; S.mode = "cf"; S.text = "測定"; S.cf = "wait"; S.detail = ""; } },
+    { caption: "<strong>届いた.</strong> 記事のタイトル. Enter で開く. 1つ目は初めの数行(詳しい内容)も読める.",
+      apply(S) { S.cf = "show"; S.detail = "show"; } },
+    { caption: "<strong>続けて <code>手順</code> と打つ(<code>cf 測定 手順</code>).</strong> もう一度問い合わせる間(8.).",
+      apply(S) { S.text = "測定 手順"; S.cf = "again"; S.detail = ""; } },
+    { caption: "<strong>ネットにつながらないとき.</strong> 拡張の失敗は赤い行(ファイル名と内容. 9章の決まり).",
+      apply(S) { S.cf = "fail"; } },
+  ];
+
+  const row = (ico, name, sub, kind, o = {}) =>
+    `<div class="row${o.sel ? " is-sel" : ""}${o.bad ? " bad" : ""}${o.more ? " tall" : ""}"><span class="ico ${o.cls || "ln"}">${ico}</span><span class="nm"><b>${name}</b><small>${esc(sub)}</small>${o.more ? `<div class="more">${o.more}</div>` : ""}</span><span class="kind">${esc(kind)}</span></div>`;
+  function band(items, right) {
+    const h = items.map((x) => {
+      if (typeof x === "object") return `<span class="${x.cls}">${esc(x.t)}</span>`;
+      const i = x.indexOf(" ");
+      return `<span><span class="k">${esc(x.slice(0, i))}</span> ${esc(x.slice(i + 1))}</span>`;
+    }).join("");
+    return `<div class="status">${h}${right ? `<span class="r">${esc(right)}</span>` : ""}</div>`;
+  }
+  const closes = (S, c) => c.after === "close" || (c.after === "ext" && S.mode === "memo");
+
+  // 詳しい内容
+  function detailHtml(S, it) {
+    if (S.detail === "loading") return `<span class="dim">Loading…</span>`;
+    return `<h4>${esc(it.t)}</h4>${esc(it.d)}`;
+  }
+  function withDetail(S, c, rowsFn, items, chip, hint) {
+    // 5.のBのときは, → Show details を押した体で見せる(押したキーに出す)
+    const it = items[S.sel];
+    const want = S.detail && it && it.d !== "";
+    const h = hint;
+    if (!want) return frame(chip, S, `<div class="list">${rowsFn(-1)}</div>`, band(h));
+    if (c.pos === "side") return frame(chip, S, `<div class="body"><div class="list">${rowsFn(-1)}</div><div class="side">${detailHtml(S, it)}</div></div>`, band(h), true);
+    if (c.pos === "under") return frame(chip, S, `<div class="list">${rowsFn(-1)}</div><div class="under">${detailHtml(S, it)}</div>`, band(h));
+    return frame(chip, S, `<div class="mtitle">Details</div><div class="full">${detailHtml(S, it)}</div>`, band(["← Back", "Enter Open"]));
+  }
+
+  function asana(S, c) {
+    const chip = `<span class="chip">Asana <i>as</i></span>`;
+    if (S.token === "none") {
+      if (c.need === "row") return frame(chip, S, `<div class="list">${row("!", "Set up Asana", "Needs a personal access token. Enter: open Settings › Extensions", "", { cls: "err", sel: true })}</div>`, band(["Enter Open settings"]));
+      return frame(chip, S, `<div class="list"><div class="row"><span class="nm"><small>&nbsp;</small></span></div></div>`, band([{ cls: "ng", t: "asana.js: set Personal access token in Settings › Extensions" }]));
+    }
+    const items = TASKS.slice(3 - S.tasks);
+    if (S.menu) {
+      const it = items[S.sel];
+      const m = [["Open", "url"], ["Complete task", "Asana"], ["Copy link", ""], ["Copy title", ""]];
+      const body = `<div class="mtitle">${esc(it.t)}</div><div class="list menu">${m.map((x, i) => `<div class="row${i === 0 ? " is-sel" : ""}"><span class="nm"><b>${esc(x[0])}</b></span><span class="kind">${esc(x[1])}</span></div>`).join("")}</div>`;
+      return frame(chip, S, body, band(["Enter Run", "← Back"]));
+    }
+    let hint = ["Enter Open", "→ Actions"];
+    if (c.when === "key") hint = ["Enter Open", "→ Actions · Show details"];
+    if (S.running) hint = [{ cls: "run", t: "Completing 評価ボードを返す…" }];
+    if (S.done && !closes(S, c)) hint = [{ cls: "ok", t: S.done }];
+    const rowsFn = () => items.map((x, i) => {
+      const sel = i === S.sel;
+      const spin = S.running && sel && c.wait === "row";
+      const more = c.pos === "row" && sel && S.detail ? detailHtml(S, x) : "";
+      return row(spin ? "" : CHECK, esc(x.t), x.s, "task", { sel, cls: spin ? "spin" : "ln", more });
+    }).join("");
+    if (S.running || S.done) return frame(chip, S, `<div class="list">${rowsFn()}</div>`, band(hint));
+    return withDetail(S, c, rowsFn, items, chip, hint);
+  }
+
+  function confluence(S, c) {
+    const chip = `<span class="chip">Confluence <i>cf</i></span>`;
+    const q = "測定";
+    const hlt = (t) => t.replace(q, `<span class=m>${q}</span>`).replace(S.text.includes("手順") ? "手順" : "\u0000", `<span class=m>手順</span>`);
+    const list = (items, offset) => items.map((x, i) => row(LINK, hlt(esc(x.t)), x.s, "page", { sel: i === 0 && !offset })).join("");
+    const searching = { cls: "run", t: "Searching Confluence…" };
+    if (S.cf === "wait") {
+      if (c.typing === "row") return frame(chip, S, `<div class="list">${row("", "Searching…", "Confluence", "", { cls: "spin", sel: true })}</div>`, band([]));
+      return frame(chip, S, `<div class="list"><div class="row"></div></div>`, band([searching]));
+    }
+    if (S.cf === "again") {
+      if (c.typing === "row") return frame(chip, S, `<div class="list">${row("", "Searching…", "Confluence", "", { cls: "spin", sel: true })}${list(PAGES, 1)}</div>`, band([]));
+      return frame(chip, S, `<div class="list">${list(PAGES)}</div>`, band([searching]));
+    }
+    if (S.cf === "fail") {
+      return frame(chip, S, `<div class="list">${row("!", "confluence.js: can't reach wiki.example.atlassian.net", "Check the network. Line 18: ctx.http (timed out after 3 s)", "", { cls: "err", sel: true, bad: true })}</div>`, band(["Enter Copy error"]));
+    }
+    const items = PAGES.slice(0, 1).concat(PAGES.slice(1));
+    const hint = c.when === "key" ? ["Enter Open", "→ Actions · Show details"] : ["Enter Open", "→ Actions"];
+    const rowsFn = () => items.map((x, i) => row(LINK, hlt(esc(x.t)), x.s, "page", { sel: i === S.sel, more: c.pos === "row" && i === S.sel && S.detail ? detailHtml(S, x) : "" })).join("");
+    return withDetail(S, c, rowsFn, items, chip, hint);
+  }
+
+  function memo(S, c) {
+    const chip = `<span class="chip">Teams memo <i>memo</i></span>`;
+    const hint = S.done ? [{ cls: "ok", t: S.done }] : ["Enter Send"];
+    return frame(chip, S, `<div class="list">${row(SEND, "Send “牛乳を買う” to Teams", "My notes · workflow", "", { sel: true })}</div>`, band(hint));
+  }
+
+  function frame(chip, S, body, bandHtml, wide) {
+    const input = esc(S.text) + `<span class="caret"></span>`;
+    return `<div class="hk${wide ? " wide" : ""}"><div class="hk__input">${chip}<span>${input}</span></div>${body}${bandHtml}</div>`;
+  }
+
+  function settings(S, c) {
+    const nav = ["General", "Hotkeys", "Keywords", "Search", "Apps", "Actions", "Web", "Aliases", "Extensions"].map((n) => `<div class="${n === "Extensions" ? "on" : ""}">${n}</div>`).join("");
+    const secret = (() => {
+      if (S.setting === "empty") return `<div class="box focus"><span class="caret" style="height:16px;vertical-align:-3px"></span><span class="ph">Paste your token</span></div>`;
+      if (c.secret === "change") {
+        if (S.setting === "edit") return `<div class="inline"><div class="box focus" style="flex:1"><span class="caret" style="height:16px;vertical-align:-3px"></span><span class="ph">Paste a new token</span></div><span class="btn">Cancel</span></div>`;
+        return `<div class="inline"><span class="saved">Saved (encrypted)</span><span class="btn">Change…</span></div>`;
+      }
+      if (c.secret === "dots") {
+        const shown = S.setting === "edit";
+        return `<div class="inline"><div class="box${shown ? " focus" : ""}" style="flex:1">${shown ? "2/120000000/abcd…1f9e" : "●●●●●●●●●●●●●●●●"}</div><span class="btn">${shown ? "Hide" : "Show"}</span></div>`;
+      }
+      if (S.setting === "edit") return `<div class="box focus">2/12<span class="caret" style="height:16px;vertical-align:-3px"></span></div>`;
+      return `<div class="box"><span class="ph">Saved. Type to replace</span></div>`;
+    })();
+    const asanaFields = `<div class="fld"><label>Personal access token</label>${secret}</div>
+      <div class="fld"><label>Default project</label><div class="box">RF設計<span class="tail">▾</span></div></div>`;
+    const cfFields = `<div class="fld"><label>Email</label><div class="box">me@example.com</div></div>
+      <div class="fld"><label>API token</label><div class="inline"><span class="saved">Saved (encrypted)</span>${c.secret === "change" ? `<span class="btn">Change…</span>` : ""}</div></div>`;
+    let pane;
+    if (c.place === "stack") {
+      pane = `<h3>Extensions</h3><p class="note">Settings that extensions ask for. Secrets are encrypted on this PC.</p>
+        <h5>Asana <small>asana.js · as</small></h5>${asanaFields}
+        <h5>Confluence <small>confluence.js · cf</small></h5>${cfFields}
+        <h5>Teams memo <small>teams-memo.js · memo</small></h5><div class="fld"><label>Workflow URL</label><div class="inline"><span class="saved">Saved (encrypted)</span></div></div>`;
+    } else {
+      const st = S.token === "ok" ? "Ready" : "Needs setup";
+      pane = `<h3>Extensions</h3>
+        <div class="extlist"><div class="on"><b style="font-weight:500">Asana</b><span class="kw">as</span><span class="st${S.token === "ok" ? "" : " ng"}">${st}</span></div>
+        <div>Confluence<span class="kw">cf</span><span class="st">Ready</span></div>
+        <div>Teams memo<span class="kw">memo</span><span class="st">Ready</span></div>
+        <div>MIPI RFFE<span class="kw">mipi</span><span class="st">No settings</span></div></div>
+        <h5>Asana <small>asana.js</small></h5>${asanaFields}<p class="note">Secrets are encrypted on this PC.</p>`;
+    }
+    return `<div class="set"><div class="set__title">Hikidashi Settings</div><div class="set__main"><div class="set__nav">${nav}</div><div class="set__pane">${pane}</div></div></div>`;
+  }
+
+  function toast(text) {
+    return `<div class="toast"><header><i>H</i>Hikidashi</header><b>${esc(text)}</b><p>${text.startsWith("Sent") ? "teams-memo.js" : "asana.js"}</p></div>`;
+  }
+
+  Mock.page({
+    id: "hikidashi-v1-ext-parts", title: "拡張の部品のモック", root: document.getElementById("mock"), W: 1000, H: 580, groups, steps, initial,
+    focus: (S, c, stage) => stage.querySelector(".set, .hk, .toast"),
+    render(S, c, ctx) {
+      let app = `<div class="desk"></div><div class="bar"></div>`;
+      // 詳しい内容の「行を広げる」はなし. 5.のBのときは, 場面1〜3と13で → Show details を押した体で見せる
+      if (S.part === "settings") app += settings(S, c);
+      else if (S.done && closes(S, c)) app += toast(S.done);
+      else if (S.mode === "as") app += asana(S, c);
+      else if (S.mode === "cf") app += confluence(S, c);
+      else if (S.mode === "memo") app += memo(S, c);
+      ctx.layer("app").innerHTML = app;
+      let key = S.key;
+      if (c.when === "key" && S.detail && !S.menu && !S.running && !S.done && S.part === "launch") key = (key ? key + " " : "") + "→ Show details";
+      ctx.layer("over").innerHTML = parts.keycap(key);
+    },
+  });
+})();
+</script>
