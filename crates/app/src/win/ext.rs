@@ -125,7 +125,7 @@ impl Ext {
         let (slot, logged, options) = (self.host.clone(), self.logged.clone(), self.options.clone());
         let _ = std::thread::Builder::new().name("ext-start".into()).spawn(move || {
             write_bundled();
-            let host = Arc::new(ExtHost::start(vec![user_dir(), bundled_dir()]));
+            let host = Arc::new(ExtHost::start(vec![user_dir(), bundled_dir()], None));
             log_load_messages(&host, &logged);
             host.set_options(options.lock().unwrap().clone());
             *slot.lock().unwrap() = Some(host);

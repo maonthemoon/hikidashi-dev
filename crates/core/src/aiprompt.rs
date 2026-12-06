@@ -1,4 +1,4 @@
-//! AIに渡す操作スクリプトの仕様と, 返事からの読み取り.
+//! AIに渡す操作スクリプトと拡張の仕様. 操作スクリプトは返事から読み取る.
 
 use crate::router::RowKind;
 use crate::scripts::{parse_header, Lang, Script};
@@ -38,6 +38,81 @@ For example, to copy a file path to the clipboard:
 param([string]$Path)
 Set-Clipboard -Value $Path
 ```";
+
+const EXTENSION_SPEC: &str = r#"Write one JavaScript module for a Hikidashi extension. Return only one JavaScript code block with the complete module.
+
+Export const meta with a keyword and an optional title. Export search(query, ctx) for live results or items(ctx) for a list the launcher can search locally. If both are exported, items takes precedence. Each function returns an array of rows. A search row has a title and optional id, subtitle, copy, url, fill, complete, and actions. The default copy is the title. An items row has a nonempty title and optional id, subtitle, words (search aliases), kind (file, folder, app, url, or text), value, and actions. Its default kind is text and its default value is the title. The default id for either kind of row is the empty string.
+
+Declare settings in meta.settings in display order. Each entry is { key, label?, secret?, required?, choices?, placeholder? }. Use only ASCII letters, digits, and underscores in key. The label defaults to the key. Use choices (an array of strings) for a dropdown or secret: true for a secret value. A field cannot be both. With required: true, the user must supply a nonempty value. Read string values from ctx.settings. It combines the user's extension options with decrypted secrets, which take precedence on matching keys. ctx.options contains only the options from the extension's config section. Never write secrets, request headers, or request or response bodies to logs or error messages. When including a URL in a diagnostic, omit its query.
+
+Declare each allowed URL prefix in meta.net. Use HTTPS, or HTTP on localhost or 127.0.0.1 for local tools and tests. Use a full host and a trailing slash to constrain the prefix. meta.wait_ms delays calls to search until the user stops typing, in the range 0 to 2000 ms. It defaults to 300 ms when meta.net has any allowed prefix and to 0 otherwise.
+
+ctx.http({ method?, url, headers?, body? }) sends a synchronous request. The default method is GET. Headers are an object with string values and the body is a string. The URL must start with a declared prefix. Use only GET inside search, items, and detail. Do writes such as POST, PUT, and DELETE inside actions. Each call can send at most 20 requests. The response is { status, text }, where text is a UTF-8 string up to 4 MiB of response data. Check status yourself, since non-2xx responses do not throw. A transport failure throws an Error. A search has a 200 ms deadline, or 3000 ms for an extension with a nonempty meta.net. Items and detail have 3000 ms and actions have 10000 ms. These deadlines include HTTP time.
+
+Add actions: [{ title, run }] to a row to let the user choose an action. run names an exported function with arguments (row, ctx). Export detail(row, ctx) to show additional text. Both receive { id, title, subtitle, value, kind }. A search row passes its copy as value and "text" as kind. An action may return undefined or null for no message and no change, a string to show as a message, or { message?, refresh?, close? }. Use refresh: true to reload an items list and close: true to close the launcher and show the message as a notification. Throw an Error with a user-facing message on failure. detail must return a string, capped at 4000 characters. An empty string means there is no detail.
+
+Asana task list example. Replace the example API prefix with the API base URL and enter a project ID and token in settings.
+```javascript
+const api = "https://example.com/asana/api/1.0/";
+export const meta = {
+  keyword: "tasks", title: "Asana tasks", net: [api],
+  settings: [
+    { key: "token", label: "Asana token", secret: true, required: true },
+    { key: "project", label: "Project ID", required: true },
+  ],
+};
+function asana(ctx, path, method = "GET", data) {
+  const req = { method, url: api + path, headers: { Authorization: "Bearer " + ctx.settings.token } };
+  if (data !== undefined) {
+    req.headers["Content-Type"] = "application/json";
+    req.body = JSON.stringify({ data });
+  }
+  const result = ctx.http(req);
+  if (result.status < 200 || result.status >= 300) throw new Error("Asana returned HTTP " + result.status);
+  return JSON.parse(result.text).data;
+}
+export function items(ctx) {
+  const project = encodeURIComponent(ctx.settings.project);
+  return asana(ctx, "projects/" + project + "/tasks?opt_fields=name,completed").filter(task => !task.completed)
+    .map(task => ({
+      id: task.gid, title: task.name,
+      actions: [{ title: "Complete task", run: "complete" }],
+    }));
+}
+export function complete(row, ctx) {
+  asana(ctx, "tasks/" + encodeURIComponent(row.id), "PUT", { completed: true });
+  return { message: "Completed: " + row.title, refresh: true };
+}
+export function detail(row, ctx) {
+  const task = asana(ctx, "tasks/" + encodeURIComponent(row.id) + "?opt_fields=notes");
+  return task.notes || "";
+}
+```
+
+Teams memo example. Use a workflow webhook that accepts a JSON object with a text field and posts its value to Teams. Replace the example prefix with the allowed webhook URL prefix.
+```javascript
+export const meta = {
+  keyword: "memo", title: "Teams memo", net: ["https://example.com/teams/"],
+  settings: [{ key: "webhook", label: "Workflow URL", secret: true, required: true }],
+};
+export function search(query) {
+  return query ? [{ title: "Send memo", subtitle: query, copy: query,
+    actions: [{ title: "Send to Teams", run: "send" }] }] : [];
+}
+export function send(row, ctx) {
+  const result = ctx.http({
+    method: "POST", url: ctx.settings.webhook,
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ text: row.value }),
+  });
+  if (result.status < 200 || result.status >= 300) throw new Error("Teams workflow returned HTTP " + result.status);
+  return { message: "Sent", close: true };
+}
+```"#;
+
+pub fn extension_prompt(request: &str) -> String {
+    format!("{EXTENSION_SPEC}\n\nUser request:\n{request}")
+}
 
 fn fence_info(line: &str) -> Option<(usize, &str)> {
     let trimmed = line.trim();

@@ -10,7 +10,7 @@ fn tmpdir(tag: &str) -> PathBuf {
 }
 
 fn mipi_host() -> ExtHost {
-    ExtHost::start(vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../extensions")])
+    ExtHost::start(vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../extensions")], None)
 }
 
 fn run(h: &ExtHost, kw: &str, q: &str, cb: Option<&str>) -> Vec<ExtRow> {
@@ -431,7 +431,7 @@ fn 例外はエラーの行() {
     let d = tmpdir("throw");
     fs::write(d.join("a.js"), r#"export const meta={title:"Bad",keyword:"bad"};
 export function search(q,c){ if(q==="arr") return "str"; if(q==="ok") return [{title:"t"}]; throw new Error("boom\nsecond"); }"#).unwrap();
-    let h = ExtHost::start(vec![d]);
+    let h = ExtHost::start(vec![d], None);
     let r = run(&h, "bad", "x", None);
     assert_eq!(r.len(), 1);
     assert_eq!(r[0].title, "Bad: boom");
@@ -439,7 +439,7 @@ export function search(q,c){ if(q==="arr") return "str"; if(q==="ok") return [{t
     assert!(r[0].title.starts_with("Bad: "), "{}", r[0].title);
     let r = run(&h, "bad", "ok", None);
     assert_eq!(r[0], ExtRow {
-        title: "t".into(), subtitle: "".into(), copy: "t".into(), url: None, fill: None,
+        id: "".into(), actions: vec![], title: "t".into(), subtitle: "".into(), copy: "t".into(), url: None, fill: None,
         complete: None, band: vec![], bad: false, copies: vec![], hint: None, guide: vec![],
     });
     assert!(run(&h, "none", "x", None).is_empty());
@@ -450,7 +450,7 @@ fn 行は50件まで() {
     let d = tmpdir("many");
     fs::write(d.join("m.js"), r#"export const meta={keyword:"m"};
 export function search(q){ return Array.from({length:80},(_, i)=>({title:"r"+i, url:"https://example.com/"+i})); }"#).unwrap();
-    let h = ExtHost::start(vec![d]);
+    let h = ExtHost::start(vec![d], None);
     let r = run(&h, "m", "", None);
     assert_eq!(r.len(), 50);
     assert_eq!(r[1].url.as_deref(), Some("https://example.com/1"));
@@ -479,7 +479,7 @@ export function search() {
   ];
 }
 "#).unwrap();
-    let h = ExtHost::start(vec![d]);
+    let h = ExtHost::start(vec![d], None);
     let rows = run(&h, "g", "", None);
     let r = &rows[0];
     assert_eq!(r.copy, "default");
@@ -497,11 +497,11 @@ fn 無限ループは止まって次が動く() {
     let d = tmpdir("loop");
     fs::write(d.join("l.js"), r#"export const meta={title:"Loop",keyword:"l"};
 export function search(q){ if(q==="loop"){ while(true){} } return [{title:"fine "+q}]; }"#).unwrap();
-    let h = ExtHost::start(vec![d]);
+    let h = ExtHost::start(vec![d], None);
     let t = Instant::now();
     let r = run(&h, "l", "loop", None);
     let el = t.elapsed();
-    assert!(r[0].title.starts_with("Loop: 時間切れ"), "{}", r[0].title);
+    assert_eq!(r[0].title, "Loop: 時間切れ(200ms)");
     assert!(el >= Duration::from_millis(150) && el < Duration::from_millis(1000), "{:?}", el);
     let r = run(&h, "l", "next", None);
     assert_eq!(r[0].title, "fine next");
@@ -512,7 +512,7 @@ fn メモリの使いすぎも止まる() {
     let d = tmpdir("mem");
     fs::write(d.join("m.js"), r#"export const meta={title:"Mem",keyword:"m"};
 export function search(q){ if(q==="big"){ const a=[]; for(;;) a.push("x".repeat(1000000)+a.length); } return [{title:"ok"}]; }"#).unwrap();
-    let h = ExtHost::start(vec![d]);
+    let h = ExtHost::start(vec![d], None);
     let r = run(&h, "m", "big", None);
     assert!(r[0].title.starts_with("Mem: "), "{}", r[0].title);
     let r = run(&h, "m", "x", None);
@@ -528,7 +528,7 @@ fn metaのないファイルなどはエラー() {
     fs::write(d.join("nokw.js"), "export const meta={}; export function search(){return []}").unwrap();
     fs::write(d.join("spin.js"), "export const meta={keyword:'s'}; while(true){}").unwrap();
     fs::write(d.join("good.js"), "export const meta={keyword:'g'}; export function search(){return []}").unwrap();
-    let h = ExtHost::start(vec![d]);
+    let h = ExtHost::start(vec![d], None);
     let errs = h.errors();
     let names: Vec<&str> = errs.iter().map(|e| e.0.as_str()).collect();
     assert_eq!(names, vec!["nokw", "nometa", "nosearch", "spin", "syntax"], "{:?}", errs);
@@ -542,7 +542,7 @@ fn reloadで変更が反映される() {
     let d = tmpdir("reload");
     let p = d.join("r.js");
     fs::write(&p, r#"export const meta={title:"R",keyword:"r"}; export function search(q){return [{title:"v1"}]}"#).unwrap();
-    let h = ExtHost::start(vec![d.clone()]);
+    let h = ExtHost::start(vec![d.clone()], None);
     assert_eq!(run(&h, "r", "", None)[0].title, "v1");
     // 変えていなければ読み直さない(ここでは動作だけ確かめる)
     h.reload_wait();
@@ -572,7 +572,7 @@ fn クリップボードはmetaで頼んだときだけ渡る() {
     let d = tmpdir("clip");
     fs::write(d.join("a.js"), "export const meta={keyword:'a',clipboard:true}; export function search(q,c){return [{title:'['+c.clipboard+']'}]}").unwrap();
     fs::write(d.join("b.js"), "export const meta={keyword:'b'}; export function search(q,c){return [{title:'['+c.clipboard+']'}]}").unwrap();
-    let h = ExtHost::start(vec![d]);
+    let h = ExtHost::start(vec![d], None);
     assert_eq!(run(&h, "a", "", Some("abc"))[0].title, "[abc]");
     assert_eq!(run(&h, "a", "", None)[0].title, "[]");
     assert_eq!(run(&h, "b", "", Some("abc"))[0].title, "[]");
@@ -582,7 +582,7 @@ fn クリップボードはmetaで頼んだときだけ渡る() {
 fn 溜まった古い要求は捨てて最新だけ実行する() {
     let d = tmpdir("gen");
     fs::write(d.join("s.js"), "export const meta={keyword:'s'}; export function search(q){ const t=Date.now(); while(Date.now()-t<60){} return [{title:q}]}").unwrap();
-    let h = ExtHost::start(vec![d]);
+    let h = ExtHost::start(vec![d], None);
     let rxs: Vec<_> = (1..=10u64).map(|g| (g, h.search("s", &format!("q{}", g), None, 1000 + g))).collect();
     let mut got = Vec::new();
     for (g, rx) in rxs {
@@ -618,12 +618,12 @@ export function search(){ return [{title:"bundled"}]; }"#).unwrap();
     fs::write(b.join("y.js"), r#"export const meta={keyword:"y"};
 export function search(){ return [{title:"only-b"}]; }"#).unwrap();
     // 先のフォルダーが優先. 存在しないフォルダーがあっても動く
-    let h = ExtHost::start(vec![missing.clone(), a.clone(), b.clone()]);
+    let h = ExtHost::start(vec![missing.clone(), a.clone(), b.clone()], None);
     assert_eq!(h.list().len(), 2);
     assert_eq!(run(&h, "x", "", None)[0].title, "user");
     assert_eq!(run(&h, "y", "", None)[0].title, "only-b");
     // 順番を逆にすると同梱の方
-    let h = ExtHost::start(vec![b, a]);
+    let h = ExtHost::start(vec![b, a], None);
     assert_eq!(run(&h, "x", "", None)[0].title, "bundled");
 }
 
@@ -633,7 +633,7 @@ fn 計算のモードで使えるかはmetaで決まる() {
     fs::write(d.join("a.js"), "export const meta={keyword:'a',calc:true}; export function search(){return []}").unwrap();
     fs::write(d.join("b.js"), "export const meta={keyword:'b'}; export function search(){return []}").unwrap();
     fs::write(d.join("mipi.js"), include_str!("../../../extensions/mipi.js")).unwrap();
-    let h = ExtHost::start(vec![d]);
+    let h = ExtHost::start(vec![d], None);
     let v: Vec<(String, bool)> = h.list().into_iter().map(|m| (m.keyword, m.calc)).collect();
     assert_eq!(v, vec![("a".into(), true), ("b".into(), false), ("mipi".into(), true)]);
 }
@@ -658,14 +658,14 @@ fn itemsは既定の欄と文脈を読み使えない件だけを飛ばす() {
             ];
         }
     "#).unwrap();
-    let h = ExtHost::start(vec![d]);
+    let h = ExtHost::start(vec![d], None);
     h.set_options([("notes".into(), [("prefix".into(), "Doc".into())].into())].into());
     let result = h.items("notes", Some("private".into())).recv().unwrap();
     assert_eq!(result.rows.unwrap(), [
         ExtItem { id: "".into(), title: "Doc".into(), subtitle: "".into(), words: vec![],
-            kind: ItemKind::Text, value: "Doc".into() },
+            kind: ItemKind::Text, value: "Doc".into(), actions: vec![] },
         ExtItem { id: "minutes".into(), title: "議事録".into(), subtitle: "Team notes".into(),
-            words: vec!["minutes".into()], kind: ItemKind::Url, value: "https://example.com/minutes".into() },
+            words: vec!["minutes".into()], kind: ItemKind::Url, value: "https://example.com/minutes".into(), actions: vec![] },
     ]);
     let numbers: Vec<_> = result.skipped.iter().map(|(n, _)| *n).collect();
     assert_eq!(numbers, [2, 3, 4, 5, 6]);
@@ -688,7 +688,7 @@ fn itemsとsearchがあればitemsを使い更新間隔に下限がある() {
         export const meta = { keyword: "slow", refresh: 99 };
         export function items() { return []; }
     "#).unwrap();
-    let h = ExtHost::start(vec![d]);
+    let h = ExtHost::start(vec![d], None);
     let metas = h.list();
     let meta = &metas[0];
     assert!(meta.items && meta.ignores_search);
@@ -711,7 +711,7 @@ fn itemsは使える先頭5000件を返す() {
             return [null, ...Array.from({length: 5010}, (_, i) => ({title: "Entry " + i}))];
         }
     "#).unwrap();
-    let h = ExtHost::start(vec![d]);
+    let h = ExtHost::start(vec![d], None);
     let result = h.items("many", None).recv().unwrap();
     let rows = result.rows.unwrap();
     assert_eq!(rows.len(), 5000);
@@ -730,9 +730,357 @@ fn itemsの無限ループは時間切れになり次は読める() {
             return [{title: "Ready"}];
         }
     "#).unwrap();
-    let h = ExtHost::start(vec![d]);
+    let h = ExtHost::start(vec![d], None);
     let result = h.items("spin", None).recv_timeout(Duration::from_secs(6)).unwrap();
     assert_eq!(result.rows.unwrap_err(), "時間切れ(3000ms)");
     assert!(result.elapsed >= Duration::from_millis(2800));
     assert_eq!(h.items("spin", None).recv().unwrap().rows.unwrap()[0].title, "Ready");
+}
+
+fn ext_host(tag: &str, source: &str, http: Option<Arc<dyn Http>>) -> ExtHost {
+    let dir = tmpdir(tag);
+    fs::write(dir.join("test.js"), source).unwrap();
+    ExtHost::start(vec![dir], http)
+}
+
+#[derive(Default)]
+struct FakeHttp {
+    calls: Mutex<Vec<(HttpRequest, Duration)>>,
+}
+
+impl Http for FakeHttp {
+    fn send(&self, req: &HttpRequest, timeout: Duration) -> Result<HttpResponse, String> {
+        self.calls.lock().unwrap().push((HttpRequest {
+            method: req.method.clone(), url: req.url.clone(),
+            headers: req.headers.clone(), body: req.body.clone(),
+        }, timeout));
+        if req.url.ends_with("/slow") {
+            std::thread::sleep(timeout + Duration::from_millis(10));
+        }
+        if req.url.ends_with("/large") {
+            return Ok(HttpResponse { status: 200, body: vec![b'a'; 4 * 1024 * 1024 + 1] });
+        }
+        if req.url.contains("/fail?") {
+            return Err(format!(
+                "Could not send {} {} {}", req.url,
+                req.headers.get("Authorization").map_or("", String::as_str),
+                req.body.as_deref().unwrap_or_default(),
+            ));
+        }
+        Ok(HttpResponse { status: 404, body: vec![b'o', b'k', 0xff] })
+    }
+}
+
+#[test]
+fn 設定と送り先の宣言を読み誤った項目だけを飛ばす() {
+    let dir = tmpdir("declarations");
+    for (name, meta) in [
+        ("a", r#"{keyword:"a", settings:[
+            {key:"workspace_2", label:"Workspace", required:true, placeholder:"42"},
+            {key:"mode", choices:["Fast","Safe"]},
+            {key:"token", secret:true, required:true},
+            {key:"wrong-key"}, {key:"mixed", secret:true, choices:[]},
+            {key:"日本語"}, {key:""}
+          ], net:["https://example.com/api/","http://127.0.0.1:1234/","http://localhost/",
+                  "http://example.com/","http://localhost.example.com/"]}"#),
+        ("b", r#"{keyword:"b", net:["file:///somewhere"]}"#),
+        ("c", r#"{keyword:"c", wait_ms:-2}"#),
+        ("d", r#"{keyword:"d", wait_ms:5000}"#),
+        ("e", r#"{keyword:"e", wait_ms:725}"#),
+    ] {
+        fs::write(dir.join(format!("{name}.js")), format!(
+            "export const meta={meta}; export function search(){{return []}}"
+        )).unwrap();
+    }
+    let h = ExtHost::start(vec![dir], None);
+    let metas = h.list();
+    assert_eq!(metas[0].settings, [
+        SettingSpec { key: "workspace_2".into(), label: "Workspace".into(), required: true,
+            placeholder: Some("42".into()), kind: SettingKind::Text },
+        SettingSpec { key: "mode".into(), label: "mode".into(), required: false,
+            placeholder: None, kind: SettingKind::Choice(vec!["Fast".into(), "Safe".into()]) },
+        SettingSpec { key: "token".into(), label: "token".into(), required: true,
+            placeholder: None, kind: SettingKind::Secret },
+    ]);
+    assert_eq!(metas[0].net, ["https://example.com/api/", "http://127.0.0.1:1234/", "http://localhost/"]);
+    assert!(metas[1].net.is_empty());
+    assert_eq!(metas.iter().map(|m| m.wait_ms).collect::<Vec<_>>(), [300, 0, 0, 2000, 725]);
+    assert_eq!(h.errors(), [
+        ("a".into(), "settings: bad key \"wrong-key\"".into()),
+        ("a".into(), "settings: \"mixed\" cannot be both secret and choices".into()),
+        ("a".into(), "settings: bad key \"日本語\"".into()),
+        ("a".into(), "settings: bad key \"\"".into()),
+        ("a".into(), "net: \"http://example.com/\" must start with https://".into()),
+        ("a".into(), "net: \"http://localhost.example.com/\" must start with https://".into()),
+        ("b".into(), "net: \"file:///somewhere\" must start with https://".into()),
+    ]);
+}
+
+#[test]
+fn 設定を重ねて渡し空の必須項目を宣言順に探す() {
+    let h = ext_host("settings", r#"
+        export const meta = { keyword: "test", settings: [
+          {key: "mode"}, {key: "site", required: true}, {key: "token", required: true, secret: true},
+        ] };
+        export function search(q, ctx) {
+          if (ctx.options.token !== undefined || ctx.settings.other !== undefined) throw Error("wrong extension");
+          return [{ title: ctx.options.site + " / " + ctx.settings.site + " / " + ctx.settings.mode,
+            subtitle: ctx.settings.token === "secret token" ? "token set" : "token absent" }];
+        }
+    "#, None);
+    let meta = &h.list()[0];
+    let mut options = SettingValues::from([("mode".into(), "fast".into())]);
+    let mut secrets = SettingValues::from([("token".into(), "".into())]);
+    assert_eq!(missing_setting(meta, &options, &secrets).unwrap().key, "site");
+    options.insert("site".into(), "config".into());
+    assert_eq!(missing_setting(meta, &options, &secrets).unwrap().key, "token");
+    secrets.insert("token".into(), "secret token".into());
+    secrets.insert("site".into(), "".into());
+    assert_eq!(missing_setting(meta, &options, &secrets).unwrap().key, "site");
+    secrets.insert("site".into(), "override".into());
+    assert_eq!(missing_setting(meta, &options, &secrets), None);
+    h.set_options([("test".into(), options)].into());
+    h.set_secrets([("test".into(), secrets), ("other".into(), [("other".into(), "other".into())].into())].into());
+    let rows = run(&h, "test", "", None);
+    assert_eq!(rows[0].title, "config / override / fast");
+    assert_eq!(rows[0].subtitle, "token set");
+}
+
+#[test]
+fn httpの送り先とメソッドを制限し応答とログを返す() {
+    let fake = Arc::new(FakeHttp::default());
+    let h = ext_host("http-search", r#"
+        export const meta = { keyword:"test", net:["https://example.com/api/", "http://localhost"] };
+        export function search(q, ctx) {
+          const url = q === "outside" ? "https://example.com/outside?private=query" :
+                      q === "loopback" ? "http://localhost:80@example.com/path" :
+                      "https://example.com/api/tasks?private=query";
+          try {
+            const response = ctx.http({url, method: q === "post" ? "POST" : undefined});
+            return [{ title: response.status + " " + response.text }];
+          } catch (error) {
+            return [{ title: error instanceof Error ? error.message : "not an Error" }];
+          }
+        }
+    "#, Some(fake.clone()));
+    for (query, message) in [
+        ("outside", "not in meta.net: https://example.com/outside"),
+        ("loopback", "not in meta.net: http://localhost:80@example.com/path"),
+        ("post", "only GET is allowed here (POST/PUT/DELETE only in actions)"),
+    ] {
+        let result = h.search("test", query, None, next_gen()).recv().unwrap();
+        assert_eq!(result.rows[0].title, message);
+        assert!(result.http.is_empty());
+    }
+    let result = h.search("test", "get", None, next_gen()).recv().unwrap();
+    assert_eq!(result.rows[0].title, "404 ok�");
+    assert_eq!(result.http.len(), 1);
+    assert_eq!(result.http[0].method, "GET");
+    assert_eq!(result.http[0].url_without_query, "https://example.com/api/tasks");
+    assert_eq!(result.http[0].status_or_error, Ok(404));
+    let calls = fake.calls.lock().unwrap();
+    assert_eq!(calls.len(), 1);
+    assert_eq!(calls[0].0.url, "https://example.com/api/tasks?private=query");
+    assert!(calls[0].1 > Duration::from_secs(2) && calls[0].1 <= Duration::from_secs(3));
+}
+
+#[test]
+fn meta_netはホスト境界を越えて照合しない() {
+    let fake = Arc::new(FakeHttp::default());
+    let h = ext_host("host-boundary", r#"
+        export const meta = { keyword:"test", net:["https://example.com"] };
+        export function search(q, ctx) {
+          return [{title: ctx.http({url:q}).status + ""}];
+        }
+    "#, Some(fake.clone()));
+    assert_eq!(run(&h, "test", "https://example.com.other.test/path", None)[0].title,
+        "test: not in meta.net: https://example.com.other.test/path");
+    assert_eq!(run(&h, "test", "https://example.com/api/x", None)[0].title, "404");
+    assert_eq!(fake.calls.lock().unwrap().len(), 1);
+}
+
+#[test]
+fn 通信クライアントがなければhttpを使えない() {
+    let h = ext_host("no-transport", r#"
+        export const meta = { keyword:"test", net:["https://example.com/"] };
+        export function search(q, ctx) { ctx.http({url:"https://example.com/"}); }
+    "#, None);
+    assert_eq!(run(&h, "test", "", None)[0].title, "test: http is not available");
+}
+
+#[test]
+fn 一覧と操作で通信し行の無効な操作だけを落とす() {
+    let fake = Arc::new(FakeHttp::default());
+    let h = ext_host("row-actions", r#"
+        export const meta = { keyword:"test", net:["https://example.com/api/"] };
+        export function items(ctx) {
+          const response = ctx.http({ url: "https://example.com/api/tasks" });
+          return [{ id: "42", title: "Task", subtitle: ctx.settings.mode + " " + response.status,
+            kind: "url", value: "https://example.com/task/42",
+            actions: [{ title: "Invalid", run: "missing" }, { title: "Complete task", run: "complete" }] }];
+        }
+        export function complete(row, ctx) {
+          if (row.kind !== "url" || row.value !== "https://example.com/task/42" || row.subtitle !== "fast 404")
+            throw Error("wrong row");
+          ctx.http({ method: "PUT", url: "https://example.com/api/tasks/" + row.id + "?complete=true",
+            headers: {Authorization: ctx.settings.token}, body: JSON.stringify({completed: true}) });
+          return { message: "Completed: " + row.title, refresh: true, close: true };
+        }
+    "#, Some(fake.clone()));
+    h.set_options([("test".into(), [("mode".into(), "fast".into())].into())].into());
+    h.set_secrets([("test".into(), [("token".into(), "secret token".into())].into())].into());
+    let list = h.items("test", None).recv().unwrap();
+    assert_eq!(list.http[0].method, "GET");
+    assert_eq!(list.skipped.len(), 1);
+    assert_eq!(list.skipped[0].0, 1);
+    assert!(list.skipped[0].1.contains("missing"));
+    let rows = list.rows.unwrap();
+    assert_eq!(rows[0].actions, [ExtAction { title: "Complete task".into(), run: "complete".into() }]);
+    let done = h.run_action("test", 0, &rows[0]).recv().unwrap();
+    assert_eq!(done.result.unwrap(), ActionOutcome { message: "Completed: Task".into(), refresh: true, close: true });
+    assert_eq!(done.http[0].url_without_query, "https://example.com/api/tasks/42");
+    let calls = fake.calls.lock().unwrap();
+    let (put, timeout) = &calls[1];
+    assert_eq!(put.method, "PUT");
+    assert_eq!(put.headers["Authorization"], "secret token");
+    assert_eq!(put.body.as_deref(), Some(r#"{"completed":true}"#));
+    assert!(*timeout > Duration::from_secs(9) && *timeout <= Duration::from_secs(10));
+}
+
+#[test]
+fn 検索の行を操作に渡し戻り値と例外を受け取る() {
+    let h = ext_host("search-actions", r#"
+        export const meta = { keyword: "test" };
+        function privateAction() {}
+        export const notFunction = "text";
+        export function search(q, ctx) {
+          return [{ id:q, title:"Title", subtitle:"Subtitle", copy:"Value", actions: [
+            {title:"Invalid",run:"privateAction"}, {title:"Also invalid",run:"notFunction"}, {title:"Run", run:"act"},
+          ] }];
+        }
+        export function act(row, ctx) {
+          if (Object.keys(row).sort().join(",") !== "id,kind,subtitle,title,value" ||
+              row.kind !== "text" || row.value !== "Value" || row.title !== "Title" || row.subtitle !== "Subtitle")
+            throw Error("wrong row");
+          if (row.id === "null") return null;
+          if (row.id === "text") return "Message";
+          if (row.id === "throw") throw new Error("First line\nSecond line");
+        }
+    "#, None);
+    for (id, expected) in [
+        ("undefined", Ok(ActionOutcome::default())),
+        ("null", Ok(ActionOutcome::default())),
+        ("text", Ok(ActionOutcome { message: "Message".into(), ..ActionOutcome::default() })),
+        ("throw", Err("First line\nSecond line".into())),
+    ] {
+        let rows = run(&h, "test", id, None);
+        assert_eq!(rows[0].actions, [ExtAction { title: "Run".into(), run: "act".into() }]);
+        assert_eq!(h.run_action("test", 0, &rows[0]).recv().unwrap().result, expected);
+    }
+}
+
+#[test]
+fn 通信は呼び出しごとに20件までで以前のctxは再利用できない() {
+    let fake = Arc::new(FakeHttp::default());
+    let h = ext_host("http-count", r#"
+        export const meta = { keyword:"test", net:["https://example.com/api/"] };
+        let old;
+        export function search(q, ctx) {
+          const url = "https://example.com/api/tasks";
+          if (q === "old") { old.http({url}); }
+          old = ctx;
+          const count = Number(q);
+          for (let i = 0; i < count; i++) ctx.http({url});
+          return [{title:"Sent " + count}];
+        }
+    "#, Some(fake.clone()));
+    let result = h.search("test", "21", None, next_gen()).recv().unwrap();
+    assert_eq!(result.rows[0].title, "test: too many requests");
+    assert_eq!(result.http.len(), 20);
+    assert_eq!(run(&h, "test", "old", None)[0].title, "test: http is not available");
+    let next = h.search("test", "1", None, next_gen()).recv().unwrap();
+    assert_eq!(next.rows[0].title, "Sent 1");
+    assert_eq!(next.http.len(), 1);
+    let calls = fake.calls.lock().unwrap();
+    assert_eq!(calls.len(), 21);
+    assert!(calls[19].1 < calls[0].1);
+}
+
+#[test]
+fn 詳しい内容は文字だけで4000文字まで返す() {
+    let fake = Arc::new(FakeHttp::default());
+    let h = ext_host("detail", r#"
+        export const meta = { keyword:"test", net:["https://example.com/api/"] };
+        export function search(q, ctx) { return [{id:q, title:"Row", copy:"Value"}]; }
+        export function detail(row, ctx) {
+          if (row.id === "invalid") return {text:"object"};
+          if (row.id === "empty") return "";
+          if (row.id === "long") return "詳".repeat(4000) + "X";
+          if (row.id === "post") ctx.http({ method: "POST", url: "https://example.com/api/" });
+          const res = ctx.http({ url: "https://example.com/api/" });
+          return row.value + " / " + ctx.settings.mode + " / " + res.status;
+        }
+    "#, Some(fake));
+    h.set_options([("test".into(), [("mode".into(), "fast".into())].into())].into());
+    assert!(h.list()[0].detail);
+    for (id, expected) in [
+        ("plain", Ok("Value / fast / 404".into())),
+        ("empty", Ok(String::new())),
+        ("long", Ok("詳".repeat(4000))),
+        ("invalid", Err("detail must return text".into())),
+        ("post", Err("only GET is allowed here (POST/PUT/DELETE only in actions)".into())),
+    ] {
+        let rows = run(&h, "test", id, None);
+        let detail = h.detail("test", &rows[0]).recv().unwrap();
+        assert_eq!(detail.result, expected);
+        assert_eq!(detail.http.len(), usize::from(id == "plain"));
+    }
+}
+
+#[test]
+fn 検索の制限時間は通信の可否で変わり送受信の間も進む() {
+    let fake = Arc::new(FakeHttp::default());
+    let h = ext_host("slow-http", r#"
+        export const meta = { keyword:"test", net:["https://example.com/api/"] };
+        export function search(q, ctx) {
+          if (q === "slow") ctx.http({url:"https://example.com/api/slow"});
+          return [{title:"Ready"}];
+        }
+    "#, Some(fake));
+    let result = h.search("test", "slow", None, next_gen()).recv_timeout(Duration::from_secs(6)).unwrap();
+    assert_eq!(result.rows[0].title, "test: 時間切れ(3000ms)");
+    assert!(result.http[0].elapsed >= Duration::from_millis(2800));
+    assert_eq!(run(&h, "test", "ready", None)[0].title, "Ready");
+}
+
+#[test]
+fn 大きすぎる応答を断りエラーとログから通信の機密を除く() {
+    let fake = Arc::new(FakeHttp::default());
+    let h = ext_host("http-errors", r#"
+        export const meta = { keyword:"test", net:["https://example.com/api/"] };
+        export function search(q, ctx) {
+          if (q === "fail" || q === "raw") {
+            const url = "https://example.com/api/fail?test=query-secret";
+            try {
+              ctx.http({url, headers: {Authorization:"Bearer " + ctx.settings.token}, body:"private request body"});
+            } catch (error) {
+              if (q === "fail") throw error;
+              const expected = "Could not send " + url + " Bearer " + ctx.settings.token + " private request body";
+              return [{ title: error instanceof Error && error.message === expected ? "same error" : "different error" }];
+            }
+          }
+          if (q === "echo") {
+            const response = ctx.http({url:"https://example.com/api/"});
+            throw Error("Server said: " + response.text);
+          }
+          ctx.http({url:"https://example.com/api/large"});
+        }
+    "#, Some(fake));
+    h.set_secrets([("test".into(), [("token".into(), "secret token".into())].into())].into());
+    let fail = h.search("test", "fail", None, next_gen()).recv().unwrap();
+    assert_eq!(fail.rows[0].title, "test: Could not send https://example.com/api/fail [redacted] [redacted]");
+    assert_eq!(fail.http[0].status_or_error, Err("Could not send https://example.com/api/fail [redacted] [redacted]".into()));
+    assert_eq!(run(&h, "test", "raw", None)[0].title, "same error");
+    assert_eq!(run(&h, "test", "echo", None)[0].title, "test: Server said: [redacted]");
+    assert_eq!(run(&h, "test", "large", None)[0].title, "test: response too large");
 }
