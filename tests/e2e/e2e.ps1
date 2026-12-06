@@ -1961,6 +1961,276 @@ export function items(ctx) {
         Check "v34 落ちない" (-not $script:E2EProc.HasExited)
     } $reset
 
+    # ---- v1の11章の6(拡張の部品. X30)で使う道具 ----
+    # 小さなHTTPのサーバー(127.0.0.1:18765). 受けた要求を1行ずつ($netLog に "METHOD /path?query")書き, JSONか文を返す
+    $netPort = 18765
+    $netLog = Join-Path $env:TEMP "e2e-net.log"
+    function Start-NetServer {
+        Remove-Item $netLog -Force -ErrorAction SilentlyContinue
+        New-Item -ItemType File -Force -Path $netLog | Out-Null
+        $job = Start-Job -ArgumentList $netPort, $netLog -ScriptBlock {
+            param($port, $logPath)
+            $l = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Loopback, $port)
+            $l.Start()
+            while ($true) {
+                $c = $l.AcceptTcpClient()
+                try {
+                    $s = $c.GetStream()
+                    $r = [System.IO.StreamReader]::new($s, [System.Text.Encoding]::UTF8, $false, 4096, $true)
+                    $first = $r.ReadLine()
+                    if ([string]::IsNullOrEmpty($first)) { continue }
+                    $len = 0
+                    while ($true) { $h = $r.ReadLine(); if ([string]::IsNullOrEmpty($h)) { break }; if ($h -match '^(?i)content-length:\s*(\d+)') { $len = [int]$Matches[1] } }
+                    if ($len -gt 0) { $buf = [char[]]::new($len); [void]$r.ReadBlock($buf, 0, $len) }
+                    $parts = $first -split ' '
+                    Add-Content -Path $logPath -Value ($parts[0] + " " + $parts[1])
+                    $path = $parts[1]
+                    if ($path -like "/search*") {
+                        $q = [uri]::UnescapeDataString(($path -replace '^.*[?&]q=([^&]*).*$', '$1'))
+                        $body = '[{"id":"r1","title":"Result ' + $q + '"},{"id":"r2","title":"Second ' + $q + '"}]'
+                    } else { $body = '{"ok":true}' }
+                    $bytes = [System.Text.Encoding]::UTF8.GetBytes($body)
+                    $head = [System.Text.Encoding]::ASCII.GetBytes("HTTP/1.1 200 OK`r`nContent-Type: application/json`r`nContent-Length: $($bytes.Length)`r`nConnection: close`r`n`r`n")
+                    $s.Write($head, 0, $head.Length); $s.Write($bytes, 0, $bytes.Length); $s.Flush()
+                } catch {} finally { $c.Close() }
+            }
+        }
+        # 待ち受けが始まるまで待つ
+        Wait-Until { try { $t = [System.Net.Sockets.TcpClient]::new("127.0.0.1", $netPort); $t.Close(); $true } catch { $false } } 10000 | Out-Null
+        Start-Sleep -Milliseconds 300
+        Set-Content -Path $netLog -Value $null
+        return $job
+    }
+    function Stop-NetServer($job) { if ($job) { Stop-Job $job -ErrorAction SilentlyContinue; Remove-Job $job -Force -ErrorAction SilentlyContinue } }
+    function Get-NetLog { if (Test-Path $netLog) { @(Get-Content $netLog | Where-Object { $_ }) } else { @() } }
+    function Write-V1Ext([string]$Name, [string]$Js) {
+        New-Item -ItemType Directory -Force -Path $extDir | Out-Null
+        $Js | Set-Content -Encoding utf8NoBOM (Join-Path $extDir "$Name.js")
+    }
+    # 打って→で開いたメニューで題の操作を選び, Enterを押す. 選べなければ$false
+    function Invoke-RowAction([string]$Text, [string]$Title) {
+        $l = Open-ListMenu $Text
+        if (-not (Select-MenuItem $l $Title)) { Write-Host "  メニューに $Title がない: $l"; return $false }
+        [E2E]::Press($VK.Enter)
+        return $true
+    }
+
+    # X30: 拡張の行の操作. →のメニューに出て, 選ぶと関数が動く. 結果は下の帯(開いたまま)か, close: true なら閉じて通知. 投げたら赤い帯
+    Invoke-Case "v35 拡張の行の操作" {
+        Write-V1Ext "e2eact" @'
+let n = 0;
+export const meta = { title: "E2E act", keyword: "e2eact" };
+export function items(ctx) {
+  n++;
+  return [{ id: "t1", title: "Task one " + n, subtitle: "task", kind: "text", value: "task one",
+    actions: [{ title: "Complete task", run: "complete" }, { title: "Send memo", run: "send" }, { title: "Break", run: "boom" }, { title: "Ghost", run: "nothere" }] }];
+}
+export function complete(row, ctx) { return { message: "Completed: " + row.title, refresh: true }; }
+export function send(row, ctx) { return { message: "Sent", close: true }; }
+export function boom(row, ctx) { throw new Error("boom"); }
+'@
+        $l = Open-ListMenu "e2eact task"
+        Check "v35a 操作が→のメニューに出る(関数のない操作は出ない)" (($l -match '^menu: "Task one 1"') -and ($l -match 'items=(.* \| )?Complete task \| Send memo \| Break( \||$)') -and ($l -notmatch 'Ghost'))
+        if (Select-MenuItem $l "Complete task") {
+            $n = (Get-Log).Length
+            [E2E]::Press($VK.Enter)
+            Check "v35b 操作が動いて, 開いたまま" (Wait-Until { (Get-LogSince $n) -match 'ext: action "e2eact" "Complete task" ok \d+ms close=false refresh=true' } 5000)
+            Check "v35b 一覧を読み直す" (Wait-Until { (Get-LogSince $n) -match 'ext: items e2eact 1 rows' } 5000)
+            Check "v35b ウィンドウは開いたまま" ([bool](Get-Launcher))
+            Start-Sleep -Milliseconds 400
+            Save-Screen "v35b 下の帯に Completed: Task one 1(緑)" | Out-Null
+            Close-Launcher
+            $l = Open-ListMenu "e2eact task"
+            Check "v35b 読み直した一覧" ($l -match '^menu: "Task one 2"')
+            Close-Launcher
+        } else { Check "v35b メニューにComplete taskがある" $false; Close-Launcher }
+        $n = (Get-Log).Length
+        if (Invoke-RowAction "e2eact task" "Send memo") {
+            Check "v35c close: true の操作" (Wait-Until { (Get-LogSince $n) -match 'ext: action "e2eact" "Send memo" ok \d+ms close=true refresh=false' } 5000)
+            Check "v35c ウィンドウが閉じる" (Wait-Until { -not (Get-Launcher) } 3000)
+            Start-Sleep -Milliseconds 800
+            Save-Screen "v35c 通知の吹き出し(E2E act / Sent)" | Out-Null
+        } else { Check "v35c メニューにSend memoがある" $false; Close-Launcher }
+        $n = (Get-Log).Length
+        if (Invoke-RowAction "e2eact task" "Break") {
+            Check "v35d 投げた操作は失敗のログ" (Wait-Until { (Get-LogSince $n) -match 'ext: action "e2eact" "Break" failed: [^\r\n]*boom[^\r\n]* \d+ms' } 5000)
+            Check "v35d ウィンドウは開いたまま" ([bool](Get-Launcher))
+            Start-Sleep -Milliseconds 300
+            Save-Screen "v35d 下の帯に赤い字 E2E act: boom" | Out-Null
+        } else { Check "v35d メニューにBreakがある" $false }
+        Close-Launcher
+        Remove-Item (Join-Path $extDir "e2eact.js") -Force -ErrorAction SilentlyContinue
+        Start-Sleep -Milliseconds 1000
+        Check "v35 落ちない" (-not $script:E2EProc.HasExited)
+    } $reset
+
+    # X30, X12: 拡張の通信. 宣言した送り先だけ. 操作の中ではPOSTできる. 宣言の外は失敗
+    Invoke-Case "v36 拡張の通信" {
+        $job = Start-NetServer
+        Write-V1Ext "e2enet" @'
+export const meta = { title: "E2E net", keyword: "e2enet", net: ["http://127.0.0.1:18765/"] };
+export function items(ctx) {
+  return [{ id: "m", title: "Memo target", kind: "text", value: "memo",
+    actions: [{ title: "Send memo", run: "memo" }, { title: "Outside", run: "outside" }] }];
+}
+export function memo(row, ctx) {
+  const r = ctx.http({ method: "POST", url: "http://127.0.0.1:18765/memo?token=e2e-hidden", headers: { "Content-Type": "text/plain" }, body: "hello" });
+  return { message: "Status " + r.status };
+}
+export function outside(row, ctx) { ctx.http({ url: "http://127.0.0.1:18766/x" }); return "never"; }
+'@
+        $n = (Get-Log).Length
+        if (Invoke-RowAction "e2enet memo" "Send memo") {
+            Check "v36a 操作の中のPOST" (Wait-Until { (Get-LogSince $n) -match 'ext: http POST http://127\.0\.0\.1:18765/memo 200 \d+ms' } 8000)
+            Check "v36a サーバーが受けた" (Wait-Until { (Get-NetLog) -contains "POST /memo?token=e2e-hidden" } 3000)
+            Check "v36a 操作が済む" (Wait-Until { (Get-LogSince $n) -match 'ext: action "e2enet" "Send memo" ok \d+ms' } 5000)
+            Check "v36a ログにURLの?より後ろを書かない" ((Get-LogSince $n) -notmatch 'e2e-hidden')
+            Start-Sleep -Milliseconds 300
+            Save-Screen "v36a 下の帯に Status 200" | Out-Null
+        } else { Check "v36a メニューにSend memoがある" $false }
+        Close-Launcher
+        $n = (Get-Log).Length
+        if (Invoke-RowAction "e2enet memo" "Outside") {
+            Check "v36b 宣言の外は失敗" (Wait-Until { (Get-LogSince $n) -match 'ext: action "e2enet" "Outside" failed: [^\r\n]*not in meta\.net' } 5000)
+        } else { Check "v36b メニューにOutsideがある" $false }
+        Close-Launcher
+        Remove-Item (Join-Path $extDir "e2enet.js") -Force -ErrorAction SilentlyContinue
+        Stop-NetServer $job
+        Start-Sleep -Milliseconds 1000
+        Check "v36 落ちない" (-not $script:E2EProc.HasExited)
+    } $reset
+
+    # X30: 必要な設定(required)が空なら拡張を呼ばず, Set up の1行. Enterで設定画面
+    $keyJs = @'
+export const meta = { title: "E2E key", keyword: "e2ekey",
+  settings: [{ key: "token", label: "Access token", secret: true, required: true }, { key: "space", label: "Space" }] };
+export function search(q, ctx) { return [{ title: "Token ready", subtitle: "len " + ctx.settings.token.length, copy: "len " + ctx.settings.token.length }]; }
+'@
+    function Get-SettingsWindow { Get-AppWindows | Where-Object { $_.Width -ge 500 -and $_.Height -ge 400 } | Select-Object -First 1 }
+    Invoke-Case "v37 必要な設定がないとき" {
+        Remove-Item (Join-Path $cfgDir "secrets.dat") -Force -ErrorAction SilentlyContinue
+        Write-V1Ext "e2ekey" $keyJs
+        if (Open-Launcher) {
+            Clear-Input
+            $n = (Get-Log).Length
+            [E2E]::Type("e2ekey ")
+            Check "v37a Set up の行を出す" (Wait-Until { (Get-LogSince $n) -match 'ext: needs setting "e2ekey" "token"' } 5000)
+            Start-Sleep -Milliseconds 400
+            Save-Screen "v37a Set up E2E key / Access token is not set" | Out-Null
+            [E2E]::Press($VK.Enter)
+            $shown = Wait-Until { [bool](Get-SettingsWindow) } 6000
+            Check "v37b Enterで設定画面が開く" $shown
+            Start-Sleep -Milliseconds 800
+            Save-Screen "v37b 設定画面" | Out-Null
+            if ($shown) { [E2E]::Press($VK.F4, $VK.Alt); Wait-Until { -not (Get-SettingsWindow) } 3000 | Out-Null }
+        } else { Check "v37a 窓が開く" $false }
+        Close-Launcher
+        Remove-Item (Join-Path $extDir "e2ekey.js") -Force -ErrorAction SilentlyContinue
+        Start-Sleep -Milliseconds 1000
+        Check "v37 落ちない" (-not $script:E2EProc.HasExited)
+    } $reset
+
+    # X30: 詳しい内容は右の欄(ウィンドウが940に広がる). 通信する拡張のsearchは打つのが止まってから1回だけ呼ぶ
+    Invoke-Case "v38 詳しい内容と打っている間の問い合わせ" {
+        $job = Start-NetServer
+        Write-V1Ext "e2edet" @'
+export const meta = { title: "E2E detail", keyword: "e2edet", net: ["http://127.0.0.1:18765/"], wait_ms: 300 };
+export function search(q, ctx) {
+  const r = ctx.http({ url: "http://127.0.0.1:18765/search?q=" + encodeURIComponent(q) });
+  return JSON.parse(r.text).map(x => ({ id: x.id, title: x.title, copy: x.title }));
+}
+export function detail(row, ctx) { return "Due: 12/9\nProject: E2E\nDetail of " + row.title; }
+'@
+        if (Open-Launcher) {
+            Clear-Input
+            [E2E]::Type("e2edet ")
+            Start-Sleep -Milliseconds 2000
+            $n = (Get-Log).Length
+            $before = (Get-NetLog).Count
+            [E2E]::Type("abc")
+            Start-Sleep -Milliseconds 400
+            Save-Screen "v38a 待つ間(前の結果のまま, 下の帯に Searching E2E detail…)" | Out-Null
+            Check "v38a 止まってから呼ぶ" (Wait-Until { (Get-LogSince $n) -match 'ext: search "e2edet" after \d+ms' } 5000)
+            Start-Sleep -Milliseconds 1500
+            $calls = ([regex]::Matches((Get-LogSince $n), 'ext: search "e2edet" after \d+ms')).Count
+            Write-Host "  searchの呼び出し: $calls 回, サーバー: $((Get-NetLog) -join ' / ')"
+            Check "v38a 3文字続けて打っても呼ぶのは1回" ($calls -eq 1)
+            $gets = @(Get-NetLog | Select-Object -Skip $before)
+            Check "v38a サーバーへのGETも1回(最後の入力)" (($gets.Count -eq 1) -and ($gets[0] -eq "GET /search?q=abc"))
+            Check "v38b 詳しい内容を読む" (Wait-Until { (Get-LogSince $n) -match 'ext: detail "e2edet" \d+ms \d+ chars' } 5000)
+            $w = Get-Launcher
+            Write-Host ("  幅: " + $w.Width)
+            Check "v38b ウィンドウが940に広がる" ($w -and $w.Width -ge 900 -and $w.Width -le 980)
+            Start-Sleep -Milliseconds 300
+            Save-Screen "v38b 右の欄に詳しい内容" | Out-Null
+            Clear-Input; [E2E]::Press($VK.Back)
+            [E2E]::Type("hikidashi settings")
+            Start-Sleep -Milliseconds 1200
+            $w = Get-Launcher
+            Write-Host ("  幅(ふつうの検索): " + $w.Width)
+            Check "v38c 詳しい内容のない行では680に戻る" ($w -and $w.Width -ge 640 -and $w.Width -le 720)
+        } else { Check "v38a 窓が開く" $false }
+        Close-Launcher
+        Remove-Item (Join-Path $extDir "e2edet.js") -Force -ErrorAction SilentlyContinue
+        Stop-NetServer $job
+        Start-Sleep -Milliseconds 1000
+        Check "v38 落ちない" (-not $script:E2EProc.HasExited)
+    } $reset
+
+    # X30: 設定画面のExtensions. Set up の行から開くとその拡張の項目. 秘密はDPAPIでsecrets.datへ(config.tomlにもログにも書かない)
+    Invoke-Case "v39 拡張の設定の項目と秘密" {
+        Remove-Item (Join-Path $cfgDir "secrets.dat") -Force -ErrorAction SilentlyContinue
+        Write-V1Ext "e2ekey" $keyJs
+        $secret = "e2e-secret-123"
+        if (Open-Launcher) {
+            Clear-Input
+            [E2E]::Type("e2ekey ")
+            Wait-Until { (Get-Log) -match 'ext: needs setting "e2ekey" "token"' } 5000 | Out-Null
+            Start-Sleep -Milliseconds 300
+            [E2E]::Press($VK.Enter)
+            $shown = Wait-Until { [bool](Get-SettingsWindow) } 6000
+            Check "v39a 設定画面が開く" $shown
+            if ($shown) {
+                Start-Sleep -Milliseconds 1000
+                Save-Screen "v39a Extensions(E2E keyを選び, Access tokenの欄)" | Out-Null
+                $n = (Get-Log).Length
+                [E2E]::Type($secret)
+                Start-Sleep -Milliseconds 300
+                Save-Screen "v39b 秘密の欄は●●●" | Out-Null
+                [E2E]::Press($VK.Tab)
+                Check "v39b 保存のログ" (Wait-Until { (Get-LogSince $n) -match 'settings: ext "e2ekey" saved 1 values' } 4000)
+                $dat = Join-Path $cfgDir "secrets.dat"
+                Check "v39c secrets.datができる" (Wait-Until { Test-Path $dat } 3000)
+                if (Test-Path $dat) {
+                    $bytes = [IO.File]::ReadAllBytes($dat)
+                    $a = [Text.Encoding]::ASCII.GetString($bytes); $u = [Text.Encoding]::Unicode.GetString($bytes)
+                    Check "v39c secrets.datに秘密がそのまま入っていない" ((-not $a.Contains($secret)) -and (-not $u.Contains($secret)))
+                }
+                $cfg = Join-Path $cfgDir "config.toml"
+                Check "v39c config.tomlに秘密が入っていない" (-not ((Get-Content $cfg -Raw) -match [regex]::Escape($secret)))
+                [E2E]::Press($VK.F4, $VK.Alt)
+                Wait-Until { -not (Get-SettingsWindow) } 3000 | Out-Null
+            }
+        } else { Check "v39a 窓が開く" $false }
+        Close-Launcher
+        if (Open-Launcher) {
+            Clear-Input
+            $n = (Get-Log).Length
+            [E2E]::Type("e2ekey ")
+            Start-Sleep -Milliseconds 1500
+            Check "v39d 保存したらSet up の行は出ない" ((Get-LogSince $n) -notmatch 'ext: needs setting "e2ekey"')
+            Set-Clipboard -Value "before"
+            [E2E]::Press($VK.Enter)
+            $clip = { $c = Get-Clipboard -Raw; if ($c) { $c.TrimEnd() } else { "" } }
+            Check "v39d 拡張に秘密が渡る(ctx.settings.token の長さ 14)" (Wait-Until { (& $clip) -eq "len 14" } 3000)
+        } else { Check "v39d 窓が開く" $false }
+        Close-Launcher
+        Check "v39e ログ全体に秘密が入っていない" (-not ((Get-E2EFullLog) -match [regex]::Escape($secret)))
+        Remove-Item (Join-Path $extDir "e2ekey.js") -Force -ErrorAction SilentlyContinue
+        Start-Sleep -Milliseconds 1000
+        Check "v39 落ちない" (-not $script:E2EProc.HasExited)
+    } $reset
+
     # K77: 検索の入力欄に画像を貼ると書く窓. 書く窓はほかの窓が前に出ても閉じず, Escで閉じ, 出し直すと文と画像を全部選んだ形
     Invoke-Case "8 書く窓はEscまで閉じない" {
         $opened = Open-Launcher
