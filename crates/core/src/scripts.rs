@@ -570,7 +570,7 @@ pub fn parse_list(text: &str) -> Vec<ListEntry> {
 }
 
 impl ListEntry {
-    fn kind_value(&self) -> (RowKind, &str) {
+    pub fn kind_value(&self) -> (RowKind, &str) {
         if let Some((kind, value)) = &self.target {
             (*kind, value)
         } else if let Some(url) = &self.url {

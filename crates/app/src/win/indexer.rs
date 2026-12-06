@@ -201,7 +201,7 @@ pub fn box_dir(cfg: &Config) -> Option<PathBuf> {
 }
 
 /// 場所で除くフォルダー(K16)
-fn skip_dirs(cfg: &Config) -> Vec<PathBuf> {
+pub(super) fn skip_dirs(cfg: &Config) -> Vec<PathBuf> {
     cfg.files.skip_dirs.iter().filter(|d| !d.trim().is_empty()).map(|d| PathBuf::from(expand(d))).collect()
 }
 

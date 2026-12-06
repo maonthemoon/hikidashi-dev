@@ -1,5 +1,6 @@
 //! ファイルの検索を別スレッドで行う. 新しい入力が来たら古い検索をやめる(世代番号. J1).
 
+use hikidashi_core::argrows::RowFilter;
 use hikidashi_core::files::{FileHit, FileQuery, FileTable};
 use hikidashi_core::learn::Learn;
 use hikidashi_core::migemo::{Dict, Dicts};
@@ -16,7 +17,7 @@ pub const WM_APP_FILES: u32 = 0x8000 + 20;
 pub struct Job {
     pub gen: u64,
     pub text: String,
-    pub dirs_only: bool,
+    pub argument: Option<RowFilter>,
     pub tables: Vec<Arc<FileTable>>,
     pub learn: Arc<Learn>,
     pub user_dict: Arc<UserDict>,
@@ -81,16 +82,21 @@ fn worker(rx: Receiver<Job>, result: Arc<Mutex<Option<Done>>>, cancel_slot: Arc<
         let t0 = Instant::now();
         let now = super::util::now_secs();
         let dicts = Dicts { user: Some(&job.user_dict), main: dict.get() };
-        let query = FileQuery::parse(&job.text).prepare(dicts, now.min(u64::from(u32::MAX)) as u32);
+        let now32 = now.min(u64::from(u32::MAX)) as u32;
+        let parsed = FileQuery::parse(&job.text);
+        let query = if job.argument.is_some() { parsed.prepare_argument(dicts, now32) } else { parsed.prepare(dicts, now32) };
         let boost = job.learn.for_query(&job.text, now);
         let mut hits = Vec::new();
         for (i, t) in job.tables.iter().enumerate() {
             if cancel.load(Ordering::Relaxed) {
                 break;
             }
-            for h in t.search_ranked(&query, PER_TABLE, &cancel, job.dirs_only, &boost) {
-                hits.push((i, h));
-            }
+            let found = match &job.argument {
+                Some(filter) if job.text.is_empty() => t.argument_children(PER_TABLE, &cancel, filter),
+                Some(filter) => t.search_argument(&query, PER_TABLE, &cancel, &boost, filter),
+                None => t.search_ranked(&query, PER_TABLE, &cancel, false, &boost),
+            };
+            hits.extend(found.into_iter().map(|hit| (i, hit)));
         }
         if cancel.load(Ordering::Relaxed) {
             continue;

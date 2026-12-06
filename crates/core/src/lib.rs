@@ -38,6 +38,7 @@ pub mod kind_actions;
 pub mod aiprompt;
 pub mod trust;
 pub mod argflow;
+pub mod argrows;
 pub mod argmemo;
 pub mod selection;
 pub mod sim;

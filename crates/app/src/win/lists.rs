@@ -215,6 +215,23 @@ pub fn path_exists(path: &str) -> bool {
 }
 
 impl App {
+    pub(super) fn argument_list(&self, keyword: &str) -> (Option<Arc<ListCache>>, Option<String>) {
+        let target = self.scripts.iter().find(|script| script.mode == cscripts::ScriptMode::List
+            && script.keyword.as_deref().is_some_and(|key| key.eq_ignore_ascii_case(keyword))
+        ).map(|script| Target::Script(script.clone())).or_else(|| {
+            let taken = self.ext_taken();
+            self.ext.host()?.list().into_iter().find(|meta| {
+                meta.items && meta.keyword.eq_ignore_ascii_case(keyword) && !taken.contains(&meta.keyword.to_lowercase())
+            }).map(Target::Extension)
+        });
+        let Some(target) = target else { return (None, None) };
+        self.list_request(&target).ensure(None);
+        let state = self.lists.state(&target);
+        let st = state.lock().unwrap();
+        let loading = (st.cache.is_none() && (st.running || st.error.is_none())).then(|| "Loading…".into());
+        (st.cache.clone(), loading)
+    }
+
     fn list_request(&self, target: &Target) -> Request {
         Request { lists: self.lists.clone(), target: target.clone(), host: self.ext.host(), hwnd: self.hwnd.0 as isize }
     }

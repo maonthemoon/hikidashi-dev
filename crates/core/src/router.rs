@@ -220,6 +220,8 @@ pub enum Sym {
     Command,
     Extension,
     Dict,
+    History,
+    Edit,
 }
 
 /// 検索結果の点数の内訳
@@ -1178,21 +1180,72 @@ fn build_normal(mode: Mode, text: &str, ctx: &Ctx, prep: &Prepared, file_hits: &
             return out;
         }
     }
-    let mut ranked = Vec::new();
-    let mut head: Vec<Row> = Vec::new();
-    // 絞り込みや式はファイルの索引にかける.
-    let (filtered, implicit_and_only) = if matches!(mode, Mode::All | Mode::File | Mode::Box | Mode::Wsl) {
-        let query = FileQuery::parse(text_trim);
-        (query.is_structured(), query.is_implicit_and_only())
-    } else {
-        (false, false)
-    };
-    if mode == Mode::All && (!filtered || implicit_and_only) {
-        if let Some(r) = command_with_arg(text_trim, ctx.config) {
-            head.push(r);
+    let query = FileQuery::parse(text_trim);
+    let filtered = matches!(mode, Mode::All | Mode::File | Mode::Box | Mode::Wsl) && query.is_structured();
+    let mut out = Vec::new();
+    if mode == Mode::All && (!filtered || query.is_implicit_and_only()) {
+        out.extend(command_with_arg(text_trim, ctx.config));
+    }
+    let mut rows = ranked_rows(mode, text_trim, filtered, ctx, prep, file_hits, None);
+    if mode == Mode::All {
+        wait_for_query(&mut rows, text, ctx.config);
+    }
+    out.extend(rows);
+    out.truncate(MAX_ROWS);
+    if out.is_empty() && mode == Mode::All {
+        // `*`や括弧でファイルを探した場合も, 一致がなければ式として試す.
+        if text_trim.contains(['+', '-', '*', '/', '%', '^'])
+            && text_trim.chars().all(|c| c.is_ascii_digit() || c.is_whitespace() || "+-*/().,%^".contains(c))
+        {
+            if let Some(result) = calc::evaluate(text_trim) {
+                return calc_rows(&result);
+            }
+        }
+        if !filtered {
+            out.extend(fallback_rows(text_trim, ctx.config));
         }
     }
+    out
+}
 
+pub fn argument_rows(
+    text: &str, ctx: &Ctx, prep: &Prepared, file_hits: &[(usize, FileHit)],
+    filter: &crate::argrows::RowFilter, wsl: bool,
+) -> Vec<Row> {
+    let text = text.trim();
+    let query = FileQuery::parse(text);
+    let filtered = text.is_empty() || query.is_structured();
+    if !wsl {
+        if let Some(pasted) = pathlike::detect(text) {
+            let row = path_row(pasted, ctx);
+            let value = match &row.action {
+                Action::Path(value) | Action::OpenUrl(value) => Some(value),
+                Action::BoxUrl { url, local, .. } => Some(local.as_ref().unwrap_or(url)),
+                _ => None,
+            };
+            let allowed = row.kind.zip(value).is_some_and(|(kind, value)| filter.allows(kind, value));
+            return if allowed { vec![row] } else { vec![] };
+        }
+    }
+    let mode = if wsl { Mode::Wsl } else { Mode::All };
+    let mut rows = ranked_rows(mode, text, filtered, ctx, prep, file_hits, Some(filter));
+    if text.is_empty() {
+        rows.sort_by_cached_key(|row| row.name.to_lowercase());
+    } else if !wsl && (!filtered || query.is_implicit_and_only()) {
+        if let Some(row) = command_with_arg(text, ctx.config).filter(|row| {
+            matches!(&row.action, Action::OpenUrl(value) if filter.allows(RowKind::Url, value))
+        }) {
+            rows.insert(0, row);
+        }
+    }
+    rows
+}
+
+fn ranked_rows(
+    mode: Mode, text: &str, filtered: bool, ctx: &Ctx, prep: &Prepared, file_hits: &[(usize, FileHit)],
+    argument: Option<&crate::argrows::RowFilter>,
+) -> Vec<Row> {
+    let mut ranked = Vec::new();
     let sources: &[Source] = match mode {
         _ if filtered => &[],
         Mode::All => &[Source::Apps, Source::Bookmarks, Source::Settings, Source::System, Source::Commands, Source::Folders],
@@ -1202,15 +1255,22 @@ fn build_normal(mode: Mode, text: &str, ctx: &Ctx, prep: &Prepared, file_hits: &
         Mode::File => &[Source::Folders],
         Mode::Wsl | Mode::Box | Mode::Google | Mode::ChatGpt | Mode::Clipboard | Mode::Calc | Mode::Snapshot | Mode::Calendar | Mode::Dict => &[],
     };
-    let boost = ctx.learn.for_query(text_trim, ctx.now);
+    let boost = ctx.learn.for_query(text, ctx.now);
     let learn = |it: &Item| {
         if boost.is_empty() { 0 } else { boost.boost(&it.learn_key()) }
     };
     for &s in sources {
         let cat = ctx.sources.get(s);
-        for (h, learned) in cat.search_with_learning(prep, MAX_ROWS, |_| true, learn) {
+        for (h, learned) in cat.search_with_learning(prep, MAX_ROWS, |it| {
+            argument.is_none_or(|filter| {
+                item_row_kind(it).is_some_and(|kind| filter.allows(kind, &it.target))
+                    && !(s == Source::Commands && ctx.config.command.iter().any(|command| {
+                        command.name == it.name && command.requires_query()
+                    }))
+            })
+        }, learn) {
             let item = &cat.items[h.index];
-            let row = item_row(s, item, &h, learned, text_trim);
+            let row = item_row(s, item, &h, learned, text);
             // 空白を含む名前でも, コマンド全体に一致したらそのままの一致として扱う.
             let tier = if row.parts.exact > 0 { MatchTier::Direct } else { h.tier };
             ranked.push((match_rank(tier, row.score, learned), row));
@@ -1219,12 +1279,17 @@ fn build_normal(mode: Mode, text: &str, ctx: &Ctx, prep: &Prepared, file_hits: &
     // `file_scope`で選んだ索引の検索結果を画面の側から受け取る.
     if matches!(mode, Mode::All | Mode::File | Mode::Box | Mode::Wsl) {
         // アプリとして出したショートカット(デスクトップのものなど. K30)は, ファイルの行には出さない
-        let app_paths: std::collections::HashSet<String> = ranked
+        let mut app_paths: std::collections::HashSet<String> = ranked
             .iter()
             .map(|(_, row)| row)
             .filter(|r| r.tag() == "app")
             .filter_map(|r| if let Icon::Path(p) = &r.icon { Some(p.to_lowercase()) } else { None })
             .collect();
+        if !filtered && !file_hits.is_empty() && argument.is_some_and(|filter| filter.kind == RowKind::File) {
+            let apps = ctx.sources.apps;
+            app_paths.extend(apps.search_with_learning(prep, MAX_ROWS, |_| true, learn).into_iter()
+                .map(|(hit, _)| apps.items[hit.index].target.to_lowercase()));
+        }
         for (t, h) in file_hits {
             let Some(table) = ctx.tables.get(*t) else { continue };
             let path = table.path(h.id);
@@ -1260,31 +1325,10 @@ fn build_normal(mode: Mode, text: &str, ctx: &Ctx, prep: &Prepared, file_hits: &
     ranked.sort_by(|(a, a_row), (b, b_row)| b.cmp(a).then_with(|| a_row.name.len().cmp(&b_row.name.len())));
     // 同じものが2回出ないようにする(アプリの一覧とファイルの索引の両方にあるなど)
     let mut seen = std::collections::HashSet::new();
-    let mut rows: Vec<_> = ranked.into_iter()
+    ranked.into_iter()
         .map(|(_, row)| row)
         .filter(|row| row.learn_key.as_ref().map_or(true, |k| seen.insert(k.clone())))
-        .collect();
-
-    if mode == Mode::All {
-        wait_for_query(&mut rows, text, ctx.config);
-    }
-    let mut out = head;
-    out.extend(rows);
-    out.truncate(MAX_ROWS);
-    if out.is_empty() && mode == Mode::All {
-        // `*`や括弧でファイルを探した場合も, 一致がなければ式として試す.
-        if text_trim.contains(['+', '-', '*', '/', '%', '^'])
-            && text_trim.chars().all(|c| c.is_ascii_digit() || c.is_whitespace() || "+-*/().,%^".contains(c))
-        {
-            if let Some(result) = calc::evaluate(text_trim) {
-                return calc_rows(&result);
-            }
-        }
-        if !filtered {
-            out.extend(fallback_rows(text_trim, ctx.config));
-        }
-    }
-    out
+        .collect()
 }
 
 #[cfg(test)]
@@ -1422,6 +1466,23 @@ mod tests {
             table,
             learn: Learn::default(),
         }
+    }
+
+    #[test]
+    fn argument_catalog_search_takes_the_requested_kind_before_applying_the_limit() {
+        let mut w = world();
+        w.apps = Catalog::new((0..MAX_ROWS + 1).map(|i| {
+            Item::new(Kind::App, "Project", "", format!(r"C:\Apps\Project {i}.lnk"))
+        }).collect());
+        let ctx = Ctx {
+            config: &w.cfg, user_dict: None, sources: w.sources(), tables: &[],
+            learn: &w.learn, now: 0, env: &FakeEnv,
+        };
+        let query = "Project";
+        let prep = Prepared::new(query, Default::default());
+        let filter = crate::argrows::RowFilter::new(RowKind::Url, None, vec![]);
+        let rows = argument_rows(query, &ctx, &prep, &[], &filter, false);
+        assert_eq!(rows.iter().map(|row| row_value(row, &w).unwrap()).collect::<Vec<_>>(), ["https://example.com/board"]);
     }
 
     fn run(w: &World, input: &str) -> (Mode, Vec<Row>) {

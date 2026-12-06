@@ -1,7 +1,8 @@
 //! 行の操作の確認と実行, 実行結果の通知.
 
-use super::{actions, i18n, scripts, set_cue, storage, system, App, Menu, HWND, LPARAM, WPARAM};
+use super::{actions, argrows, i18n, scripts, set_cue, storage, system, App, Menu, HWND, LPARAM, WPARAM};
 use hikidashi_core::argflow::{self, Advance, ArgFlow, ChoiceInput, SplitArgument};
+use hikidashi_core::argrows::{Selection, Selections};
 use hikidashi_core::argmemo::{ArgMemo, ArgumentValue};
 use hikidashi_core::config;
 use hikidashi_core::kind_actions::{self, KindActionType};
@@ -43,6 +44,7 @@ pub struct ArgumentPrompt {
     ring_query: bool,
     memo: ArgMemo,
     choices: ChoiceInput,
+    selections: Selections,
 }
 
 enum PromptOrigin {
@@ -57,6 +59,7 @@ pub struct InlinePrompt {
     fields: Vec<SplitArgument>,
     memo: ArgMemo,
     choices: ChoiceInput,
+    selections: Selections,
 }
 
 impl InlinePrompt {
@@ -81,7 +84,7 @@ impl ArgumentPrompt {
     pub fn previous(&self) -> Option<&str> {
         let (position, _) = self.flow.position();
         let (argument, _) = self.flow.current();
-        if matches!(&argument.kind, ArgumentKind::Text { choices, .. } if !choices.is_empty()) {
+        if argrows::uses_rows(argument) || matches!(&argument.kind, ArgumentKind::Text { choices, .. } if !choices.is_empty()) {
             return None;
         }
         self.memo.get(&self.script.path, position - 1, &argument.name)
@@ -114,8 +117,8 @@ fn heading(argument: &ActionArgument, position: Option<(usize, usize)>) -> Strin
 
 fn log_argument(script: &Script, argument: &ActionArgument, index: usize, total: usize, choices: &ChoiceInput) {
     let kind = match &argument.kind {
-        ArgumentKind::Text { choices, .. } if !choices.is_empty() => "choices",
         ArgumentKind::Text { list: Some(_), .. } => "list",
+        ArgumentKind::Text { choices, .. } if !choices.is_empty() => "choices",
         ArgumentKind::Text { .. } => "text",
         ArgumentKind::Row { kind, .. } => kind.as_str(),
     };
@@ -144,6 +147,8 @@ pub struct State {
     pub confirmation: Option<Confirmation>,
     pub arguments: Option<ArgumentPrompt>,
     pub inline: Option<InlinePrompt>,
+    pub(super) candidates: Option<argrows::View>,
+    pub(super) scans: argrows::Scans,
     pub hide_at: Option<Instant>,
     finished: Arc<Mutex<VecDeque<Completion>>>,
     notifications: VecDeque<Notification>,
@@ -197,7 +202,7 @@ impl App {
                 scripts::write_trust(&trust).map_err(|e| format!("Could not save trusted.tsv: {e}"))?;
             }
             if let Some(flow) = ArgFlow::new(std::mem::take(&mut script.arguments)) {
-                self.begin_arguments(script, PromptOrigin::Row { bytes, menu, value }, flow, load_argmemo());
+                self.begin_arguments(script, PromptOrigin::Row { bytes, menu, value }, flow, load_argmemo(), Selections::default());
                 Ok(())
             } else {
                 self.start_kind_script(script, menu, value, &[])
@@ -246,14 +251,14 @@ impl App {
 
     fn choices_for(&self, argument: &ActionArgument, memo: &ArgMemo, path: &str, index: usize, text: &str) -> ChoiceInput {
         match &argument.kind {
-            ArgumentKind::Text { choices, .. } if !choices.is_empty() => {
+            ArgumentKind::Text { choices, list: None } if !choices.is_empty() => {
                 ChoiceInput::new(text, memo.get(path, index, &argument.name), choices, self.dicts())
             }
             _ => ChoiceInput::default(),
         }
     }
 
-    fn begin_arguments(&mut self, script: Script, origin: PromptOrigin, flow: ArgFlow, memo: ArgMemo) {
+    fn begin_arguments(&mut self, script: Script, origin: PromptOrigin, flow: ArgFlow, memo: ArgMemo, selections: Selections) {
         self.pause_search_for_action();
         self.remove_mode_ring();
         self.set_chip_hover(false);
@@ -268,6 +273,7 @@ impl App {
             ring_query: self.ring_query,
             memo,
             choices: ChoiceInput::default(),
+            selections,
         });
         self.show_action_argument();
         self.focus_input();
@@ -286,7 +292,6 @@ impl App {
         set_cue(self.edit, cue);
         self.set_edit_text(&draft);
         self.update_prompt_choices(&draft, true);
-        self.layout();
     }
 
     pub fn update_prompt_choices(&mut self, text: &str, log: bool) {
@@ -297,19 +302,46 @@ impl App {
         if log {
             log_argument(&prompt.script, argument, n - 1, total, &choices);
         }
-        self.kind_actions.arguments.as_mut().unwrap().choices = choices;
+        let prompt = self.kind_actions.arguments.as_mut().unwrap();
+        prompt.choices = choices;
+        prompt.selections.edit(n - 1, text);
+        self.refresh_argument_rows(None);
+        self.layout();
         self.redraw_action_hint();
     }
 
+    pub(super) fn refresh_argument_rows(&mut self, preserved: Option<Selection>) {
+        let (argument, text, recent, restored) = if let Some(prompt) = &self.kind_actions.arguments {
+            let n = prompt.flow.position().0 - 1;
+            let argument = prompt.flow.current().0;
+            let text = self.edit_text();
+            (argument, text.clone(), prompt.memo.get(&prompt.script.path, n, &argument.name),
+                prompt.selections.get(n, &text))
+        } else if let Some(inline) = &self.kind_actions.inline {
+            let n = inline.current();
+            let script = &self.scripts[inline.script];
+            let argument = &script.arguments[n];
+            let text = &inline.fields[n].value;
+            (argument, text.clone(), inline.memo.get(&script.path, n, &argument.name), inline.selections.get(n, text))
+        } else {
+            return;
+        };
+        let restored = preserved.or_else(|| restored.cloned());
+        let argument = argument.clone();
+        let recent = recent.to_vec();
+        self.build_argument_rows(&argument, &text, &recent, restored);
+    }
+
     pub fn submit_action_argument(&mut self) {
-        let mut text = self.edit_text();
-        if !text.is_empty() {
-            if let Some((value, _)) = self.argument_ghost() {
-                text = value.to_owned();
-            }
-        }
+        self.wait_argument_files();
+        let text = self.edit_text();
+        let selected = self.kind_actions.candidates.as_ref().map(argrows::View::selection);
+        let ghost = self.argument_ghost().filter(|_| !text.is_empty()).map(|(value, _)| value.to_string());
+        let value = selected.as_ref().map(|choice| choice.value.clone()).or_else(|| ghost.clone()).unwrap_or_else(|| text.clone());
         let Some(prompt) = self.kind_actions.arguments.as_mut() else { return };
-        match prompt.flow.submit(text) {
+        let index = prompt.flow.position().0 - 1;
+        prompt.selections.keep(index, &text, selected);
+        match prompt.flow.submit_value(ghost.unwrap_or(text), value) {
             Advance::Required => {
                 if unsafe { SetTimer(Some(self.hwnd), TIMER_ACTION_ARGUMENT, REQUIRED_MS, None) } != 0 {
                     prompt.required_until = Some(Instant::now() + Duration::from_millis(REQUIRED_MS.into()));
@@ -323,7 +355,12 @@ impl App {
 
     pub fn back_action_argument(&mut self) {
         let text = self.edit_text();
-        if self.kind_actions.arguments.as_mut().is_some_and(|prompt| prompt.flow.back(text)) {
+        let selected = self.kind_actions.candidates.as_ref().map(argrows::View::selection);
+        if self.kind_actions.arguments.as_mut().is_some_and(|prompt| {
+            let index = prompt.flow.position().0 - 1;
+            prompt.selections.keep(index, &text, selected);
+            prompt.flow.back(text)
+        }) {
             self.show_action_argument();
         } else if let Some(prompt) = self.take_action_arguments() {
             match prompt.origin {
@@ -360,18 +397,54 @@ impl App {
             (prefix.eq_ignore_ascii_case(keyword) && space.is_whitespace())
                 .then_some((index, text.len() - head.len() + keyword.len() + space.len_utf8()))
         });
-        let previous = self.kind_actions.inline.take();
         let Some((index, offset)) = target else { return false };
-        let mut inline = previous.filter(|prompt| prompt.script == index).unwrap_or_else(|| InlinePrompt {
+        let Some(script) = self.scripts.get(index) else { return false };
+        let fields = argflow::split_arguments(&text[offset..], &script.arguments);
+        let current = fields.len() - 1;
+        let continuing = self.kind_actions.inline.as_ref().is_some_and(|inline| inline.script == index);
+        if continuing && self.kind_actions.inline.as_ref().is_some_and(|inline| {
+            let last = inline.current();
+            last < current && fields[last].value == inline.fields[last].value
+        }) {
+            self.wait_argument_files();
+        }
+        let mut inline = self.kind_actions.inline.take().filter(|_| continuing).unwrap_or_else(|| InlinePrompt {
             script: index, text: String::new(), offset, fields: Vec::new(),
-            memo: load_argmemo(), choices: ChoiceInput::default(),
+            memo: load_argmemo(), choices: ChoiceInput::default(), selections: Selections::default(),
         });
-        if text != inline.text {
-            let before = inline.fields.len();
-            inline.offset = offset;
+        let before = inline.fields.len();
+        let changed = before != fields.len() || inline.fields[current].value != fields[current].value;
+        if continuing && before != fields.len() {
+            let previous = inline.current();
+            let selected = self.kind_actions.candidates.as_ref().map(argrows::View::selection);
+            inline.selections.keep(previous, &inline.fields[previous].value, selected);
+        }
+        inline.selections.truncate(fields.len());
+        let mut searched_earlier = false;
+        let retained = self.kind_actions.candidates.as_ref().filter(|_| !changed)
+            .and_then(|view| view.restored.clone());
+        for (i, field) in fields.iter().enumerate() {
+            inline.selections.edit(i, &field.value);
             let script = &self.scripts[index];
-            inline.read_fields(text.to_owned(), script);
-            let current = inline.current();
+            let argument = &script.arguments[i];
+            if i < current && !field.value.is_empty() && argrows::uses_rows(argument)
+                && inline.selections.get(i, &field.value).is_none()
+            {
+                // 貼り付けや途中の書き換えで, 表示する前に次へ進んだ欄も照合する.
+                let argument = argument.clone();
+                self.build_argument_rows(&argument, &field.value, &[], None);
+                self.wait_argument_files();
+                let selected = self.kind_actions.candidates.take().map(|view| view.selection());
+                inline.selections.keep(i, &field.value, selected);
+                searched_earlier = true;
+            }
+        }
+        inline.offset = offset;
+        inline.fields = fields;
+        let text_changed = inline.text != text;
+        inline.text = text.to_owned();
+        if text_changed {
+            let script = &self.scripts[index];
             let argument = &script.arguments[current];
             inline.choices = self.choices_for(argument, &inline.memo, &script.path, current, &inline.fields[current].value);
             if before != inline.fields.len() {
@@ -379,6 +452,9 @@ impl App {
             }
         }
         self.kind_actions.inline = Some(inline);
+        if changed || searched_earlier {
+            self.refresh_argument_rows(retained);
+        }
         true
     }
 
@@ -388,31 +464,52 @@ impl App {
         }) else { return false };
         let script = self.scripts[index].clone();
         let flow = ArgFlow::new(script.arguments.clone()).unwrap();
-        self.begin_arguments(script, PromptOrigin::Keyword(index), flow, load_argmemo());
+        self.begin_arguments(script, PromptOrigin::Keyword(index), flow, load_argmemo(), Selections::default());
         true
     }
 
     pub fn submit_inline_argument(&mut self) {
+        self.wait_argument_files();
         let Some(inline) = &self.kind_actions.inline else { return };
         let current = inline.current();
         let script = &self.scripts[inline.script];
         let has_next = current + 1 < script.arguments.len();
         let ghost = self.argument_ghost().map(|(value, _)| value);
         let tail = argflow::enter_argument(&inline.text[inline.offset..], &inline.fields[current], ghost, has_next);
-        let text = format!("{}{tail}", &inline.text[..inline.offset]);
-        self.set_edit_text(&text);
+        if has_next || ghost.is_some() {
+            let text = format!("{}{tail}", &inline.text[..inline.offset]);
+            self.set_edit_text(&text);
+        }
         if has_next {
             self.refresh();
             return;
         }
-        let inline = self.kind_actions.inline.take().unwrap();
+        let mut inline = self.kind_actions.inline.take().unwrap();
         let script = &self.scripts[inline.script];
-        let fields = argflow::split_arguments(&tail, &script.arguments);
-        if script.arguments.iter().zip(&fields).any(|(argument, field)| !argument.optional && field.value.is_empty()) {
+        let selected = self.kind_actions.candidates.take().as_ref().map(argrows::View::selection);
+        inline.selections.keep(current, &inline.fields[current].value, selected);
+        let mut fields = argflow::split_arguments(&tail, &script.arguments);
+        let resolved = |index, field: &SplitArgument| {
+            inline.selections.get(index, &field.value).map_or_else(|| field.value.clone(), |choice| choice.value.clone())
+        };
+        let values: Vec<_> = fields.iter().enumerate().map(|(index, field)| resolved(index, field)).collect();
+        if script.arguments.iter().zip(&values).any(|(argument, value)| !argument.optional && value.is_empty()) {
             let script = script.clone();
-            let values = fields.into_iter().map(|field| field.value).collect();
-            let flow = ArgFlow::resume(script.arguments.clone(), values).unwrap();
-            self.begin_arguments(script, PromptOrigin::Keyword(inline.script), flow, inline.memo);
+            let drafts = fields.into_iter().map(|field| field.value).zip(values);
+            let flow = ArgFlow::resume(script.arguments.clone(), drafts).unwrap();
+            self.begin_arguments(script, PromptOrigin::Keyword(inline.script), flow, inline.memo, inline.selections);
+        } else if script.arguments.iter().any(argrows::uses_rows) {
+            // 末尾の区切りだけでできた空欄は, 選んだ値があるときだけ渡す.
+            let picked: Vec<_> = fields.iter().enumerate().filter_map(|(index, field)| {
+                inline.selections.get(index, &field.value).filter(|choice| choice.picked).map(|_| index)
+            }).collect();
+            if !picked.contains(&current) {
+                argflow::trim_trailing_empty_fields(&mut fields);
+            }
+            self.learn_argument_selections(fields.iter().enumerate().filter_map(|(index, field)| {
+                Some((field.value.as_str(), inline.selections.get(index, &field.value)?.learn_key.as_deref()?))
+            }));
+            self.start_script(inline.script, scripts::RunInput::Values { values: values[..fields.len()].to_vec(), picked });
         } else {
             self.start_script(inline.script, scripts::RunInput::Text(tail.trim_start().to_owned()));
         }
@@ -480,6 +577,11 @@ impl App {
         Some(heading(&arguments[inline.current()], Some((inline.current() + 1, arguments.len()))))
     }
 
+    pub(super) fn inline_argument_kind(&self) -> Option<&ArgumentKind> {
+        let inline = self.kind_actions.inline.as_ref()?;
+        Some(&self.scripts[inline.script].arguments[inline.current()].kind)
+    }
+
     pub fn inline_argument_next(&self) -> Option<bool> {
         let inline = self.kind_actions.inline.as_ref()?;
         Some(inline.fields.len() < self.scripts[inline.script].arguments.len())
@@ -507,14 +609,26 @@ impl App {
                 values.push(command_value(value));
             }
             values.extend(prompt.flow.fields().enumerate().map(|(index, (argument, draft))| {
-                command_field(argument, if index == current { ghost.unwrap_or(&text) } else { draft })
+                let value = if index == current {
+                    self.kind_actions.candidates.as_ref().map(argrows::View::selection).map(|choice| choice.value)
+                        .unwrap_or_else(|| ghost.unwrap_or(&text).to_owned())
+                } else {
+                    prompt.selections.get(index, draft).map_or(draft, |choice| &choice.value).to_owned()
+                };
+                command_field(argument, &value)
             }));
             (&prompt.script, values)
         } else if let Some(inline) = &self.kind_actions.inline {
             let script = &self.scripts[inline.script];
             let values = script.arguments.iter().enumerate().map(|(index, argument)| {
                 let typed = inline.fields.get(index).map_or("", |field| field.value.as_str());
-                command_field(argument, if index == inline.current() { ghost.unwrap_or(typed) } else { typed })
+                let value = if index == inline.current() {
+                    self.kind_actions.candidates.as_ref().map(argrows::View::selection).map(|choice| choice.value)
+                        .unwrap_or_else(|| ghost.unwrap_or(typed).to_owned())
+                } else {
+                    inline.selections.get(index, typed).map_or(typed, |choice| &choice.value).to_owned()
+                };
+                command_field(argument, &value)
             }).collect();
             (script, values)
         } else {
@@ -546,17 +660,27 @@ impl App {
     fn take_action_arguments(&mut self) -> Option<ArgumentPrompt> {
         self.clear_required_argument();
         let prompt = self.kind_actions.arguments.take()?;
+        self.kind_actions.candidates = None;
+        self.gen += 1;
+        self.searcher.cancel();
         self.set_edit_text(&prompt.search_text);
         self.ring_query = prompt.ring_query;
         Some(prompt)
     }
 
     fn run_action_arguments(&mut self, args: &[String]) {
-        let Some(ArgumentPrompt { script, origin, flow, .. }) = self.take_action_arguments() else { return };
+        let Some(ArgumentPrompt { script, origin, flow, selections, .. }) = self.take_action_arguments() else { return };
+        let picked: Vec<_> = flow.fields().enumerate()
+            .filter_map(|(index, (_, text))| selections.get(index, text).filter(|choice| choice.picked).map(|_| index))
+            .collect();
+        let learned = || flow.fields().enumerate().filter_map(|(index, (_, text))| {
+            Some((text, selections.get(index, text)?.learn_key.as_deref()?))
+        });
         let (bytes, menu, value) = match origin {
             PromptOrigin::Row { bytes, menu, value } => (bytes, menu, value),
             PromptOrigin::Keyword(index) => {
-                self.start_script(index, scripts::RunInput::Values(args.to_vec()));
+                self.learn_argument_selections(learned());
+                self.start_script(index, scripts::RunInput::Values { values: args.to_vec(), picked });
                 return;
             }
         };
@@ -576,9 +700,22 @@ impl App {
         if let Err(err) = self.start_kind_script(script, menu, value, args) {
             self.fail(err);
         } else {
+            self.learn_argument_selections(learned());
             remember_arguments(&path, flow.entered().map(|(index, argument, value)| {
-                (index, argument, ArgumentValue::Typed(value))
+                (index, argument, if picked.contains(&index) { ArgumentValue::Selected(value) } else { ArgumentValue::Typed(value) })
             }));
+        }
+    }
+
+    fn learn_argument_selections<'a>(&mut self, selections: impl Iterator<Item = (&'a str, &'a str)>) {
+        let mut selections = selections.filter(|(query, _)| !query.trim().is_empty()).peekable();
+        if selections.peek().is_some() {
+            let now = super::util::now_secs();
+            let learn = Arc::make_mut(&mut self.learn);
+            for (query, key) in selections {
+                learn.record(query.trim(), key, now);
+            }
+            storage::save_learn(&self.learn);
         }
     }
 

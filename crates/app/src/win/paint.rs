@@ -327,6 +327,8 @@ fn sym_glyph(s: Sym) -> char {
         Sym::Command => glyph::COMMAND,
         Sym::Extension => glyph::CODE,
         Sym::Dict => '\u{E82D}',
+        Sym::History => '\u{E823}',
+        Sym::Edit => '\u{E70F}',
     }
 }
 
@@ -570,11 +572,14 @@ pub fn paint(app: &mut App) {
         } else if let Some(heading) = app.inline_argument_heading() {
             let mut heading_rect = RECT { left: s(PAD_X, d), top: y, right: w - s(PAD_X, d), bottom: y + s(ARG_HEAD_H, d) - s(2, d) };
             draw_text(mem, app.fonts.arg_head, &heading, pal().text_tertiary, &mut heading_rect, DT_BOTTOM | DT_END_ELLIPSIS);
+            draw_argument_rows(mem, app, y + s(ARG_HEAD_H, d) + pad, pad, w);
         } else if let Some(prompt) = &app.kind_actions.arguments {
             if let Some((row, index)) = prompt.row() {
                 let row = row.clone();
                 draw_row(mem, app, &row, Some(index), false, pad, y + pad, w);
+                y += s(ROW_H, d);
             }
+            draw_argument_rows(mem, app, y + pad, pad, w);
         } else if let Some(confirm) = &app.kind_actions.confirmation {
             let row = confirm.row.clone();
             draw_row(mem, app, &row, None, true, pad, y + pad, w);
@@ -627,6 +632,21 @@ pub fn paint(app: &mut App) {
         let _ = DeleteObject(bmp.into());
         let _ = DeleteDC(mem);
         let _ = EndPaint(app.hwnd, &ps);
+    }
+}
+
+fn draw_argument_rows(hdc: HDC, app: &mut App, mut y: i32, pad: i32, width: i32) {
+    let Some(view) = &app.kind_actions.candidates else { return };
+    let (rows, selected, recent) = (view.rows.rows.clone(), view.sel, view.rows.recent);
+    let d = app.dpi;
+    if recent > 0 {
+        let mut heading = RECT { left: s(PAD_X, d), top: y, right: width - s(PAD_X, d), bottom: y + s(ARG_HEAD_H, d) };
+        draw_text(hdc, app.fonts.arg_head, "Recent", pal().text_tertiary, &mut heading, DT_VCENTER | DT_END_ELLIPSIS);
+        y = heading.bottom;
+    }
+    for (index, row) in rows.iter().enumerate() {
+        draw_row(hdc, app, row, None, index == selected, pad, y, width);
+        y += s(ROW_H, d);
     }
 }
 

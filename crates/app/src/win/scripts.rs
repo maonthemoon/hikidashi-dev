@@ -255,31 +255,35 @@ pub fn run(s: &Script, arg: &str) -> RunOutcome {
     let mut fields = if arg.is_empty() { vec![] } else { split_arguments(arg, &s.arguments) };
     trim_trailing_empty_fields(&mut fields);
     let args: Vec<String> = fields.into_iter().map(|field| field.value).collect();
-    run_values(s, &args, arg)
+    run_values(s, &args, arg, &[])
 }
 
 pub enum RunInput {
     Text(String),
-    Values(Vec<String>),
+    Values { values: Vec<String>, picked: Vec<usize> },
 }
 
 impl RunInput {
     pub fn run(&self, script: &Script) -> RunOutcome {
         match self {
             Self::Text(text) => run(script, text),
-            Self::Values(args) => run_values(script, args, args.first().map_or("", String::as_str)),
+            Self::Values { values, picked } => run_values(script, values, values.first().map_or("", String::as_str), picked),
         }
     }
 }
 
-fn run_values(s: &Script, args: &[String], remainder: &str) -> RunOutcome {
+fn run_values(s: &Script, args: &[String], remainder: &str, picked: &[usize]) -> RunOutcome {
     storage::log(&format!("scripts: run {}", s.path));
     let legacy_batch = legacy_batch_eligible(s).then_some(remainder);
     match spawn(s, args, legacy_batch) {
         Ok(child) => {
             if s.mode == ScriptMode::Run {
                 let entered = s.arguments.iter().zip(args).enumerate()
-                    .map(|(index, (argument, value))| (index, argument, ArgumentValue::Typed(value)));
+                    .map(|(index, (argument, value))| (index, argument, if picked.contains(&index) {
+                        ArgumentValue::Selected(value)
+                    } else {
+                        ArgumentValue::Typed(value)
+                    }));
                 kind_actions::remember_arguments(&s.path, entered);
             }
             collect_output(child, true).0

@@ -16,11 +16,14 @@ Use # @hikidashi.argument <name>[?] [options] for each user input (up to five). 
 
 For a row input, in=<place> limits the search to that location. Environment variables such as %USERPROFILE% are expanded. A place starting with ~/ or / is in WSL. For file only, add extensions such as .csv .xlsx. Quote option values containing spaces:
 # @hikidashi.argument file Source report? in=\"C:\\My Docs\" .csv .xlsx
+# @hikidashi.argument folder Destination in=~/projects
+The selected result supplies its path or URL. Use the as typed row to pass the search text itself. WSL results supply Linux paths.
 
 For a text input, choices= supplies comma-separated suggestions and list= names a list script or an extension's items keyword:
 # @hikidashi.argument Format choices=pdf,csv
 # @hikidashi.argument Team choices=\"Sales Dept,Design Dept\"
 # @hikidashi.argument Contact? list=contacts
+A list result supplies its value, or its title if it has no value.
 
 The first positional argument is the selected row's value (the path, URL, or text). The following positional arguments are the user inputs in declaration order.
 

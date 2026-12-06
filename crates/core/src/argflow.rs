@@ -10,6 +10,7 @@ use std::ops::Range;
 pub struct ArgFlow {
     arguments: Vec<ActionArgument>,
     values: Vec<String>,
+    submitted: Vec<String>,
     index: usize,
 }
 
@@ -26,7 +27,7 @@ impl ArgFlow {
             return None;
         }
         let values = vec![String::new(); arguments.len()];
-        Some(Self { arguments, values, index: 0 })
+        Some(Self { arguments, submitted: values.clone(), values, index: 0 })
     }
 
     pub fn current(&self) -> (&ActionArgument, &str) {
@@ -34,12 +35,13 @@ impl ArgFlow {
     }
 
     /// 続けて打った値を残し, 最初の必須の空欄から聞く.
-    pub fn resume(arguments: Vec<ActionArgument>, values: Vec<String>) -> Option<Self> {
+    pub fn resume(arguments: Vec<ActionArgument>, fields: impl IntoIterator<Item = (String, String)>) -> Option<Self> {
         let mut flow = Self::new(arguments)?;
-        for (draft, value) in flow.values.iter_mut().zip(values) {
-            *draft = value;
+        for ((draft, submitted), (typed, value)) in flow.values.iter_mut().zip(&mut flow.submitted).zip(fields) {
+            *draft = typed;
+            *submitted = value;
         }
-        flow.index = flow.arguments.iter().zip(&flow.values)
+        flow.index = flow.arguments.iter().zip(&flow.submitted)
             .position(|(argument, value)| !argument.optional && value.is_empty())
             .unwrap_or(0);
         Some(flow)
@@ -55,8 +57,13 @@ impl ArgFlow {
     }
 
     pub fn submit(&mut self, value: String) -> Advance {
+        self.submit_value(value.clone(), value)
+    }
+
+    pub fn submit_value(&mut self, draft: String, value: String) -> Advance {
         let required_empty = value.is_empty() && !self.arguments[self.index].optional;
-        self.values[self.index] = value;
+        self.values[self.index] = draft;
+        self.submitted[self.index] = value;
         if required_empty {
             return Advance::Required;
         }
@@ -65,8 +72,8 @@ impl ArgFlow {
             return Advance::Next;
         }
         // 途中の空は残し, 後ろの空だけ省く.
-        let end = self.values.iter().rposition(|value| !value.is_empty()).map_or(0, |i| i + 1);
-        Advance::Run(self.values[..end].to_vec())
+        let end = self.submitted.iter().rposition(|value| !value.is_empty()).map_or(0, |i| i + 1);
+        Advance::Run(self.submitted[..end].to_vec())
     }
 
     /// 入力中の文字を残して前の欄へ戻る. 最初の欄ではfalseを返す.
@@ -80,7 +87,7 @@ impl ArgFlow {
     }
 
     pub fn entered(&self) -> impl Iterator<Item = (usize, &ActionArgument, &str)> {
-        self.arguments.iter().zip(&self.values).enumerate()
+        self.arguments.iter().zip(&self.submitted).enumerate()
             .filter(|(_, (_, value))| !value.is_empty())
             .map(|(index, (argument, value))| (index, argument, value.as_str()))
     }
@@ -445,11 +452,24 @@ mod tests {
     #[test]
     fn resume_asks_for_the_required_gap_and_keeps_later_values() {
         let initial = flow(&[("first", false), ("second", false), ("note", false)]);
-        let mut resumed = ArgFlow::resume(initial.arguments, vec!["one".into(), "".into(), "later draft".into()]).unwrap();
+        let fields = [("short", "/long/path"), ("", ""), ("later draft", "later draft")]
+            .map(|(typed, value)| (typed.into(), value.into()));
+        let mut resumed = ArgFlow::resume(initial.arguments, fields).unwrap();
         assert_eq!(resumed.position(), (2, 3));
         assert_eq!(resumed.submit("two".into()), Advance::Next);
         assert_eq!(resumed.current().1, "later draft");
-        assert_eq!(resumed.submit("later draft".into()), Advance::Run(vec!["one".into(), "two".into(), "later draft".into()]));
+        assert_eq!(resumed.submit("later draft".into()), Advance::Run(vec!["/long/path".into(), "two".into(), "later draft".into()]));
+    }
+
+    #[test]
+    fn prompt_keeps_the_draft_and_passes_the_resolved_value() {
+        let mut flow = flow(&[("folder", false), ("tag", false)]);
+        assert_eq!(flow.submit_value("repo".into(), "/home/me/repository".into()), Advance::Next);
+        assert!(flow.back("first".into()));
+        assert_eq!(flow.current().1, "repo");
+        assert_eq!(flow.submit_value("repo".into(), "/home/me/repository".into()), Advance::Next);
+        assert_eq!(flow.current().1, "first");
+        assert_eq!(flow.submit("first".into()), Advance::Run(vec!["/home/me/repository".into(), "first".into()]));
     }
 
     #[test]

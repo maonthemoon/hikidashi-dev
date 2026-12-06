@@ -36,6 +36,18 @@ impl<'a> FileQuery<'a> {
         self.implicit_and_only
     }
 
+    /// 続けて打った語を, 名前と親フォルダーにまたがって照合できるようにする.
+    pub fn prepare_argument(self, dict: Dicts<'_>, now: u32) -> FileSearch {
+        let expression = self.expression.unwrap_or(Expr::Term(Atom::Name(self.input)));
+        FileSearch(expression.map(&|atom| match atom {
+            Atom::Name(text) if text.split_whitespace().nth(1).is_some() => {
+                let words = text.split_whitespace().map(|word| Prepared::new(word, dict)).collect();
+                Term::ArgumentName(Prepared::new(text, dict), words)
+            }
+            _ => atom.prepare(dict, now),
+        }))
+    }
+
     pub fn prepare(self, dict: Dicts<'_>, now: u32) -> FileSearch {
         match self.expression {
             Some(expr) => FileSearch(Expr::map(expr, &|atom| atom.prepare(dict, now))),
@@ -49,7 +61,7 @@ pub struct FileSearch(Expr<Term>);
 impl FileSearch {
     /// 式に名前の語があるか. あれば, 条件だけに合ったものは名前で合ったものより下に並べる.
     pub(super) fn has_name(&self) -> bool {
-        self.0.any(&|t| matches!(t, Term::Name(_) | Term::QuotedName(_)))
+        self.0.any(&|t| matches!(t, Term::Name(_) | Term::ArgumentName(..) | Term::QuotedName(_)))
     }
 
     pub(super) fn matcher(&self) -> Matcher<'_> {
@@ -369,6 +381,7 @@ impl<'a> Parser<'a> {
 
 enum Term {
     Name(Prepared),
+    ArgumentName(Prepared, Vec<Prepared>),
     QuotedName(String),
     Extension(Vec<String>),
     Folder(String),
@@ -387,26 +400,7 @@ impl Expr<Term> {
         match self {
             Self::Term(term) => term_match(term),
             Self::Not(expr) => expr.evaluate(term_match).is_none().then_some(Matched::Filter),
-            Self::And(exprs) => {
-                let mut total = Matched::Filter;
-                for expr in exprs {
-                    if let Matched::Name(m) = expr.evaluate(term_match)? {
-                        match &mut total {
-                            Matched::Filter => total = Matched::Name(m),
-                            Matched::Name(total) => {
-                                total.score = total.score.saturating_add(m.score);
-                                total.positions.extend(m.positions);
-                                total.tier = total.tier.min(m.tier);
-                            }
-                        }
-                    }
-                }
-                if let Matched::Name(m) = &mut total {
-                    m.positions.sort_unstable();
-                    m.positions.dedup();
-                }
-                Some(total)
-            }
+            Self::And(exprs) => and_matches(exprs.iter().map(|expr| expr.evaluate(term_match))),
             Self::Or(exprs) => {
                 let mut best = None;
                 for expr in exprs {
@@ -424,6 +418,27 @@ impl Expr<Term> {
             }
         }
     }
+}
+
+fn and_matches(matches: impl Iterator<Item = Option<Matched>>) -> Option<Matched> {
+    let mut total = Matched::Filter;
+    for matched in matches {
+        if let Matched::Name(m) = matched? {
+            match &mut total {
+                Matched::Filter => total = Matched::Name(m),
+                Matched::Name(total) => {
+                    total.score = total.score.saturating_add(m.score);
+                    total.positions.extend(m.positions);
+                    total.tier = total.tier.min(m.tier);
+                }
+            }
+        }
+    }
+    if let Matched::Name(m) = &mut total {
+        m.positions.sort_unstable();
+        m.positions.dedup();
+    }
+    Some(total)
 }
 
 #[derive(Clone, Copy)]
@@ -445,16 +460,26 @@ impl Matcher<'_> {
         }
     }
 
-    pub(super) fn matches(self, table: &FileTable, id: u32, flags: u8) -> Option<Matched> {
+    pub(super) fn matches(self, table: &FileTable, id: u32, flags: u8, parents: bool) -> Option<Matched> {
         let name = table.name(id);
         let lower = table.lower(id);
-        let name_match = |p: &Prepared| match_name(p, name, lower, flags & FLAG_ASCII != 0).map(Matched::Name);
+        let name_match = |p: &Prepared| {
+            match_name(p, name, lower, flags & FLAG_ASCII != 0).map(Matched::Name).or_else(|| {
+                if !parents { return None; }
+                table.ancestors(id).any(|parent| {
+                    match_name(p, table.name(parent), table.lower(parent), table.name(parent).is_ascii()).is_some()
+                }).then_some(Matched::Filter)
+            })
+        };
         match self {
             Self::Name(p) => name_match(p),
             Self::Expression(search) => search.0.evaluate(&|term| {
                 let matches = match term {
                     Term::Name(p) => return name_match(p),
-                    Term::QuotedName(text) => return fuzzy::match_contiguous(text, name, lower).map(Matched::Name),
+                    Term::ArgumentName(full, words) => return name_match(full)
+                        .or_else(|| and_matches(words.iter().map(name_match))),
+                    Term::QuotedName(text) => return fuzzy::match_contiguous(text, name, lower).map(Matched::Name)
+                        .or_else(|| (parents && table.in_folder(id, text)).then_some(Matched::Filter)),
                     Term::Extension(exts) => flags & FLAG_DIR == 0 && exts.iter().any(|ext| lower.ends_with(ext.as_str())),
                     Term::Folder(text) => table.in_folder(id, text),
                     Term::Modified(min) => table.mtime[id as usize] >= *min,

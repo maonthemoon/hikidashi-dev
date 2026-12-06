@@ -13,6 +13,7 @@ mod icons;
 mod i18n;
 mod indexer;
 mod kind_actions;
+mod argrows;
 mod lists;
 mod mode_ring;
 mod mode_slots;
@@ -534,6 +535,7 @@ impl App {
         self.list_view = None;
         if let Some(row) = self.ai_offer_row() {
             self.kind_actions.inline = None;
+            self.kind_actions.candidates = None;
             self.searcher.cancel();
             self.pending = None;
             self.calendar_top = None;
@@ -546,7 +548,6 @@ impl App {
         let text = self.edit_text();
         if !self.capture && !self.composing() && self.update_inline_arguments(&text) {
             self.pending = None;
-            self.searcher.cancel();
             self.calendar_top = None;
             self.rows.clear();
             self.sel = 0;
@@ -562,6 +563,7 @@ impl App {
             return;
         }
         self.kind_actions.inline = None;
+        self.kind_actions.candidates = None;
         let query = self.search_query(&input, &text);
         if self.mode != Mode::Calendar || text.trim() == ":stats" {
             self.calendar_top = None;
@@ -623,7 +625,7 @@ impl App {
                 self.searcher.submit(Job {
                     gen: self.gen,
                     text: query.1.trim().to_string(),
-                    dirs_only: false,
+                    argument: None,
                     tables,
                     learn: self.learn.clone(),
                     user_dict: self.user_dict.current.clone(),
@@ -817,11 +819,17 @@ impl App {
     }
 
     fn on_files(&mut self, gen: u64) {
-        if gen != self.gen {
+        let argument = self.waiting_argument_files(gen);
+        if gen != self.gen && !argument {
             return;
         }
-        let Some(done) = self.searcher.result.lock().unwrap().take() else { return };
-        if done.gen != self.gen {
+        let done = {
+            let mut slot = self.searcher.result.lock().unwrap();
+            if slot.as_ref().is_some_and(|done| done.gen == gen) { slot.take() } else { None }
+        };
+        let Some(done) = done else { return };
+        if argument {
+            self.on_argument_files(done);
             return;
         }
         unsafe {
@@ -928,7 +936,12 @@ impl App {
             }
             let (n, total) = prompt.flow.position();
             let mut hints = vec![("Enter", Cow::Borrowed(if n == total { "Run" } else { "Next" })), ("Esc", Cow::Borrowed("Back"))];
-            if self.argument_ghost().is_some() {
+            if let Some(view) = &self.kind_actions.candidates {
+                if let Some(status) = &view.status {
+                    return Some(StatusText::Message(status.clone(), false));
+                }
+                hints.insert(0, ("↓↑", Cow::Borrowed("Choose")));
+            } else if self.argument_ghost().is_some() {
                 hints.insert(0, ("Tab", Cow::Borrowed("Complete")));
             } else if self.edit_text().is_empty() {
                 if let Some(value) = prompt.previous() {
@@ -939,7 +952,19 @@ impl App {
         }
         if let Some(next) = self.inline_argument_next() {
             let mut hints = vec![("Enter", Cow::Borrowed(if next { "Next" } else { "Start" })), ("Esc", Cow::Borrowed("Back"))];
-            if self.argument_ghost().is_some() {
+            if let Some(view) = &self.kind_actions.candidates {
+                if let Some(status) = &view.status {
+                    return Some(StatusText::Message(status.clone(), false));
+                }
+                hints[0].1 = Cow::Borrowed(if next { "Next" } else { "Run" });
+                if matches!(self.inline_argument_kind(), Some(hikidashi_core::scripts::ArgumentKind::Row { .. })) {
+                    hints.insert(1, ("( )", Cow::Borrowed("Search")));
+                }
+                if next {
+                    hints.insert(0, ("Space", Cow::Borrowed("Next")));
+                }
+                hints.insert(0, ("↓↑", Cow::Borrowed("Choose")));
+            } else if self.argument_ghost().is_some() {
                 hints.insert(0, ("Tab", Cow::Borrowed("Complete")));
             }
             return Some(StatusText::Shortcuts(hints));
@@ -1011,10 +1036,13 @@ impl App {
             return;
         }
         let d = self.dpi;
+        let candidates = self.kind_actions.candidates.as_ref();
         let n = if let Some(m) = &self.menu {
             m.items.len()
         } else if let Some(prompt) = &self.kind_actions.arguments {
-            usize::from(prompt.row().is_some())
+            usize::from(prompt.row().is_some()) + candidates.map_or(0, |view| view.rows.rows.len())
+        } else if let Some(view) = candidates {
+            view.rows.rows.len()
         } else if self.kind_actions.confirmation.is_some() {
             1
         } else {
@@ -1037,6 +1065,9 @@ impl App {
             h += theme::SCRIPT_PREVIEW_PAD * 4 + theme::SCRIPT_PREVIEW_LINE * (confirm.preview.len() as i32 + 1);
         }
         if self.kind_actions.inline.is_some() {
+            h += theme::ARG_HEAD_H;
+        }
+        if candidates.is_some_and(|view| view.rows.recent != 0) {
             h += theme::ARG_HEAD_H;
         }
         if self.kind_actions.inline.is_some() || self.kind_actions.arguments.is_some() {
@@ -1213,6 +1244,8 @@ impl App {
 
     fn hide(&mut self) {
         self.kind_actions.inline = None;
+        self.kind_actions.candidates = None;
+        self.kind_actions.scans = argrows::Scans::default();
         self.ai_offer.showing = false;
         self.cancel_search_preload();
         self.clear_action_view();
@@ -1621,6 +1654,9 @@ impl App {
 
     /// クライアントの座標にある行(一覧かTabのメニュー)
     fn row_at(&self, x: i32, y: i32) -> Option<usize> {
+        if self.entering_action() {
+            return None;
+        }
         if self.entering_action() {
             return None;
         }
@@ -2110,6 +2146,9 @@ impl App {
                     self.tab_argument(shift);
                 }
                 true
+            }
+            v if (v == VK_UP.0 || v == VK_DOWN.0) && !(ctrl || shift || alt) => {
+                self.move_argument_row(if v == VK_UP.0 { -1 } else { 1 })
             }
             v if v == VK_RIGHT.0 && !(ctrl || shift || alt) => {
                 self.caret_at_end() && self.use_previous_argument()
@@ -2928,13 +2967,15 @@ impl App {
             return;
         }
         let text = self.edit_text();
-        let selected_keyword_script = self.rows.get(self.sel).and_then(|row| match &row.action {
-            Action::ScriptRun { script, .. } => Some(*script),
-            _ => None,
+        let selected_keyword_script = self.rows.get(self.sel).and_then(|row| {
+            let item = match row.action {
+                Action::Item { source, index } => self.item(source, index),
+                _ => None,
+            };
+            keyword_script_index(&row.action, item.as_ref(), &self.scripts, text.trim())
         });
         if mods == 0 && !repeat && self.mode == Mode::All && !self.script_view
-            && selected_keyword_script.is_some_and(|index| self.scripts.get(index).and_then(|script| script.keyword.as_deref())
-                .is_some_and(|keyword| keyword.eq_ignore_ascii_case(text.trim())))
+            && selected_keyword_script.is_some()
             && self.ask_keyword_arguments(text.trim_start()) {
             return;
         }
@@ -3770,6 +3811,21 @@ impl App {
     }
 }
 
+fn keyword_script_index(action: &Action, item: Option<&Item>, scripts: &[Script], text: &str) -> Option<usize> {
+    let index = match action {
+        Action::ScriptRun { script, .. } => *script,
+        Action::Item { .. } => {
+            let item = item?;
+            if item.kind != Kind::Command || item.args != "script" { return None; }
+            item.data as usize
+        }
+        _ => return None,
+    };
+    scripts.get(index)?.keyword.as_deref()
+        .filter(|keyword| keyword.eq_ignore_ascii_case(text))?;
+    Some(index)
+}
+
 fn selected_row_index(previous: Option<&Row>, rows: &[Row]) -> Option<usize> {
     let previous = previous?;
     if let Some(key) = &previous.learn_key {
@@ -3781,6 +3837,21 @@ fn selected_row_index(previous: Option<&Row>, rows: &[Row]) -> Option<usize> {
 #[cfg(test)]
 mod row_selection_tests {
     use super::*;
+
+    #[test]
+    fn keyword_item_with_arguments_enters_the_prompt() {
+        let script = Script::from_source("find.py", "# @hikidashi.keyword e2ed\n# @hikidashi.argument folder\n").unwrap();
+        let scripts = [script];
+        let mut item = Item::new(Kind::Command, "E2E dir", "find.py", "find.py");
+        item.args = "script".into();
+        item.data = 0;
+        let action = Action::Item { source: Source::Commands, index: 0 };
+
+        assert_eq!(keyword_script_index(&action, Some(&item), &scripts, "E2ED"), Some(0));
+        assert_eq!(keyword_script_index(&action, Some(&item), &scripts, "other"), None);
+        item.args = "run".into();
+        assert_eq!(keyword_script_index(&action, Some(&item), &scripts, "e2ed"), None);
+    }
 
     fn fallback(name: &str, url: &str) -> Row {
         Row {
@@ -4084,6 +4155,9 @@ impl App {
         }
         self.scripts_sig = sig;
         self.kind_actions.inline = None;
+        if self.kind_actions.arguments.is_none() {
+            self.kind_actions.candidates = None;
+        }
         self.scripts = scripts::load();
         storage::log(&format!("scripts: {} loaded", self.scripts.len()));
         self.lists.retain_scripts(&self.scripts);
@@ -4359,6 +4433,7 @@ fn wndproc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESUL
                 Some(LRESULT(0))
             }
             lists::WM_APP_LIST => {
+                app.refresh_argument_source(msg);
                 app.on_list();
                 Some(LRESULT(0))
             }
@@ -4509,7 +4584,12 @@ fn wndproc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESUL
                 app.on_files(wparam.0 as u64);
                 Some(LRESULT(0))
             }
+            argrows::WM_APP_ARGUMENT_SCAN => {
+                app.refresh_argument_source(msg);
+                Some(LRESULT(0))
+            }
             indexer::WM_APP_INDEX => {
+                app.refresh_argument_source(msg);
                 if let Some(n) = app.rebuild_wait {
                     if app.shared.user_scans.load(std::sync::atomic::Ordering::Relaxed) > n {
                         app.rebuild_wait = None;

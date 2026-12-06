@@ -2,6 +2,7 @@
 //! 名前は1つの大きな文字列に詰め, 親の番号でパスを組み立てる.
 
 use crate::catalog::Kind;
+use crate::argrows::RowFilter;
 use crate::fuzzy::{self, lower_str};
 use crate::learn::LearnBoost;
 use crate::migemo::{self, Dicts};
@@ -162,7 +163,7 @@ impl FileTable {
 
     fn search_range(
         &self, matcher: Matcher<'_>, range: std::ops::Range<usize>, k: usize, cancel: &AtomicBool,
-        dirs_only: bool, boost: Option<&LearnBoost<'_>>,
+        dirs_only: bool, boost: Option<&LearnBoost<'_>>, filter: Option<&RowFilter>,
     ) -> TopK<FileHit, (MatchRank, Reverse<usize>)> {
         let mut top = TopK::new(k);
         let mut key = String::new();
@@ -177,7 +178,10 @@ impl FileTable {
             if self.parent[i] == NO_PARENT || (dirs_only && fl & FLAG_DIR == 0) {
                 continue;
             }
-            let Some(m) = matcher.matches(self, id, fl) else { continue };
+            let Some(m) = matcher.matches(self, id, fl, filter.is_some()) else { continue };
+            if filter.is_some_and(|f| !f.file_matches(self, id, false)) {
+                continue;
+            }
             let (tier, score, positions) = match m {
                 // 条件だけに一致したときは更新が新しい順(名前で合ったものより下).
                 Matched::Filter => (fuzzy::MatchTier::Filter, matcher.filter_score(self.mtime[i]), vec![]),
@@ -201,40 +205,57 @@ impl FileTable {
         top
     }
 
+    fn ancestors(&self, id: u32) -> impl Iterator<Item = u32> + '_ {
+        std::iter::successors(self.parent(id), |&parent| self.parent(parent))
+    }
+
     /// 親をたどって, 名前にこの語を含むフォルダーがあるか調べる.
     fn in_folder(&self, id: u32, text: &str) -> bool {
-        let mut cur = self.parent(id);
-        while let Some(parent) = cur {
-            if self.lower(parent).contains(text) {
-                return true;
-            }
-            cur = self.parent(parent);
-        }
-        false
+        self.ancestors(id).any(|parent| self.lower(parent).contains(text))
     }
 
     /// 上位k件を探す. 件数が多いときはCPUの数に分けて並べて探す. `cancel`が立ったら途中でやめる(J1: 新しい入力で古い検索を捨てる).
     pub fn search(&self, p: &Prepared, k: usize, cancel: &AtomicBool) -> Vec<FileHit> {
-        self.search_matching(Matcher::Name(p), k, cancel, false, None)
+        self.search_matching(Matcher::Name(p), k, cancel, false, None, None)
     }
 
     pub fn search_query(&self, search: &FileSearch, k: usize, cancel: &AtomicBool, dirs_only: bool) -> Vec<FileHit> {
-        self.search_matching(search.matcher(), k, cancel, dirs_only, None)
+        self.search_matching(search.matcher(), k, cancel, dirs_only, None, None)
     }
 
     /// 一致した行に学習と種類の点を足し, 一覧と同じ順で上位k件を取る.
     pub fn search_ranked(&self, search: &FileSearch, k: usize, cancel: &AtomicBool, dirs_only: bool, boost: &LearnBoost<'_>) -> Vec<FileHit> {
-        self.search_matching(search.matcher(), k, cancel, dirs_only, Some(boost))
+        self.search_matching(search.matcher(), k, cancel, dirs_only, Some(boost), None)
     }
 
-    fn search_matching(&self, matcher: Matcher<'_>, k: usize, cancel: &AtomicBool, dirs_only: bool, boost: Option<&LearnBoost<'_>>) -> Vec<FileHit> {
+    pub fn search_argument(&self, search: &FileSearch, k: usize, cancel: &AtomicBool, boost: &LearnBoost<'_>, filter: &RowFilter) -> Vec<FileHit> {
+        self.search_matching(search.matcher(), k, cancel, false, Some(boost), Some(filter))
+    }
+
+    /// 空の入力では指定場所の直下を名前順に返す.
+    pub fn argument_children(&self, k: usize, cancel: &AtomicBool, filter: &RowFilter) -> Vec<FileHit> {
+        let mut top = TopK::new(k);
+        for id in 0..self.len() as u32 {
+            if id % 8192 == 0 && cancel.load(Ordering::Relaxed) {
+                break;
+            }
+            if filter.file_matches(self, id, true) {
+                top.push(Reverse((self.lower(id), id)), FileHit {
+                    id, score: 0, learn: 0, positions: vec![], tier: fuzzy::MatchTier::Filter,
+                });
+            }
+        }
+        top.into_sorted().into_iter().map(|(_, hit)| hit).collect()
+    }
+
+    fn search_matching(&self, matcher: Matcher<'_>, k: usize, cancel: &AtomicBool, dirs_only: bool, boost: Option<&LearnBoost<'_>>, filter: Option<&RowFilter>) -> Vec<FileHit> {
         if matcher.is_empty() {
             return vec![];
         }
         let n = self.len();
         let threads = std::thread::available_parallelism().map(|t| t.get()).unwrap_or(1).min(8);
         if n < 20_000 || threads == 1 {
-            return self.search_range(matcher, 0..n, k, cancel, dirs_only, boost).into_sorted().into_iter().map(|(_, h)| h).collect();
+            return self.search_range(matcher, 0..n, k, cancel, dirs_only, boost, filter).into_sorted().into_iter().map(|(_, h)| h).collect();
         }
         let chunk = n.div_ceil(threads);
         let mut all = TopK::new(k);
@@ -242,7 +263,7 @@ impl FileTable {
             let handles: Vec<_> = (0..threads)
                 .map(|t| {
                     let range = t * chunk..((t + 1) * chunk).min(n);
-                    s.spawn(move || self.search_range(matcher, range, k, cancel, dirs_only, boost))
+                    s.spawn(move || self.search_range(matcher, range, k, cancel, dirs_only, boost, filter))
                 })
                 .collect();
             for h in handles {
@@ -349,10 +370,17 @@ pub struct ScanStats {
 /// フォルダーを走査して索引に足す. シンボリックリンクとジャンクションはたどらない(ループを防ぐ).
 /// `skip_paths`に入ったフォルダー(例: ユーザーフォルダーの中のBox)は別の索引で扱うので入らない.
 pub fn scan_into(table: &mut FileTable, root: &Path, excludes: &Excludes, skip_paths: &[std::path::PathBuf], cancel: &AtomicBool) -> ScanStats {
+    scan_limited(table, root, excludes, skip_paths, cancel, usize::MAX, usize::MAX)
+}
+
+pub fn scan_limited(table: &mut FileTable, root: &Path, excludes: &Excludes, skip_paths: &[std::path::PathBuf], cancel: &AtomicBool, max_depth: usize, max_entries: usize) -> ScanStats {
     let mut stats = ScanStats::default();
     let root_id = table.push(None, &root.to_string_lossy(), true, 0);
-    let mut stack: Vec<(std::path::PathBuf, u32)> = vec![(root.to_path_buf(), root_id)];
-    while let Some((dir, id)) = stack.pop() {
+    let mut stack = vec![(root.to_path_buf(), root_id, 0)];
+    while let Some((dir, id, depth)) = stack.pop() {
+        if depth == max_depth {
+            continue;
+        }
         if cancel.load(Ordering::Relaxed) {
             break;
         }
@@ -361,6 +389,9 @@ pub fn scan_into(table: &mut FileTable, root: &Path, excludes: &Excludes, skip_p
             continue;
         };
         for e in rd.flatten() {
+            if stats.files + stats.dirs == max_entries || (max_entries != usize::MAX && cancel.load(Ordering::Relaxed)) {
+                return stats;
+            }
             let Ok(ft) = e.file_type() else { continue };
             if ft.is_symlink() {
                 continue;
@@ -384,7 +415,7 @@ pub fn scan_into(table: &mut FileTable, root: &Path, excludes: &Excludes, skip_p
                 }
                 let cid = table.push(Some(id), &name, true, mtime);
                 stats.dirs += 1;
-                stack.push((path, cid));
+                stack.push((path, cid, depth + 1));
             } else {
                 table.push(Some(id), &name, false, mtime);
                 stats.files += 1;
