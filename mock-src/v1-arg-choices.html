@@ -70,7 +70,7 @@
       <li><code>( )</code>の中は1つの入力で, 引き出しの検索の式: <code>(kakeibo 2025)</code>は両方の語で絞る, <code>(kakeibo_*.csv)</code>はファイル名の形, <code>ext:csv</code>や<code>!old</code>なども使える. 空白のない<code>kakeibo_*.csv</code>は<code>( )</code>なしでもよい. 種類でない入力では<code>( )</code>はただの字で, 空白を含めるときは<code>"…"</code>.</li>
       <li>入力欄の字は打ったまま書き換えない. 検索の行の1行目(<code>↓</code><code>↑</code>で選び直せる)がその入力の値で, 渡す値は下の帯の上の行(動かすスクリプトと値)に出る. 一致がなければ打った字のまま.</li>
       <li>使う場所が決まっているなら, 最初から限定を書ける: <code>in=C:\work</code>(その下だけ. <code>~/</code>で始まればWSLの中), <code>file</code>は拡張子(<code>.csv</code>)も. 書かなければ引き出しの索引の全部から探す.</li>
-      <li>種類でない入力(<code>skill</code>, <code>comment</code>など)は文字の入力. 候補は<code>choices=a,b,c</code>かCSVの列(<code>csv=パス#列</code>)で, 入力欄の中に薄く続きを出し<code>Tab</code>で入れる. 拡張の一覧(<code>list=キーワード</code>)は検索の行と同じく下に並べる. 何も打っていないときは前に使った値を新しい順に5件まで先に出す.</li>
+      <li>種類でない入力(<code>skill</code>, <code>comment</code>など)は文字の入力. 候補は<code>choices=a,b,c</code>で, 入力欄の中に薄く続きを出し<code>Tab</code>で入れる. 拡張の一覧(<code>list=キーワード</code>)は検索の行と同じく下に並べる. 何も打っていないときは前に使った値を新しい順に5件まで先に出す.</li>
       <li>スクリプトの行で<code>Enter</code>(入力が残っているとき)や, 種類ごとの操作の入力は, 上の入力欄で1つずつ聞く(X22). そのときは入力欄の中身が1つの入力なので, <code>( )</code>なしで2語で絞れる. 同じ種類の入力が2つあるときは, 種類のあとに名前を付けられる(例: <code>folder 送り先</code>). 設定のエイリアスには付けない(X19).</li>
     </ul>
     <p>例のスクリプト(先頭の行だけ):</p>
@@ -168,7 +168,7 @@
       apply(S) { S.typed = "csv2xl (mitsu 12)"; S.key = "( m i t s u ␣ 1 2 )"; } },
     { caption: "<strong>例4: <code>pdf (teirei wiki)</code>.</strong> 入力は url. ブックマークなどURLの行だけを探し, 題名とURLの語で絞る.",
       apply(S) { S.typed = "pdf (teirei wiki)"; S.key = "p d f ␣ ( t e i r e i ␣ w i k i )"; } },
-    { caption: "<strong>例5: 種類ごとの操作.</strong> 見積書で「コメントを付けて提出」, 宛先(to)にCSVの部署の列. 1つずつ聞く形. <code>sekkei</code> で「設計部」が薄く出る.",
+    { caption: "<strong>例5: 種類ごとの操作.</strong> 見積書で「コメントを付けて提出」, 宛先(to)に書いた値の候補(部署名). 1つずつ聞く形. <code>sekkei</code> で「設計部」が薄く出る.",
       apply(S) { S.phase = "submit"; S.typed = "sekkei"; S.key = "s e k k e i"; } },
     { caption: "<strong>候補にない <code>本社 総務課</code>.</strong> 薄い続きは出ず, Enter で打った字のまま渡る.",
       apply(S) { S.typed = "本社 総務課"; S.key = "IME"; } },
