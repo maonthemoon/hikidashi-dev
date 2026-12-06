@@ -33,6 +33,22 @@ impl ArgFlow {
         (&self.arguments[self.index], &self.values[self.index])
     }
 
+    /// 続けて打った値を残し, 最初の必須の空欄から聞く.
+    pub fn resume(arguments: Vec<ActionArgument>, values: Vec<String>) -> Option<Self> {
+        let mut flow = Self::new(arguments)?;
+        for (draft, value) in flow.values.iter_mut().zip(values) {
+            *draft = value;
+        }
+        flow.index = flow.arguments.iter().zip(&flow.values)
+            .position(|(argument, value)| !argument.optional && value.is_empty())
+            .unwrap_or(0);
+        Some(flow)
+    }
+
+    pub fn fields(&self) -> impl Iterator<Item = (&ActionArgument, &str)> {
+        self.arguments.iter().zip(self.values.iter().map(String::as_str))
+    }
+
     /// 表示用の欄の番号(1から)と欄の数.
     pub fn position(&self) -> (usize, usize) {
         (self.index + 1, self.arguments.len())
@@ -120,6 +136,81 @@ pub fn quote_argument(value: &str, last: bool) -> String {
         format!("\"{value}\"")
     } else {
         value.to_string()
+    }
+}
+
+pub fn complete_argument(text: &str, range: Range<usize>, value: &str, has_next: bool) -> String {
+    let mut result = text.to_string();
+    result.replace_range(range, &quote_argument(value, !has_next));
+    result
+}
+
+/// 今の欄の値を確定し, 残りの欄があれば区切りを足す.
+pub fn enter_argument(text: &str, field: &SplitArgument, suggestion: Option<&str>, has_next: bool) -> String {
+    let raw = &text[field.range.clone()];
+    let mut result = if let Some(value) = suggestion.filter(|_| !field.value.is_empty()) {
+        complete_argument(text, field.range.clone(), value, has_next)
+    } else if has_next && raw.is_empty() {
+        complete_argument(text, field.range.clone(), "\"\"", true)
+    } else {
+        let mut result = text.to_string();
+        if has_next && !quoted_word(raw).1 {
+            result.push('"');
+        }
+        result
+    };
+    if has_next {
+        result.push(' ');
+    }
+    result
+}
+
+/// Tabで入れた候補を含め, 次に打ち直すまで同じ順で巡回する.
+#[derive(Default)]
+pub struct ChoiceInput {
+    candidates: Vec<(String, String)>,
+    accepted: Option<usize>,
+    dismissed: bool,
+}
+
+impl ChoiceInput {
+    pub fn new(text: &str, recent: &[String], choices: &[String], dicts: Dicts<'_>) -> Self {
+        let candidates = choice_suggestions(text, recent, choices, dicts).into_iter()
+            .map(|item| (item.value.to_string(), item.suffix)).collect();
+        Self { candidates, ..Self::default() }
+    }
+
+    pub fn len(&self) -> usize {
+        self.candidates.len()
+    }
+
+    pub fn ghost(&self) -> Option<(&str, &str)> {
+        if self.dismissed || self.accepted.is_some() {
+            return None;
+        }
+        let (value, suffix) = self.candidates.first()?;
+        (!suffix.is_empty()).then_some((value, suffix))
+    }
+
+    pub fn dismiss(&mut self) -> bool {
+        let visible = self.ghost().is_some();
+        self.dismissed |= visible;
+        visible
+    }
+
+    pub fn tab(&mut self, backwards: bool) -> Option<&str> {
+        let len = self.len();
+        if len == 0 {
+            return None;
+        }
+        let index = match (self.accepted, backwards) {
+            (None, false) => 0,
+            (None, true) => len - 1,
+            (Some(i), false) => (i + 1) % len,
+            (Some(i), true) => (i + len - 1) % len,
+        };
+        self.accepted = Some(index);
+        Some(&self.candidates[index].0)
     }
 }
 
@@ -312,6 +403,53 @@ mod tests {
         let mut fields = split("abc \"\"", &["First", "Second?"]);
         trim_trailing_empty_fields(&mut fields);
         assert_eq!(values(&fields), ["abc", ""]);
+    }
+
+    #[test]
+    fn inline_tab_and_enter_keep_earlier_fields_and_quote_only_before_the_last_field() {
+        let decls = ["First", "Team", "Note"];
+        let input = "一 des";
+        let fields = split(input, &decls);
+        let field = fields.last().unwrap();
+        assert_eq!(complete_argument(input, field.range.clone(), "Design Dept", true), "一 \"Design Dept\"");
+        assert_eq!(enter_argument(input, field, Some("Design Dept"), true), "一 \"Design Dept\" ");
+        let input = "一 \"Design Dept\" two";
+        let fields = split(input, &decls);
+        assert_eq!(enter_argument(input, fields.last().unwrap(), Some("two words"), false), "一 \"Design Dept\" two words");
+    }
+
+    #[test]
+    fn enter_on_empty_does_not_take_recent_and_keeps_the_empty_position() {
+        let decls = ["Team?", "Note"];
+        let fields = split("", &decls);
+        let next = enter_argument("", &fields[0], Some("Design Dept"), true);
+        assert_eq!(next, "\"\" ");
+        assert_eq!(values(&split(&format!("{next}memo"), &decls)), ["", "memo"]);
+        assert_eq!(enter_argument("", &fields[0], Some("Design Dept"), false), "");
+    }
+
+    #[test]
+    fn tab_cycles_the_original_matches_and_delete_leaves_the_typed_value() {
+        let choices = ["beta-two", "beta three", "gamma"].map(str::to_string);
+        let mut input = ChoiceInput::new("be", &[], &choices, Dicts::default());
+        assert_eq!(input.ghost(), Some(("beta-two", "ta-two")));
+        assert!(input.dismiss());
+        let fields = split("be", &["Size", "Note"]);
+        assert_eq!(enter_argument("be", &fields[0], input.ghost().map(|(value, _)| value), true), "be ");
+        assert_eq!(input.tab(false), Some("beta-two"));
+        assert_eq!(input.tab(false), Some("beta three"));
+        assert_eq!(input.tab(true), Some("beta-two"));
+        assert_eq!(input.tab(true), Some("beta three"));
+    }
+
+    #[test]
+    fn resume_asks_for_the_required_gap_and_keeps_later_values() {
+        let initial = flow(&[("first", false), ("second", false), ("note", false)]);
+        let mut resumed = ArgFlow::resume(initial.arguments, vec!["one".into(), "".into(), "later draft".into()]).unwrap();
+        assert_eq!(resumed.position(), (2, 3));
+        assert_eq!(resumed.submit("two".into()), Advance::Next);
+        assert_eq!(resumed.current().1, "later draft");
+        assert_eq!(resumed.submit("later draft".into()), Advance::Run(vec!["one".into(), "two".into(), "later draft".into()]));
     }
 
     #[test]

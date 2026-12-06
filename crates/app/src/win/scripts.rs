@@ -252,15 +252,33 @@ fn reader<R: Read + Send + 'static>(mut r: R) -> (Arc<Mutex<Option<Vec<u8>>>>, s
 
 /// 実行して, 終わるか30秒たつまで待つ(呼ぶ側は別のスレッド)
 pub fn run(s: &Script, arg: &str) -> RunOutcome {
-    storage::log(&format!("scripts: run {}", s.path));
     let mut fields = if arg.is_empty() { vec![] } else { split_arguments(arg, &s.arguments) };
     trim_trailing_empty_fields(&mut fields);
-    let legacy_batch = (s.lang == Lang::Batch && s.arguments.len() <= 1).then_some(arg);
-    let args: Vec<String> = fields.iter().map(|field| field.value.clone()).collect();
-    match spawn(s, &args, legacy_batch) {
+    let args: Vec<String> = fields.into_iter().map(|field| field.value).collect();
+    run_values(s, &args, arg)
+}
+
+pub enum RunInput {
+    Text(String),
+    Values(Vec<String>),
+}
+
+impl RunInput {
+    pub fn run(&self, script: &Script) -> RunOutcome {
+        match self {
+            Self::Text(text) => run(script, text),
+            Self::Values(args) => run_values(script, args, args.first().map_or("", String::as_str)),
+        }
+    }
+}
+
+fn run_values(s: &Script, args: &[String], remainder: &str) -> RunOutcome {
+    storage::log(&format!("scripts: run {}", s.path));
+    let legacy_batch = legacy_batch_eligible(s).then_some(remainder);
+    match spawn(s, args, legacy_batch) {
         Ok(child) => {
             if s.mode == ScriptMode::Run {
-                let entered = s.arguments.iter().zip(&args).enumerate()
+                let entered = s.arguments.iter().zip(args).enumerate()
                     .map(|(index, (argument, value))| (index, argument, ArgumentValue::Typed(value)));
                 kind_actions::remember_arguments(&s.path, entered);
             }
@@ -268,6 +286,12 @@ pub fn run(s: &Script, arg: &str) -> RunOutcome {
         }
         Err(e) => RunOutcome { spawn_error: Some(e), ..Default::default() },
     }
+}
+
+fn legacy_batch_eligible(script: &Script) -> bool {
+    script.lang == Lang::Batch && script.arguments.len() <= 1 && script.arguments.first().is_none_or(|argument| {
+        matches!(&argument.kind, scripts::ArgumentKind::Text { choices, list: None } if choices.is_empty())
+    })
 }
 
 fn record_exit(o: &mut RunOutcome, status: std::io::Result<std::process::ExitStatus>) {
@@ -317,11 +341,24 @@ fn collect_output(mut child: Child, bounded: bool) -> (RunOutcome, Instant) {
 
 #[cfg(test)]
 mod tests {
-    use super::legacy_batch_command_line;
+    use super::{legacy_batch_command_line, legacy_batch_eligible};
+    use hikidashi_core::scripts::Script;
 
     #[test]
     fn legacy_single_argument_batch_keeps_the_remainder_unquoted() {
         assert_eq!(legacy_batch_command_line(r"C:\scripts\find.cmd", "abc def"),
             r#"/c ""C:\scripts\find.cmd" abc def""#);
+    }
+
+    #[test]
+    fn configured_batch_argument_uses_one_argument_per_value() {
+        let plain = Script::from_source("plain.cmd", "# @hikidashi.keyword x\n# @hikidashi.argument\n").unwrap();
+        let choices = Script::from_source("choices.cmd", "# @hikidashi.keyword x\n# @hikidashi.argument Team choices=Sales,Design\n").unwrap();
+        let list = Script::from_source("list.cmd", "# @hikidashi.keyword x\n# @hikidashi.argument Team list=teams\n").unwrap();
+        let row_kind = Script::from_source("folder.cmd", "# @hikidashi.keyword x\n# @hikidashi.argument folder Place\n").unwrap();
+        assert!(legacy_batch_eligible(&plain));
+        assert!(!legacy_batch_eligible(&choices));
+        assert!(!legacy_batch_eligible(&list));
+        assert!(!legacy_batch_eligible(&row_kind));
     }
 }

@@ -75,7 +75,7 @@ use windows::Win32::System::Threading::CreateMutexW;
 use windows::Win32::UI::Controls::RichEdit::{EN_REQUESTRESIZE, EN_SELCHANGE, REQRESIZE};
 use windows::Win32::UI::Controls::{EM_GETRECT, EM_GETSEL, EM_SETLIMITTEXT, EM_SETSEL, HOVER_DEFAULT, NMHDR, WM_MOUSEHOVER, WM_MOUSELEAVE};
 use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
-use windows::Win32::UI::Input::KeyboardAndMouse::{GetCapture, GetKeyState, ReleaseCapture, SetCapture, SetFocus, TrackMouseEvent, TME_CANCEL, TME_HOVER, TME_LEAVE, TRACKMOUSEEVENT, VK_BACK, VK_CONTROL, VK_DOWN, VK_ESCAPE, VK_INSERT, VK_LEFT, VK_RIGHT, VK_LWIN, VK_MENU, VK_NEXT, VK_PRIOR, VK_RETURN, VK_RWIN, VK_SHIFT, VK_TAB, VK_UP};
+use windows::Win32::UI::Input::KeyboardAndMouse::{GetCapture, GetKeyState, ReleaseCapture, SetCapture, SetFocus, TrackMouseEvent, TME_CANCEL, TME_HOVER, TME_LEAVE, TRACKMOUSEEVENT, VK_BACK, VK_CONTROL, VK_DELETE, VK_DOWN, VK_ESCAPE, VK_INSERT, VK_LEFT, VK_RIGHT, VK_LWIN, VK_MENU, VK_NEXT, VK_PRIOR, VK_RETURN, VK_RWIN, VK_SHIFT, VK_TAB, VK_UP};
 use windows::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass, NIN_BALLOONHIDE, NIN_BALLOONTIMEOUT, NIN_BALLOONUSERCLICK};
 use windows::Win32::UI::WindowsAndMessaging::*;
 
@@ -533,6 +533,7 @@ impl App {
         self.ext.begin_refresh();
         self.list_view = None;
         if let Some(row) = self.ai_offer_row() {
+            self.kind_actions.inline = None;
             self.searcher.cancel();
             self.pending = None;
             self.calendar_top = None;
@@ -543,6 +544,24 @@ impl App {
         self.ai_offer.showing = false;
         let input = self.input();
         let text = self.edit_text();
+        if !self.capture && !self.composing() && self.update_inline_arguments(&text) {
+            self.pending = None;
+            self.searcher.cancel();
+            self.calendar_top = None;
+            self.rows.clear();
+            self.sel = 0;
+            self.top = 0;
+            self.press_row = None;
+            // 引数の見出しを表示している間も, 従来と同じ形で検索ログを出す.
+            if self.config.debug.search_log {
+                let row = cscripts::arg_row(&self.scripts, &text);
+                self.log_search_results(&text, Mode::All, SearchFiles::NotSearched, row.as_slice());
+            }
+            self.layout();
+            self.redraw_action_hint();
+            return;
+        }
+        self.kind_actions.inline = None;
         let query = self.search_query(&input, &text);
         if self.mode != Mode::Calendar || text.trim() == ":stats" {
             self.calendar_top = None;
@@ -909,10 +928,19 @@ impl App {
             }
             let (n, total) = prompt.flow.position();
             let mut hints = vec![("Enter", Cow::Borrowed(if n == total { "Run" } else { "Next" })), ("Esc", Cow::Borrowed("Back"))];
-            if self.edit_text().is_empty() {
+            if self.argument_ghost().is_some() {
+                hints.insert(0, ("Tab", Cow::Borrowed("Complete")));
+            } else if self.edit_text().is_empty() {
                 if let Some(value) = prompt.previous() {
                     hints.push(("Tab", Cow::Owned(format!("Use {value}"))));
                 }
+            }
+            return Some(StatusText::Shortcuts(hints));
+        }
+        if let Some(next) = self.inline_argument_next() {
+            let mut hints = vec![("Enter", Cow::Borrowed(if next { "Next" } else { "Start" })), ("Esc", Cow::Borrowed("Back"))];
+            if self.argument_ghost().is_some() {
+                hints.insert(0, ("Tab", Cow::Borrowed("Complete")));
             }
             return Some(StatusText::Shortcuts(hints));
         }
@@ -985,7 +1013,9 @@ impl App {
         let d = self.dpi;
         let n = if let Some(m) = &self.menu {
             m.items.len()
-        } else if self.entering_action() {
+        } else if let Some(prompt) = &self.kind_actions.arguments {
+            usize::from(prompt.row().is_some())
+        } else if self.kind_actions.confirmation.is_some() {
             1
         } else {
             self.visible_rows()
@@ -1005,6 +1035,12 @@ impl App {
         }
         if let Some(confirm) = &self.kind_actions.confirmation {
             h += theme::SCRIPT_PREVIEW_PAD * 4 + theme::SCRIPT_PREVIEW_LINE * (confirm.preview.len() as i32 + 1);
+        }
+        if self.kind_actions.inline.is_some() {
+            h += theme::ARG_HEAD_H;
+        }
+        if self.kind_actions.inline.is_some() || self.kind_actions.arguments.is_some() {
+            h += theme::ARG_COMMAND_H;
         }
         if self.status_text().is_some() && self.menu.is_none() {
             h += theme::STATUS_H;
@@ -1176,6 +1212,7 @@ impl App {
     }
 
     fn hide(&mut self) {
+        self.kind_actions.inline = None;
         self.ai_offer.showing = false;
         self.cancel_search_preload();
         self.clear_action_view();
@@ -1422,7 +1459,7 @@ impl App {
 
     fn on_text_changed(&mut self) {
         if self.kind_actions.arguments.is_some() {
-            self.redraw_action_hint();
+            self.update_prompt_choices(&self.edit_text(), false);
             return;
         }
         if self.kind_actions.confirmation.is_some() {
@@ -1878,8 +1915,8 @@ impl App {
         if self.capture {
             return self.capture_key(vk, ctrl, shift, alt, down(VK_LWIN) || down(VK_RWIN));
         }
-        if self.kind_actions.arguments.is_some() {
-            return self.on_action_argument_key(vk, ctrl, shift, alt, repeat);
+        if self.kind_actions.arguments.is_some() || self.kind_actions.inline.is_some() {
+            return self.on_script_argument_key(vk, ctrl, shift, alt, repeat);
         }
         if self.kind_actions.confirmation.is_some() {
             if escape {
@@ -2042,39 +2079,49 @@ impl App {
         }
     }
 
-    fn on_action_argument_key(&mut self, vk: u16, ctrl: bool, shift: bool, alt: bool, repeat: bool) -> bool {
+    fn on_script_argument_key(&mut self, vk: u16, ctrl: bool, shift: bool, alt: bool, repeat: bool) -> bool {
         if EDIT_IME.get() {
             return false;
         }
         match vk {
             v if v == VK_RETURN.0 => {
                 if !repeat && !(ctrl || shift || alt) {
-                    self.submit_action_argument();
+                    if self.kind_actions.inline.is_some() {
+                        self.submit_inline_argument();
+                    } else {
+                        self.submit_action_argument();
+                    }
                 }
                 true
             }
             v if v == VK_ESCAPE.0 => {
                 if !repeat {
                     self.dismiss_esc_held = true;
-                    self.back_action_argument();
+                    if self.kind_actions.inline.is_some() {
+                        self.back_inline_argument();
+                    } else {
+                        self.back_action_argument();
+                    }
                 }
                 true
             }
             v if v == VK_TAB.0 => {
-                if !(ctrl || shift || alt) {
-                    self.use_previous_argument();
+                if !(ctrl || alt) {
+                    self.tab_argument(shift);
                 }
                 true
             }
             v if v == VK_RIGHT.0 && !(ctrl || shift || alt) => {
                 self.caret_at_end() && self.use_previous_argument()
             }
+            v if v == VK_DELETE.0 && !(ctrl || shift || alt) => self.dismiss_argument_ghost(),
             v if ctrl && v == VK_BACK.0 => {
                 self.delete_word();
                 true
             }
             v if ctrl && v == b'A' as u16 => {
                 self.select_edit_text();
+                self.redraw_action_hint();
                 true
             }
             _ => false,
@@ -2108,7 +2155,7 @@ impl App {
             SendMessageW(self.edit, EM_SETSEL, Some(WPARAM(n)), Some(LPARAM(n as isize)));
         }
         if self.kind_actions.arguments.is_some() {
-            self.redraw_action_hint();
+            self.update_prompt_choices(&new, false);
             EAT_EDIT_CHAR.set(Some(0x7F));
         } else {
             self.refresh();
@@ -2881,6 +2928,16 @@ impl App {
             return;
         }
         let text = self.edit_text();
+        let selected_keyword_script = self.rows.get(self.sel).and_then(|row| match &row.action {
+            Action::ScriptRun { script, .. } => Some(*script),
+            _ => None,
+        });
+        if mods == 0 && !repeat && self.mode == Mode::All && !self.script_view
+            && selected_keyword_script.is_some_and(|index| self.scripts.get(index).and_then(|script| script.keyword.as_deref())
+                .is_some_and(|keyword| keyword.eq_ignore_ascii_case(text.trim())))
+            && self.ask_keyword_arguments(text.trim_start()) {
+            return;
+        }
         let q = text.trim().to_string();
         let key_action = self.config.keys.action_of(mods);
         if self.mode == Mode::Dict && mods != 0 && matches!(key_action, None | Some(KeyAction::ChatGpt | KeyAction::Google)) {
@@ -3061,7 +3118,7 @@ impl App {
             }
             // スクリプト: 窓は閉じずに動かして, 出力を行にする
             Action::ScriptRun { script, arg } => {
-                self.start_script(*script, arg.clone());
+                self.start_script(*script, scripts::RunInput::Text(arg.clone()));
                 return;
             }
             Action::Manual(id) => {
@@ -3099,7 +3156,7 @@ impl App {
                     Kind::System => return,
                     Kind::Command => {
                         if it.args == "script" {
-                            self.start_script(it.data as usize, String::new());
+                            self.start_script(it.data as usize, scripts::RunInput::Text(String::new()));
                             return;
                         }
                         // `{q}`のあるものは続きを打つまで開かない(K92. 最近使ったものの行などから来たとき)
@@ -3894,6 +3951,7 @@ impl App {
     /// 文字を入れて窓を出す. 1行なら入力欄(カーソルは末尾), 2行以上なら長い質問を書く窓, 空なら空の窓
     fn show_with(&mut self, picked: Picked) {
         self.clear_action_view();
+        self.kind_actions.inline = None;
         self.mode = Mode::All;
         match picked {
             Picked::Multi(t) if self.compose.is_some() => {
@@ -4025,6 +4083,7 @@ impl App {
             return;
         }
         self.scripts_sig = sig;
+        self.kind_actions.inline = None;
         self.scripts = scripts::load();
         storage::log(&format!("scripts: {} loaded", self.scripts.len()));
         self.lists.retain_scripts(&self.scripts);
@@ -4032,7 +4091,7 @@ impl App {
     }
 
     /// `run`のスクリプトを裏で動かす. 窓は閉じず, 実行中は`Running…`の行を出す
-    fn start_script(&mut self, index: usize, arg: String) {
+    fn start_script(&mut self, index: usize, input: scripts::RunInput) {
         let Some(s) = self.scripts.get(index).cloned() else { return };
         self.cancel_search_preload();
         self.script_job += 1;
@@ -4046,7 +4105,7 @@ impl App {
         self.layout();
         let (slot, h) = (self.script_result.clone(), self.hwnd.0 as isize);
         let _ = std::thread::Builder::new().name("script-run".into()).spawn(move || {
-            let o = scripts::run(&s, &arg);
+            let o = input.run(&s);
             *slot.lock().unwrap() = Some((job, o));
             unsafe {
                 let _ = PostMessageW(Some(HWND(h as *mut _)), scripts::WM_APP_SCRIPT, WPARAM(0), LPARAM(0));
@@ -4645,18 +4704,25 @@ extern "system" fn edit_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARA
 fn edit_proc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM, _id: usize, _data: usize) -> LRESULT {
     match msg {
         WM_PAINT => {
-            let cue = cue_wanted(hwnd);
+            let overlay = if EDIT_IME.get() {
+                None
+            } else {
+                with_app(|app| app.argument_overlay().map(|(suffix, hint)| (app.edit_text(), suffix, hint, app.fonts.sub))).flatten()
+            };
+            let cue = overlay.is_none() && cue_wanted(hwnd);
             // 案内を出す(出していた)ときは全体を描き直す. 一部だけ描くと欠けや重ね描きになる
-            if cue || CUE_SHOWN.get() {
+            if cue || overlay.is_some() || CUE_SHOWN.get() {
                 unsafe {
                     let _ = InvalidateRect(Some(hwnd), None, true);
                 }
             }
             let r = unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) };
-            if cue {
+            if let Some((text, suffix, hint, small)) = &overlay {
+                paint::draw_argument_overlay(hwnd, text, suffix, *hint, *small);
+            } else if cue {
                 draw_cue(hwnd);
             }
-            CUE_SHOWN.set(cue);
+            CUE_SHOWN.set(cue || overlay.is_some());
             return r;
         }
         WM_IME_ENDCOMPOSITION => EDIT_IME.set(false),
@@ -4727,8 +4793,18 @@ fn edit_proc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM, _id: us
     if matches!(
         msg,
         WM_SETTEXT | WM_KEYDOWN | WM_CHAR | WM_PASTE | WM_CUT | WM_CLEAR | WM_UNDO | WM_IME_STARTCOMPOSITION | WM_IME_ENDCOMPOSITION | WM_IME_COMPOSITION | WM_IME_CHAR
+            | WM_SETFOCUS | WM_KILLFOCUS | WM_LBUTTONDOWN | WM_LBUTTONUP | WM_LBUTTONDBLCLK | EM_SETSEL
     ) {
-        redraw_cue(hwnd);
+        let argument = with_app(|app| {
+            let argument = app.kind_actions.arguments.is_some() || app.kind_actions.inline.is_some();
+            if argument {
+                app.redraw_action_hint();
+            }
+            argument
+        });
+        if argument != Some(true) {
+            redraw_cue(hwnd);
+        }
     }
     r
 }

@@ -3,7 +3,7 @@
 use super::icons::glyph;
 use super::system::pick_font;
 use super::theme::*;
-use super::util::{mix, rgb, wide};
+use super::util::{hiword, loword, mix, rgb, wide};
 use super::{App, StatusText};
 use hikidashi_core::builtin::SysAction;
 use hikidashi_core::catalog::Kind;
@@ -13,9 +13,11 @@ use hikidashi_core::router::{split_display_name, Action, Icon, Mode, Row, Source
 use hikidashi_ext::GuidePart;
 use std::borrow::Cow;
 use std::sync::OnceLock;
-use windows::Win32::Foundation::{RECT, SIZE};
+use windows::Win32::Foundation::{HWND, POINT, RECT, SIZE, WPARAM};
 use windows::Win32::Graphics::Gdi::*;
-use windows::Win32::UI::WindowsAndMessaging::GetClientRect;
+use windows::Win32::UI::Controls::{EM_GETRECT, EM_POSFROMCHAR};
+use windows::Win32::UI::Input::KeyboardAndMouse::GetFocus;
+use windows::Win32::UI::WindowsAndMessaging::{GetCaretPos, GetClientRect, SendMessageW, WM_GETFONT};
 
 fn s(v: i32, dpi: u32) -> i32 {
     (v as i64 * dpi as i64 / 96) as i32
@@ -29,6 +31,9 @@ pub struct Fonts {
     pub sub: HFONT,
     pub sub_bold: HFONT,
     pub mono: HFONT,
+    pub arg_command: HFONT,
+    pub arg_command_bold: HFONT,
+    pub arg_head: HFONT,
     pub tag: HFONT,
     pub icon: HFONT,
     pub icon_small: HFONT,
@@ -62,6 +67,9 @@ impl Fonts {
             sub: font(b, s(SUB_FONT, dpi), 400),
             sub_bold: font(b, s(SUB_FONT, dpi), 700),
             mono: font("Consolas", s(SUB_FONT, dpi), 400),
+            arg_command: font("Consolas", (25 * dpi).div_ceil(192) as i32, 400),
+            arg_command_bold: font("Consolas", (25 * dpi).div_ceil(192) as i32, 700),
+            arg_head: font(b, s(12, dpi), 400),
             tag: font(b, s(TAG_FONT, dpi), 400),
             icon: font(icon_face(), s(18, dpi), 400),
             icon_small: font(icon_face(), s(15, dpi), 400),
@@ -72,7 +80,8 @@ impl Fonts {
 impl Drop for Fonts {
     fn drop(&mut self) {
         unsafe {
-            for f in [self.input, self.name, self.name_bold, self.sub, self.sub_bold, self.mono, self.tag, self.icon, self.icon_small] {
+            for f in [self.input, self.name, self.name_bold, self.sub, self.sub_bold, self.mono,
+                self.arg_command, self.arg_command_bold, self.arg_head, self.tag, self.icon, self.icon_small] {
                 let _ = DeleteObject(f.into());
             }
         }
@@ -558,10 +567,14 @@ pub fn paint(app: &mut App) {
             } else {
                 draw_text(mem, app.fonts.sub, started.unwrap_or("Enter Run    ← Back"), if started.is_some() { pal().text } else { pal().text_tertiary }, &mut frc, DT_VCENTER | DT_END_ELLIPSIS);
             }
+        } else if let Some(heading) = app.inline_argument_heading() {
+            let mut heading_rect = RECT { left: s(PAD_X, d), top: y, right: w - s(PAD_X, d), bottom: y + s(ARG_HEAD_H, d) - s(2, d) };
+            draw_text(mem, app.fonts.arg_head, &heading, pal().text_tertiary, &mut heading_rect, DT_BOTTOM | DT_END_ELLIPSIS);
         } else if let Some(prompt) = &app.kind_actions.arguments {
-            let (row, index) = prompt.row();
-            let row = row.clone();
-            draw_row(mem, app, &row, Some(index), false, pad, y + pad, w);
+            if let Some((row, index)) = prompt.row() {
+                let row = row.clone();
+                draw_row(mem, app, &row, Some(index), false, pad, y + pad, w);
+            }
         } else if let Some(confirm) = &app.kind_actions.confirmation {
             let row = confirm.row.clone();
             draw_row(mem, app, &row, None, true, pad, y + pad, w);
@@ -594,6 +607,9 @@ pub fn paint(app: &mut App) {
         if app.menu.is_none() {
             if let Some(status) = app.status_text() {
                 let top = h - s(STATUS_H, d);
+                if let Some((file, args)) = app.argument_command() {
+                    draw_argument_command(mem, app, top, w, file, &args);
+                }
                 fill(mem, &RECT { left: 0, top, right: w, bottom: h }, pal().bg_subtle);
                 let mut src = RECT { left: s(PAD_X, d), top, right: w - s(PAD_X, d), bottom: h };
                 match status {
@@ -611,6 +627,69 @@ pub fn paint(app: &mut App) {
         let _ = DeleteObject(bmp.into());
         let _ = DeleteDC(mem);
         let _ = EndPaint(app.hwnd, &ps);
+    }
+}
+
+fn draw_argument_command(hdc: HDC, app: &App, bottom: i32, width: i32, file: &str, args: &[(String, bool)]) {
+    let d = app.dpi;
+    let p = pal();
+    let top = bottom - s(ARG_COMMAND_H - 2, d);
+    fill(hdc, &RECT { left: 0, top, right: width, bottom: top + 1 }, p.border_faint);
+    let dim = if is_dark() { p.text_tertiary } else { 0xA19F97 };
+    let regular = app.fonts.arg_command;
+    let mut segments = vec![(file, regular, p.text_secondary)];
+    for (arg, filled) in args {
+        segments.push((" ", regular, p.text_secondary));
+        let (font, color) = if *filled { (app.fonts.arg_command_bold, p.text) } else { (regular, dim) };
+        segments.push((arg.as_str(), font, color));
+    }
+    let x = s(PAD_X, d);
+    let y = top + (bottom - top - text_height(hdc, regular)) / 2;
+    draw_runs(hdc, &segments, regular, x, y, width - 2 * x, p.text_secondary, false);
+}
+
+pub(super) fn draw_argument_overlay(edit: HWND, text: &str, suffix: &str, hint: Option<&str>, small: HFONT) {
+    unsafe {
+        let mut rc = RECT::default();
+        SendMessageW(edit, EM_GETRECT, None, Some(super::LPARAM(&mut rc as *mut _ as isize)));
+        let hdc = GetDC(Some(edit));
+        let font = HFONT(SendMessageW(edit, WM_GETFONT, None, None).0 as *mut _);
+        if let Some(last) = text.chars().next_back() {
+            let i = text.encode_utf16().count() - last.len_utf16();
+            // EDITではEM_POSFROMCHARに末尾の次の位置を渡せない.
+            let mut caret = POINT::default();
+            if GetFocus() == edit && GetCaretPos(&mut caret).is_ok() {
+                rc.left = caret.x + 1;
+                rc.top = caret.y;
+            } else {
+                let pos = SendMessageW(edit, EM_POSFROMCHAR, Some(WPARAM(i)), None).0 as usize;
+                if pos as isize == -1 {
+                    ReleaseDC(Some(edit), hdc);
+                    return;
+                }
+                rc.left = loword(pos) as i16 as i32 + text_width(hdc, font, &last.to_string()) + 1;
+                rc.top = hiword(pos) as i16 as i32;
+            }
+        }
+        let dim = if is_dark() { 0x717068 } else if hint.is_some() { 0xB3B0A7 } else { 0xA19F97 };
+        let hidden = windows::Win32::UI::WindowsAndMessaging::HideCaret(Some(edit)).is_ok();
+        SetBkMode(hdc, TRANSPARENT);
+        if let Some(hint) = hint {
+            let dpi = windows::Win32::UI::HiDpi::GetDpiForWindow(edit);
+            let width = text_width(hdc, small, hint);
+            if rc.left + s(8, dpi) + width < rc.right {
+                let mut hint_rect = RECT { left: rc.right - width, ..rc };
+                draw_text(hdc, small, hint, pal().text_tertiary, &mut hint_rect, DT_VCENTER | DT_RIGHT);
+                rc.right = hint_rect.left - s(8, dpi);
+            }
+        }
+        if rc.left < rc.right {
+            draw_text(hdc, font, suffix, dim, &mut rc, DT_TOP | DT_END_ELLIPSIS);
+        }
+        ReleaseDC(Some(edit), hdc);
+        if hidden {
+            let _ = windows::Win32::UI::WindowsAndMessaging::ShowCaret(Some(edit));
+        }
     }
 }
 
