@@ -621,6 +621,21 @@ pub fn paint(app: &mut App) {
                     StatusText::Message(text, error) => {
                         draw_text(mem, app.fonts.sub, &text, if error { pal().danger } else { pal().text_tertiary }, &mut src, DT_VCENTER | DT_END_ELLIPSIS);
                     }
+                    StatusText::ExtRunning(text, frame) => {
+                        let size = s(14, d);
+                        draw_spinner(mem, src.left, top + (h - top - size) / 2, size, frame, d);
+                        src.left += size + s(8, d);
+                        draw_text(mem, app.fonts.sub, &text, pal().text_tertiary, &mut src, DT_VCENTER | DT_END_ELLIPSIS);
+                    }
+                    StatusText::ExtResult(text, error) => {
+                        let color = match (is_dark(), error) {
+                            (true, true) => pal().danger,
+                            (true, false) => pal().ok,
+                            (false, true) => 0xB53333,
+                            (false, false) => 0x3F7A3F,
+                        };
+                        draw_text(mem, app.fonts.sub, text, color, &mut src, DT_VCENTER | DT_END_ELLIPSIS);
+                    }
                     StatusText::Shortcuts(hints) => draw_shortcuts(mem, app.fonts.sub, src, &hints),
                 }
             }
@@ -800,11 +815,11 @@ fn paint_compose(hdc: HDC, app: &App, w: i32, h: i32) {
 }
 
 /// 帯(K52): 区切りごとの小さな箱. 上に名前, 下にビット
-fn draw_band(hdc: HDC, app: &App, band: &[hikidashi_ext::Seg], pad: i32, y: i32, w: i32) {
+fn draw_band(hdc: HDC, app: &App, band: &[hikidashi_ext::Seg], pad: i32, y: i32, w: i32, left: i32) {
     let d = app.dpi;
     let p = pal();
     let (top, bottom) = (y + s(5, d), y + s(ROW_H, d) - s(5, d));
-    let mut x = pad + s(12, d);
+    let mut x = left;
     let right = w - pad - s(8, d);
     for (i, g) in band.iter().enumerate() {
         if i > 0 {
@@ -840,6 +855,28 @@ fn draw_band(hdc: HDC, app: &App, band: &[hikidashi_ext::Seg], pad: i32, y: i32,
         let mut brc = RECT { left: rc.left, top: mid, right: rc.right, bottom: rc.bottom };
         draw_text(hdc, app.fonts.tag, &g.bits, p.text, &mut brc, DT_CENTER | DT_VCENTER);
         x += bw;
+    }
+}
+
+fn draw_spinner(hdc: HDC, x: i32, y: i32, size: i32, frame: u32, dpi: u32) {
+    const DIRECTIONS: [(i32, i32); 8] = [(0, -1), (1, -1), (1, 0), (1, 1), (0, 1), (-1, 1), (-1, 0), (-1, -1)];
+    let (sx, sy) = DIRECTIONS[(frame as usize + 1) % DIRECTIONS.len()];
+    let (ex, ey) = DIRECTIONS[(frame as usize + 7) % DIRECTIONS.len()];
+    let (cx, cy) = (x + size / 2, y + size / 2);
+    let color = if is_dark() { pal().border } else { 0xD8D4CA };
+    let width = s(2, dpi).max(1);
+    unsafe {
+        let ring = CreatePen(PS_SOLID, width, rgb(color));
+        let accent = CreatePen(PS_SOLID, width, rgb(pal().accent));
+        let old_pen = SelectObject(hdc, ring.into());
+        let old_brush = SelectObject(hdc, GetStockObject(NULL_BRUSH));
+        let _ = Ellipse(hdc, x, y, x + size, y + size);
+        SelectObject(hdc, accent.into());
+        let _ = Arc(hdc, x, y, x + size, y + size, cx + sx * size, cy + sy * size, cx + ex * size, cy + ey * size);
+        SelectObject(hdc, old_brush);
+        SelectObject(hdc, old_pen);
+        let _ = DeleteObject(accent.into());
+        let _ = DeleteObject(ring.into());
     }
 }
 
@@ -883,20 +920,26 @@ fn draw_row(hdc: HDC, app: &mut App, row: &Row, index: Option<usize>, selected: 
         draw_selected_row(hdc, &rr, d);
     }
     let ext_index = index.filter(|_| app.ext.view);
+    let frame = index.and_then(|i| app.ext_action_frame(i));
+    let ix = pad + s(12, d);
+    if let Some(frame) = frame {
+        let size = s(22, d);
+        draw_spinner(hdc, ix + (s(ICON, d) - size) / 2, y + (rh - size) / 2, size, frame, d);
+    }
     let guide = ext_index.and_then(|i| app.ext.guides.get(i)).filter(|g| !g.is_empty());
     if let Some(index) = ext_index.filter(|_| guide.is_none()) {
         if let Some(b) = app.ext.bands.get(index).filter(|b| !b.is_empty()) {
-            draw_band(hdc, app, b, pad, y, w);
+            let left = if frame.is_some() { row_text_left(pad, d) } else { ix };
+            draw_band(hdc, app, b, pad, y, w, left);
             return;
         }
     }
     let bad = ext_index.and_then(|i| app.ext.bads.get(i)).copied().unwrap_or(false);
     // アイコン(K2)
     let isz = s(ICON, d);
-    let ix = pad + s(12, d);
     let iy = y + (rh - isz) / 2;
     let (path, g) = icon_of(row);
-    let drawn = match (&path, &row.icon) {
+    let drawn = frame.is_some() || match (&path, &row.icon) {
         (Some(p), _) => app.icons.draw(hdc, p, ix, iy),
         // ブックマークはサイトのアイコン(favicon. 2026-11-24)
         (None, Icon::Favicon(url)) => {

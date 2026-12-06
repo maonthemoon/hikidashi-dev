@@ -634,6 +634,11 @@ impl ListCache {
 
     /// `query`で絞った行(点数順). 空なら先頭から
     pub fn rows(&self, query: &str, dict: crate::migemo::Dicts<'_>, boost: &LearnBoost<'_>, exists: impl Fn(&str) -> bool) -> Vec<Row> {
+        self.rows_with_indices(query, dict, boost, exists).into_iter().map(|(_, row)| row).collect()
+    }
+
+    /// 並べ替えた行と, 元の一覧での番号を返す.
+    pub fn rows_with_indices(&self, query: &str, dict: crate::migemo::Dicts<'_>, boost: &LearnBoost<'_>, exists: impl Fn(&str) -> bool) -> Vec<(usize, Row)> {
         let q = query.trim();
         let order: Vec<(usize, Vec<u32>, ScoreParts)> = if q.is_empty() {
             (0..self.entries.len().min(MAX_ROWS)).map(|i| (i, vec![], ScoreParts::default())).collect()
@@ -660,7 +665,7 @@ impl ListCache {
                 if list_path_missing(&row, &exists) {
                     row.sub = "Not found".into();
                 }
-                row
+                (i, row)
             })
             .collect()
     }

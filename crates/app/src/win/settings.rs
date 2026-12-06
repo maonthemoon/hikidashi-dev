@@ -896,6 +896,17 @@ pub fn open_section(a: OpenArgs, section: &str) {
     open_at(a, SECTIONS.iter().position(|s| *s == section).unwrap_or(0), None, true);
 }
 
+/// 拡張と項目を指定して設定を開く. 項目を選ぶ処理はExtensionsの節と一緒に足す.
+pub(super) fn open_extension(a: OpenArgs, _name: &str, _key: &str) {
+    let section = SECTIONS.iter().position(|s| *s == "Extensions").unwrap_or(0);
+    open_at(a, section, None, true);
+    with_settings(|s| {
+        if s.current != section {
+            s.show_section(section);
+        }
+    });
+}
+
 /// 区分と窓の位置を決めて開く
 fn open_at(a: OpenArgs, section: usize, at: Option<POINT>, activate: bool) {
     if let Some(h) = settings_hwnd() {

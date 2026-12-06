@@ -439,7 +439,7 @@ export function search(q,c){ if(q==="arr") return "str"; if(q==="ok") return [{t
     assert!(r[0].title.starts_with("Bad: "), "{}", r[0].title);
     let r = run(&h, "bad", "ok", None);
     assert_eq!(r[0], ExtRow {
-        id: "".into(), actions: vec![], title: "t".into(), subtitle: "".into(), copy: "t".into(), url: None, fill: None,
+        id: "".into(), actions: vec![], title: "t".into(), subtitle: "".into(), copy: "t".into(), copy_explicit: false, url: None, fill: None,
         complete: None, band: vec![], bad: false, copies: vec![], hint: None, guide: vec![],
     });
     assert!(run(&h, "none", "x", None).is_empty());
@@ -741,6 +741,40 @@ fn ext_host(tag: &str, source: &str, http: Option<Arc<dyn Http>>) -> ExtHost {
     let dir = tmpdir(tag);
     fs::write(dir.join("test.js"), source).unwrap();
     ExtHost::start(vec![dir], http)
+}
+
+#[test]
+fn enter_runs_search_action_only_without_an_explicit_copy_url_or_fill() {
+    let h = ext_host("enter-action", r#"
+export const meta = { keyword: "tasks" };
+const actions = [{title: "Complete", run: "complete"}, {title: "Send", run: "send"}];
+export function complete(row) { return row.value; }
+export function send() { return "Sent"; }
+export function search() { return [
+    {title: "Task", actions},
+    {title: "Copy explicitly", copy: "", actions},
+    {title: "Open", url: "https://example.com/", actions},
+    {title: "Fill", fill: "query", actions},
+    {title: "Copy by default"}
+]; }
+"#, None);
+    let rows = run(&h, "tasks", "", None);
+    assert_eq!(rows.iter().map(presentation::enter_runs_action).collect::<Vec<_>>(), [true, false, false, false, false]);
+    assert_eq!(rows[4].copy, "Copy by default");
+    let outcome = h.run_action("test", 0, &rows[0]).recv().unwrap().result.unwrap();
+    assert_eq!(outcome.message, "Task");
+}
+
+#[test]
+fn transport_url_preserves_query_and_selects_the_loopback_port() {
+    let url = RequestUrl::parse("http://127.0.0.1:18765/memo?name=note#fragment").unwrap();
+    assert_eq!((url.secure, url.host.as_str(), url.port, url.target.as_str()),
+               (false, "127.0.0.1", 18765, "/memo?name=note"));
+    let url = RequestUrl::parse("http://localhost?key=value").unwrap();
+    assert_eq!((url.port, url.target.as_str()), (80, "/?key=value"));
+    let url = RequestUrl::parse("https://example.com/").unwrap();
+    assert_eq!((url.secure, url.port), (true, 443));
+    assert!(RequestUrl::parse("http://example.com/").is_none());
 }
 
 #[derive(Default)]

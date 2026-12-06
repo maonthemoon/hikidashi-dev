@@ -2,12 +2,13 @@ use crate::string_field;
 use rquickjs::{Ctx, Exception, Function, Object, Value};
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
+use std::fmt;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 const MAX_REQUESTS: usize = 20;
-const MAX_RESPONSE_BYTES: usize = 4 * 1024 * 1024;
+pub const MAX_HTTP_RESPONSE_BYTES: usize = 4 * 1024 * 1024;
 
 pub trait Http: Send + Sync {
     /// 送信に使える残り時間を渡す. エラー文にはヘッダや本文を含めない.
@@ -24,6 +25,33 @@ pub struct HttpRequest {
 pub struct HttpResponse {
     pub status: u16,
     pub body: Vec<u8>,
+}
+
+pub struct RequestUrl {
+    pub secure: bool,
+    pub host: String,
+    pub port: u16,
+    pub target: String,
+}
+
+impl RequestUrl {
+    pub fn parse(url: &str) -> Option<Self> {
+        let (scheme, host, port, _) = parse_url(url)?;
+        let secure = scheme == "https";
+        if !secure && !matches!(host.as_str(), "127.0.0.1" | "localhost") {
+            return None;
+        }
+        let port = match port {
+            Some(port) => port.parse::<u16>().ok().filter(|port| *port != 0)?,
+            None if secure => 443,
+            None => 80,
+        };
+        let (_, rest) = url.split_once("://")?;
+        let rest = rest.split('#').next()?;
+        let suffix = rest.find(['/', '?']).map_or("", |i| &rest[i..]);
+        let target = if suffix.starts_with('/') { suffix.into() } else { format!("/{suffix}") };
+        Some(Self { secure, host, port, target })
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -47,7 +75,7 @@ fn parse_url(url: &str) -> Option<(String, String, Option<String>, String)> {
     if !matches!(scheme, "http" | "https") { return None; }
     let end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
     let authority = &rest[..end];
-    if authority.is_empty() || authority.contains('@') { return None; }
+    if authority.is_empty() || authority.chars().any(|c| c == '@' || c == '\\' || c.is_whitespace() || c.is_control()) { return None; }
     let (host, port) = if let Some(ipv6) = authority.strip_prefix('[') {
         let close = ipv6.find(']')?;
         let host = format!("[{}]", &ipv6[..close]).to_ascii_lowercase();
@@ -84,20 +112,30 @@ pub(super) struct CallHttp<'a> {
 
 #[derive(Default)]
 struct State {
-    hidden: BTreeSet<String>,
+    redactions: LogRedactions,
     logs: Vec<HttpLog>,
 }
 
-impl State {
+/// 通信や設定から得た値を, 画面に出す結果とは別にログから隠す.
+#[derive(Clone, Default)]
+pub struct LogRedactions(Arc<BTreeSet<String>>);
+
+impl fmt::Debug for LogRedactions {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("LogRedactions")
+    }
+}
+
+impl LogRedactions {
     fn hide(&mut self, text: &str) {
         if !text.is_empty() {
-            self.hidden.insert(strip_url_queries(text));
+            Arc::make_mut(&mut self.0).insert(strip_url_queries(text));
         }
     }
 
-    fn redact(&self, text: &str) -> String {
+    pub fn redact(&self, text: &str) -> String {
         let text = strip_url_queries(text);
-        let mut ranges: Vec<_> = self.hidden.iter().flat_map(|value| {
+        let mut ranges: Vec<_> = self.0.iter().flat_map(|value| {
             text.match_indices(value).map(|(i, part)| (i, i + part.len()))
         }).collect();
         ranges.sort_unstable();
@@ -112,6 +150,22 @@ impl State {
         }
         out.push_str(&text[end..]);
         out
+    }
+
+    /// 一覧を保持する間は, その行に残る値だけを覚えておく.
+    pub(super) fn retain_for<'a>(&mut self, texts: impl Iterator<Item = &'a str>) {
+        if self.0.is_empty() {
+            return;
+        }
+        let mut used = BTreeSet::new();
+        for text in texts {
+            let text = strip_url_queries(text);
+            used.extend(self.0.iter().filter(|value| text.contains(value.as_str())));
+            if used.len() == self.0.len() {
+                return;
+            }
+        }
+        self.0 = Arc::new(used.into_iter().cloned().collect());
     }
 }
 
@@ -140,7 +194,7 @@ impl<'a> CallHttp<'a> {
     ) -> Self {
         let mut state = State::default();
         for value in secrets.values() {
-            state.hide(value);
+            state.redactions.hide(value);
         }
         Self { transport, net, deadline, allow_write, state: Rc::new(RefCell::new(state)) }
     }
@@ -161,6 +215,9 @@ impl<'a> CallHttp<'a> {
             let req = read_request(value)?;
             let url = without_query(&req.url);
             let mut state = state.borrow_mut();
+            for value in req.headers.values().chain(req.body.iter()) {
+                state.redactions.hide(value);
+            }
             if !net.iter().any(|prefix| matches_prefix(prefix, &req.url))
                 || (req.url.starts_with("http://") && !loopback_url(&req.url))
             {
@@ -172,9 +229,6 @@ impl<'a> CallHttp<'a> {
             if state.logs.len() >= MAX_REQUESTS {
                 return Err(fail("too many requests"));
             }
-            for value in req.headers.values().chain(req.body.iter()) {
-                state.hide(value);
-            }
             let start = Instant::now();
             let remaining = deadline.saturating_duration_since(start);
             if remaining.is_zero() {
@@ -183,18 +237,18 @@ impl<'a> CallHttp<'a> {
             let response = transport.send(&req, remaining);
             let elapsed = start.elapsed();
             let response = match response {
-                Ok(response) if response.body.len() > MAX_RESPONSE_BYTES => Err("response too large".into()),
+                Ok(response) if response.body.len() > MAX_HTTP_RESPONSE_BYTES => Err("response too large".into()),
                 Ok(response) => {
                     let text = String::from_utf8_lossy(&response.body).into_owned();
-                    state.hide(&text);
+                    state.redactions.hide(&text);
                     Ok((response.status, text))
                 }
                 Err(err) => Err(err),
             };
             let log = HttpLog {
-                method: state.redact(&req.method),
-                url_without_query: state.redact(url),
-                status_or_error: response.as_ref().map(|(status, _)| *status).map_err(|err| state.redact(err)),
+                method: req.method,
+                url_without_query: url.to_owned(),
+                status_or_error: response.as_ref().map(|(status, _)| *status).map_err(|err| err.clone()),
                 elapsed,
             };
             state.logs.push(log);
@@ -208,11 +262,19 @@ impl<'a> CallHttp<'a> {
     }
 
     pub(super) fn redact(&self, text: &str) -> String {
-        self.state.borrow().redact(text)
+        self.state.borrow().redactions.redact(text)
     }
 
-    pub(super) fn finish(self) -> Vec<HttpLog> {
-        std::mem::take(&mut self.state.borrow_mut().logs)
+    pub(super) fn finish(self) -> (Vec<HttpLog>, LogRedactions) {
+        let State { redactions, mut logs } = std::mem::take(&mut *self.state.borrow_mut());
+        for log in &mut logs {
+            log.method = redactions.redact(&log.method);
+            log.url_without_query = redactions.redact(&log.url_without_query);
+            if let Err(error) = &mut log.status_or_error {
+                *error = redactions.redact(error);
+            }
+        }
+        (logs, redactions)
     }
 }
 

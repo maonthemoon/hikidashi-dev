@@ -34,7 +34,7 @@ pub fn env(name: &str) -> String {
 pub fn data_dir() -> PathBuf {
     let base = env("APPDATA");
     let p = if base.is_empty() { std::env::temp_dir() } else { PathBuf::from(base) };
-    p.join("Hikidashi")
+    p.join(if env!("CARGO_PKG_VERSION").contains('-') { "Hikidashi-v1" } else { "Hikidashi" })
 }
 
 /// マニュアル(`docs\manual.html`)の場所. なければNone

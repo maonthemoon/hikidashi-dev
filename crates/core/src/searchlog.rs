@@ -22,9 +22,13 @@ impl fmt::Display for Files {
 }
 
 pub fn results(input: &str, mode: Mode, files: Files, rows: &[Row]) -> String {
-    let mode = if mode == Mode::All { "all" } else { mode.label() };
     let top = rows.first().map_or("", |row| row.name.as_str());
-    format!("search: {input:?} mode {mode} rows {} files {files} top {top:?}", rows.len())
+    results_with_top(input, mode, files, rows.len(), top)
+}
+
+pub fn results_with_top(input: &str, mode: Mode, files: Files, count: usize, top: &str) -> String {
+    let mode = if mode == Mode::All { "all" } else { mode.label() };
+    format!("search: {input:?} mode {mode} rows {count} files {files} top {top:?}")
 }
 
 pub fn menu<'a>(row: &Row, labels: impl Iterator<Item = &'a str>) -> String {

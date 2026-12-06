@@ -9,6 +9,7 @@ mod dark;
 mod diag;
 mod dict;
 mod ext;
+mod ext_actions;
 mod icons;
 mod i18n;
 mod indexer;
@@ -24,6 +25,7 @@ mod parts;
 mod path_tip;
 mod scripts;
 mod searcher;
+mod secrets;
 mod selection;
 mod settings;
 mod shellmenu;
@@ -154,6 +156,7 @@ pub enum MenuAct {
     /// 設定画面のAliasesを開く(`? alias`の行. K91)
     EditAliases,
     KindAction(KindActionType),
+    ExtAction(usize),
     RefreshList,
 }
 
@@ -211,8 +214,8 @@ pub struct App {
     pub mode: Mode,
     pub rows: Vec<Row>,
     pub sel: usize,
-    /// Refresh listを選んだEnterのキーリピートを, キーを離すまで無視する.
-    refresh_enter_held: bool,
+    /// メニューの操作を選んだEnterのキーリピートを, キーを離すまで無視する.
+    menu_enter_held: bool,
     /// 見えている最初の行(9行目からのスクロール. C2)
     pub top: usize,
     /// マウスの最後の位置(画面の座標). 動いたときだけ選びを動かす
@@ -303,6 +306,7 @@ pub struct App {
     script_result: Arc<std::sync::Mutex<Option<(u64, RunOutcome)>>>,
     /// JavaScriptの拡張
     ext: ext::Ext,
+    ext_actions: ext_actions::State,
     /// 整える頼みが来ている(文字が変わった, カーソルが動いた)
     restyle_text: bool,
     restyle_sel: bool,
@@ -419,6 +423,8 @@ fn mode_log_label(mode: Mode) -> &'static str {
 
 enum StatusText<'a> {
     Message(String, bool),
+    ExtRunning(String, u32),
+    ExtResult(&'a str, bool),
     Shortcuts(Vec<(&'static str, std::borrow::Cow<'a, str>)>),
 }
 
@@ -531,6 +537,9 @@ impl App {
         self.confirm = None;
         self.script_view = false;
         self.unpicked_view = false;
+        if self.ext.observe_input(self.input()) {
+            self.ext_actions.result = None;
+        }
         self.ext.begin_refresh();
         self.list_view = None;
         if let Some(row) = self.ai_offer_row() {
@@ -654,8 +663,28 @@ impl App {
 
     fn log_search_results(&self, text: &str, mode: Mode, files: SearchFiles, rows: &[Row]) {
         if self.config.debug.search_log {
-            storage::log(&searchlog::results(text, mode, files, rows));
+            if let Some(redactions) = self.ext_log_redactions() {
+                let top = rows.first().map_or("", |row| row.name.as_str());
+                storage::log(&searchlog::results_with_top(&redactions.redact(text), mode, files, rows.len(), &redactions.redact(top)));
+            } else {
+                storage::log(&searchlog::results(text, mode, files, rows));
+            }
         }
+    }
+
+    fn ext_log_redactions(&self) -> Option<&hikidashi_ext::LogRedactions> {
+        self.ext.log_redactions().or_else(|| self.list_log_redactions())
+    }
+
+    fn ext_log_text(&self, text: &str) -> String {
+        self.ext_log_redactions().map_or_else(|| text.into(), |r| r.redact(text))
+    }
+
+    fn ext_log_row(&self, row: &Row) -> Row {
+        let mut row = row.clone();
+        row.name = self.ext_log_text(&row.name);
+        row.sub = self.ext_log_text(&row.sub);
+        row
     }
 
     fn log_search_event(&self, event: SearchEvent<'_>, rows: &[Row]) {
@@ -682,7 +711,23 @@ impl App {
             app_aliases: self.config.alias.len(),
             learn_queries: self.learn.query_count(),
         };
-        if let Some(log) = searchlog::event(&text, event, state, rows) {
+        if self.ext_log_redactions().is_none() {
+            if let Some(log) = searchlog::event(&text, event, state, rows) {
+                storage::log(&log);
+            }
+            return;
+        }
+        let picked;
+        let event = match event {
+            SearchEvent::Enter { index, row } => {
+                picked = self.ext_log_row(row);
+                SearchEvent::Enter { index, row: &picked }
+            }
+            SearchEvent::Left => SearchEvent::Left,
+        };
+        let top = searchlog::snapshot_top(rows);
+        let top: Vec<_> = top.iter().map(|row| self.ext_log_row(row)).collect();
+        if let Some(log) = searchlog::event(&self.ext_log_text(&text), event, state, &top) {
             storage::log(&log);
         }
     }
@@ -969,6 +1014,14 @@ impl App {
             }
             return Some(StatusText::Shortcuts(hints));
         }
+        if !self.composing() && !self.ai_offer.showing && self.menu.is_none() && !self.capture && !self.script_view {
+            if let Some((title, frame)) = self.ext_actions.running() {
+                return Some(StatusText::ExtRunning(format!("{title}…"), frame));
+            }
+            if let Some((text, bad)) = self.ext_actions.result.as_ref().filter(|(_, bad)| *bad || self.list_status().is_none()) {
+                return Some(StatusText::ExtResult(text, *bad));
+            }
+        }
         if let Some((text, error)) = self.status_message() {
             return Some(StatusText::Message(text, error));
         }
@@ -985,15 +1038,24 @@ impl App {
         if self.ext.view {
             let row = self.rows.get(self.sel).filter(|_| !self.nothing_selected())?;
             let mut hints = Vec::new();
-            let enter = self.ext.hints.get(self.sel).and_then(Option::as_deref).or(match &row.action {
-                Action::Fill(_) => Some("Fill"),
-                Action::Copy(text) if !text.is_empty() => Some("Copy"),
-                _ => None,
-            });
+            let ext_row = self.ext.row(self.sel);
+            let enter = if self.ext.setup.is_some() {
+                Some("Open settings")
+            } else if let Some((_, row, true)) = ext_row {
+                row.actions.first().map(|action| action.title.as_str())
+            } else {
+                self.ext.hints.get(self.sel).and_then(Option::as_deref).or(match &row.action {
+                    Action::Fill(_) => Some("Fill"),
+                    Action::Copy(text) if !text.is_empty() => Some("Copy"),
+                    _ => None,
+                })
+            };
             if let Some(enter) = enter {
                 hints.push((KEYS.enter, Cow::Borrowed(enter)));
             }
-            if self.ext.copies.get(self.sel).is_some_and(|copies| !copies.is_empty()) {
+            if self.ext.copies.get(self.sel).is_some_and(|copies| !copies.is_empty())
+                || ext_row.is_some_and(|(_, row, _)| !row.actions.is_empty())
+            {
                 hints.push((KEYS.actions, Cow::Borrowed("Actions")));
             }
             if self.ext.completes.get(self.sel).is_some_and(Option::is_some) {
@@ -1025,6 +1087,12 @@ impl App {
             self.layout();
         } else {
             unsafe { let _ = InvalidateRect(Some(self.hwnd), None, false); }
+        }
+    }
+
+    fn clear_ext_action_result(&mut self) {
+        if self.ext_actions.result.take().is_some() {
+            self.layout();
         }
     }
 
@@ -1166,6 +1234,9 @@ impl App {
 
     /// `select_all`なら前回の入力を全選択で残す(A3). 選んだ文字や`--query`の文字を入れて出すときは, カーソルを末尾に置く
     fn show_inner(&mut self, select_all: bool) {
+        if !self.visible() {
+            self.ext_actions.display_id = self.ext_actions.display_id.wrapping_add(1);
+        }
         let _d = diag::doing("show the window");
         self.remove_mode_ring();
         self.sync_theme();
@@ -1262,6 +1333,7 @@ impl App {
         self.snap_view = None;
         self.calendar_top = None;
         self.ext.reset();
+        self.ext_actions.result = None;
         self.list_view = None;
         unsafe {
             let _ = ShowWindow(self.hwnd, SW_HIDE);
@@ -1624,6 +1696,7 @@ impl App {
         self.user_moved = true;
         self.confirm = None;
         self.ensure_visible();
+        self.clear_ext_action_result();
         self.repaint_selection();
     }
 
@@ -1644,6 +1717,7 @@ impl App {
             self.sel = self.sel.clamp(top, last);
             self.user_moved = true;
             self.confirm = None;
+            self.clear_ext_action_result();
         }
         if self.visible_rows() != old_visible {
             self.layout();
@@ -1804,7 +1878,7 @@ impl App {
             if let Some(i) = hit {
                 self.select(i);
             }
-            self.on_enter(0, false);
+            self.on_enter(0, false, false);
         }
     }
 
@@ -1909,6 +1983,7 @@ impl App {
             self.sel = if delta > 0 { 0 } else { self.rows.len() - 1 };
             self.user_moved = true;
             self.ensure_visible();
+            self.clear_ext_action_result();
             self.repaint_selection();
             return;
         }
@@ -1922,8 +1997,12 @@ impl App {
             if n > 0 {
                 let selected = ((self.sel as i32 + delta).rem_euclid(n)) as usize;
                 self.user_moved |= selected != self.sel || self.calendar_top.is_none();
+                let changed = self.sel != selected;
                 self.sel = selected;
                 self.ensure_visible();
+                if changed {
+                    self.clear_ext_action_result();
+                }
             }
             self.confirm = None;
         }
@@ -1980,7 +2059,7 @@ impl App {
                 if alt {
                     mods |= KEY_ALT;
                 }
-                self.on_enter(mods, repeat);
+                self.on_enter(mods, repeat, true);
                 true
             }
             // 入力欄の終わりで→: 操作のメニュー. ←で戻る(K52. Flow Launcherと同じ)
@@ -2946,8 +3025,8 @@ impl App {
     }
 
     /// Enter(修飾キーなし)と, 修飾キーを足したEnter. キーの割り当ては設定の`[keys]`と`[[fallback]]`で決める
-    fn on_enter(&mut self, mods: u8, repeat: bool) {
-        if repeat && self.refresh_enter_held {
+    fn on_enter(&mut self, mods: u8, repeat: bool, by_keyboard: bool) {
+        if repeat && self.menu_enter_held {
             return;
         }
         let _d = diag::doing("Enter (open)");
@@ -2956,7 +3035,7 @@ impl App {
         }
         if repeat && self.menu.as_ref().is_some_and(|menu| {
             matches!(menu.row.action, Action::Dict(_))
-                || menu.items.get(menu.sel).is_some_and(|item| matches!(item.act, MenuAct::KindAction(_) | MenuAct::RefreshList))
+                || menu.items.get(menu.sel).is_some_and(|item| matches!(item.act, MenuAct::KindAction(_) | MenuAct::ExtAction(_) | MenuAct::RefreshList))
         }) {
             return;
         }
@@ -3058,6 +3137,22 @@ impl App {
             return;
         }
         let Some(row) = self.rows.get(self.sel).cloned() else { return };
+        if mods == 0 {
+            if let Some((name, key)) = self.ext.setup.clone() {
+                if !repeat {
+                    self.finish(None);
+                    settings::open_extension(self.settings_args(), &name, &key);
+                }
+                return;
+            }
+            if self.ext.row(self.sel).is_some_and(|(_, _, enter)| enter) {
+                if by_keyboard && !repeat {
+                    self.log_search_event(SearchEvent::Enter { index: self.sel, row: &row }, &self.rows);
+                    self.run_ext_action(self.sel, 0);
+                }
+                return;
+            }
+        }
         self.run_row(&row, admin);
     }
 
@@ -3493,6 +3588,13 @@ impl App {
             }
             (_, Action::ScriptRun { .. } | Action::Fill(_) | Action::Manual(_) | Action::Run(_) | Action::File { .. } | Action::Path(_) | Action::SaveAiScript | Action::Dict(_)) => {}
         }
+        if let Some((meta, ext_row)) = self.ext_row(self.sel).filter(|(_, row)| !row.actions.is_empty()) {
+            let open = if meta.items { items.iter().position(|item| item.act == MenuAct::Open) } else { None };
+            hikidashi_ext::presentation::insert_row_actions(
+                &mut items, open,
+                ext_row.actions.iter().enumerate().map(|(i, action)| mi(&action.title, g::CODE, MenuAct::ExtAction(i))),
+            );
+        }
         let first_action = items.len();
         if let Some(kind) = row.kind.filter(|_| list_menu != ListMenu::RefreshOnly) {
             let value = (kind == RowKind::File).then(|| router::row_value(&row, self)).flatten();
@@ -3529,7 +3631,8 @@ impl App {
 
     fn show_row_menu(&mut self, title: String, row: Row, items: Vec<MenuItem>, actions_start: Option<usize>) {
         let search_top = if self.config.debug.search_log {
-            storage::log(&searchlog::menu(&row, items.iter().map(|item| item.label.as_str())));
+            let labels: Vec<_> = items.iter().map(|item| self.ext_log_text(&item.label)).collect();
+            storage::log(&searchlog::menu(&self.ext_log_row(&row), labels.iter().map(String::as_str)));
             searchlog::snapshot_top(&self.rows)
         } else {
             Vec::new()
@@ -3544,8 +3647,15 @@ impl App {
         let _d = diag::doing("Tab menu: run");
         let row = &menu.row;
         if *act == MenuAct::RefreshList {
-            self.refresh_enter_held = true;
+            self.menu_enter_held = true;
             self.refresh_list_from_menu();
+            return;
+        }
+        if let MenuAct::ExtAction(index) = act {
+            self.menu_enter_held = true;
+            self.log_search_event(SearchEvent::Enter { index: menu.row_index, row }, &menu.search_top);
+            self.run_ext_action(menu.row_index, *index);
+            self.close_menu_to_list();
             return;
         }
         if self.saved_path_missing(row) || (self.is_list_row(row) && cscripts::list_path_missing(row, lists::path_exists)) {
@@ -3596,7 +3706,7 @@ impl App {
             _ => None,
         };
         let r: Result<(), String> = match act {
-            MenuAct::OpenWithList | MenuAct::KindAction(_) | MenuAct::DictLookup(_) | MenuAct::RefreshList => Ok(()),
+            MenuAct::OpenWithList | MenuAct::KindAction(_) | MenuAct::ExtAction(_) | MenuAct::DictLookup(_) | MenuAct::RefreshList => Ok(()),
             MenuAct::AssocInvoke(i) => match (self.assoc.get(*i), &path) {
                 (Some(h), Some(p)) => {
                     storage::log(&format!("open with {}: {p}", h.name));
@@ -4271,6 +4381,9 @@ impl App {
         let (hwnd, gen) = (self.hwnd, self.gen);
         let calc = self.mode == Mode::Calc;
         let (meta, rest) = self.ext.find(text, &taken, calc)?;
+        if let Some(row) = self.ext.setup_row(&meta) {
+            return Some(vec![row]);
+        }
         if meta.items {
             Some(self.open_list(lists::Target::Extension(meta), rest))
         } else {
@@ -4576,6 +4689,7 @@ fn wndproc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESUL
                     ai_actions::TIMER_AI_WATCH => app.expire_ai_watch(),
                     kind_actions::TIMER_ACTION_HIDE => app.on_action_hide(),
                     kind_actions::TIMER_ACTION_ARGUMENT => app.on_action_argument_timer(),
+                    ext_actions::TIMER => app.on_ext_action_timer(),
                     _ => {}
                 }
                 Some(LRESULT(0))
@@ -4822,7 +4936,7 @@ fn edit_proc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM, _id: us
             }
         }
         WM_KEYUP | WM_SYSKEYUP if wparam.0 as u16 == VK_RETURN.0 => {
-            with_app(|app| app.refresh_enter_held = false);
+            with_app(|app| app.menu_enter_held = false);
         }
         WM_MOUSEWHEEL => {
             // 入力欄にフォーカスがあってもホイールで一覧を動かす(C2)
@@ -5194,6 +5308,7 @@ pub fn run() {
         script_all: String::new(),
         script_result: Arc::new(std::sync::Mutex::new(None)),
         ext: ext::Ext::new(),
+        ext_actions: ext_actions::State::default(),
         folders: Catalog::new(builtin::folder_items(
             &builtin::FOLDER_VARS
                 .iter()
@@ -5220,7 +5335,7 @@ pub fn run() {
         mode: Mode::All,
         rows: vec![],
         sel: 0,
-        refresh_enter_held: false,
+        menu_enter_held: false,
         top: 0,
         last_mouse: (i32::MIN, i32::MIN),
         path_tip_tracking: false,

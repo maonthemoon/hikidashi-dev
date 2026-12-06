@@ -25,7 +25,9 @@ use std::time::{Duration, Instant, SystemTime};
 
 mod http;
 use http::{without_query, CallHttp};
-pub use http::{Http, HttpLog, HttpRequest, HttpResponse};
+pub use http::{Http, HttpLog, HttpRequest, HttpResponse, LogRedactions, RequestUrl, MAX_HTTP_RESPONSE_BYTES};
+pub mod presentation;
+pub mod secrets;
 
 /// 返す行の最大数
 pub const MAX_ROWS: usize = 50;
@@ -112,6 +114,7 @@ pub struct ItemsResult {
     pub skipped: Vec<(usize, String)>,
     pub http: Vec<HttpLog>,
     pub elapsed: Duration,
+    pub log_redactions: LogRedactions,
 }
 
 /// 結果の1行
@@ -122,6 +125,7 @@ pub struct ExtRow {
     pub subtitle: String,
     /// Enterでコピーする文字(省くとtitle)
     pub copy: String,
+    pub copy_explicit: bool,
     /// →のメニューに出すコピー項目
     pub copies: Vec<ExtCopy>,
     /// 選んだときに下の帯に出すEnterの説明
@@ -224,7 +228,7 @@ impl ExtRow {
         ExtRow {
             id: String::new(), copy: title.clone(), title, subtitle: String::new(), url: None, fill: None,
             complete: None, band: vec![], bad: true, copies: vec![], hint: None, guide: vec![],
-            actions: vec![],
+            actions: vec![], copy_explicit: false,
         }
     }
 }
@@ -235,6 +239,7 @@ pub struct SearchResult {
     pub generation: u64,
     pub rows: Vec<ExtRow>,
     pub http: Vec<HttpLog>,
+    pub log_redactions: LogRedactions,
 }
 
 enum Cmd {
@@ -711,7 +716,7 @@ impl Runner<'_> {
     fn invoke<T>(
         &self, loaded: &Loaded, kind: CallKind, raw: &str, clipboard: Option<&str>,
         call: impl for<'js> FnOnce(&Ctx<'js>, &Object<'js>, Object<'js>, &CallHttp<'_>) -> Result<T, String>,
-    ) -> (Result<T, String>, Vec<HttpLog>, Duration) {
+    ) -> (Result<T, String>, Vec<HttpLog>, Duration, LogRedactions) {
         let start = Instant::now();
         let (options, secrets) = {
             let shared = self.shared.lock().unwrap();
@@ -736,7 +741,8 @@ impl Runner<'_> {
         } else if let Err(err) = &mut result {
             *err = http.redact(err);
         }
-        (result, http.finish(), start.elapsed())
+        let (logs, log_redactions) = http.finish();
+        (result, logs, start.elapsed(), log_redactions)
     }
 
     fn search(
@@ -747,10 +753,10 @@ impl Runner<'_> {
         let loaded = exts.values().filter(|l| l.meta.keyword.to_lowercase() == kw)
             .min_by(|a, b| a.meta.name.cmp(&b.meta.name));
         let Some(l) = loaded.filter(|l| !l.meta.items) else {
-            return SearchResult { generation, rows: vec![], http: vec![] };
+            return SearchResult { generation, rows: vec![], http: vec![], log_redactions: LogRedactions::default() };
         };
         let cb = if l.meta.clipboard { clipboard.unwrap_or_default() } else { String::new() };
-        let (rows, http, _) = self.invoke(l, CallKind::Search, query, Some(&cb), |c, exports, ctx, _| {
+        let (rows, http, _, mut log_redactions) = self.invoke(l, CallKind::Search, query, Some(&cb), |c, exports, ctx, _| {
             let err = |e| exception_message(c, e);
             let f: Function = exports.get("search").map_err(err)?;
             let v: Value = f.call((query.trim(), ctx)).map_err(err)?;
@@ -766,7 +772,12 @@ impl Runner<'_> {
             let label = if l.meta.title.is_empty() { &l.meta.name } else { &l.meta.title };
             vec![ExtRow::error(label, &short_error(&err))]
         });
-        SearchResult { generation, rows, http }
+        log_redactions.retain_for(std::iter::once(query).chain(rows.iter().flat_map(|row| {
+            [&*l.meta.title, &row.id, &row.title, &row.subtitle, &row.copy].into_iter()
+                .chain(row.actions.iter().map(|a| a.title.as_str()))
+                .chain(row.copies.iter().map(|c| c.label.as_str()))
+        })));
+        SearchResult { generation, rows, http, log_redactions }
     }
 
     fn items(&self, loaded: Option<&Loaded>, clipboard: Option<String>) -> ItemsResult {
@@ -775,10 +786,11 @@ impl Runner<'_> {
         let Some(l) = loaded.filter(|l| l.meta.items) else {
             return ItemsResult {
                 rows: Err("itemsがexportされていない".into()), skipped, http: vec![], elapsed: start.elapsed(),
+                log_redactions: LogRedactions::default(),
             };
         };
         let clip = l.meta.clipboard.then(|| clipboard.as_deref().unwrap_or_default());
-        let (rows, http, elapsed) = self.invoke(l, CallKind::Items, "", clip, |c, exports, ctx, http| {
+        let (rows, http, elapsed, mut log_redactions) = self.invoke(l, CallKind::Items, "", clip, |c, exports, ctx, _| {
             let err = |e| exception_message(c, e);
             let f: Function = exports.get("items").map_err(err)?;
             let value: Value = f.call((ctx,)).map_err(err)?;
@@ -790,7 +802,7 @@ impl Runner<'_> {
                 }
                 let mut record_skip = |reason: &str| {
                     if skipped.len() < 5 {
-                        skipped.push((i + 1, short_error(&http.redact(reason))));
+                        skipped.push((i + 1, reason.to_owned()));
                     }
                 };
                 let item = items.get::<Value>(i).and_then(|value| {
@@ -810,26 +822,33 @@ impl Runner<'_> {
             }
             Ok(rows)
         });
-        ItemsResult { rows: rows.map_err(|err| short_error(&err)), skipped, http, elapsed }
+        for (_, reason) in &mut skipped {
+            *reason = short_error(&log_redactions.redact(reason));
+        }
+        log_redactions.retain_for(rows.iter().flatten().flat_map(|row| {
+            [&*l.meta.title, &row.id, &row.title, &row.subtitle, &row.value].into_iter()
+                .chain(row.actions.iter().map(|a| a.title.as_str()))
+        }));
+        ItemsResult { rows: rows.map_err(|err| short_error(&err)), skipped, http, elapsed, log_redactions }
     }
 
     fn action(&self, loaded: Option<&Loaded>, index: usize, row: ActionRow) -> ActionResult {
         let start = Instant::now();
-        let (result, http, elapsed) = match (loaded, row.actions.get(index)) {
+        let (result, http, elapsed, _) = match (loaded, row.actions.get(index)) {
             (Some(l), Some(action)) => self.invoke(l, CallKind::Action, "", None, |c, exports, ctx, _| {
                 let err = |e| exception_message(c, e);
                 let f: Function = exports.get(action.run.as_str()).map_err(err)?;
                 let value: Value = f.call((row_object(c, &row).map_err(err)?, ctx)).map_err(err)?;
                 action_outcome(&value).map_err(err)
             }),
-            _ => (Err("action not found".into()), vec![], start.elapsed()),
+            _ => (Err("action not found".into()), vec![], start.elapsed(), LogRedactions::default()),
         };
         ActionResult { result, http, elapsed }
     }
 
     fn detail(&self, loaded: Option<&Loaded>, row: ActionRow) -> DetailResult {
         let start = Instant::now();
-        let (result, http, elapsed) = match loaded.filter(|l| l.meta.detail) {
+        let (result, http, elapsed, _) = match loaded.filter(|l| l.meta.detail) {
             Some(l) => self.invoke(l, CallKind::Detail, "", None, |c, exports, ctx, _| {
                 let err = |e| exception_message(c, e);
                 let f: Function = exports.get("detail").map_err(err)?;
@@ -837,7 +856,7 @@ impl Runner<'_> {
                 let text = value.as_string().ok_or("detail must return text")?;
                 Ok(text.to_string().map_err(err)?.chars().take(4000).collect())
             }),
-            None => (Err("detail not found".into()), vec![], start.elapsed()),
+            None => (Err("detail not found".into()), vec![], start.elapsed(), LogRedactions::default()),
         };
         DetailResult { result, http, elapsed }
     }
@@ -1001,7 +1020,9 @@ fn rows_from_json(v: &serde_json::Value, exports: &Object<'_>) -> Vec<ExtRow> {
             a.iter()
                 .filter_map(|o| {
                     let title = s(o, "title")?;
-                    let copy = s(o, "copy").unwrap_or_else(|| title.clone());
+                    let copy = s(o, "copy");
+                    let copy_explicit = copy.is_some();
+                    let copy = copy.unwrap_or_else(|| title.clone());
                     let flag = |o: &serde_json::Value, k: &str| o.get(k).and_then(|x| x.as_bool()).unwrap_or(false);
                     let band = o
                         .get("band")
@@ -1031,7 +1052,7 @@ fn rows_from_json(v: &serde_json::Value, exports: &Object<'_>) -> Vec<ExtRow> {
                         }).collect();
                     Some(ExtRow {
                         id: s(o, "id").unwrap_or_default(), actions,
-                        title, copy, copies, hint: nonempty(o, "hint"), guide, band,
+                        title, copy, copy_explicit, copies, hint: nonempty(o, "hint"), guide, band,
                         complete: nonempty(o, "complete"), bad: flag(o, "bad"),
                         subtitle: s(o, "subtitle").unwrap_or_default(), url: nonempty(o, "url"), fill: nonempty(o, "fill"),
                     })

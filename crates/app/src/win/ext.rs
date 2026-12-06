@@ -1,11 +1,12 @@
 //! JavaScriptの拡張(`hikidashi-ext`)をランチャーにつなぐ. 同梱のものは起動時に書き出し, 利用者のものが優先.
 //! 検索は専用のスレッドで動き, 結果は`WM_APP_EXT`で窓に知らせる(画面のスレッドでは待たない).
 
-use super::{clipboard, storage};
+use super::{clipboard, net, secrets, storage};
 use hikidashi_core::help;
-use hikidashi_core::router::{Action, Icon, Row, RowKind};
+use hikidashi_core::router::{Action, Icon, Row, RowKind, Sym};
 use hikidashi_core::scripts as cscripts;
-use hikidashi_ext::{ExtCopy, ExtHost, ExtMeta, ExtRow, GuidePart, Options, Seg};
+use hikidashi_ext::presentation::enter_runs_action;
+use hikidashi_ext::{missing_setting, ActionRow, ExtCopy, ExtHost, ExtMeta, ExtRow, GuidePart, HttpLog, LogRedactions, Options, SearchResult, Seg};
 use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -46,10 +47,11 @@ fn write_bundled() {
 }
 
 type Slot = Arc<Mutex<Option<Arc<ExtHost>>>>;
+type SearchSlot = Arc<Mutex<Option<(ExtMeta, SearchResult)>>>;
 
 pub struct Ext {
     host: Slot,
-    result: Arc<Mutex<Option<(u64, Vec<ExtRow>)>>>,
+    result: SearchSlot,
     /// 入っているkeyword(小文字)と, そのとき読んだクリップボードの文字(入った最初に1回だけ読む)
     active: Option<(String, Option<String>)>,
     /// 今の一覧が拡張の行
@@ -66,6 +68,13 @@ pub struct Ext {
     pub bads: Vec<bool>,
     pub completes: Vec<Option<String>>,
     options: Arc<Mutex<Options>>,
+    secrets: Arc<Mutex<Option<Options>>>,
+    meta: Option<ExtMeta>,
+    rows: Vec<(ActionRow, bool)>,
+    log_redactions: LogRedactions,
+    pub(super) setup: Option<(String, String)>,
+    setup_logged: bool,
+    input: String,
     /// 結果を待っている世代
     pending: Option<u64>,
     /// ログに書いた内容(同じものは1回だけ)
@@ -84,6 +93,16 @@ fn log_load_messages(host: &ExtHost, logged: &Mutex<HashSet<String>>) {
     }
     for meta in host.list().into_iter().filter(|m| m.ignores_search) {
         log_once(logged, format!("ext: {} has both items and search; search is ignored", meta.name));
+    }
+}
+
+pub(super) fn log_http(logs: Vec<HttpLog>) {
+    for HttpLog { method, url_without_query, status_or_error, elapsed } in logs {
+        let ms = elapsed.as_millis();
+        match status_or_error {
+            Ok(status) => storage::log(&format!("ext: http {method} {url_without_query} {status} {ms}ms")),
+            Err(reason) => storage::log(&format!("ext: http {method} {url_without_query} failed: {reason} {ms}ms")),
+        }
     }
 }
 
@@ -115,6 +134,13 @@ impl Ext {
             bads: vec![],
             completes: vec![],
             options: Arc::new(Mutex::new(Options::new())),
+            secrets: Arc::new(Mutex::new(None)),
+            meta: None,
+            rows: Vec::new(),
+            log_redactions: LogRedactions::default(),
+            setup: None,
+            setup_logged: false,
+            input: String::new(),
             pending: None,
             logged: Arc::new(Mutex::new(HashSet::new())),
         }
@@ -122,12 +148,15 @@ impl Ext {
 
     /// 読み込みを待つので, 起動を遅らせないよう裏のスレッドで始める
     pub fn start(&self) {
-        let (slot, logged, options) = (self.host.clone(), self.logged.clone(), self.options.clone());
+        let (slot, logged, options, secrets) = (self.host.clone(), self.logged.clone(), self.options.clone(), self.secrets.clone());
         let _ = std::thread::Builder::new().name("ext-start".into()).spawn(move || {
             write_bundled();
-            let host = Arc::new(ExtHost::start(vec![user_dir(), bundled_dir()], None));
+            let host = Arc::new(ExtHost::start(vec![user_dir(), bundled_dir()], Some(Arc::new(net::Transport))));
             log_load_messages(&host, &logged);
-            host.set_options(options.lock().unwrap().clone());
+            let options = options.lock().unwrap();
+            let mut secrets = secrets.lock().unwrap();
+            host.set_options(options.clone());
+            host.set_secrets(secrets.get_or_insert_with(secrets::load).clone());
             *slot.lock().unwrap() = Some(host);
         });
     }
@@ -138,6 +167,60 @@ impl Ext {
         if let Some(h) = self.host() {
             h.set_options(o.clone());
         }
+    }
+
+    /// 設定画面で保存したあと, ディスクと拡張ホストに同じ値を置く.
+    #[allow(dead_code)] // T4の設定画面から呼ぶ.
+    pub(super) fn save_secrets(&self, values: Options) -> Result<(), String> {
+        let mut current = self.secrets.lock().unwrap();
+        secrets::save(&values)?;
+        if let Some(host) = self.host() {
+            host.set_secrets(values.clone());
+        }
+        *current = Some(values);
+        Ok(())
+    }
+
+    pub(super) fn missing_setting(&self, meta: &ExtMeta) -> Option<hikidashi_ext::SettingSpec> {
+        let options = self.options.lock().unwrap();
+        let secrets = self.secrets.lock().unwrap();
+        let empty = Default::default();
+        missing_setting(meta, options.get(&meta.name).unwrap_or(&empty),
+            secrets.as_ref().and_then(|s| s.get(&meta.name)).unwrap_or(&empty))
+    }
+
+    pub(super) fn setup_row(&mut self, meta: &ExtMeta) -> Option<Row> {
+        let setting = self.missing_setting(meta)?;
+        self.clear_rows();
+        self.view = true;
+        self.setup = Some((meta.name.clone(), setting.key.clone()));
+        if !std::mem::replace(&mut self.setup_logged, true) {
+            storage::log(&format!("ext: needs setting {:?} {:?}", meta.name, setting.key));
+        }
+        Some(Row {
+            name: format!("Set up {}", meta.title), sub: format!("{} is not set", setting.label),
+            icon: Icon::Symbol(Sym::Settings), tag: "".into(), action: Action::Copy(String::new()),
+            kind: None, learn_key: None, warn: false, positions: vec![], sub_bold: vec![],
+            sub_full_path: None, score: 0, parts: Default::default(),
+        })
+    }
+
+    pub(super) fn observe_input(&mut self, input: String) -> bool {
+        if self.input == input {
+            return false;
+        }
+        self.input = input;
+        self.setup_logged = false;
+        true
+    }
+
+    pub(super) fn row(&self, index: usize) -> Option<(&ExtMeta, &ActionRow, bool)> {
+        let (row, enter) = self.rows.get(index)?;
+        Some((self.meta.as_ref().filter(|_| self.view)?, row, *enter))
+    }
+
+    pub(super) fn log_redactions(&self) -> Option<&LogRedactions> {
+        self.view.then_some(&self.log_redactions)
     }
 
     /// 計算のモードで, 打ちかけの語から拡張の名前を補う行(`mi`→`mipi`)
@@ -171,6 +254,9 @@ impl Ext {
         self.bands.clear();
         self.bads.clear();
         self.completes.clear();
+        self.rows.clear();
+        self.meta = None;
+        self.log_redactions = LogRedactions::default();
     }
 
     pub(super) fn host(&self) -> Option<Arc<ExtHost>> {
@@ -198,8 +284,9 @@ impl Ext {
 
     /// 一覧を作り直す前に呼ぶ
     pub fn begin_refresh(&mut self) {
-        self.prev_view = std::mem::take(&mut self.view);
+        self.prev_view = std::mem::take(&mut self.view) && self.setup.is_none();
         self.pending = None;
+        self.setup = None;
     }
 
     /// 窓を隠したとき
@@ -208,6 +295,10 @@ impl Ext {
         self.view = false;
         self.prev_view = false;
         self.pending = None;
+        self.setup = None;
+        self.setup_logged = false;
+        self.input.clear();
+        self.clear_rows();
     }
 
     /// 入力が`keyword `で始まる拡張と, そのあとの文字. `taken`(接頭辞とスクリプトのkeyword. 小文字)と重なるものは使わない
@@ -226,7 +317,9 @@ impl Ext {
             }
             let head = text.get(..m.keyword.len())?;
             let rest = text.get(m.keyword.len()..)?;
-            if head.to_lowercase() == kw && (rest.starts_with(char::is_whitespace) || calc && !m.items && rest.is_empty()) {
+            if head.to_lowercase() == kw && (rest.starts_with(char::is_whitespace)
+                || rest.is_empty() && (calc && !m.items || self.missing_setting(&m).is_some()))
+            {
                 Some((m.clone(), rest.trim_start().to_string()))
             } else {
                 None
@@ -253,8 +346,13 @@ impl Ext {
         let (slot, h) = (self.result.clone(), hwnd.0 as isize);
         let _ = std::thread::Builder::new().name("ext-wait".into()).spawn(move || {
             // 新しい要求で捨てられたときは受け取れずに終わる
-            if let Ok(r) = rx.recv() {
-                *slot.lock().unwrap() = Some((r.generation, r.rows));
+            if let Ok(mut r) = rx.recv() {
+                log_http(std::mem::take(&mut r.http));
+                let mut slot = slot.lock().unwrap();
+                if slot.as_ref().is_some_and(|(_, ready)| ready.generation > r.generation) {
+                    return;
+                }
+                *slot = Some((meta, r));
                 unsafe {
                     let _ = PostMessageW(Some(HWND(h as *mut _)), WM_APP_EXT, WPARAM(0), LPARAM(0));
                 }
@@ -272,16 +370,19 @@ impl Ext {
     /// 今の世代の結果が届いていれば, 行にして返す(古い世代のものは捨てる)
     pub fn take(&mut self, gen: u64) -> Option<Vec<Row>> {
         let mut g = self.result.lock().unwrap();
-        let (g0, rows) = g.take()?;
-        if g0 != gen || !self.view || self.pending != Some(gen) {
+        let (meta, result) = g.take()?;
+        if result.generation != gen || !self.view || self.pending != Some(gen) {
             return None;
         }
         drop(g);
         self.pending = None;
         self.clear_rows();
-        let mut result = Vec::with_capacity(rows.len());
-        for r in rows {
-            result.push(make_row(&r));
+        self.meta = Some(meta);
+        self.log_redactions = result.log_redactions;
+        let mut rows = Vec::with_capacity(result.rows.len());
+        for r in result.rows {
+            rows.push(make_row(&r));
+            self.rows.push((ActionRow::from(&r), enter_runs_action(&r)));
             self.enter_copies.push(r.copy);
             self.copies.push(r.copies);
             self.hints.push(r.hint);
@@ -290,7 +391,7 @@ impl Ext {
             self.bads.push(r.bad);
             self.completes.push(r.complete);
         }
-        Some(result)
+        Some(rows)
     }
 
     /// 結果を待っている世代. なければNone
@@ -302,7 +403,7 @@ impl Ext {
     pub fn wait(&mut self, gen: u64) -> Option<Vec<Row>> {
         let until = Instant::now() + Duration::from_millis(300);
         loop {
-            let ready = self.result.lock().unwrap().as_ref().is_some_and(|r| r.0 == gen);
+            let ready = self.result.lock().unwrap().as_ref().is_some_and(|(_, r)| r.generation == gen);
             if ready {
                 return self.take(gen);
             }
