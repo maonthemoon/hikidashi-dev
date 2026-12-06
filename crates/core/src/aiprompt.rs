@@ -12,7 +12,17 @@ Put these declarations in # comments within the first 30 lines:
 # @hikidashi.file <filename>
 Use exactly one @hikidashi.for line. The kind is file, folder, app, url, or text. Only file can have a space-separated extension list. Extensions ignore case and may start with a dot. Use a plain filename ending in .ps1 (PowerShell) or .py (Python). Do not use .bat, directories, or .. in the filename. Do not declare @hikidashi.keyword.
 
-Use # @hikidashi.argument <name> for each input the user must enter (up to five). Add ? at the end of a name to make that input optional. The first positional argument is the selected row's value (the path, URL, or text). The following positional arguments are the user inputs in declaration order.
+Use # @hikidashi.argument <name>[?] [options] for each user input (up to five). Add ? after the name for an optional input. If the first word of the name is folder, file, app, or url, it selects that row kind, ignoring case. Text after the kind is the display name. Any other name is a text input and may contain spaces.
+
+For a row input, in=<place> limits the search to that location. Environment variables such as %USERPROFILE% are expanded. A place starting with ~/ or / is in WSL. For file only, add extensions such as .csv .xlsx. Quote option values containing spaces:
+# @hikidashi.argument file Source report? in=\"C:\\My Docs\" .csv .xlsx
+
+For a text input, choices= supplies comma-separated suggestions and list= names a list script or an extension's items keyword:
+# @hikidashi.argument Format choices=pdf,csv
+# @hikidashi.argument Team choices=\"Sales Dept,Design Dept\"
+# @hikidashi.argument Contact? list=contacts
+
+The first positional argument is the selected row's value (the path, URL, or text). The following positional arguments are the user inputs in declaration order.
 
 Use # @hikidashi.wait <start|none|output>. start launches the script and returns immediately without a notification. none closes the launcher immediately, waits in the background without a timeout, and notifies the user when the script finishes. The last output line can be included in that notification. If it is a path, clicking the notification opens it. output is the default. It waits up to 30 seconds and shows the output in the launcher. For Python, # @hikidashi.python <path> can select an interpreter. The default is py -3, with python as a fallback.
 

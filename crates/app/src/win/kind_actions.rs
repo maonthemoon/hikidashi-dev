@@ -2,11 +2,11 @@
 
 use super::{actions, i18n, scripts, set_cue, storage, system, App, Menu, HWND, LPARAM, WPARAM};
 use hikidashi_core::argflow::{Advance, ArgFlow};
-use hikidashi_core::argmemo::ArgMemo;
+use hikidashi_core::argmemo::{ArgMemo, ArgumentValue};
 use hikidashi_core::config;
 use hikidashi_core::kind_actions::{self, KindActionType};
 use hikidashi_core::router::{self, Row};
-use hikidashi_core::scripts::{self as cscripts, RunOutcome, Script, ScriptWait};
+use hikidashi_core::scripts::{self as cscripts, ActionArgument, RunOutcome, Script, ScriptWait};
 use std::collections::VecDeque;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -52,7 +52,10 @@ impl ArgumentPrompt {
     }
 
     pub fn previous(&self) -> Option<&str> {
-        self.memo.get(&self.script.path, &self.flow.current().0.name).filter(|value| !value.is_empty())
+        let (position, _) = self.flow.position();
+        let (argument, _) = self.flow.current();
+        self.memo.get(&self.script.path, position - 1, &argument.name)
+            .first().map(String::as_str).filter(|value| !value.is_empty())
     }
 }
 
@@ -128,7 +131,7 @@ impl App {
                 trust.trust(&path, &bytes);
                 scripts::write_trust(&trust).map_err(|e| format!("Could not save trusted.tsv: {e}"))?;
             }
-            if let Some(flow) = ArgFlow::new(std::mem::take(&mut script.action_arguments)) {
+            if let Some(flow) = ArgFlow::new(std::mem::take(&mut script.arguments)) {
                 self.begin_action_arguments(script, bytes, menu, value, flow);
                 Ok(())
             } else {
@@ -295,8 +298,10 @@ impl App {
         }
         if let Err(err) = self.start_kind_script(script, menu, value, args) {
             self.fail(err);
-        } else if let Err(err) = save_argmemo(&path, &flow) {
-            storage::log(&format!("error: Could not save {ARG_MEMO_FILE}: {err}"));
+        } else {
+            remember_arguments(&path, flow.entered().map(|(index, argument, value)| {
+                (index, argument, ArgumentValue::Typed(value))
+            }));
         }
     }
 
@@ -427,16 +432,28 @@ fn read_argmemo() -> io::Result<ArgMemo> {
     }
 }
 
-fn save_argmemo(path: &str, flow: &ArgFlow) -> io::Result<()> {
-    let mut entered = flow.entered().peekable();
+pub(super) fn remember_arguments<'a>(path: &str, entered: impl Iterator<Item = (usize, &'a ActionArgument, ArgumentValue<'a>)>) {
+    if let Err(err) = save_argmemo(path, entered) {
+        storage::log(&format!("error: Could not save {ARG_MEMO_FILE}: {err}"));
+    }
+}
+
+fn save_argmemo<'a>(path: &str, entered: impl Iterator<Item = (usize, &'a ActionArgument, ArgumentValue<'a>)>) -> io::Result<()> {
+    let mut entered = entered.peekable();
     if entered.peek().is_none() {
         return Ok(());
     }
+    static WRITING: Mutex<()> = Mutex::new(());
+    let _guard = WRITING.lock().unwrap();
     let mut memo = read_argmemo()?;
-    for (name, value) in entered {
-        memo.set(path, name, value);
+    let mut changed = false;
+    for (index, argument, value) in entered {
+        changed |= memo.record(path, index, argument, value);
     }
-    storage::write_atomic(ARG_MEMO_FILE, memo.to_text().as_bytes())
+    if changed {
+        storage::write_atomic(ARG_MEMO_FILE, memo.to_text().as_bytes())?;
+    }
+    Ok(())
 }
 
 fn run_notification(script: &Script, outcome: &RunOutcome, cwd: &Path, exit: i32, elapsed: Duration) -> Notification {

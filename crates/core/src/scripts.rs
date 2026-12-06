@@ -1,6 +1,7 @@
 //! スクリプトのフォルダー(`%APPDATA%\Hikidashi\scripts`). 先頭の見出し(`@hikidashi.title`など)の読み取りと,
 //! 出力の行の読み取り. ファイルの読み込みとプロセスの実行は画面の側(アプリ)が行う.
 
+use crate::argflow::quoted_word;
 use crate::catalog::{Catalog, Item, Kind};
 use crate::learn::LearnBoost;
 use crate::router::{Action, Icon, Row, RowKind, ScoreParts, MAX_ROWS};
@@ -62,6 +63,29 @@ pub struct ActionTarget {
 pub struct ActionArgument {
     pub name: String,
     pub optional: bool,
+    pub kind: ArgumentKind,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ArgumentKind {
+    Text { choices: Vec<String>, list: Option<String> },
+    Row { kind: RowKind, place: Option<ArgumentPlace>, extensions: Vec<String> },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ArgumentPlace {
+    Windows(String),
+    Wsl(String),
+}
+
+impl ArgumentPlace {
+    fn expanded(path: String) -> Self {
+        if path.starts_with("~/") || path.starts_with('/') {
+            Self::Wsl(path)
+        } else {
+            Self::Windows(path)
+        }
+    }
 }
 
 /// 先頭の見出し
@@ -69,8 +93,6 @@ pub struct ActionArgument {
 pub struct Header {
     pub title: Option<String>,
     pub keyword: Option<String>,
-    /// キーワードの引数を取る(値は案内の語. 空のこともある)
-    pub argument: Option<String>,
     /// `run`か`list`(書いていなければNone)
     pub mode: Option<String>,
     pub refresh: Option<String>,
@@ -78,7 +100,7 @@ pub struct Header {
     pub file: Option<String>,
     keyword_declared: bool,
     action_targets: Vec<String>,
-    action_arguments: Vec<String>,
+    arguments: Vec<String>,
     waits: Vec<String>,
 }
 
@@ -103,17 +125,15 @@ impl Header {
         Ok(Some(ActionTarget { kind, extensions }))
     }
 
-    fn arguments(&self) -> Result<Vec<ActionArgument>, String> {
-        if self.action_arguments.len() > 5 {
+    fn arguments(&self, file: &str, allow_empty: bool, expand: &impl Fn(&str) -> String, log: &mut impl FnMut(&str)) -> Result<Vec<ActionArgument>, String> {
+        if self.arguments.len() > 5 {
             return Err("an action script can have up to 5 @hikidashi.argument lines".into());
         }
-        self.action_arguments.iter().map(|value| {
-            let optional = value.strip_suffix('?');
-            let name = optional.unwrap_or(value).trim_end();
-            if name.is_empty() {
-                return Err("@hikidashi.argument needs a name".into());
+        self.arguments.iter().map(|value| {
+            if allow_empty && value.trim().is_empty() {
+                return Ok(ActionArgument { name: String::new(), optional: false, kind: ArgumentKind::Text { choices: vec![], list: None } });
             }
-            Ok(ActionArgument { name: name.to_string(), optional: optional.is_some() })
+            parse_argument(value, file, expand, log)
         }).collect()
     }
 
@@ -129,6 +149,109 @@ impl Header {
         }
         Ok(wait)
     }
+}
+
+fn argument_row_kind(word: &str) -> Option<RowKind> {
+    RowKind::ALL.into_iter().find(|kind| *kind != RowKind::Text && word.eq_ignore_ascii_case(kind.as_str()))
+}
+
+fn parse_argument(source: &str, file: &str, expand: &impl Fn(&str) -> String, log: &mut impl FnMut(&str)) -> Result<ActionArgument, String> {
+    let first_word = source.split_whitespace().next().unwrap_or_default();
+    let kind = argument_row_kind(first_word.strip_suffix('?').unwrap_or(first_word));
+    let mut fields = source;
+    while !fields.is_empty() {
+        // csv= は未対応の設定として警告する.
+        if ["in=", "choices=", "list=", "csv="].iter().any(|prefix| fields.starts_with(prefix))
+            || (kind.is_some() && fields.starts_with('.'))
+        {
+            break;
+        }
+        let (end, _) = quoted_word(fields);
+        fields = fields[end..].trim_start();
+    }
+    let label = source[..source.len() - fields.len()].trim_end();
+    let optional = label.ends_with('?');
+    let label = label.strip_suffix('?').unwrap_or(label).trim_end();
+    let Some(first_word) = label.split_whitespace().next() else {
+        return Err("@hikidashi.argument needs a name".into());
+    };
+    let row_kind = argument_row_kind(first_word);
+    let name = if row_kind.is_some() {
+        let display = label[first_word.len()..].trim_start();
+        if display.is_empty() { first_word } else { display }
+    } else {
+        label
+    };
+    let mut kind = match row_kind {
+        Some(kind) => ArgumentKind::Row { kind, place: None, extensions: vec![] },
+        None => ArgumentKind::Text { choices: vec![], list: None },
+    };
+    while !fields.is_empty() {
+        let (mut end, closed) = quoted_word(fields);
+        if !closed {
+            // 引用が閉じていない設定を飛ばし, 後ろの設定は引き続き読む.
+            end = fields.find(char::is_whitespace).unwrap_or(end);
+        }
+        let word = &fields[..end];
+        fields = fields[end..].trim_start();
+        if let Err(reason) = read_argument_option(&mut kind, word, closed, expand) {
+            log(&format!("scripts: {file}: argument \"{name}\": {reason} (ignored)"));
+        }
+    }
+    Ok(ActionArgument { name: name.into(), optional, kind })
+}
+
+fn read_argument_option(kind: &mut ArgumentKind, word: &str, closed: bool, expand: &impl Fn(&str) -> String) -> Result<(), String> {
+    let unknown = || format!("unknown option \"{word}\"");
+    if !closed {
+        return Err(unknown());
+    }
+    let (option, value) = word.split_at(word.find('=').map_or(word.len(), |index| index + 1));
+    let value = value.strip_prefix('"').and_then(|v| v.strip_suffix('"')).unwrap_or(value);
+    if value.contains('"') {
+        return Err(unknown());
+    }
+    match (kind, option) {
+        (ArgumentKind::Row { place, .. }, "in=") => {
+            if value.trim().is_empty() {
+                return Err("in= needs a place".into());
+            }
+            *place = Some(ArgumentPlace::expanded(expand(value)));
+        }
+        (ArgumentKind::Row { kind, .. }, "choices=" | "list=") => {
+            return Err(format!("{} cannot have choices or list", kind.as_str()));
+        }
+        (ArgumentKind::Row { kind, extensions, .. }, _) if word.starts_with('.') => {
+            if *kind != RowKind::File {
+                return Err("extensions are only for file".into());
+            }
+            let extension = normalize_extension(word);
+            if extension.is_empty() {
+                return Err(unknown());
+            }
+            extensions.push(extension);
+        }
+        (ArgumentKind::Text { choices, .. }, "choices=") => {
+            let mut new = Vec::new();
+            for choice in value.split(',').map(str::trim).filter(|choice| !choice.is_empty()) {
+                if !new.iter().any(|existing| existing == choice) {
+                    new.push(choice.to_string());
+                }
+            }
+            if new.is_empty() {
+                return Err("choices is empty".into());
+            }
+            *choices = new;
+        }
+        (ArgumentKind::Text { list, .. }, "list=") => {
+            if value.trim().is_empty() {
+                return Err("list needs a keyword".into());
+            }
+            *list = Some(value.to_string());
+        }
+        _ => return Err(unknown()),
+    }
+    Ok(())
 }
 
 pub(crate) fn normalize_extension(ext: &str) -> String {
@@ -155,7 +278,7 @@ pub fn parse_header(text: &str) -> Header {
                     h.keyword = Some(value);
                 }
             }
-            "argument" => h.action_arguments.push(value),
+            "argument" => h.arguments.push(value),
             "mode" if !value.is_empty() => h.mode = Some(value.to_ascii_lowercase()),
             "refresh" if !value.is_empty() => h.refresh = Some(value),
             "for" => h.action_targets.push(value),
@@ -164,9 +287,6 @@ pub fn parse_header(text: &str) -> Header {
             "file" if !value.is_empty() => h.file = Some(value),
             _ => {}
         }
-    }
-    if h.action_targets.is_empty() {
-        h.argument = h.action_arguments.pop();
     }
     h
 }
@@ -197,9 +317,8 @@ pub struct Script {
     pub stem: String,
     pub title: String,
     pub keyword: Option<String>,
-    pub argument: Option<String>,
     pub action_target: Option<ActionTarget>,
-    pub action_arguments: Vec<ActionArgument>,
+    pub arguments: Vec<ActionArgument>,
     pub wait: ScriptWait,
     pub python: Option<String>,
     pub mode: ScriptMode,
@@ -210,20 +329,26 @@ pub struct Script {
 impl Script {
     /// ファイルの名前と中身から作る. 使えなければ理由(ログに書く)を返す
     pub fn from_source(path: &str, text: &str) -> Result<Script, String> {
+        Self::from_source_with_options(path, text, str::to_owned, |_| {})
+    }
+
+    /// `in=`の環境変数の展開と, 無視した設定のログ出力は呼び出し側が行う.
+    pub fn from_source_with_options(
+        path: &str,
+        text: &str,
+        expand: impl Fn(&str) -> String,
+        mut log: impl FnMut(&str),
+    ) -> Result<Script, String> {
         let name = path.rsplit(['\\', '/']).next().unwrap_or(path);
         let lang = Lang::of(name).ok_or_else(|| format!("{name}: not a script"))?;
         let stem = name.rsplit_once('.').map(|(s, _)| s).unwrap_or(name).to_string();
         let h = parse_header(text);
         let at_file = |error| format!("{name}: {error}");
         let action_target = h.action_target().map_err(at_file)?;
-        let action_arguments = if action_target.is_some() {
-            if h.keyword_declared {
-                return Err(format!("{name}: an action script cannot have @hikidashi.keyword"));
-            }
-            h.arguments().map_err(at_file)?
-        } else {
-            vec![]
-        };
+        if action_target.is_some() && h.keyword_declared {
+            return Err(format!("{name}: an action script cannot have @hikidashi.keyword"));
+        }
+        let arguments = h.arguments(name, action_target.is_none(), &expand, &mut log).map_err(at_file)?;
         let wait = h.script_wait().map_err(at_file)?;
         let mode = match h.mode.as_deref() {
             None | Some("run") => ScriptMode::Run,
@@ -239,7 +364,7 @@ impl Script {
         };
         Ok(Script {
             path: path.to_string(), stem: stem.clone(), title: h.title.unwrap_or(stem),
-            keyword: h.keyword, argument: h.argument, action_target, action_arguments, wait, python: h.python,
+            keyword: h.keyword, action_target, arguments, wait, python: h.python,
             mode, refresh_secs, lang,
         })
     }
@@ -265,7 +390,7 @@ fn starts_with_word<'a>(text: &'a str, name: &str) -> Option<&'a str> {
     let head = text.get(..name.len())?;
     let rest = text.get(name.len()..)?;
     if head.eq_ignore_ascii_case(name) && rest.starts_with(char::is_whitespace) {
-        Some(rest.trim())
+        Some(rest.trim_start())
     } else {
         None
     }
@@ -284,7 +409,7 @@ fn plain_row(name: &str, sub: &str, tag: &'static str, action: Action, icon: Ico
 pub fn arg_row(scripts: &[Script], text: &str) -> Option<Row> {
     let text = text.trim_start();
     for (i, s) in scripts.iter().enumerate() {
-        if s.mode != ScriptMode::Run || s.argument.is_none() {
+        if s.mode != ScriptMode::Run || s.action_target.is_some() || s.arguments.is_empty() {
             continue;
         }
         let names = s.keyword.iter().map(String::as_str).chain([s.stem.as_str(), s.title.as_str()]);
@@ -305,7 +430,7 @@ pub fn list_target<'a>(scripts: &[Script], text: &'a str) -> Option<(usize, &'a 
         if s.mode != ScriptMode::List {
             return None;
         }
-        starts_with_word(text, s.keyword.as_deref()?).map(|rest| (i, rest))
+        starts_with_word(text, s.keyword.as_deref()?).map(|rest| (i, rest.trim_end()))
     })
 }
 
@@ -562,7 +687,7 @@ mod tests {
         let h = parse_header(SRC);
         assert_eq!(h.title.as_deref(), Some("社内Wikiを探す"));
         assert_eq!(h.keyword.as_deref(), Some("wiki"));
-        assert_eq!(h.argument.as_deref(), Some("語"));
+        assert_eq!(h.arguments, ["語"]);
         assert_eq!(h.mode.as_deref(), Some("list"));
         assert_eq!(h.refresh.as_deref(), Some("2h"));
     }
@@ -635,11 +760,10 @@ mod tests {
         let source = "# @hikidashi.argument Output folder\n# @hikidashi.for file .S2P s2p\n# @hikidashi.argument Note?\n";
         let script = Script::from_source("action.ps1", source).unwrap();
         assert_eq!(script.action_target, Some(ActionTarget { kind: RowKind::File, extensions: vec!["s2p".into(), "s2p".into()] }));
-        assert_eq!(script.action_arguments, [
-            ActionArgument { name: "Output folder".into(), optional: false },
-            ActionArgument { name: "Note".into(), optional: true },
+        assert_eq!(script.arguments, [
+            ActionArgument { name: "Output folder".into(), optional: false, kind: ArgumentKind::Text { choices: vec![], list: None } },
+            ActionArgument { name: "Note".into(), optional: true, kind: ArgumentKind::Text { choices: vec![], list: None } },
         ]);
-        assert_eq!(script.argument, None);
         assert!(run_items(std::slice::from_ref(&script)).is_empty());
         assert!(arg_row(&[script], "action value").is_none());
     }
@@ -672,9 +796,99 @@ mod tests {
         assert!(Script::from_source("action.py", "# @hikidashi.wait").is_err());
 
         let script = Script::from_source("simple.py", "# @hikidashi.keyword test\n# @hikidashi.python python.exe\n# @hikidashi.argument First\n# @hikidashi.argument Last?").unwrap();
-        assert_eq!(script.argument.as_deref(), Some("Last?"));
-        assert!(script.action_arguments.is_empty());
+        let names: Vec<_> = script.arguments.iter().map(|arg| (arg.name.as_str(), arg.optional)).collect();
+        assert_eq!(names, [("First", false), ("Last", true)]);
         assert_eq!(script.python.as_deref(), Some("python.exe"));
+    }
+
+    #[test]
+    fn keyword_script_accepts_legacy_argument_without_a_name() {
+        let script = Script::from_source("legacy.py", "# @hikidashi.keyword ff\n# @hikidashi.argument\n").unwrap();
+        assert_eq!(script.arguments, [ActionArgument {
+            name: String::new(), optional: false, kind: ArgumentKind::Text { choices: vec![], list: None },
+        }]);
+        assert!(arg_row(&[script], "ff value").is_some());
+    }
+
+    #[test]
+    fn keyword_arguments_read_row_kinds_and_search_places() {
+        let source = r#"# @hikidashi.keyword reports
+# @hikidashi.argument FoLdEr 送り先? in="%USERPROFILE%\My Docs"
+# @hikidashi.argument file in=~/reports .CSV .Xlsx
+# @hikidashi.argument APP? in=/opt/tools
+# @hikidashi.argument url Documentation
+# @hikidashi.argument Output folder"#;
+        let mut warnings = Vec::new();
+        let script = Script::from_source_with_options("reports.py", source,
+            |value| value.replace("%USERPROFILE%", r"C:\Users\me"),
+            |warning| warnings.push(warning.to_string())).unwrap();
+        assert!(warnings.is_empty());
+        assert_eq!(script.arguments, [
+            ActionArgument {
+                name: "送り先".into(), optional: true,
+                kind: ArgumentKind::Row { kind: RowKind::Folder, place: Some(ArgumentPlace::Windows(r"C:\Users\me\My Docs".into())), extensions: vec![] },
+            },
+            ActionArgument {
+                name: "file".into(), optional: false,
+                kind: ArgumentKind::Row { kind: RowKind::File, place: Some(ArgumentPlace::Wsl("~/reports".into())), extensions: vec!["csv".into(), "xlsx".into()] },
+            },
+            ActionArgument {
+                name: "APP".into(), optional: true,
+                kind: ArgumentKind::Row { kind: RowKind::App, place: Some(ArgumentPlace::Wsl("/opt/tools".into())), extensions: vec![] },
+            },
+            ActionArgument {
+                name: "Documentation".into(), optional: false,
+                kind: ArgumentKind::Row { kind: RowKind::Url, place: None, extensions: vec![] },
+            },
+            ActionArgument { name: "Output folder".into(), optional: false, kind: ArgumentKind::Text { choices: vec![], list: None } },
+        ]);
+        let extra = format!("{source}\n# @hikidashi.argument Sixth");
+        assert_eq!(Script::from_source("reports.py", &extra).unwrap_err(),
+            "reports.py: an action script can have up to 5 @hikidashi.argument lines");
+    }
+
+    #[test]
+    fn argument_options_keep_order_and_ignore_only_the_invalid_setting() {
+        let source = r#"# @hikidashi.for file .csv
+# @hikidashi.argument Team name? choices=" Sales Dept, Design Dept,,Sales Dept, QA " choices=" , " surprise=on
+# @hikidashi.argument Contact list=contacts list=""
+# @hikidashi.argument file Report in= .CSV choices=a,b . list=entries
+# @hikidashi.argument folder Destination .csv in="C:\My Docs"
+# @hikidashi.argument Column csv=example.csv"#;
+        let mut warnings = Vec::new();
+        let script = Script::from_source_with_options(r"C:\scripts\send.ps1", source, str::to_owned,
+            |warning| warnings.push(warning.to_string())).unwrap();
+        assert_eq!(warnings, [
+            r#"scripts: send.ps1: argument "Team name": choices is empty (ignored)"#,
+            r#"scripts: send.ps1: argument "Team name": unknown option "surprise=on" (ignored)"#,
+            r#"scripts: send.ps1: argument "Contact": list needs a keyword (ignored)"#,
+            r#"scripts: send.ps1: argument "Report": in= needs a place (ignored)"#,
+            r#"scripts: send.ps1: argument "Report": file cannot have choices or list (ignored)"#,
+            r#"scripts: send.ps1: argument "Report": unknown option "." (ignored)"#,
+            r#"scripts: send.ps1: argument "Report": file cannot have choices or list (ignored)"#,
+            r#"scripts: send.ps1: argument "Destination": extensions are only for file (ignored)"#,
+            r#"scripts: send.ps1: argument "Column": unknown option "csv=example.csv" (ignored)"#,
+        ]);
+        assert_eq!(script.arguments[0], ActionArgument { name: "Team name".into(), optional: true,
+            kind: ArgumentKind::Text { choices: vec!["Sales Dept".into(), "Design Dept".into(), "QA".into()], list: None },
+        });
+        assert_eq!(script.arguments[1].kind, ArgumentKind::Text { choices: vec![], list: Some("contacts".into()) });
+        assert_eq!(script.arguments[2].kind, ArgumentKind::Row { kind: RowKind::File, place: None, extensions: vec!["csv".into()] });
+        assert_eq!(script.arguments[3].kind, ArgumentKind::Row { kind: RowKind::Folder,
+            place: Some(ArgumentPlace::Windows(r"C:\My Docs".into())), extensions: vec![],
+        });
+        assert_eq!(script.arguments[4].name, "Column");
+    }
+
+    #[test]
+    fn an_unclosed_option_quote_does_not_hide_the_next_setting() {
+        let mut warnings = Vec::new();
+        let script = Script::from_source_with_options("report.py", r#"# @hikidashi.argument file in="unclosed .CSV"#,
+            str::to_owned, |warning| warnings.push(warning.to_string())).unwrap();
+        assert_eq!(script.arguments[0].kind, ArgumentKind::Row { kind: RowKind::File,
+            place: None, extensions: vec!["csv".into()],
+        });
+        assert_eq!(warnings, [r#"scripts: report.py: argument "file": unknown option "in="unclosed" (ignored)"#]);
     }
 
     #[test]

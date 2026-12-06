@@ -1,6 +1,11 @@
-//! 操作用スクリプトの引数を宣言順に受け取る.
+//! スクリプトの引数を宣言順に受け取り, 候補を出す.
 
-use crate::scripts::ActionArgument;
+use crate::fuzzy::lower_str;
+use crate::migemo::Dicts;
+use crate::scripts::{ActionArgument, ArgumentKind};
+use crate::search::{match_name, Prepared};
+use std::collections::HashSet;
+use std::ops::Range;
 
 pub struct ArgFlow {
     arguments: Vec<ActionArgument>,
@@ -58,20 +63,154 @@ impl ArgFlow {
         true
     }
 
-    pub fn entered(&self) -> impl Iterator<Item = (&str, &str)> {
-        self.arguments.iter().zip(&self.values)
-            .filter(|(_, value)| !value.is_empty())
-            .map(|(argument, value)| (argument.name.as_str(), value.as_str()))
+    pub fn entered(&self) -> impl Iterator<Item = (usize, &ActionArgument, &str)> {
+        self.arguments.iter().zip(&self.values).enumerate()
+            .filter(|(_, (_, value))| !value.is_empty())
+            .map(|(index, (argument, value))| (index, argument, value.as_str()))
     }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct SplitArgument {
+    /// キーワードの後ろの文字列でのバイト範囲. 引用符や外の括弧も含む.
+    pub range: Range<usize>,
+    pub value: String,
+}
+
+/// 区切り空白だけでできた末尾の欄を実行引数から除く.
+pub fn trim_trailing_empty_fields(fields: &mut Vec<SplitArgument>) {
+    while fields.last().is_some_and(|field| field.range.is_empty()) {
+        fields.pop();
+    }
+}
+
+/// キーワードの後ろを分ける. 最後の要素が入力中の欄で, 添字は0から.
+pub fn split_arguments(input: &str, arguments: &[ActionArgument]) -> Vec<SplitArgument> {
+    let mut result = Vec::with_capacity(arguments.len());
+    let mut rest = input;
+    for (index, argument) in arguments.iter().enumerate() {
+        rest = rest.trim_start();
+        let start = input.len() - rest.len();
+        let last = index + 1 == arguments.len();
+        let group = if matches!(argument.kind, ArgumentKind::Row { .. }) && rest.starts_with('(') {
+            Some(parenthesized(rest))
+        } else {
+            None
+        };
+        let (end, value) = match group {
+            Some((end, inner)) if !last || end == rest.len() => (end, inner.to_string()),
+            _ if last => (rest.len(), unwrap_quotes(rest).to_string()),
+            _ => {
+                let (end, _) = quoted_word(rest);
+                (end, rest[..end].replace('"', ""))
+            }
+        };
+        result.push(SplitArgument { range: start..start + end, value });
+        rest = &rest[end..];
+        if rest.is_empty() {
+            break;
+        }
+    }
+    result
+}
+
+/// 空白を含む値を, 後ろに欄がある位置へ入れられる形にする.
+pub fn quote_argument(value: &str, last: bool) -> String {
+    if !last && value.chars().any(char::is_whitespace) {
+        format!("\"{value}\"")
+    } else {
+        value.to_string()
+    }
+}
+
+/// 引用符の外にある空白までの長さと, 引用が閉じているかを返す.
+pub(crate) fn quoted_word(text: &str) -> (usize, bool) {
+    let mut quoted = false;
+    for (index, ch) in text.char_indices() {
+        if ch == '"' {
+            quoted = !quoted;
+        } else if ch.is_whitespace() && !quoted {
+            return (index, true);
+        }
+    }
+    (text.len(), !quoted)
+}
+
+fn unwrap_quotes(text: &str) -> &str {
+    let Some(rest) = text.strip_prefix('"') else { return text };
+    match rest.find('"') {
+        Some(end) if end + 1 == rest.len() => &rest[..end],
+        None => text,
+        _ => text,
+    }
+}
+
+/// 括弧の中の検索式. 式に含まれる引用符は検索に渡す.
+fn parenthesized(text: &str) -> (usize, &str) {
+    let mut depth = 0;
+    let mut quoted = false;
+    for (index, ch) in text.char_indices() {
+        match ch {
+            '"' => quoted = !quoted,
+            '(' if !quoted => depth += 1,
+            ')' if !quoted => {
+                depth -= 1;
+                if depth == 0 {
+                    return (index + 1, &text[1..index]);
+                }
+            }
+            _ => {}
+        }
+    }
+    (text.len(), &text[1..])
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct ChoiceSuggestion<'a> {
+    pub value: &'a str,
+    pub suffix: String,
+}
+
+/// 前の値と宣言順を保ちつつ, 先頭が一致する候補を先に返す.
+pub fn choice_suggestions<'a>(text: &str, recent: &'a [String], choices: &'a [String], dicts: Dicts<'_>) -> Vec<ChoiceSuggestion<'a>> {
+    let prepared = Prepared::new(text, dicts);
+    let mut seen = HashSet::new();
+    let mut prefixes = Vec::new();
+    let mut matches = Vec::new();
+    for value in recent.iter().take(crate::argmemo::MAX_VALUES).chain(choices).map(String::as_str) {
+        if !value.is_empty() && seen.insert(value) {
+            if let Some(suffix) = case_insensitive_suffix(value, text) {
+                prefixes.push(ChoiceSuggestion { value, suffix: suffix.to_string() });
+            } else if match_name(&prepared, value, &lower_str(value), value.is_ascii()).is_some() {
+                matches.push(ChoiceSuggestion { value, suffix: format!(" → {value}") });
+            }
+        }
+    }
+    prefixes.extend(matches);
+    prefixes
+}
+
+fn case_insensitive_suffix<'a>(value: &'a str, prefix: &str) -> Option<&'a str> {
+    let mut chars = value.char_indices();
+    for expected in prefix.chars() {
+        let (_, actual) = chars.next()?;
+        if !actual.to_lowercase().eq(expected.to_lowercase()) {
+            return None;
+        }
+    }
+    let end = chars.next().map_or(value.len(), |(index, _)| index);
+    Some(&value[end..])
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::migemo::Dict;
+    use crate::scripts::Script;
 
     fn flow(declarations: &[(&str, bool)]) -> ArgFlow {
         ArgFlow::new(declarations.iter().map(|&(name, optional)| {
-            ActionArgument { name: name.into(), optional }
+            ActionArgument { name: name.into(), optional, kind: ArgumentKind::Text { choices: vec![], list: None } }
         }).collect()).unwrap()
     }
 
@@ -101,7 +240,8 @@ mod tests {
         assert_eq!(flow.submit(" PDF ".into()), Advance::Next);
         assert_eq!(flow.submit(String::new()), Advance::Next);
         assert_eq!(flow.submit(String::new()), Advance::Run(vec!["abc".into(), "".into(), " PDF ".into()]));
-        assert_eq!(flow.entered().collect::<Vec<_>>(), [("note", "abc"), ("format", " PDF ")]);
+        assert_eq!(flow.entered().map(|(i, argument, value)| (i, argument.name.as_str(), value)).collect::<Vec<_>>(),
+            [(0, "note", "abc"), (2, "format", " PDF ")]);
     }
 
     #[test]
@@ -109,5 +249,96 @@ mod tests {
         assert!(ArgFlow::new(vec![]).is_none());
         let mut flow = flow(&[("to", true)]);
         assert_eq!(flow.submit(String::new()), Advance::Run(vec![]));
+    }
+
+    fn split(input: &str, declarations: &[&str]) -> Vec<SplitArgument> {
+        let source: String = declarations.iter().map(|name| format!("# @hikidashi.argument {name}\n")).collect();
+        split_arguments(input, &Script::from_source("test.py", &source).unwrap().arguments)
+    }
+
+    fn values(fields: &[SplitArgument]) -> Vec<&str> {
+        fields.iter().map(|field| field.value.as_str()).collect()
+    }
+
+    #[test]
+    fn splits_quotes_and_preserves_the_last_remainder() {
+        let input = "  \"二 語\"\t (literal   tail  with spaces ";
+        let fields = split(input, &["Name", "Format", "Note"]);
+        assert_eq!(values(&fields), ["二 語", "(literal", "tail  with spaces "]);
+        assert_eq!(&input[fields[0].range.clone()], "\"二 語\"");
+        assert_eq!(&input[fields[2].range.clone()], "tail  with spaces ");
+        assert_eq!(values(&split("one \"\" \"three words\"", &["Name", "Format", "Note"])), ["one", "", "three words"]);
+        assert_eq!(values(&split("\"still typing", &["Name", "Note"])), ["still typing"]);
+    }
+
+    #[test]
+    fn only_row_arguments_unwrap_parenthesized_searches() {
+        let decls = ["folder Destination", "Note"];
+        assert_eq!(values(&split(r#"(one | (two "literal )")) text here"#, &decls)),
+            [r#"one | (two "literal )")"#, "text here"]);
+        assert_eq!(values(&split("(one (two ", &decls)), ["one (two "]);
+        assert_eq!(values(&split("left (one (two))", &["Note", "file Report"])), ["left", "one (two)"]);
+        assert_eq!(values(&split("left (one (two))", &["Note", "Other"])), ["left", "(one (two))"]);
+    }
+
+    #[test]
+    fn whitespace_advances_only_when_another_argument_remains() {
+        let input = "  first   ";
+        let fields = split(input, &["Name", "Note", "Format"]);
+        assert_eq!(values(&fields), ["first", ""]);
+        assert_eq!(fields[1].range, input.len()..input.len());
+        assert_eq!(values(&split(input, &["Name"])), ["first   "]);
+        assert_eq!(values(&split("   ", &["Name"])), [""]);
+        assert_eq!(values(&split("abc def", &["Name"])), ["abc def"]);
+        assert_eq!(values(&split("\"abc def\"", &["Name"])), ["abc def"]);
+        assert_eq!(values(&split("(abc def)", &["folder"])), ["abc def"]);
+        assert!(split("abc def", &[]).is_empty());
+        assert_eq!(quote_argument("Sales Dept", false), "\"Sales Dept\"");
+        assert_eq!(quote_argument("Sales Dept", true), "Sales Dept");
+        assert_eq!(quote_argument("Sales", false), "Sales");
+    }
+
+    #[test]
+    fn final_unclosed_quote_is_preserved_but_a_closed_pair_is_removed() {
+        assert_eq!(values(&split("\"abc def", &["Note"])), ["\"abc def"]);
+        assert_eq!(values(&split("\"abc def\"", &["Note"])), ["abc def"]);
+    }
+
+    #[test]
+    fn trailing_separator_does_not_create_an_argument_but_explicit_empty_does() {
+        let mut fields = split("abc ", &["First", "Second?"]);
+        trim_trailing_empty_fields(&mut fields);
+        assert_eq!(values(&fields), ["abc"]);
+        let mut fields = split("abc \"\"", &["First", "Second?"]);
+        trim_trailing_empty_fields(&mut fields);
+        assert_eq!(values(&fields), ["abc", ""]);
+    }
+
+    #[test]
+    fn choice_prefixes_precede_other_matches_and_keep_recency_and_declaration_order() {
+        let recent = ["ember", "be-recent", "unrelated"].map(str::to_string);
+        let choices = ["Beta-two", "be-recent", "amber", "BE-tie", "other"].map(str::to_string);
+        let suggestions = choice_suggestions("be", &recent, &choices, Dicts::default());
+        let actual: Vec<_> = suggestions.iter().map(|item| (item.value, item.suffix.as_str())).collect();
+        assert_eq!(actual, [
+            ("be-recent", "-recent"), ("Beta-two", "ta-two"), ("BE-tie", "-tie"),
+            ("ember", " → ember"), ("amber", " → amber"),
+        ]);
+    }
+
+    #[test]
+    fn empty_choices_show_up_to_five_recent_values_and_romaji_uses_search_dictionary() {
+        let recent = ["old-1", "old-2", "old-3", "old-4", "old-5", "old-6"].map(str::to_string);
+        let choices = ["設計部", "old-2", "SEKKEI design", "営業部"].map(str::to_string);
+        let dict = Dict::parse("せっけい /設計/");
+        let dicts = Dicts::main(&dict);
+        let result = choice_suggestions("", &recent, &choices, dicts);
+        assert_eq!(result.iter().map(|item| (item.value, item.suffix.as_str())).collect::<Vec<_>>(), [
+            ("old-1", "old-1"), ("old-2", "old-2"), ("old-3", "old-3"), ("old-4", "old-4"),
+            ("old-5", "old-5"), ("設計部", "設計部"), ("SEKKEI design", "SEKKEI design"), ("営業部", "営業部"),
+        ]);
+        let result = choice_suggestions("sekkei", &recent, &choices, dicts);
+        assert_eq!(result.iter().map(|item| (item.value, item.suffix.as_str())).collect::<Vec<_>>(),
+            [("SEKKEI design", " design"), ("設計部", " → 設計部")]);
     }
 }

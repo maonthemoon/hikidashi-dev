@@ -1,8 +1,10 @@
 //! スクリプトのフォルダー(`%APPDATA%\Hikidashi\scripts`)の読み込みと実行. 見出しや出力の読み取りは`hikidashi_core::scripts`.
 
-use super::storage;
+use super::{kind_actions, storage};
 use hikidashi_core::aiprompt::{self, AiScript};
-use hikidashi_core::scripts::{self, Lang, RunOutcome, Script, ScriptWait, TIMEOUT_SECS};
+use hikidashi_core::argflow::{split_arguments, trim_trailing_empty_fields};
+use hikidashi_core::argmemo::ArgumentValue;
+use hikidashi_core::scripts::{self, Lang, RunOutcome, Script, ScriptMode, ScriptWait, TIMEOUT_SECS};
 use hikidashi_core::trust::Trust;
 use std::io::{self, Read, Write};
 use std::os::windows::fs::OpenOptionsExt;
@@ -90,7 +92,7 @@ pub fn load() -> Vec<Script> {
             continue;
         }
         let text = scripts::decode(&bytes, system_cp);
-        match Script::from_source(&path.to_string_lossy(), &text) {
+        match Script::from_source_with_options(&path.to_string_lossy(), &text, storage::expand, storage::log) {
             Ok(s) => out.push(s),
             Err(e) => storage::log(&format!("scripts: skipped {e}")),
         }
@@ -109,18 +111,6 @@ fn system_cp(bytes: &[u8]) -> String {
         let m = MultiByteToWideChar(CP_ACP, MULTI_BYTE_TO_WIDE_CHAR_FLAGS(0), bytes, Some(&mut buf));
         String::from_utf16_lossy(&buf[..m.max(0) as usize])
     }
-}
-
-/// cmdで特別な意味を持つ文字を`^`で打ち消す
-fn cmd_escape(arg: &str) -> String {
-    let mut o = String::new();
-    for c in arg.chars() {
-        if "&|<>^()".contains(c) {
-            o.push('^');
-        }
-        o.push(c);
-    }
-    o
 }
 
 fn base(mut c: Command) -> Command {
@@ -149,30 +139,41 @@ fn spawn_python(mut spawn: impl FnMut(Command) -> std::io::Result<Child>) -> Res
     spawn(c).or_else(|_| spawn(Command::new("python"))).map_err(|e| format!("py and python were not found ({e})"))
 }
 
-fn spawn(s: &Script, arg: &str) -> Result<Child, String> {
-    match s.lang {
-        Lang::PowerShell => {
-            let mut c = powershell(&s.path, false);
-            if !arg.is_empty() {
-                c.arg(arg);
-            }
-            base(c).spawn().map_err(|e| e.to_string())
+/// cmdで特別な意味を持つ文字を`^`で打ち消す.
+fn cmd_escape(arg: &str) -> String {
+    let mut escaped = String::new();
+    for ch in arg.chars() {
+        if "&|<>^()".contains(ch) {
+            escaped.push('^');
         }
+        escaped.push(ch);
+    }
+    escaped
+}
+
+fn legacy_batch_command_line(path: &str, remainder: &str) -> String {
+    let tail = if remainder.is_empty() { String::new() } else { format!(" {}", cmd_escape(remainder)) };
+    format!("/c \"\"{}\"{}\"", path, tail)
+}
+
+fn spawn(s: &Script, args: &[String], legacy_batch_remainder: Option<&str>) -> Result<Child, String> {
+    let c = match s.lang {
+        Lang::PowerShell => powershell(&s.path, false),
         Lang::Batch => {
-            // `cmd.exe /c "<path>" [引数]`. 外側をもう1組の引用符で包み, パスの引用符が残るようにする
-            let tail = if arg.is_empty() { String::new() } else { format!(" {}", cmd_escape(arg)) };
             let mut c = Command::new("cmd.exe");
-            c.raw_arg(format!("/c \"\"{}\"{}\"", s.path, tail));
-            base(c).spawn().map_err(|e| e.to_string())
-        }
-        Lang::Python => spawn_python(|mut c| {
-            c.arg(&s.path);
-            if !arg.is_empty() {
-                c.arg(arg);
+            if let Some(remainder) = legacy_batch_remainder {
+                c.raw_arg(legacy_batch_command_line(&s.path, remainder));
+                return base(c).spawn().map_err(|e| e.to_string());
             }
+            c.arg("/c").arg(&s.path);
+            c
+        }
+        Lang::Python => return spawn_python(|mut c| {
+            c.arg(&s.path).args(args);
             base(c).spawn()
         }),
-    }
+    };
+    base(c).args(args).spawn().map_err(|e| e.to_string())
 }
 
 pub fn spawn_action(s: &Script, value: &str, args: &[String], cwd: &Path) -> Result<Child, String> {
@@ -211,7 +212,7 @@ pub fn preview(bytes: &[u8]) -> Vec<String> {
 }
 
 pub fn read_action(path: &str, bytes: &[u8]) -> Result<Script, String> {
-    let script = Script::from_source(path, &scripts::decode(bytes, system_cp))?;
+    let script = Script::from_source_with_options(path, &scripts::decode(bytes, system_cp), storage::expand, |_| {})?;
     if script.action_target.is_none() {
         return Err(format!("{path}: missing @hikidashi.for"));
     }
@@ -252,8 +253,19 @@ fn reader<R: Read + Send + 'static>(mut r: R) -> (Arc<Mutex<Option<Vec<u8>>>>, s
 /// 実行して, 終わるか30秒たつまで待つ(呼ぶ側は別のスレッド)
 pub fn run(s: &Script, arg: &str) -> RunOutcome {
     storage::log(&format!("scripts: run {}", s.path));
-    match spawn(s, arg) {
-        Ok(child) => collect_output(child, true).0,
+    let mut fields = if arg.is_empty() { vec![] } else { split_arguments(arg, &s.arguments) };
+    trim_trailing_empty_fields(&mut fields);
+    let legacy_batch = (s.lang == Lang::Batch && s.arguments.len() <= 1).then_some(arg);
+    let args: Vec<String> = fields.iter().map(|field| field.value.clone()).collect();
+    match spawn(s, &args, legacy_batch) {
+        Ok(child) => {
+            if s.mode == ScriptMode::Run {
+                let entered = s.arguments.iter().zip(&args).enumerate()
+                    .map(|(index, (argument, value))| (index, argument, ArgumentValue::Typed(value)));
+                kind_actions::remember_arguments(&s.path, entered);
+            }
+            collect_output(child, true).0
+        }
         Err(e) => RunOutcome { spawn_error: Some(e), ..Default::default() },
     }
 }
@@ -301,4 +313,15 @@ fn collect_output(mut child: Child, bounded: bool) -> (RunOutcome, Instant) {
     o.stdout = scripts::decode(&out, system_cp);
     o.stderr = scripts::decode(&err, system_cp);
     (o, finished)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::legacy_batch_command_line;
+
+    #[test]
+    fn legacy_single_argument_batch_keeps_the_remainder_unquoted() {
+        assert_eq!(legacy_batch_command_line(r"C:\scripts\find.cmd", "abc def"),
+            r#"/c ""C:\scripts\find.cmd" abc def""#);
+    }
 }
