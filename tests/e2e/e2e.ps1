@@ -1788,8 +1788,8 @@ export function items(ctx) {
         return $ok
     }
 
-    # X29: キーワードのスクリプトを続けて打つ. 種類でない入力の書いた値の候補は薄く出しTabかEnterで入れる. 前の値, 候補にない字, "で囲んだ値. 操作の入力ではCSVの列の候補
-    Invoke-Case "v33 入力の候補(書いた値とCSV)" {
+    # X29: キーワードのスクリプトを続けて打つ. 種類でない入力の書いた値の候補は薄く出しTabかEnterで入れる. 前の値, 候補にない字, "で囲んだ値. 操作の入力(1つずつ聞く形)でも同じ
+    Invoke-Case "v33 文字の入力の候補(書いた値)" {
         $out = Join-Path $v1base "kw-out.txt"
         Remove-Item $out -Force -ErrorAction SilentlyContinue
         Write-V1KwScript "e2e-kwargs.ps1" @("title E2E args", "keyword e2ea", "argument size choices=alpha-one,beta-two,gamma", "argument note") $out
@@ -1842,13 +1842,10 @@ export function items(ctx) {
             Check "v33f 囲んだ値は1つ" (Wait-Out $out "two words|z")
             Close-Launcher
         } else { Check "v33f 窓が開く" $false }
-        # 種類ごとの操作の入力(X22)でも, CSVの見出しの列の候補を薄く出す
-        $csv = Join-Path $v1base "depts.csv"
-        [Text.Encoding]::RegisterProvider([Text.CodePagesEncodingProvider]::Instance)
-        [IO.File]::WriteAllText($csv, "Name,Dept`r`nA,Sales Dept`r`nB,Design Dept`r`nC,QA Dept`r`n", [Text.Encoding]::GetEncoding(932))
+        # 種類ごとの操作の入力(X22. 1つずつ聞く形)でも, 書いた値の候補を薄く出す
         $outTo = Join-Path $v1base "to-out.txt"
         Remove-Item $outTo -Force -ErrorAction SilentlyContinue
-        Write-V1Script "e2e-to.ps1" @("title E2E to", "for folder", "argument note", "argument to? csv=$csv#Dept") $outTo
+        Write-V1Script "e2e-to.ps1" @("title E2E to", "for folder", "argument note", 'argument to? choices="Sales Dept,Design Dept,QA Dept"') $outTo
         $l = Open-RowMenu "v1kinddir"
         if (Select-MenuItem $l "E2E to") {
             $n = (Get-Log).Length
@@ -1859,7 +1856,7 @@ export function items(ctx) {
             [E2E]::Type("memo")
             Start-Sleep -Milliseconds 300
             [E2E]::Press($VK.Enter)
-            Check "v33g CSVの見出しの列から候補" (Wait-Until { (Get-LogSince $n) -match 'args: "E2E to" to 2/2 type=csv candidates=3' } 3000)
+            Check "v33g 1つずつ聞く形でも書いた値の候補" (Wait-Until { (Get-LogSince $n) -match 'args: "E2E to" to 2/2 type=choices candidates=3' } 3000)
             [E2E]::Type("des")
             Start-Sleep -Milliseconds 400
             Save-Screen "v33g 薄い続き(Design Dept)" | Out-Null
@@ -1867,7 +1864,7 @@ export function items(ctx) {
             Check "v33h Enterで候補が渡る" (Wait-Out $outTo "$v1dir|memo|Design Dept|3")
         } else { Check "v33g E2E toを選べる" $false }
         Close-Launcher
-        Remove-Item (Join-Path $v1scripts "e2e-kwargs.ps1"), (Join-Path $v1scripts "e2e-to.ps1"), $csv -Force -ErrorAction SilentlyContinue
+        Remove-Item (Join-Path $v1scripts "e2e-kwargs.ps1"), (Join-Path $v1scripts "e2e-to.ps1") -Force -ErrorAction SilentlyContinue
         Restore-Config $orig
         Start-Sleep -Milliseconds 1000
         Check "v33 落ちない" (-not $script:E2EProc.HasExited)
