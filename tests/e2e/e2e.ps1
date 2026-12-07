@@ -1263,7 +1263,8 @@ try {
     }
     function Set-V1Trusted([string]$Path) {
         $tsv = Join-Path $cfgDir "trusted.tsv"
-        $lines = if (Test-Path $tsv) { @(Get-Content $tsv | Where-Object { $_ -and -not $_.StartsWith("$Path`t") }) } else { @() }
+        # if の結果が1行だと文字列になり += が連結になるので, @() で配列にする
+        $lines = @(if (Test-Path $tsv) { Get-Content $tsv | Where-Object { $_ -and -not $_.StartsWith("$Path`t") } })
         $lines += "$Path`t$(Get-Fnv64 ([IO.File]::ReadAllBytes($Path)))"
         ($lines -join "`n") + "`n" | Set-Content -Encoding utf8NoBOM -NoNewline $tsv
     }
@@ -2584,6 +2585,12 @@ export function search(q) { return [{ title: "Row " + q }]; }
         $orig = Set-V1Config
         $kwc = Join-Path $v1scripts "e2e-kwc.ps1"
         Write-V1Script "e2e-kwc.ps1" @("title E2E kwc", "keyword e2ekwc") $out
+        # 前の回の確かめが trusted.tsv に残っていても初回になるよう, このスクリプトの行を消す
+        $tsv = Join-Path $cfgDir "trusted.tsv"
+        if (Test-Path $tsv) {
+            $keep = @(Get-Content $tsv | Where-Object { $_ -and -not $_.StartsWith("$kwc`t") })
+            if ($keep.Count) { (($keep -join "`n") + "`n") | Set-Content -Encoding utf8NoBOM -NoNewline $tsv } else { Remove-Item $tsv -Force }
+        }
         if (Open-Launcher) {
             $n = Enter-Fresh "e2ekwc"
             Start-Sleep -Milliseconds 900
