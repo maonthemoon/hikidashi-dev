@@ -110,12 +110,18 @@ impl App {
             });
             ext::log_http(http);
             let ms = elapsed.as_millis();
-            let result = result.map_err(|reason| detail_error(&redactions, &reason));
-            match &result {
-                Ok(text) => storage::log(&format!("ext: detail \"{name}\" {ms}ms {} chars", text.chars().count())),
-                Err(reason) => storage::log(&format!("ext: detail \"{name}\" failed: {reason} {ms}ms")),
-            }
-            replies.lock().unwrap().push((session, key, (!cancelled).then_some(result)));
+            let result = if cancelled {
+                storage::log(&format!("ext: detail \"{name}\" cancelled {ms}ms"));
+                None
+            } else {
+                let result = result.map_err(|reason| detail_error(&redactions, &reason));
+                match &result {
+                    Ok(text) => storage::log(&format!("ext: detail \"{name}\" {ms}ms {} chars", text.chars().count())),
+                    Err(reason) => storage::log(&format!("ext: detail \"{name}\" failed: {reason} {ms}ms")),
+                }
+                Some(result)
+            };
+            replies.lock().unwrap().push((session, key, result));
             unsafe { let _ = PostMessageW(Some(HWND(hwnd as *mut _)), WM_APP_EXT_DETAIL, WPARAM(0), LPARAM(0)); }
         });
     }

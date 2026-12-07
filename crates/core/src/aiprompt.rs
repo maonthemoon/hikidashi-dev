@@ -43,9 +43,13 @@ const EXTENSION_SPEC: &str = r#"Write one JavaScript module for a Hikidashi exte
 
 Export const meta with a keyword and an optional title. Export search(query, ctx) for live results or items(ctx) for a list the launcher can search locally. If both are exported, items takes precedence. Each function returns an array of rows. A search row has a title and optional id, subtitle, copy, url, fill, complete, and actions. The default copy is the title. An items row has a nonempty title and optional id, subtitle, words (search aliases), kind (file, folder, app, url, or text), value, and actions. Its default kind is text and its default value is the title. The default id for either kind of row is the empty string.
 
+Use items for lists you can collect in advance, such as article titles, tasks, or people. The launcher filters these lists locally as the user types, without calling the extension or sending network requests to filter them. Limit network requests in search to data that is unavailable locally. For example, use items in one Confluence extension to collect article titles from your space, and use search in a separate extension to search article bodies on the server.
+
+The launcher loads a separate copy of the module for search, for detail, and for items and actions together. These three groups run independently and do not share top-level variables. When the user edits the query and starts another search in the same extension, the launcher cancels the running search.
+
 Declare settings in meta.settings in display order. Each entry is { key, label?, secret?, required?, choices?, placeholder? }. Use only ASCII letters, digits, and underscores in key. The label defaults to the key. Use choices (an array of strings) for a dropdown or secret: true for a secret value. A field cannot be both. With required: true, the user must supply a nonempty value. Read string values from ctx.settings. It combines the user's extension options with decrypted secrets, which take precedence on matching keys. ctx.options contains only the options from the extension's config section. Never write secrets, request headers, or request or response bodies to logs or error messages. When including a URL in a diagnostic, omit its query.
 
-Declare each allowed URL prefix in meta.net. Use HTTPS, or HTTP on localhost or 127.0.0.1 for local tools and tests. Use a full host and a trailing slash to constrain the prefix. meta.wait_ms delays calls to search until the user stops typing, in the range 0 to 2000 ms. It defaults to 300 ms when meta.net has any allowed prefix and to 0 otherwise.
+Declare each allowed URL prefix in meta.net. Use HTTPS, or HTTP on localhost or 127.0.0.1 for local tools and tests. Use a full host and a trailing slash to constrain the prefix. meta.wait_ms delays calls to search until the user stops typing, in the range 0 to 2000 ms. It defaults to 100 ms when meta.net has any allowed prefix and to 0 otherwise.
 
 ctx.http({ method?, url, headers?, body? }) sends a synchronous request. The default method is GET. Headers are an object with string values and the body is a string. The URL must start with a declared prefix. Use only GET inside search, items, and detail. Do writes such as POST, PUT, and DELETE inside actions. Each call can send at most 20 requests. The response is { status, text }, where text is a UTF-8 string up to 4 MiB of response data. Check status yourself, since non-2xx responses do not throw. A transport failure throws an Error. A search has a 200 ms deadline, or 3000 ms for an extension with a nonempty meta.net. Items and detail have 3000 ms and actions have 10000 ms. These deadlines include HTTP time.
 
@@ -222,6 +226,15 @@ mod tests {
         assert!(SPEC.chars().count() <= 3000);
         assert!(text.ends_with(&format!("Kind: file\nExtensions: s2p csv\nUser request:\n{request}")));
         assert!(crate::chatgpt::question_url("https://chatgpt.com/?q={q}", &text).is_some());
+    }
+
+    #[test]
+    fn extension_prompt_recommends_local_lists_and_describes_network_search_delay() {
+        let text = extension_prompt("Find articles in my space");
+        assert!(text.contains("Use items for lists you can collect in advance"));
+        assert!(text.contains("filters these lists locally"));
+        let network_settings = text.lines().find(|line| line.contains("meta.wait_ms")).unwrap();
+        assert!(network_settings.contains("defaults to 100 ms when meta.net"));
     }
 
     #[test]

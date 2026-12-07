@@ -3,8 +3,11 @@
 
 use super::util::wide;
 use hikidashi_ext::{CancelToken, Http, HttpRequest, HttpResponse, RequestUrl};
+use std::cell::UnsafeCell;
 use std::collections::BTreeMap;
 use std::ffi::c_void;
+use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use windows::core::{w, Error, HRESULT, PCWSTR};
 use windows::Win32::Networking::WinHttp::*;
@@ -13,6 +16,9 @@ use windows::Win32::Networking::WinHttp::*;
 const MAX_BYTES: usize = 64 << 20;
 
 struct Handle(*mut c_void);
+
+// WinHTTPは別のスレッドでハンドルを閉じられる. 共有する要求ではMutexで使用と解放を直列化する.
+unsafe impl Send for Handle {}
 
 impl Drop for Handle {
     fn drop(&mut self) {
@@ -86,14 +92,14 @@ pub fn get(host: &str, path: &str) -> Result<Vec<u8>, String> {
 pub(super) struct Transport;
 
 impl Http for Transport {
-    fn send(&self, req: &HttpRequest, timeout: Duration, _cancel: &CancelToken) -> Result<HttpResponse, String> {
-        let (status, body) = request(&req.method, &req.url, &req.headers, req.body.as_deref().map(str::as_bytes), timeout)?;
+    fn send(&self, req: &HttpRequest, timeout: Duration, cancel: &CancelToken) -> Result<HttpResponse, String> {
+        let (status, body) = request(&req.method, &req.url, &req.headers, req.body.as_deref().map(str::as_bytes), timeout, cancel)?;
         Ok(HttpResponse { status, body })
     }
 }
 
 fn request(
-    method: &str, url: &str, headers: &BTreeMap<String, String>, body: Option<&[u8]>, timeout: Duration,
+    method: &str, url: &str, headers: &BTreeMap<String, String>, body: Option<&[u8]>, timeout: Duration, cancel: &CancelToken,
 ) -> Result<(u16, Vec<u8>), String> {
     let deadline = Instant::now() + timeout;
     let url = RequestUrl::parse(url).ok_or("connect: invalid URL")?;
@@ -117,7 +123,8 @@ fn request(
     let (host, target, method) = (wide(&url.host), wide(&url.target), wide(method));
     let flags = if url.secure { WINHTTP_FLAG_SECURE } else { WINHTTP_OPEN_REQUEST_FLAGS::default() };
     unsafe {
-        let session = connect_handle(WinHttpOpen(w!("Hikidashi"), WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, PCWSTR::null(), PCWSTR::null(), 0))?;
+        // 待機中に要求ハンドルを閉じられるよう, WinHTTPでは非同期の要求を使う.
+        let session = connect_handle(WinHttpOpen(w!("Hikidashi"), WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, PCWSTR::null(), PCWSTR::null(), WINHTTP_FLAG_ASYNC))?;
         set_deadline(session.0, deadline, "connect")?;
         let conn = connect_handle(WinHttpConnect(session.0, PCWSTR(host.as_ptr()), url.port, 0))?;
         let req = connect_handle(WinHttpOpenRequest(
@@ -132,37 +139,130 @@ fn request(
             WinHttpAddRequestHeaders(req.0, &headers, WINHTTP_ADDREQ_FLAG_ADD).map_err(|e| request_error("send", e))?;
         }
 
+        let req = AsyncRequest::new(req, body, deadline, cancel)?;
         let mut code = 0;
         for attempt in 0..2 {
-            set_deadline(req.0, deadline, "send")?;
-            WinHttpSendRequest(req.0, None, body.map(|b| b.as_ptr().cast()), len, len, 0).map_err(|e| request_error("send", e))?;
-            set_deadline(req.0, deadline, "receive")?;
-            WinHttpReceiveResponse(req.0, std::ptr::null_mut()).map_err(|e| request_error("receive", e))?;
-            code = status_code(req.0).map_err(|e| request_error("receive", e))?;
-            if code != 407 || attempt == 1 || !answer_proxy(req.0) {
+            req.wait("send", |handle, context| {
+                let body = (*context).body.as_ref().map(|bytes| bytes.as_ptr().cast());
+                WinHttpSendRequest(handle, None, body, len, len, context as usize)
+            })?;
+            req.wait("receive", |handle, _| WinHttpReceiveResponse(handle, std::ptr::null_mut()))?;
+            code = req.with_handle(|handle| status_code(handle).map_err(|e| request_error("receive", e)))?;
+            if code != 407 || attempt == 1 || !req.with_handle(|handle| Ok(answer_proxy(handle)))? {
                 break;
             }
         }
         let mut out = Vec::new();
-        let mut buf = [0; 8192];
         loop {
-            set_deadline(req.0, deadline, "receive")?;
-            let mut read = 0;
-            WinHttpReadData(req.0, buf.as_mut_ptr().cast(), buf.len() as u32, &mut read).map_err(|e| request_error("receive", e))?;
-            if Instant::now() >= deadline {
-                return Err("timeout".into());
-            }
-            if read == 0 {
+            let bytes = req.wait("receive", |handle, context| {
+                WinHttpReadData(handle, (*context).read.get().cast(), READ_BYTES as u32, std::ptr::null_mut())
+            })?;
+            if bytes.is_empty() {
                 break;
             }
-            if out.len() + read as usize > hikidashi_ext::MAX_HTTP_RESPONSE_BYTES {
+            if out.len() + bytes.len() > hikidashi_ext::MAX_HTTP_RESPONSE_BYTES {
                 return Err("receive: response too large".into());
             }
-            out.extend_from_slice(&buf[..read as usize]);
+            out.extend_from_slice(&bytes);
         }
         let status = u16::try_from(code).map_err(|_| "receive: invalid HTTP status")?;
         Ok((status, out))
     }
+}
+
+const READ_BYTES: usize = 8192;
+type Completion = Result<Vec<u8>, u32>;
+
+struct RequestContext {
+    completion: Sender<Completion>,
+    body: Option<Vec<u8>>,
+    read: UnsafeCell<[u8; READ_BYTES]>,
+}
+
+struct AsyncRequest {
+    handle: Arc<Mutex<Option<Handle>>>,
+    context: *mut RequestContext,
+    completion: Receiver<Completion>,
+    deadline: Instant,
+}
+
+impl AsyncRequest {
+    fn new(handle: Handle, body: Option<&[u8]>, deadline: Instant, cancel: &CancelToken) -> Result<Self, String> {
+        let (sender, completion) = channel();
+        let context = Box::into_raw(Box::new(RequestContext {
+            completion: sender, body: body.map(<[u8]>::to_vec), read: UnsafeCell::new([0; READ_BYTES]),
+        }));
+        let registered = unsafe {
+            let flags = WINHTTP_CALLBACK_STATUS_HANDLE_CREATED | WINHTTP_CALLBACK_STATUS_HANDLE_CLOSING
+                | WINHTTP_CALLBACK_FLAG_SENDREQUEST_COMPLETE | WINHTTP_CALLBACK_FLAG_HEADERS_AVAILABLE
+                | WINHTTP_CALLBACK_FLAG_READ_COMPLETE | WINHTTP_CALLBACK_FLAG_REQUEST_ERROR;
+            let previous = WinHttpSetStatusCallback(handle.0, Some(request_callback), flags, 0);
+            if previous.is_some_and(|callback| callback as usize == usize::MAX) {
+                Err(Error::from_thread())
+            } else {
+                WinHttpSetOption(Some(handle.0), WINHTTP_OPTION_CONTEXT_VALUE, Some(&(context as usize).to_ne_bytes()))
+            }
+        };
+        if let Err(error) = registered {
+            // コンテキストを登録できなかった場合, WinHTTPには所有権が渡っていない.
+            unsafe { drop(Box::from_raw(context)); }
+            return Err(request_error("connect", error));
+        }
+        let handle = Arc::new(Mutex::new(Some(handle)));
+        let close = handle.clone();
+        cancel.on_cancel(Box::new(move || drop(close.lock().unwrap().take())));
+        Ok(Self { handle, context, completion, deadline })
+    }
+
+    fn with_handle<T>(&self, call: impl FnOnce(*mut c_void) -> Result<T, String>) -> Result<T, String> {
+        let handle = self.handle.lock().unwrap();
+        call(handle.as_ref().ok_or("cancelled")?.0)
+    }
+
+    fn wait(
+        &self, stage: &str, start: impl FnOnce(*mut c_void, *mut RequestContext) -> windows::core::Result<()>,
+    ) -> Result<Vec<u8>, String> {
+        // WinHTTPの関数が戻るまでcloseを待たせ, ハンドルとコンテキストを有効に保つ.
+        // 完了通知はロックを外して待つので, その間に要求を閉じられる.
+        self.with_handle(|handle| {
+            set_deadline(handle, self.deadline, stage)?;
+            start(handle, self.context).map_err(|e| request_error(stage, e))
+        })?;
+        match self.completion.recv_timeout(self.deadline.saturating_duration_since(Instant::now())) {
+            Ok(Ok(bytes)) if Instant::now() < self.deadline => Ok(bytes),
+            Ok(Ok(_)) | Err(RecvTimeoutError::Timeout) => Err("timeout".into()),
+            Ok(Err(code)) => Err(request_error(stage, Error::from_hresult(HRESULT::from_win32(code)))),
+            Err(RecvTimeoutError::Disconnected) => Err("cancelled".into()),
+        }
+    }
+}
+
+impl Drop for AsyncRequest {
+    fn drop(&mut self) {
+        drop(self.handle.lock().unwrap().take());
+    }
+}
+
+unsafe extern "system" fn request_callback(_: *mut c_void, context: usize, status: u32, info: *mut c_void, len: u32) {
+    if context == 0 {
+        return;
+    }
+    let context = context as *mut RequestContext;
+    let result = match status {
+        WINHTTP_CALLBACK_STATUS_HANDLE_CLOSING => {
+            // 最後の通知まで送信本文と読み込み先を保持する.
+            unsafe { drop(Box::from_raw(context)); }
+            return;
+        }
+        WINHTTP_CALLBACK_STATUS_REQUEST_ERROR => Err(unsafe { (*info.cast::<WINHTTP_ASYNC_RESULT>()).dwError }),
+        WINHTTP_CALLBACK_STATUS_READ_COMPLETE if len != 0 => {
+            Ok(unsafe { std::slice::from_raw_parts(info.cast::<u8>(), len as usize) }.to_vec())
+        }
+        WINHTTP_CALLBACK_STATUS_READ_COMPLETE | WINHTTP_CALLBACK_STATUS_SENDREQUEST_COMPLETE
+        | WINHTTP_CALLBACK_STATUS_HEADERS_AVAILABLE => Ok(Vec::new()),
+        _ => return,
+    };
+    let _ = unsafe { (*context).completion.send(result) };
 }
 
 fn http_token(s: &str) -> bool {

@@ -151,6 +151,7 @@ pub(super) fn log_http(logs: Vec<HttpLog>) {
         let ms = elapsed.as_millis();
         match status_or_error {
             Ok(status) => storage::log(&format!("ext: http {method} {url_without_query} {status} {ms}ms")),
+            Err(reason) if reason == "cancelled" => storage::log(&format!("ext: http {method} {url_without_query} cancelled {ms}ms")),
             Err(reason) => storage::log(&format!("ext: http {method} {url_without_query} failed: {reason} {ms}ms")),
         }
     }
@@ -454,6 +455,9 @@ impl Ext {
         let _ = std::thread::Builder::new().name("ext-wait".into()).spawn(move || {
             let result = rx.recv().ok().and_then(|mut result| {
                 log_http(std::mem::take(&mut result.http));
+                if let (true, Some(elapsed)) = (result.cancelled, result.elapsed) {
+                    storage::log(&format!("ext: search \"{}\" cancelled {}ms", meta.name, elapsed.as_millis()));
+                }
                 (!result.cancelled).then_some(result)
             });
             let mut slot = slot.lock().unwrap();

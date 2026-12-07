@@ -239,6 +239,8 @@ impl ExtRow {
 #[derive(Clone, Debug)]
 pub struct SearchResult {
     pub cancelled: bool,
+    /// 実行にかかった時間. `search`を始められなかったときはNone.
+    pub elapsed: Option<Duration>,
     pub generation: u64,
     pub rows: Vec<ExtRow>,
     pub failed: bool,
@@ -507,7 +509,7 @@ impl Runner<'_> {
 
     fn search(&self, loaded: &Loaded, query: &str, clipboard: Option<String>, generation: u64) -> SearchResult {
         let cb = if self.meta.clipboard { clipboard.unwrap_or_default() } else { String::new() };
-        let (rows, http, _, mut log_redactions) = self.invoke(loaded, CallKind::Search, query, Some(&cb), |c, exports, ctx, _| {
+        let (rows, http, elapsed, mut log_redactions) = self.invoke(loaded, CallKind::Search, query, Some(&cb), |c, exports, ctx, _| {
             let err = |e| exception_message(c, e);
             let f: Function = exports.get("search").map_err(err)?;
             let v: Value = f.call((query.trim(), ctx)).map_err(err)?;
@@ -526,7 +528,7 @@ impl Runner<'_> {
                 .chain(row.actions.iter().map(|a| a.title.as_str()))
                 .chain(row.copies.iter().map(|c| c.label.as_str()))
         })));
-        SearchResult { cancelled: false, generation, rows, failed, http, log_redactions }
+        SearchResult { cancelled: false, elapsed: Some(elapsed), generation, rows, failed, http, log_redactions }
     }
 
     fn items(&self, loaded: &Loaded, clipboard: Option<String>) -> ItemsResult {
