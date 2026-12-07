@@ -133,7 +133,7 @@ fn round_fill(hdc: HDC, rc: &RECT, r: i32, color: u32) {
     }
 }
 
-fn text_width(hdc: HDC, f: HFONT, t: &str) -> i32 {
+pub(super) fn text_width(hdc: HDC, f: HFONT, t: &str) -> i32 {
     if t.is_empty() {
         return 0;
     }
@@ -830,6 +830,9 @@ fn draw_permission_preview(hdc: HDC, app: &App, prompt: &super::ext_permission::
     let p = pal();
     draw_preview(hdc, app, &prompt.path, prompt.lines.len(), y, w, |i, mut rect| {
         let line = &prompt.lines[i];
+        let text_width_px = text_width(hdc, app.fonts.sub, &line.text);
+        let code_width = text_width(hdc, app.fonts.mono, &line.code);
+        let suffix_width = text_width(hdc, app.fonts.sub, &line.suffix);
         if line.new {
             let bg = if is_dark() { mix(p.bg_subtle, p.accent, 0.2) } else { 0xF7E3D5 };
             let x = s(3, app.dpi);
@@ -839,11 +842,18 @@ fn draw_permission_preview(hdc: HDC, app: &App, prompt: &super::ext_permission::
             let gap = s(6, app.dpi);
             let mut label = rect;
             rect.right -= new_width + gap;
-            label.left = (rect.left + text_width(hdc, app.fonts.sub, &line.text)).min(rect.right) + gap;
+            label.left = (rect.left + text_width_px + code_width + suffix_width).min(rect.right) + gap;
             draw_text(hdc, app.fonts.sub_bold, "New", p.accent_text, &mut label, DT_VCENTER);
         }
         draw_text(hdc, app.fonts.sub, &line.text, p.text, &mut rect, DT_VCENTER | DT_END_ELLIPSIS);
-        rect.left += text_width(hdc, app.fonts.sub, &line.text);
+        rect.left += text_width_px;
+        if rect.left < rect.right && !line.code.is_empty() {
+            let mut command = RECT { right: (rect.right - suffix_width).max(rect.left), ..rect };
+            if command.left < command.right {
+                draw_text(hdc, app.fonts.mono, &line.code, p.text, &mut command, DT_VCENTER | DT_END_ELLIPSIS);
+            }
+            rect.left = (rect.left + code_width).min(command.right);
+        }
         if rect.left < rect.right && !line.suffix.is_empty() {
             draw_text(hdc, app.fonts.sub, &line.suffix, p.text_tertiary, &mut rect, DT_VCENTER | DT_END_ELLIPSIS);
         }

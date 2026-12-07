@@ -273,6 +273,7 @@ pub fn test_extension(path: &Path, opts: &TestOptions<'_>) -> TestReport {
         api: meta.api, keyword: redactions.redact(&meta.keyword), title: redactions.redact(&meta.title),
         kind: if meta.items { "items" } else { "search" },
         net: meta.net.iter().map(|url| redactions.redact(url)).collect(), calc: meta.calc,
+        uses: meta.uses, run: meta.run.len(),
     });
     report.warnings = warnings.iter().map(|warning| redactions.redact(warning)).collect();
     for example in &mut report.examples {

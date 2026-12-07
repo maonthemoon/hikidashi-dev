@@ -21,6 +21,8 @@ pub struct TestMeta {
     pub kind: &'static str,
     pub net: Vec<String>,
     pub calc: bool,
+    pub uses: Vec<String>,
+    pub run: usize,
 }
 
 #[derive(Debug)]
@@ -129,6 +131,9 @@ impl TestError {
             "searchがexportされていない" | "searchが関数ではない" => Some("Export search(query, ctx) or items(ctx).".into()),
             "row title must be a string" => Some("Each row needs a title string. Convert values with String(value).".into()),
             message if message.starts_with("not in meta.net: ") => Some("Add the URL prefix to meta.net.".into()),
+            message if message.ends_with(crate::declarations::RUN_PROGRAM_ERROR_SUFFIX) => {
+                Some("Move this command to a script in the scripts folder (it is asked before it runs).".into())
+            }
             message if message.starts_with("no reply for ") => {
                 example.map(|n| format!("Add it to examples[{}].http.", n - 1))
             }
@@ -221,8 +226,15 @@ impl fmt::Display for TestReport {
             }
             return write!(f, "{} error", self.errors.len());
         };
-        writeln!(f, "{}: OK (api {}, keyword {}, {}{})", self.file, meta.api, one_line(&meta.keyword),
+        write!(f, "{}: OK (api {}, keyword {}, {}{}", self.file, meta.api, one_line(&meta.keyword),
             meta.kind, if meta.calc { ", calc" } else { "" })?;
+        if !meta.uses.is_empty() {
+            write!(f, ", uses {}", meta.uses.join("+"))?;
+        }
+        if meta.run > 0 {
+            write!(f, ", run {}", meta.run)?;
+        }
+        writeln!(f, ")")?;
         for (index, example) in self.examples.iter().enumerate() {
             write!(f, "example {} {}: ", index + 1, quoted(&example.input))?;
             if let Some(error) = &example.error {

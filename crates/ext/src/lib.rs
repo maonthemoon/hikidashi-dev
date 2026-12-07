@@ -22,8 +22,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+mod declarations;
+pub use declarations::RunSpec;
 mod host;
-pub use host::{Access, ExtHost, ExtensionFile};
+pub use host::{Access, ExtHost, ExtensionFile, PermissionChanges};
 mod http;
 use http::{without_query, CallHttp, Redaction};
 pub use http::{CancelToken, Http, HttpLog, HttpRequest, HttpResponse, LogRedactions, RequestUrl, MAX_HTTP_RESPONSE_BYTES};
@@ -66,6 +68,8 @@ pub struct ExtMeta {
     pub refresh_after_action: bool,
     pub settings: Vec<SettingSpec>,
     pub net: Vec<String>,
+    pub uses: Vec<String>,
+    pub run: Vec<RunSpec>,
     pub wait_ms: u64,
     pub detail: bool,
 }
@@ -410,7 +414,7 @@ fn read_meta(loaded: &Loaded, guard: &Guard, name: &str) -> Result<(ExtMeta, Vec
         let json = if let Some(obj) = obj.filter(|_| has_examples) {
             let declarations = Object::new_proto(c.clone(), None).map_err(d)?;
             for field in ["keyword", "title", "clipboard", "calc", "calcBits", "refresh",
-                "refresh_after_action", "settings", "net", "wait_ms"] {
+                "refresh_after_action", "settings", "net", "uses", "run", "wait_ms"] {
                 declarations.set(field, obj.get::<_, Value>(field).map_err(d)?).map_err(d)?;
             }
             c.json_stringify(declarations).map_err(d)?
@@ -445,11 +449,13 @@ fn read_meta(loaded: &Loaded, guard: &Guard, name: &str) -> Result<(ExtMeta, Vec
         };
         let settings = read_settings(&v, &mut warnings);
         let net = read_net(&v, &mut warnings);
+        let uses = declarations::read_uses(&v, &mut warnings);
+        let run = declarations::read_run(&v, &mut warnings)?;
         let wait_ms = v.get("wait_ms").and_then(|x| x.as_f64())
             .map_or(if net.is_empty() { 0 } else { 100 }, |ms| ms.clamp(0.0, 2000.0) as u64);
         let meta = ExtMeta { name: name.to_string(), api, keyword, title, clipboard, calc, calc_bits,
             items: has_items, ignores_search, refresh_secs, refresh_after_action,
-            settings, net, wait_ms, detail: detail.is_function() };
+            settings, net, uses, run, wait_ms, detail: detail.is_function() };
         Ok((meta, warnings))
     })
 }

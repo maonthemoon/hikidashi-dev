@@ -4,6 +4,7 @@ use super::{
 };
 use rquickjs::Runtime;
 use std::collections::{BTreeMap, VecDeque};
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, Receiver, Sender};
@@ -30,6 +31,9 @@ pub struct ExtensionFile {
     pub path: PathBuf,
     pub meta: Option<Arc<ExtMeta>>,
     pub load_error: Option<String>,
+    /// ログ用の警告一覧, または読み込めなかった理由.
+    pub load_messages: Result<Vec<String>, String>,
+    pub source_fingerprint: Option<u64>,
     source: Option<Arc<Source>>,
 }
 
@@ -42,7 +46,16 @@ impl ExtensionFile {
 pub enum Access {
     Allowed,
     Off,
-    NeedsPermission { first: bool, new_net: Vec<String>, new_clipboard: bool },
+    NeedsPermission(PermissionChanges),
+}
+
+#[derive(Default)]
+pub struct PermissionChanges {
+    pub first: bool,
+    pub new_net: Vec<String>,
+    pub new_clipboard: bool,
+    pub new_uses: Vec<String>,
+    pub new_run: Vec<String>,
 }
 
 type AccessPolicy = Arc<dyn Fn(&ExtMeta, &Path, &str) -> Access + Send + Sync>;
@@ -58,7 +71,6 @@ impl Extension {
 #[derive(Default)]
 struct Catalogue {
     extensions: BTreeMap<String, Extension>,
-    errors: Vec<(String, String)>,
     files: Vec<Arc<ExtensionFile>>,
 }
 
@@ -123,7 +135,9 @@ impl ExtHost {
 
     /// 読めなかったファイルと理由
     pub fn errors(&self) -> Vec<(String, String)> {
-        self.catalogue.lock().unwrap().errors.clone()
+        self.files().iter().filter_map(|file| {
+            file.load_messages.as_ref().err().map(|reason| (file.name.clone(), reason.clone()))
+        }).collect()
     }
 
     pub fn files(&self) -> Vec<Arc<ExtensionFile>> {
@@ -258,7 +272,6 @@ type Stamp = (SystemTime, u64);
 struct FileState {
     file: Arc<ExtensionFile>,
     stamp: Option<Stamp>,
-    errors: Vec<String>,
 }
 
 fn load_extensions(
@@ -331,32 +344,41 @@ fn reload_all(
         }
         let filename = path.file_name().unwrap_or(path.as_os_str()).to_string_lossy();
         let mut source = String::new();
+        let mut source_fingerprint = None;
         let loaded = (|| {
             stamp.as_ref().map_err(|err| format!("読めない: {err}"))?;
             let bytes = std::fs::read(&path).map_err(|err| format!("読めない: {err}"))?;
+            let mut hasher = DefaultHasher::new();
+            bytes.hash(&mut hasher);
+            source_fingerprint = Some(hasher.finish());
             source = String::from_utf8(bytes).map_err(|_| "UTF-8ではない")?;
             guard.load(stopping, || {
                 let module = load_module(rt, guard, &filename, &source)?;
                 read_meta(&module, guard, &name)
             })
         })();
-        let (ext, errors, load_error) = match loaded {
+        let redactions = LogRedactions::default();
+        let (ext, load_messages, load_error) = match loaded {
             Ok((meta, warnings)) => (Some(Extension {
                 meta: Arc::new(meta), source: Arc::new(Source { path: path.clone(), text: source }),
                 search: None, detail: None, job: None,
-            }), warnings, None),
+            }), Ok(warnings.iter().map(|warning| redactions.redact(warning).replace(['\r', '\n'], " ")).collect()), None),
             Err(error) => {
-                let redactions = LogRedactions::default();
-                let reason = short_error(&redactions.redact(&error.message));
-                (None, vec![reason], Some(TestError::load_diagnostic(&filename, &source, error)))
+                let reason = redactions.redact(&error.message);
+                let reason = if error.message.ends_with(crate::declarations::RUN_PROGRAM_ERROR_SUFFIX) {
+                    reason.replace(['\r', '\n'], " ")
+                } else {
+                    short_error(&reason)
+                };
+                (None, Err(reason), Some(TestError::load_diagnostic(&filename, &source, error)))
             }
         };
         let file = Arc::new(ExtensionFile {
-            name: name.clone(), path, load_error,
+            name: name.clone(), path, load_error, load_messages, source_fingerprint,
             meta: ext.as_ref().map(|ext| ext.meta.clone()),
             source: ext.as_ref().map(|ext| ext.source.clone()),
         });
-        known.insert(name.clone(), FileState { file, stamp: stamp.ok(), errors });
+        known.insert(name.clone(), FileState { file, stamp: stamp.ok() });
         changes.push((name, ext));
     }
 
@@ -376,9 +398,6 @@ fn reload_all(
             catalogue.extensions.insert(name, new);
         }
     }
-    catalogue.errors = known.iter().flat_map(|(name, file)| {
-        file.errors.iter().map(move |reason| (name.clone(), reason.clone()))
-    }).collect();
     catalogue.files = known.values().map(|state| state.file.clone()).collect();
     drop(catalogue);
     drop(retired);

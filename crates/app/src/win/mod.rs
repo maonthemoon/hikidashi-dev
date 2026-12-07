@@ -4468,8 +4468,8 @@ impl App {
         match self.ext.access(&meta)? {
             hikidashi_ext::Access::Allowed => {}
             hikidashi_ext::Access::Off => return None,
-            hikidashi_ext::Access::NeedsPermission { first, new_net, new_clipboard } => {
-                return Some(vec![self.ext.ask_permission(meta, first, &new_net, new_clipboard, hwnd)]);
+            hikidashi_ext::Access::NeedsPermission(changes) => {
+                return Some(vec![self.ext.ask_permission(meta, &changes, hwnd)]);
             }
         }
         if let Some(row) = self.ext.setup_row(&meta) {

@@ -16,6 +16,12 @@ fn mipi_host() -> ExtHost {
     ExtHost::start(vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../extensions")], None)
 }
 
+fn load_warnings(host: &ExtHost) -> Vec<(String, String)> {
+    host.files().iter().flat_map(|file| {
+        file.load_messages.iter().flatten().map(|warning| (file.name.clone(), warning.clone()))
+    }).collect()
+}
+
 fn run(h: &ExtHost, kw: &str, q: &str, cb: Option<&str>) -> Vec<ExtRow> {
     h.search(kw, q, cb.map(|s| s.to_string()), next_gen()).recv().unwrap().rows
 }
@@ -29,7 +35,8 @@ fn next_gen() -> u64 {
 #[test]
 fn 見本の拡張を読んで行が返る() {
     let h = mipi_host();
-    assert_eq!(h.errors(), [("mipi".into(), "meta.api is missing. Add api: 1 to meta.".into())]);
+    assert!(h.errors().is_empty());
+    assert_eq!(load_warnings(&h), [("mipi".into(), "meta.api is missing. Add api: 1 to meta.".into())]);
     let l = h.list();
     assert_eq!(l.len(), 1);
     assert_eq!(l[0].keyword, "mipi");
@@ -893,7 +900,8 @@ fn 設定と送り先の宣言を読み誤った項目だけを飛ばす() {
     assert_eq!(metas[0].net, ["https://example.com/api/", "http://127.0.0.1:1234/", "http://localhost/"]);
     assert!(metas[1].net.is_empty());
     assert_eq!(metas.iter().map(|m| m.wait_ms).collect::<Vec<_>>(), [100, 0, 0, 2000, 725]);
-    assert_eq!(h.errors(), [
+    assert!(h.errors().is_empty());
+    assert_eq!(load_warnings(&h), [
         ("a".into(), "settings: bad key \"wrong-key\"".into()),
         ("a".into(), "settings: \"mixed\" cannot be both secret and choices".into()),
         ("a".into(), "settings: bad key \"日本語\"".into()),
@@ -1217,7 +1225,7 @@ fn permission_gate_blocks_search_items_detail_and_actions() {
         if policy.load(Ordering::Acquire) {
             Access::Allowed
         } else {
-            Access::NeedsPermission { first: true, new_net: meta.net.clone(), new_clipboard: false }
+            Access::NeedsPermission(PermissionChanges { first: true, new_net: meta.net.clone(), ..Default::default() })
         }
     });
     let search = host.list().into_iter().find(|meta| meta.name == "test").unwrap();
@@ -1529,6 +1537,141 @@ fn trial_source(tag: &str, source: &str) -> PathBuf {
     let path = tmpdir(tag).join("trial.js");
     fs::write(&path, source).unwrap();
     path
+}
+
+#[test]
+fn extension_loads_services_and_programs_alongside_examples() {
+    let path = trial_source("services-run", r#"
+        export const meta = {
+            api: 1, keyword: "tools", examples: ["check"],
+            uses: ["chatgpt", "kill", "contacts", "other", "calendar", "kill"],
+            run: {
+                find: { program: "where.exe", args: ["/Q", "{name}"], typing: true },
+                info_2: { program: "%LOCALAPPDATA%\\Tools\\Info.exe" },
+                "bad name": { program: "ignored.exe" },
+                missing: { program: "" },
+                bad_args: { program: "ignored.exe", args: ["a", 2] },
+                bad_array: { program: "ignored.exe", args: "a" },
+            }
+        };
+        export function search(query) { return [{title: query}]; }
+    "#);
+    let host = ExtHost::start(vec![path.parent().unwrap().to_owned()], None);
+    let [meta] = host.list().try_into().unwrap();
+    assert_eq!(meta.uses, ["chatgpt", "kill", "calendar"]);
+    assert_eq!(meta.permission_uses().map(String::as_str).collect::<Vec<_>>(), ["kill", "calendar"]);
+    assert_eq!(meta.run, [
+        RunSpec { name: "find".into(), program: "where.exe".into(),
+            args: vec!["/Q".into(), "{name}".into()], typing: true },
+        RunSpec { name: "info_2".into(), program: r"%LOCALAPPDATA%\Tools\Info.exe".into(),
+            args: vec![], typing: false },
+    ]);
+    assert_eq!(meta.run.iter().map(RunSpec::grant_key).collect::<Vec<_>>(), [
+        "find=where.exe /Q {name} [typing]", r"info_2=%LOCALAPPDATA%\Tools\Info.exe",
+    ]);
+    let report = test_extension(&path, &TestOptions::default());
+    assert!(report.ok, "{report}");
+    assert_eq!(report.to_string().lines().next(), Some("trial.js: OK (api 1, keyword tools, search, uses chatgpt+kill+calendar, run 2)"));
+    assert_eq!(report.warnings, [
+        r#"uses: "contacts" is not available yet"#, r#"uses: unknown "other""#,
+        r#"run: bad name "bad name""#, "run.bad_args: args must be strings",
+        "run.bad_array: args must be strings", "run.missing: program is missing",
+    ]);
+}
+
+#[test]
+fn chatgpt_alone_does_not_require_permission_and_bad_declaration_types_warn() {
+    let dir = tmpdir("uses-types");
+    for (name, declarations) in [
+        ("chatgpt", r#"uses: ["chatgpt"]"#),
+        ("invalid", r#"uses: "kill", run: []"#),
+        ("mixed", r#"uses: [true, "calendar", null]"#),
+    ] {
+        fs::write(dir.join(format!("{name}.js")), format!(
+            "export const meta={{api: 1, keyword: '{name}', {declarations}}}; export function search(){{return [];}}"
+        )).unwrap();
+    }
+    let host = ExtHost::start(vec![dir], None);
+    let [chatgpt, invalid, mixed] = host.list().try_into().unwrap();
+    assert!(!chatgpt.declares_permissions());
+    assert!(!invalid.declares_permissions());
+    assert!(mixed.declares_permissions());
+    assert_eq!(mixed.uses, ["calendar"]);
+    assert_eq!(load_warnings(&host), [
+        ("invalid".into(), "uses must be an array of strings".into()),
+        ("invalid".into(), "run must be an object".into()),
+        ("mixed".into(), "uses must be an array of strings".into()),
+    ]);
+}
+
+#[test]
+fn general_purpose_programs_fail_the_load_and_ext_test() {
+    let path = trial_source("run-blocked", "");
+    for (program, filename) in [
+        ("cmd", "cmd"), ("PoWeRsHeLl.ExE", "PoWeRsHeLl.ExE"),
+        (r"C:\Windows\System32\wscript.COM", "wscript.COM"), ("C:/tools/Node.exe", "Node.exe"),
+        (r"%LOCALAPPDATA%\tools\custom.BAT", "custom.BAT"), ("relative/custom.Ps1", "custom.Ps1"),
+    ] {
+        let program = serde_json::json!(program);
+        fs::write(&path, format!(
+            "export const meta={{api: 1, keyword: 'run', run: {{find: {{program: {program}}}}}}}; export function search(){{return [];}}"
+        )).unwrap();
+        let host = ExtHost::start(vec![path.parent().unwrap().to_owned()], None);
+        let reason = format!("{filename} can run any command. Use a script in the scripts folder instead.");
+        assert!(host.list().is_empty());
+        assert_eq!(host.errors(), [("trial".into(), reason.clone())]);
+        let report = test_extension(&path, &TestOptions::default());
+        assert!(!report.ok);
+        assert_eq!(report.errors[0].message, reason);
+        assert_eq!(report.errors[0].hint.as_deref(),
+            Some("Move this command to a script in the scripts folder (it is asked before it runs)."));
+    }
+}
+
+#[test]
+fn permission_preview_describes_services_command_templates_and_changed_permissions() {
+    use crate::presentation::permission_lines;
+    let host = ext_host("service-permission-lines", r#"
+        export const meta = {
+            api: 1, keyword: "tools", uses: ["clipboard-history", "calendar", "chatgpt", "processes", "kill"],
+            run: {
+                find: { program: "where.exe", args: ["{name}"], typing: true },
+                info: { program: "info.exe", args: ["{not-valid}", "{file_2}"] }
+            }
+        };
+        export function search() { return []; }
+    "#, None);
+    let [mut meta] = host.list().try_into().unwrap();
+    let changes = PermissionChanges {
+        new_uses: vec!["calendar".into()], new_run: vec!["find=where.exe {name} [typing]".into()],
+        ..Default::default()
+    };
+    let lines = permission_lines(&meta, &changes);
+    assert_eq!(lines.iter().map(|line| (line.text.as_str(), line.code.as_str(), line.suffix.as_str(), line.new))
+        .collect::<Vec<_>>(), [
+            ("Reads your clipboard history (text and file paths, not images)", "", "", false),
+            ("Reads your Outlook calendar", "", "", true),
+            ("Reads the list of running programs", "", "", false),
+            ("Can end programs (asks you each time)", "", "", false),
+            ("Runs ", "where.exe {name}", " · runs while you type", true),
+            ("Runs ", "info.exe {not-valid} {file_2}", "", false),
+            ("", "", "{…} is filled by the extension. Each value is passed as one argument.", false),
+            ("", "", "Can't read files.", false),
+        ]);
+    let first = PermissionChanges { first: true, ..changes };
+    assert!(permission_lines(&meta, &first).iter().all(|line| !line.new));
+    meta.uses.clear();
+    meta.run.remove(0);
+    meta.run[0].args.pop();
+    let lines = permission_lines(&meta, &first);
+    assert_eq!(lines.len(), 2);
+    assert_eq!(lines[1].suffix, "Can't read files or the clipboard.");
+    meta.run.clear();
+    let lines = permission_lines(&meta, &first);
+    assert_eq!(lines[0].suffix, "Can't read files or the clipboard, or run programs.");
+    meta.clipboard = true;
+    let lines = permission_lines(&meta, &first);
+    assert_eq!(lines[1].suffix, "Can't read files or run programs.");
 }
 
 #[test]

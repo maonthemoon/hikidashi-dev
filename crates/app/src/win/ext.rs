@@ -7,7 +7,7 @@ use hikidashi_core::help;
 use hikidashi_core::router::{Action, Icon, Row, RowKind, Sym};
 use hikidashi_core::scripts as cscripts;
 use hikidashi_ext::presentation::enter_runs_action;
-use hikidashi_ext::{missing_setting, Access, ActionRow, ExtCopy, ExtHost, ExtMeta, ExtRow, GuidePart, HttpLog, LogRedactions, Options, SearchResult, Seg};
+use hikidashi_ext::{missing_setting, Access, ActionRow, ExtCopy, ExtHost, ExtMeta, ExtRow, GuidePart, HttpLog, LogRedactions, Options, PermissionChanges, SearchResult, Seg};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -114,7 +114,7 @@ pub struct Ext {
     /// 同じ世代を再検索したときも, 最後に送った要求の通知だけを使う.
     request_id: u64,
     /// ログに書いた内容(同じものは1回だけ)
-    logged: Arc<Mutex<HashSet<String>>>,
+    logged: Arc<Mutex<HashSet<LogEntry>>>,
 }
 
 #[derive(Clone, Default)]
@@ -162,18 +162,39 @@ impl ExtSettings {
     }
 }
 
-fn log_once(logged: &Mutex<HashSet<String>>, msg: String) {
-    if logged.lock().unwrap().insert(msg.clone()) {
-        storage::log(&msg);
+#[derive(Hash, PartialEq, Eq)]
+struct LogEntry {
+    message: String,
+    /// ファイルと中身ごとに, 同じ文が複数あっても警告は1行ずつ出す.
+    source: Option<(PathBuf, Option<u64>, usize)>,
+}
+
+fn log_once(logged: &Mutex<HashSet<LogEntry>>, message: String) {
+    if logged.lock().unwrap().insert(LogEntry { message: message.clone(), source: None }) {
+        storage::log(&message);
     }
 }
 
-fn log_load_messages(host: &ExtHost, logged: &Mutex<HashSet<String>>) {
-    for (name, reason) in host.errors() {
-        log_once(logged, format!("ext: could not load {name}: {reason}"));
-    }
-    for meta in host.list().into_iter().filter(|m| m.ignores_search) {
-        log_once(logged, format!("ext: {} has both items and search; search is ignored", meta.name));
+fn log_load_messages(host: &ExtHost, logged: &Mutex<HashSet<LogEntry>>) {
+    for file in host.files() {
+        let name = &file.name;
+        let log = |index, message: String| {
+            let source = Some((file.path.clone(), file.source_fingerprint, index));
+            if logged.lock().unwrap().insert(LogEntry { message: message.clone(), source }) {
+                storage::log(&message);
+            }
+        };
+        match &file.load_messages {
+            Ok(warnings) => {
+                for (index, warning) in warnings.iter().enumerate() {
+                    log(index, format!("ext: warning {name}: {warning}"));
+                }
+            }
+            Err(reason) => log(0, format!("ext: could not load {name}: {reason}")),
+        }
+        if file.meta.as_ref().is_some_and(|meta| meta.ignores_search) {
+            log_once(logged, format!("ext: {name} has both items and search; search is ignored"));
+        }
     }
 }
 
@@ -354,7 +375,7 @@ impl Ext {
         self.host()?.access(meta)
     }
 
-    pub(super) fn ask_permission(&mut self, meta: ExtMeta, first: bool, new_net: &[String], new_clipboard: bool, hwnd: HWND) -> Row {
+    pub(super) fn ask_permission(&mut self, meta: ExtMeta, changes: &PermissionChanges, hwnd: HWND) -> Row {
         self.cancel_delayed_search(hwnd);
         self.pending = None;
         self.clear_rows();
@@ -363,7 +384,7 @@ impl Ext {
         if self.previous_ask.as_deref() != Some(&meta.name) {
             storage::log(&format!("ext: ask allow {}", meta.name));
         }
-        let (prompt, row) = Prompt::new(meta, first, new_net, new_clipboard);
+        let (prompt, row) = Prompt::new(meta, changes);
         self.permission = Some(prompt);
         row
     }
@@ -371,7 +392,7 @@ impl Ext {
     pub(super) fn allow_permission(&mut self) {
         let Some(prompt) = &self.permission else { return };
         self.permission_status = match self.access(&prompt.meta) {
-            Some(Access::NeedsPermission { .. }) => match self.settings.permissions.allow(&prompt.meta) {
+            Some(Access::NeedsPermission(_)) => match self.settings.permissions.allow(&prompt.meta) {
                 Ok(()) => Some((format!("Allowed {}", prompt.meta.title), false)),
                 Err(reason) => Some((format!("Could not save extension permission: {reason}"), true)),
             },

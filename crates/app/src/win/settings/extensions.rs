@@ -10,19 +10,19 @@ use super::{
 };
 use crate::win::dark;
 use crate::win::ext::{self, ExtSettings};
-use crate::win::ext_permission::{permission_access, requires_permission, Prompt};
+use crate::win::ext_permission::{permission_access, requires_permission};
 use crate::win::ext_test::test_offline;
 use crate::win::lists::Lists;
 use crate::win::util::WStr;
 use hikidashi_core::config::{Config, ExtensionSetting, ExtensionSettingFile};
 use hikidashi_core::ext_permissions::Grants;
-use hikidashi_ext::presentation::ExtensionStatus;
+use hikidashi_ext::presentation::{permission_limits, permission_lines, service_permission_lines, ExtensionStatus, PermissionLine};
 use hikidashi_ext::{Access, ExtensionFile, Options, SettingKind, SettingSpec, TestReport};
 use std::collections::BTreeMap;
 use std::sync::{mpsc, Arc};
 use windows::core::w;
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
-use windows::Win32::Graphics::Gdi::InvalidateRect;
+use windows::Win32::Graphics::Gdi::{GetDC, InvalidateRect, ReleaseDC, HFONT};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::SystemServices::{SS_LEFT, SS_NOPREFIX};
 use windows::Win32::UI::Controls::{EM_GETMODIFY, EM_SETCUEBANNER, EM_SETPASSWORDCHAR};
@@ -144,7 +144,7 @@ impl Pane {
             let meta = entry.meta.as_deref();
             let needs_permission = meta.is_some_and(|meta| {
                 requires_permission(meta, &entry.path, entry.source().unwrap_or_default())
-                    && !self.grants.allows(&entry.name, &meta.net, meta.clipboard)
+                    && !matches!(permission_access(meta, &self.grants), Access::Allowed)
             });
             let status = ExtensionStatus::for_settings(
                 meta, !config.extensions.off.contains(&entry.name), needs_permission,
@@ -313,7 +313,7 @@ impl Settings {
                 add_report(&mut page, error, false);
                 add_buttons(&mut page, &[(ID_EXT_OPEN_FILE, "Open file"), (ID_EXT_COPY_ERROR, "Copy error")]);
             } else {
-                add_permission(&mut page, entry, &self.extensions.grants);
+                add_permission(&mut page, entry, &self.extensions.grants, &self.fonts, self.dpi);
             }
             match self.extensions.trials.get(&entry.name) {
                 Some(Trial::Running { .. }) => add_note(&mut page, "Testing…", 28),
@@ -573,7 +573,7 @@ fn add_buttons(page: &mut Page<'_>, buttons: &[(i32, &str)]) -> Vec<HWND> {
     handles
 }
 
-fn add_permission(page: &mut Page<'_>, entry: &ExtensionFile, grants: &Grants) {
+fn add_permission(page: &mut Page<'_>, entry: &ExtensionFile, grants: &Grants, fonts: &[HFONT; 5], dpi: u32) {
     let Some(meta) = entry.meta.as_deref() else { return };
     if !requires_permission(meta, &entry.path, entry.source().unwrap_or_default()) {
         return;
@@ -582,8 +582,10 @@ fn add_permission(page: &mut Page<'_>, entry: &ExtensionFile, grants: &Grants) {
         Access::Allowed => {
             let Some(grant) = grants.get(&entry.name) else { return };
             let destinations = meta.net.iter().map(|url| url.split('?').next().unwrap_or(url)).collect::<Vec<_>>().join(", ");
-            let summary = if destinations.is_empty() {
+            let summary = if destinations.is_empty() && meta.clipboard {
                 format!("Allowed {}: reads the clipboard", grant.date)
+            } else if destinations.is_empty() {
+                format!("Allowed {}", grant.date)
             } else {
                 let clipboard = if meta.clipboard { " and reads the clipboard" } else { "" };
                 format!("Allowed {}: sends what you type to {destinations}{clipboard}", grant.date)
@@ -596,20 +598,14 @@ fn add_permission(page: &mut Page<'_>, entry: &ExtensionFile, grants: &Grants) {
             let revoke = page.m.button(ID_EXT_REVOKE, "Revoke");
             page.at(revoke, PAD + width + 8, page.y, 82, CTL_H);
             page.y += height + 8;
+            let mut lines = service_permission_lines(meta, None);
+            lines.push(permission_limits(meta));
+            add_permission_lines(page, lines, false, fonts, dpi);
         }
-        Access::NeedsPermission { first, new_net, new_clipboard } => {
-            let (prompt, _) = Prompt::new(meta.clone(), first, &new_net, new_clipboard);
+        Access::NeedsPermission(changes) => {
             let top = page.y;
             page.y += 8;
-            for line in prompt.lines {
-                let message = format!("{}{}{}", line.text, line.suffix, if line.new { "  New" } else { "" });
-                let label = page.m.raw(w!("STATIC"), &message, (SS_LEFT.0 | SS_NOPREFIX.0) as u32, WINDOW_EX_STYLE(0), -1, F_HINT);
-                tint(label, if line.new { |p| p.accent_text } else if line.text.is_empty() { |p| p.text_tertiary } else { |p| p.text_secondary });
-                parts::surface(label, |p| p.card);
-                let height = label_height(&message, BODY_W - 20);
-                page.at(label, PAD + 10, page.y, BODY_W - 20, height);
-                page.y += height;
-            }
+            add_permission_lines(page, permission_lines(meta, &changes), true, fonts, dpi);
             page.y += 8;
             page.deco(Kind::Card, PAD, top, BODY_W, page.y - top);
             page.y += 8;
@@ -622,9 +618,51 @@ fn add_permission(page: &mut Page<'_>, entry: &ExtensionFile, grants: &Grants) {
     }
 }
 
+fn add_permission_lines(page: &mut Page<'_>, lines: Vec<PermissionLine>, card: bool, fonts: &[HFONT; 5], dpi: u32) {
+    let parent = page.m.parent;
+    let dc = unsafe { GetDC(Some(parent)) };
+    let measure = |text: &str, font: u8| (super::paint::text_width(dc, fonts[font as usize], text) * 96 + dpi as i32 - 1) / dpi as i32;
+    let inset = if card { 10 } else { 0 };
+    let left = PAD + inset;
+    let width = BODY_W - 2 * inset;
+    for line in lines {
+        let mut add_label = |text: &str, font, x, w, dim| {
+            let label = page.m.raw(w!("STATIC"), text, (SS_LEFT.0 | SS_NOPREFIX.0) as u32, WINDOW_EX_STYLE(0), -1, font);
+            tint(label, if dim { |p| p.text_tertiary } else if line.new { |p| p.accent_text } else { |p| p.text_secondary });
+            if card {
+                parts::surface(label, |p| p.card);
+            }
+            let height = label_height(text, w);
+            page.at(label, x, page.y, w, height);
+            height
+        };
+        let new = if line.new { "  New" } else { "" };
+        if line.code.is_empty() {
+            let message = format!("{}{}{new}", line.text, line.suffix);
+            page.y += add_label(&message, F_HINT, left, width, line.text.is_empty());
+            continue;
+        }
+        let prefix = measure(&line.text, F_HINT);
+        let suffix_width = measure(&line.suffix, F_HINT);
+        let new_width = measure(new, F_HINT);
+        let command_width = width - prefix - suffix_width - new_width;
+        let code = measure(&line.code, F_MONO).clamp(8, command_width.max(8));
+        add_label(&line.text, F_HINT, left, prefix, false);
+        let height = add_label(&line.code, F_MONO, left + prefix, code, false);
+        if !line.suffix.is_empty() {
+            add_label(&line.suffix, F_HINT, left + prefix + code, suffix_width, true);
+        }
+        if line.new {
+            add_label(new, F_HINT, left + prefix + code + suffix_width, new_width, false);
+        }
+        page.y += height;
+    }
+    unsafe { ReleaseDC(Some(parent), dc); }
+}
+
 fn label_height(text: &str, width: i32) -> i32 {
     // 長い送り先を表示できるよう, 折り返し分の高さを取る.
-    let cols = (width / 8) as usize;
+    let cols = (width / 8).max(1) as usize;
     20 * text.lines().map(|line| line.chars().count().div_ceil(cols).max(1) as i32).sum::<i32>().max(1)
 }
 

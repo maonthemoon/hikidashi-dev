@@ -1,6 +1,6 @@
 //! 拡張の行と操作を表示するときの決まり.
 
-use crate::{ExtMeta, ExtRow, SettingValues, missing_setting};
+use crate::{ExtMeta, ExtRow, PermissionChanges, SettingKind, SettingValues, missing_setting};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ExtensionStatus {
@@ -55,6 +55,83 @@ pub fn action_status(title: &str, result: Result<&str, &str>) -> String {
         Ok(message) => message.into(),
         Err(reason) => format!("{title}: {reason}"),
     }
+}
+
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct PermissionLine {
+    pub text: String,
+    pub code: String,
+    pub suffix: String,
+    pub new: bool,
+}
+
+pub fn permission_lines(meta: &ExtMeta, changes: &PermissionChanges) -> Vec<PermissionLine> {
+    let mut lines: Vec<_> = meta.net.iter().map(|url| PermissionLine {
+        text: format!("Sends what you type to {}", url.split('?').next().unwrap_or(url)),
+        new: !changes.first && changes.new_net.contains(url),
+        ..Default::default()
+    }).collect();
+    if meta.clipboard {
+        lines.push(PermissionLine {
+            text: "Reads the clipboard".into(), new: !changes.first && changes.new_clipboard,
+            ..Default::default()
+        });
+    }
+    lines.extend(service_permission_lines(meta, Some(changes)));
+    if let Some((last, others)) = meta.settings.split_last() {
+        let labels: Vec<_> = others.iter().map(|setting| setting.label.as_str()).collect();
+        let labels = if labels.is_empty() { last.label.clone() } else { format!("{} and {}", labels.join(", "), last.label) };
+        let mut secrets = meta.settings.iter().filter(|setting| setting.kind == SettingKind::Secret);
+        let suffix = match (secrets.next(), secrets.next()) {
+            (Some(setting), None) => format!(" (the {} is encrypted on this PC)", setting.label),
+            (Some(_), Some(_)) => " (the token is encrypted on this PC)".into(),
+            _ => String::new(),
+        };
+        lines.push(PermissionLine { text: format!("Asks for {labels}"), suffix, ..Default::default() });
+    }
+    lines.push(permission_limits(meta));
+    lines
+}
+
+pub fn service_permission_lines(meta: &ExtMeta, changes: Option<&PermissionChanges>) -> Vec<PermissionLine> {
+    let changes = changes.filter(|changes| !changes.first);
+    let mut lines: Vec<_> = meta.permission_uses().filter_map(|name| {
+        let text = match name.as_str() {
+            "clipboard-history" => "Reads your clipboard history (text and file paths, not images)",
+            "calendar" => "Reads your Outlook calendar",
+            "processes" => "Reads the list of running programs",
+            "kill" => "Can end programs (asks you each time)",
+            _ => return None,
+        };
+        Some(PermissionLine {
+            text: text.into(), new: changes.is_some_and(|changes| changes.new_uses.contains(name)),
+            ..Default::default()
+        })
+    }).collect();
+    lines.extend(meta.run.iter().map(|run| PermissionLine {
+        text: "Runs ".into(),
+        code: run.command_template(),
+        suffix: if run.typing { " · runs while you type".into() } else { String::new() },
+        new: changes.is_some_and(|changes| changes.new_run.contains(&run.grant_key())),
+    }));
+    if meta.run.iter().any(|run| run.has_placeholder()) {
+        lines.push(PermissionLine {
+            suffix: "{…} is filled by the extension. Each value is passed as one argument.".into(),
+            ..Default::default()
+        });
+    }
+    lines
+}
+
+pub fn permission_limits(meta: &ExtMeta) -> PermissionLine {
+    let reads_clipboard = meta.clipboard || meta.uses.iter().any(|name| name == "clipboard-history");
+    let suffix = match (reads_clipboard, meta.run.is_empty()) {
+        (false, true) => "Can't read files or the clipboard, or run programs.",
+        (true, true) => "Can't read files or run programs.",
+        (false, false) => "Can't read files or the clipboard.",
+        (true, false) => "Can't read files.",
+    };
+    PermissionLine { suffix: suffix.into(), ..Default::default() }
 }
 
 #[cfg(test)]

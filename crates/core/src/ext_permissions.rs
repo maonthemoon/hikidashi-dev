@@ -1,4 +1,4 @@
-//! 拡張に許可した送り先とクリップボードの記録.
+//! 拡張に許可した送り先, クリップボード, サービス, プログラムの記録.
 
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, io, path::Path};
@@ -9,15 +9,36 @@ pub const FILE_NAME: &str = "ext-allowed.json";
 pub struct Grant {
     pub net: Vec<String>,
     pub clipboard: bool,
+    #[serde(default)]
+    pub uses: Vec<String>,
+    #[serde(default)]
+    pub run: Vec<String>,
     pub date: String,
     // 今の版で意味の分からない項目も, ファイルを書き直すときは残す.
     #[serde(flatten)]
     extra: BTreeMap<String, serde_json::Value>,
 }
 
+#[derive(Default)]
+pub struct Requirements<'a> {
+    pub net: &'a [String],
+    pub clipboard: bool,
+    pub uses: Vec<String>,
+    pub run: Vec<String>,
+}
+
+impl Requirements<'_> {
+    pub fn is_empty(&self) -> bool {
+        self.net.is_empty() && !self.clipboard && self.uses.is_empty() && self.run.is_empty()
+    }
+}
+
 impl Grant {
-    pub fn covers(&self, net: &[String], clipboard: bool) -> bool {
-        (!clipboard || self.clipboard) && net.iter().all(|url| self.net.contains(url))
+    pub fn covers(&self, required: &Requirements<'_>) -> bool {
+        (!required.clipboard || self.clipboard)
+            && required.net.iter().all(|url| self.net.contains(url))
+            && required.uses.iter().all(|name| self.uses.contains(name))
+            && required.run.iter().all(|key| self.run.contains(key))
     }
 }
 
@@ -41,16 +62,18 @@ impl Grants {
         self.0.get(name)
     }
 
-    pub fn allows(&self, name: &str, net: &[String], clipboard: bool) -> bool {
-        (net.is_empty() && !clipboard) || self.get(name).is_some_and(|grant| grant.covers(net, clipboard))
+    pub fn allows(&self, name: &str, required: &Requirements<'_>) -> bool {
+        required.is_empty() || self.get(name).is_some_and(|grant| grant.covers(required))
     }
 
-    pub fn allow(&mut self, name: &str, net: Vec<String>, clipboard: bool, date: String) {
+    pub fn allow(&mut self, name: &str, required: Requirements<'_>, date: String) {
         let grant = self.0.entry(name.into()).or_insert_with(|| Grant {
-            net: vec![], clipboard: false, date: String::new(), extra: BTreeMap::new(),
+            net: vec![], clipboard: false, uses: vec![], run: vec![], date: String::new(), extra: BTreeMap::new(),
         });
-        grant.net = net;
-        grant.clipboard = clipboard;
+        grant.net = required.net.to_vec();
+        grant.clipboard = required.clipboard;
+        grant.uses = required.uses;
+        grant.run = required.run;
         grant.date = date;
     }
 
@@ -68,22 +91,29 @@ mod tests {
     use super::*;
     use std::fs;
 
+    fn requirements(net: &[String], clipboard: bool) -> Requirements<'_> {
+        Requirements { net, clipboard, ..Default::default() }
+    }
+
     #[test]
     fn only_new_destinations_and_clipboard_access_require_permission() {
         let first = "https://one.example/".to_string();
         let second = "https://two.example/".to_string();
         let mut grants = Grants::default();
-        assert!(grants.allows("example", &[], false));
-        assert!(!grants.allows("example", std::slice::from_ref(&first), false));
-        assert!(!grants.allows("example", &[], true));
-        grants.allow("example", vec![first.clone()], false, "2026-12-08".into());
-        assert!(grants.allows("example", std::slice::from_ref(&first), false));
-        assert!(!grants.allows("example", &[first.clone(), second.clone()], false));
-        assert!(!grants.allows("example", std::slice::from_ref(&first), true));
-        grants.allow("example", vec![first, second.clone()], true, "2026-12-08".into());
-        assert!(grants.allows("example", &[second.clone()], false));
-        assert!(grants.allows("example", std::slice::from_ref(&second), true));
-        assert!(!grants.allows("different", &[second], true));
+        let one = std::slice::from_ref(&first);
+        let both = [first.clone(), second.clone()];
+        let two = std::slice::from_ref(&second);
+        assert!(grants.allows("example", &requirements(&[], false)));
+        assert!(!grants.allows("example", &requirements(one, false)));
+        assert!(!grants.allows("example", &requirements(&[], true)));
+        grants.allow("example", requirements(one, false), "2026-12-08".into());
+        assert!(grants.allows("example", &requirements(one, false)));
+        assert!(!grants.allows("example", &requirements(&both, false)));
+        assert!(!grants.allows("example", &requirements(one, true)));
+        grants.allow("example", requirements(&both, true), "2026-12-08".into());
+        assert!(grants.allows("example", &requirements(two, false)));
+        assert!(grants.allows("example", &requirements(two, true)));
+        assert!(!grants.allows("different", &requirements(two, true)));
     }
 
     #[test]
@@ -91,25 +121,55 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("hikidashi-ext-allowed-{}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
         let path = dir.join(FILE_NAME);
-        assert!(!Grants::read(&path).unwrap().allows("e2enet", &[], true));
+        assert!(!Grants::read(&path).unwrap().allows("e2enet", &requirements(&[], true)));
         fs::write(&path, r#"{
             "e2enet": { "net": ["http://127.0.0.1:18765/"], "clipboard": false, "date": "2026-12-08", "programs": ["example.exe"] }
         }"#).unwrap();
-        let url = "http://127.0.0.1:18765/".to_string();
+        let net = ["http://127.0.0.1:18765/".to_string()];
         let mut grants = Grants::read(&path).unwrap();
-        assert!(grants.allows("e2enet", std::slice::from_ref(&url), false));
-        grants.allow("e2enet", vec![url.clone()], true, "2026-12-09".into());
+        assert!(grants.allows("e2enet", &requirements(&net, false)));
+        assert!(grants.get("e2enet").unwrap().uses.is_empty());
+        assert!(grants.get("e2enet").unwrap().run.is_empty());
+        let requested = || Requirements {
+            net: &net, clipboard: true,
+            uses: vec!["clipboard-history".into()], run: vec!["find=where.exe {name} [typing]".into()],
+        };
+        assert!(!grants.allows("e2enet", &requested()));
+        grants.allow("e2enet", requested(), "2026-12-09".into());
         fs::write(&path, grants.to_json().unwrap()).unwrap();
         let updated = Grants::read(&path).unwrap();
-        assert!(updated.allows("e2enet", &[url], true));
+        assert!(updated.allows("e2enet", &requirements(&net, true)));
+        assert!(updated.allows("e2enet", &requested()));
         assert_eq!(updated.get("e2enet").unwrap().date, "2026-12-09");
         let json: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
         assert_eq!(json["e2enet"]["programs"][0], "example.exe");
+        assert_eq!(json["e2enet"]["uses"], serde_json::json!(["clipboard-history"]));
+        assert_eq!(json["e2enet"]["run"], serde_json::json!(["find=where.exe {name} [typing]"]));
         for broken in ["{", r#"{"e2enet":{"net":[],"clipboard": "unexpected data","date":"2026-12-08"}}"#] {
             fs::write(&path, broken).unwrap();
             let error = Grants::read(&path).unwrap_err();
             assert!(!error.contains("unexpected data"));
         }
         fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn adding_services_or_changing_command_templates_requires_permission() {
+        let mut grants = Grants::default();
+        let requested = |uses: &[&str], run: &[&str]| Requirements {
+            uses: uses.iter().map(|name| (*name).into()).collect(),
+            run: run.iter().map(|key| (*key).into()).collect(),
+            ..Default::default()
+        };
+        let commands = ["find=where.exe {name}", "version=tool.exe --version"];
+        let original = || requested(&["calendar", "processes"], &commands);
+        assert!(!grants.allows("example", &original()));
+        grants.allow("example", original(), "2026-12-08".into());
+        assert!(grants.allows("example", &original()));
+        assert!(grants.allows("example", &requested(&["processes"], &commands[1..])));
+        assert!(!grants.allows("example", &requested(&["calendar", "processes", "kill"], &commands)));
+        for changed in ["find=where.exe {name} [typing]", "find=where.exe /Q {name}", "find=another.exe {name}"] {
+            assert!(!grants.allows("example", &requested(&["calendar"], &[changed])));
+        }
     }
 }
