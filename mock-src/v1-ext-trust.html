@@ -122,6 +122,7 @@
   <section class="box2">
     <h2>決まっていること(このモックの前提)</h2>
     <ul class="fixed">
+      <li><b>選んだ案(2026-12-07. X33)</b>: 1=A, 2=A, 3=A, 4=A, 5=A, 6=A, 7=B, 8=A. 初めはこの案で表示する.</li>
       <li>同梱の拡張(今は<code>mipi.js</code>)と辞書のデータは, 許可を聞かない(9章).</li>
       <li>許可するまで, 拡張の関数(<code>search</code>, <code>items</code>, <code>detail</code>, 操作)を1つも呼ばない. 一覧の定期の読み直しもしない. <code>meta</code>を読むためにファイルの読み込みだけはする(読み込みの中では通信できない).</li>
       <li>許可は<code>%APPDATA%\Hikidashi</code>のファイルに, 拡張のファイルの場所ごとに覚える(スクリプトの<code>trusted.tsv</code>と同じ考え). 許可を取り消すと, 次に使うときにまた聞く.</li>
@@ -372,6 +373,7 @@ ${c.examples === "meta" ? "2 examples skipped: set Personal access token first."
 
   Mock.page({
     id: "hikidashi-v1-ext-trust", title: "拡張の許可と一覧のモック", root: document.getElementById("mock"), W: 1000, H: 580, groups, steps, initial,
+    defaults: { where: "here", who: "risky", change: "wider", toggle: "list", error: "copy", ask: "dialog", take: "file", examples: "meta" },   // 決まった案(X33)
     focus: (S, c, stage) => stage.querySelector(".dlg, .set, .term, .web, .hk"),
     render(S, c, ctx) {
       let app = `<div class="desk"></div><div class="bar"></div>`;
