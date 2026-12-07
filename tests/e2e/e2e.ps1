@@ -338,6 +338,7 @@ try {
 
     # K86: killの一覧はソフトごとに1行. メモ帳を2つ開いて1行になり, Enterで両方終わる.
     # エクスプローラーは, 固まっていなければフォルダーのウィンドウを閉じるだけで, タスクバーのプロセスは残る
+    # v1(11章の8の2. T3): 行は同梱の拡張 kill.js から取る. 終わらせたログは ext: kill の行(explorerの処理の kill: explorer は今のまま)
     Invoke-Case "9 killの一覧" {
         $dir = Join-Path $env:TEMP "e2e-kill"
         New-Item -ItemType Directory -Force -Path $dir | Out-Null
@@ -353,37 +354,43 @@ try {
         $opened = Open-Launcher
         Check "9 窓が開く" $opened
         if (-not $opened) { return }
-        Clear-Input
+        Clear-Input; [E2E]::Press($VK.Back); Start-Sleep -Milliseconds 200
+        $m = (Get-Log).Length
         [E2E]::Type("k ")
-        Start-Sleep -Milliseconds 1500
+        # T1の itemsRefresh: "open". モードに入るたびに一覧を読む. 読み終わるのを待ってからEnter
+        Check "9 kに入ると一覧を読む(ext: items kill read on open)" (Wait-Until { (Get-LogSince $m) -match "ext: items kill read on open \d+ rows \d+ms" } 10000)
+        Start-Sleep -Milliseconds 500
         Save-Screen "9 kだけの一覧" | Out-Null
-        # K87: k だけでEnterを押しても何も終わらせない
+        # K87: k だけでEnterを押しても何も終わらせない(kill.js は select: null)
         [E2E]::Press($VK.Enter)
         Start-Sleep -Milliseconds 1500
-        Check "9 kだけのEnterでは何も終わらない" ((@(Get-Process notepad -ErrorAction SilentlyContinue).Count -eq $n) -and -not ((Get-Log) -match "kill:"))
+        Check "9 kだけのEnterでは何も終わらない" ((@(Get-Process notepad -ErrorAction SilentlyContinue).Count -eq $n) -and -not ((Get-Log) -match "ext: kill ") -and -not ((Get-Log) -match "kill: confirm"))
         if (-not (Get-Launcher)) { Open-Launcher | Out-Null }
         Clear-Input
         [E2E]::Type("k kill-beta")
         Start-Sleep -Milliseconds 800
         Save-Screen "9 タイトルで探す" | Out-Null
-        Clear-Input
+        # モードを抜けてから打ち直す(モードに入ったときに一覧を読む)
+        Clear-Input; [E2E]::Press($VK.Back); Start-Sleep -Milliseconds 200
+        $m = (Get-Log).Length
         [E2E]::Type("k notepad")
+        Wait-Until { (Get-LogSince $m) -match "ext: items kill read on open" } 10000 | Out-Null
         Start-Sleep -Milliseconds 800
         Save-Screen "9 k notepad" | Out-Null
+        $m = (Get-Log).Length
         if ($n -ge 2) {
-            # K103(R2): 2つ以上のプロセスは, 1回目のEnterでは終わらせず確かめる
-            $m = (Get-Log).Length
+            # K103(R2): 2つ以上のプロセスは, 1回目のEnterでは終わらせず確かめる(T2: 確認を出すかは本体が決める)
             [E2E]::Press($VK.Enter)
-            Check "9 1回目のEnterでは確かめ(ログ)" (Wait-Until { (Get-LogSince $m) -match "kill: confirm notepad\.exe $n processes" } 3000)
+            Check "9 1回目のEnterでは確かめ(ログ)" (Wait-Until { (Get-LogSince $m) -match "ext: kill ask kill $n processes" } 3000)
             Start-Sleep -Milliseconds 800
             Check "9 1回目のEnterではメモ帳が残る" (@(Get-Process notepad -ErrorAction SilentlyContinue).Count -eq $n)
             Save-Screen "9 1回目のEnter(確かめ)" | Out-Null
         }
         [E2E]::Press($VK.Enter)
         Check "9 Enterでメモ帳が全部終わる" (Wait-Until { @(Get-Process notepad -ErrorAction SilentlyContinue).Count -eq 0 } 5000)
-        $word = if ($n -eq 1) { "process" } else { "processes" }
-        Check "9 1行で全部のプロセスを終わらせた" (Wait-Until { (Get-Log) -match "kill: notepad\.exe $n $word" } 3000)
-        Write-Host ("  " + (((Get-Log) -split "`n") | Where-Object { $_ -match "kill:" }) -join " / ")
+        Check "9 1行で全部のプロセスを終わらせた" (Wait-Until { (Get-LogSince $m) -match "ext: kill kill ended $n failed 0" } 3000)
+        Check "9 終わらせたらランチャーが閉じる(close: true)" (Wait-Until { -not (Get-Launcher) } 3000)
+        Write-Host ("  " + (((Get-Log) -split "`n") | Where-Object { $_ -match "kill" }) -join " / ")
 
         # エクスプローラー: フォルダーのウィンドウを2つ開き, k explorer → Enter
         function Get-FolderWindows { @(Get-Process explorer -ErrorAction SilentlyContinue | ForEach-Object { [E2E]::Windows($_.Id) } | Where-Object { $_.ClassName -eq "CabinetWClass" -or $_.ClassName -eq "ExploreWClass" }) }
@@ -399,8 +406,10 @@ try {
         $opened = Open-Launcher
         Check "9 窓が開く(explorer)" $opened
         if (-not $opened) { return }
-        Clear-Input
+        Clear-Input; [E2E]::Press($VK.Back); Start-Sleep -Milliseconds 200
+        $m = (Get-Log).Length
         [E2E]::Type("k explorer")
+        Wait-Until { (Get-LogSince $m) -match "ext: items kill read on open" } 10000 | Out-Null
         Start-Sleep -Milliseconds 1000
         Save-Screen "9 k explorer" | Out-Null
         [E2E]::Press($VK.Enter)
@@ -523,6 +532,19 @@ try {
         Write-Host ("  ボタン: " + (Join-Names $b))
         Check "11k 名前が長いと窓の中" ($script:RingOpen -match "mode ring: open inside")
         Save-Screen "11k 窓の中に縦に並ぶ" | Out-Null
+        # v1(11章の8の2. T3): killのモードの行は同梱の拡張から取る. ボタンで選んでもモードに入り, 一覧を読む.
+        # ボタンの名前は本体のキーワードの名前(今は End a process). 計画には Kill とあるので, どちらでも選ぶ
+        $killName = if ($b -and $b.Contains("End a process")) { "End a process" } elseif ($b -and $b.Contains("Kill")) { "Kill" } else { "" }
+        Check "11k killのボタンがある" ([bool]$killName)
+        if ($killName) {
+            $n = (Get-Log).Length
+            Check "11k killを選ぶ" (Select-RingButton $b $killName "mode ring: pick $killName (mode kill)")
+            Check "11k killのモードに入って一覧を読む" (Wait-Until { (Get-LogSince $n) -match "ext: items kill read on open \d+ rows \d+ms" } 10000)
+            Start-Sleep -Milliseconds 500
+            Save-Screen "11k killの印と一覧" | Out-Null
+            Clear-Input
+            $b = Open-ModeRing
+        }
         Check "11k Clipboard historyを選ぶ" (Select-RingButton $b "Clipboard history" "mode ring: pick Clipboard history (mode clipboard)")
         Start-Sleep -Milliseconds 500
         Save-Screen "11k clipboardの印" | Out-Null
@@ -944,7 +966,9 @@ try {
         Clear-Input
         [E2E]::Type("cal ")
         Check "18a 前の予定を読む" (Wait-Until { (Get-LogSince $n) -match "calendar: loaded 7 appointments from the cache" } 5000)
-        Check "18a 開いた位置(今日の頭が上, 次の予定を選ぶ)" (Wait-Until { (Get-LogSince $n) -match [regex]::Escape("calendar: showing 6 rows (top 1, selected 2)") } 5000)
+        # v1(11章の8の2. T4): 行は同梱の拡張 calendar.js から取る. 開いた位置のログは T1 の ext: <名前> showing の行(番号は1から).
+        # 位置は今と同じ: 0からで top 1(今日の頭 k102 ended), select 2(次の予定 k102 next). 今の calendar: showing の行は0からで (top 1, selected 2) だった
+        Check "18a 開いた位置(今日の頭が上, 次の予定を選ぶ)" (Wait-Until { (Get-LogSince $n) -match [regex]::Escape("ext: calendar showing 6 rows (top 2, selected 3)") } 5000)
         Check "18b 読み直して読めなかった" (Wait-Until { (Get-LogSince $n) -match $fail } 15000)
         Start-Sleep -Milliseconds 3000
         $l = Get-LogSince $n
@@ -956,7 +980,8 @@ try {
         Start-Sleep -Milliseconds 500
         if (Open-Launcher) {
             $n = (Get-Log).Length
-            Clear-Input
+            # 出し直すとモードの印が残るので, 抜けてから入り直す(T2: 拡張のモードに入ったときを「開いた」とする)
+            Clear-Input; [E2E]::Press($VK.Back); Start-Sleep -Milliseconds 200
             [E2E]::Type("cal ")
             Check "18c 次に開いたときに読み直す" (Wait-Until { (Get-LogSince $n) -match $fail } 15000)
             Save-Screen "18c 開き直した" | Out-Null
@@ -2744,16 +2769,20 @@ export function doBoth(row) { return { paste: "a", open: "https://example.com/" 
     } { & $script:reset; Get-Process notepad -ErrorAction SilentlyContinue | Stop-Process -Force }
 
     # X37: 拡張がプロセスの一覧を読み, { kill } で終わらせる. 確認は今の kill と同じ(1回目のEnterは確かめるだけ)
+    # v1(11章の8の2. T2): 確認を出すかは本体が今の k と同じ決まりで決める. 2つなら確かめ, 1つでウィンドウがあればすぐ終わらせる
+    # 打った語(q)をidに入れ, 題が "ext-kill-<q>" で始まるメモ帳だけを終わらせる(e2ekill だけなら2つとも, e2ekill solo なら1つ)
     Invoke-Case "v48 拡張から終わらせる" {
         $orig = Set-V1Config ""
         Write-V1Ext "e2ekill" @'
 export const meta = { api: 1, title: "E2E kill", keyword: "e2ekill", uses: ["processes", "kill"] };
 export function search(q, ctx) {
-  const n = ctx.processes().filter(p => p.title.startsWith("ext-kill-")).length;
-  return [{ title: "End test notepads", subtitle: n + " found", actions: [{ title: "End", run: "end" }] }];
+  const pre = "ext-kill-" + q.trim();
+  const n = ctx.processes().filter(p => p.title.startsWith(pre)).length;
+  return [{ id: "q:" + q.trim(), title: "End test notepads", subtitle: n + " found", actions: [{ title: "End", run: "end" }] }];
 }
 export function end(row, ctx) {
-  return { kill: ctx.processes().filter(p => p.title.startsWith("ext-kill-")).map(p => p.pid) };
+  const pre = "ext-kill-" + row.id.slice(2);
+  return { kill: ctx.processes().filter(p => p.title.startsWith(pre)).map(p => p.pid) };
 }
 '@
         $dir = Join-Path $env:TEMP "e2e-extkill"
@@ -2782,6 +2811,23 @@ export function end(row, ctx) {
             Check "v48b 2回目のEnterで終わる" (Wait-Until { @(Get-Process notepad -ErrorAction SilentlyContinue | ForEach-Object { [E2E]::Windows($_.Id) } | Where-Object { $_.Title -like "ext-kill-*" }).Count -eq 0 } 5000)
             Check "v48b 終わらせたログ" (Wait-Until { (Get-LogSince $n) -match "ext: kill e2ekill ended $count failed 0" } 3000)
         } elseif ($two) { Check "v48 窓が開く" $false }
+        Close-Launcher
+        # T2: メモ帳1つ(ウィンドウあり)なら確かめずに1回目のEnterで終わらせる
+        Get-Process notepad -ErrorAction SilentlyContinue | Stop-Process -Force
+        "solo" | Set-Content (Join-Path $dir "ext-kill-solo.txt")
+        Start-Process notepad.exe (Join-Path $dir "ext-kill-solo.txt")
+        $one = Wait-Until { @(Get-Process notepad -ErrorAction SilentlyContinue | ForEach-Object { [E2E]::Windows($_.Id) } | Where-Object { $_.Title -like "ext-kill-solo*" }).Count -ge 1 } 10000
+        Check "v48c メモ帳のウィンドウが1つ開く" $one
+        if ($one -and (Open-Launcher)) {
+            Clear-Input
+            [E2E]::Type("e2ekill solo")
+            Start-Sleep -Milliseconds 1200
+            $n = (Get-Log).Length
+            [E2E]::Press($VK.Enter)
+            Check "v48c 1つなら1回目のEnterで終わる(ログ)" (Wait-Until { (Get-LogSince $n) -match "ext: kill e2ekill ended 1 failed 0" } 5000)
+            Check "v48c 確かめない(ext: kill ask が出ない)" ((Get-LogSince $n) -notmatch "ext: kill ask")
+            Check "v48c メモ帳が終わる" (Wait-Until { @(Get-Process notepad -ErrorAction SilentlyContinue | ForEach-Object { [E2E]::Windows($_.Id) } | Where-Object { $_.Title -like "ext-kill-solo*" }).Count -eq 0 } 5000)
+        } elseif ($one) { Check "v48c 窓が開く" $false }
         Close-Launcher
         Remove-Item (Join-Path $extDir "e2ekill.js") -Force -ErrorAction SilentlyContinue
         Remove-V1Allowed "e2ekill"
@@ -2858,6 +2904,185 @@ export function search(q) { return [{ title: "old " + q }]; }
         Start-Sleep -Milliseconds 1000
         Check "v50 落ちない" (-not $script:E2EProc.HasExited)
     } $reset
+
+    # ---- v1の11章の8の2(予定, kill, クリップボードの履歴を同梱の拡張にする. X39, X40) ----
+    # T1: 行に足す項目(icon, tag, dim, bold)と物の形の戻り値({ rows, select, top, status }). select: null ならEnterで何も起きない.
+    # meta.itemsRefresh: "open" の拡張はキーワードに入るたびに items を読む. しるし, 薄い字, 太字, 下の帯は画像で見る
+    Invoke-Case "v51 拡張の行の部品と開くたびに読む一覧" {
+        $orig = Set-V1Config ""
+        Write-V1Ext "e2eparts" @'
+export const meta = { api: 1, title: "E2E parts", keyword: "e2ep" };
+export function search(q) {
+  const rows = [
+    { id: "p1", title: "Parts one", subtitle: "icon calendar, tag Outlook", icon: "calendar", tag: "Outlook",
+      actions: [{ title: "Act one", run: "act" }] },
+    { id: "p2", title: "Parts two", subtitle: "icon clipboard, warn tag, bold", icon: "clipboard", tag: { text: "kill 2", warn: true },
+      bold: [[0, 5]], subtitleBold: [[0, 4]], actions: [{ title: "Act two", run: "act" }] },
+    { id: "p3", title: "Parts three", subtitle: "icon notepad, dim", icon: { file: "C:\\Windows\\System32\\notepad.exe" }, dim: true,
+      actions: [{ title: "Act three", run: "act" }] }
+  ];
+  if (q.trim() === "none") return { rows: rows, select: null };
+  return { rows: rows, select: 1, top: 0, status: "E2E-STATUS" };
+}
+export function act(row) { return { message: "Done " + row.title }; }
+'@
+        Write-V1Ext "e2eopen" @'
+let n = 0;
+export const meta = { api: 1, title: "E2E open", keyword: "e2eopen", itemsRefresh: "open" };
+export function items(ctx) {
+  n++;
+  return [{ id: "o1", title: "Open read " + n, subtitle: "items", kind: "text", value: "open read" }];
+}
+'@
+        if (Open-Launcher) {
+            $n = Enter-Fresh "e2ep x"
+            Check "v51a select と top を書いた結果のログ" (Wait-Until { (Get-LogSince $n) -match [regex]::Escape("ext: e2eparts showing 3 rows (top 1, selected 2)") } 5000)
+            Start-Sleep -Milliseconds 500
+            Save-Screen "v51a しるし(Outlook, クレイ色のkill 2), 太字, 薄い字, 2行目を選ぶ, 下の帯E2E-STATUS" | Out-Null
+            $m = (Get-Log).Length
+            [E2E]::Press($VK.Enter)
+            Check "v51a Enterは選んだ2行目の操作" (Wait-Until { (Get-LogSince $m) -match 'ext: action "e2eparts" "Act two"' } 5000)
+            Close-Launcher
+        } else { Check "v51a 窓が開く" $false }
+        if (Open-Launcher) {
+            $n = Enter-Fresh "e2ep none"
+            Check "v51b select: null の結果のログ" (Wait-Until { (Get-LogSince $n) -match 'ext: e2eparts showing 3 rows \(top \d+, selected -\)' } 5000)
+            Start-Sleep -Milliseconds 500
+            Save-Screen "v51b select null(何も選ばない)" | Out-Null
+            $m = (Get-Log).Length
+            [E2E]::Press($VK.Enter)
+            Start-Sleep -Milliseconds 1500
+            Check "v51b 何も選ばないときはEnterで操作が動かない" ((Get-LogSince $m) -notmatch 'ext: action "e2eparts"')
+            Close-Launcher
+        } else { Check "v51b 窓が開く" $false }
+        if (Open-Launcher) {
+            $n = Enter-Fresh "e2eopen "
+            Check "v51c キーワードに入ると読む(1回目)" (Wait-Until { (Get-LogSince $n) -match 'ext: items e2eopen read on open \d+ rows \d+ms' } 8000)
+            Start-Sleep -Milliseconds 500
+            Save-Screen "v51c Open read 1" | Out-Null
+            Enter-Fresh "e2eopen " | Out-Null
+            $ok = Wait-Until { [regex]::Matches((Get-LogSince $n), 'ext: items e2eopen read on open \d+ rows \d+ms').Count -ge 2 } 8000
+            Write-Host ("  " + ((((Get-LogSince $n) -split "`n") | Where-Object { $_ -match "ext: items e2eopen" } | ForEach-Object { $_.Trim() }) -join " / "))
+            Check "v51c もう一度入るとまた読む(2回目)" $ok
+            Start-Sleep -Milliseconds 500
+            Save-Screen "v51c Open read 2" | Out-Null
+            Close-Launcher
+        } else { Check "v51c 窓が開く" $false }
+        Remove-Item (Join-Path $extDir "e2eparts.js"), (Join-Path $extDir "e2eopen.js") -Force -ErrorAction SilentlyContinue
+        Restore-Config $orig
+        Start-Sleep -Milliseconds 1000
+        Check "v51 落ちない" (-not $script:E2EProc.HasExited)
+    } $reset
+
+    # T2: ctx.clipboardHistory() の id と, 操作の戻り値 { clipboardHistory: { delete | paste: id } }.
+    # delete は開いたまま同じ入力で search を呼び直し, paste はランチャーを閉じて前のウィンドウに貼る
+    Invoke-Case "v52 拡張から履歴を消す, 貼る" {
+        $orig = Set-V1Config ""
+        # 履歴にない(消した)ときは "cb none" の行を出す. 行のidに履歴の項目のidを入れる(操作には id, title などだけが渡る)
+        Write-V1Ext "e2ecb" @'
+export const meta = { api: 1, title: "E2E cb", keyword: "e2ecb", uses: ["clipboard-history"] };
+export function search(q, ctx) {
+  const rows = ctx.clipboardHistory({ limit: 50 })
+    .filter(e => e.text.startsWith("E2E-CB-") && e.text.includes(q.trim()))
+    .map(e => ({ id: String(e.id), title: "cb " + e.text,
+      actions: [{ title: "Delete item", run: "del" }, { title: "Paste item", run: "paste" }] }));
+  if (rows.length === 0) rows.push({ title: "cb none" });
+  return rows;
+}
+export function del(row) { return { clipboardHistory: { delete: Number(row.id) } }; }
+export function paste(row) { return { clipboardHistory: { paste: Number(row.id) } }; }
+'@
+        Set-Clipboard -Value "E2E-CB-5821"
+        Start-Sleep -Milliseconds 1000
+        Set-Clipboard -Value "E2E-CB-9034"
+        Start-Sleep -Milliseconds 1000
+        Set-Clipboard -Value "e2e"
+        Start-Sleep -Milliseconds 800
+        if (Open-Launcher) {
+            $n = (Get-Log).Length
+            if (Invoke-RowAction "e2ecb 5821" "Delete item") {
+                Check "v52a 履歴から消す(ログ)" (Wait-Until { (Get-LogSince $n) -match 'ext: clipboard-history delete e2ecb' } 5000)
+                Start-Sleep -Milliseconds 1500
+                Check "v52a ランチャーは開いたまま" ([bool](Get-Launcher))
+                Save-Screen "v52a 消したあと(cb noneの行)" | Out-Null
+                # 呼び直した結果に消した行がない: Enterで選んだ行が "cb none"(消した行が残っていればEnterで Delete item が動く)
+                $m = (Get-Log).Length
+                [E2E]::Press($VK.Enter)
+                Check "v52a 消した行が一覧から消える(Enterで選んだ行)" (Wait-Until { (Get-LogSince $m) -match 'search: enter "e2ecb 5821" picked #1 copy "cb none"' } 3000)
+            } else { Check "v52a メニューに Delete item" $false }
+        } else { Check "v52a 窓が開く" $false }
+        Close-Launcher
+        # 貼る先のメモ帳(ランチャーを出す前のウィンドウ)
+        $dir = Join-Path $env:TEMP "e2e-cbpaste"
+        New-Item -ItemType Directory -Force -Path $dir | Out-Null
+        $file = Join-Path $dir "e2e-cbpaste.txt"
+        "" | Set-Content -NoNewline $file
+        Get-Process notepad -ErrorAction SilentlyContinue | Stop-Process -Force
+        Start-Process notepad.exe $file
+        function Get-CbNotepad { @(Get-Process notepad -ErrorAction SilentlyContinue | ForEach-Object { [E2E]::Windows($_.Id) } | Where-Object { $_.Title -like "*e2e-cbpaste*" }) | Select-Object -First 1 }
+        $ok = Wait-Until { [bool](Get-CbNotepad) } 10000
+        Check "v52b メモ帳が開く" $ok
+        if ($ok) { [E2E]::Focus((Get-CbNotepad).Handle) | Out-Null; Start-Sleep -Milliseconds 500 }
+        if ($ok -and (Open-Launcher)) {
+            $n = (Get-Log).Length
+            if (Invoke-RowAction "e2ecb 9034" "Paste item") {
+                Check "v52b 履歴の項目を貼る(ログ)" (Wait-Until { (Get-LogSince $n) -match 'ext: clipboard-history paste e2ecb' } 5000)
+                Check "v52b ランチャーが閉じる" (Wait-Until { -not (Get-Launcher) } 3000)
+                Start-Sleep -Milliseconds 800
+                [E2E]::Focus((Get-CbNotepad).Handle) | Out-Null
+                Start-Sleep -Milliseconds 300
+                [E2E]::Press($VK.S, $VK.Ctrl)
+                Check "v52b メモ帳に E2E-CB-9034 が貼られた(保存したファイル)" (Wait-Until { (Get-Content $file -Raw -ErrorAction SilentlyContinue) -match 'E2E-CB-9034' } 5000)
+                Save-Screen "v52b メモ帳に貼った" | Out-Null
+            } else { Check "v52b メニューに Paste item" $false }
+        } elseif ($ok) { Check "v52b 窓が開く" $false }
+        Close-Launcher
+        Remove-Item (Join-Path $extDir "e2ecb.js") -Force -ErrorAction SilentlyContinue
+        Remove-V1Allowed "e2ecb"
+        Restore-Config $orig
+        Start-Sleep -Milliseconds 1000
+        Check "v52 落ちない" (-not $script:E2EProc.HasExited)
+    } { & $script:reset; Get-Process notepad -ErrorAction SilentlyContinue | Stop-Process -Force }
+
+    # T4: クリップボードの履歴のモード(cb)は同梱の拡張 clipboard.js の行. Enterで前のウィンドウに貼る
+    Invoke-Case "v53 cbのモードで貼る" {
+        Set-Clipboard -Value "E2E-CB-7716"
+        Start-Sleep -Milliseconds 1000
+        Set-Clipboard -Value "e2e"
+        Start-Sleep -Milliseconds 800
+        $dir = Join-Path $env:TEMP "e2e-cbmode"
+        New-Item -ItemType Directory -Force -Path $dir | Out-Null
+        $file = Join-Path $dir "e2e-cbmode.txt"
+        "" | Set-Content -NoNewline $file
+        Get-Process notepad -ErrorAction SilentlyContinue | Stop-Process -Force
+        Start-Process notepad.exe $file
+        function Get-CbModeNotepad { @(Get-Process notepad -ErrorAction SilentlyContinue | ForEach-Object { [E2E]::Windows($_.Id) } | Where-Object { $_.Title -like "*e2e-cbmode*" }) | Select-Object -First 1 }
+        $ok = Wait-Until { [bool](Get-CbModeNotepad) } 10000
+        Check "v53 メモ帳が開く" $ok
+        if ($ok) { [E2E]::Focus((Get-CbModeNotepad).Handle) | Out-Null; Start-Sleep -Milliseconds 500 }
+        if ($ok -and (Open-Launcher)) {
+            Clear-Input; [E2E]::Press($VK.Back); Start-Sleep -Milliseconds 200
+            [E2E]::Type("cb ")
+            Start-Sleep -Milliseconds 1200
+            Save-Screen "v53 cbの一覧" | Out-Null
+            # 前にコピーした E2E-CB-7716 の行に絞る
+            [E2E]::Type("7716")
+            Start-Sleep -Milliseconds 1200
+            Save-Screen "v53 cb 7716" | Out-Null
+            $n = (Get-Log).Length
+            [E2E]::Press($VK.Enter)
+            Check "v53 Enterで貼る(ログ)" (Wait-Until { (Get-LogSince $n) -match 'ext: clipboard-history paste clipboard' } 5000)
+            Check "v53 ランチャーが閉じる" (Wait-Until { -not (Get-Launcher) } 3000)
+            Start-Sleep -Milliseconds 800
+            [E2E]::Focus((Get-CbModeNotepad).Handle) | Out-Null
+            Start-Sleep -Milliseconds 300
+            [E2E]::Press($VK.S, $VK.Ctrl)
+            Check "v53 メモ帳に E2E-CB-7716 が貼られた(保存したファイル)" (Wait-Until { (Get-Content $file -Raw -ErrorAction SilentlyContinue) -match 'E2E-CB-7716' } 5000)
+            Save-Screen "v53 メモ帳に貼った" | Out-Null
+        } elseif ($ok) { Check "v53 窓が開く" $false }
+        Close-Launcher
+        Check "v53 落ちない" (-not $script:E2EProc.HasExited)
+    } { & $script:reset; Get-Process notepad -ErrorAction SilentlyContinue | Stop-Process -Force }
 
     # K77: 検索の入力欄に画像を貼ると書く窓. 書く窓はほかの窓が前に出ても閉じず, Escで閉じ, 出し直すと文と画像を全部選んだ形
     Invoke-Case "8 書く窓はEscまで閉じない" {
