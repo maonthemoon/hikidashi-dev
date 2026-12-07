@@ -591,6 +591,11 @@ pub fn paint(app: &mut App) {
             draw_row(mem, app, &row, None, true, pad, y + pad, w);
             let confirm = app.kind_actions.confirmation.as_ref().unwrap();
             draw_script_preview(mem, app, confirm, y + pad + s(ROW_H, d), w);
+        } else if app.ext.permission.is_some() {
+            if let Some(row) = app.rows.first().cloned() {
+                draw_row(mem, app, &row, None, true, pad, y + pad, w);
+            }
+            draw_permission_preview(mem, app, app.ext.permission.as_ref().unwrap(), y + pad + s(ROW_H, d), w);
         } else if !app.rows.is_empty() {
             let list_width = app.body_list_width(w);
             y += pad;
@@ -815,22 +820,68 @@ pub(super) fn draw_argument_overlay(edit: HWND, text: &str, suffix: &str, hint: 
 }
 
 fn draw_script_preview(hdc: HDC, app: &App, confirm: &super::kind_actions::Confirmation, y: i32, w: i32) {
+    draw_preview(hdc, app, &confirm.path, confirm.preview.len(), y, w, |i, mut line| {
+        let text = confirm.preview[i].replace('\t', "    ");
+        draw_text(hdc, app.fonts.mono, &text, pal().text, &mut line, DT_VCENTER | DT_END_ELLIPSIS);
+    });
+}
+
+fn draw_permission_preview(hdc: HDC, app: &App, prompt: &super::ext_permission::Prompt, y: i32, w: i32) {
+    let p = pal();
+    draw_preview(hdc, app, &prompt.path, prompt.lines.len(), y, w, |i, mut rect| {
+        let line = &prompt.lines[i];
+        if line.new {
+            let bg = if is_dark() { mix(p.bg_subtle, p.accent, 0.2) } else { 0xF7E3D5 };
+            let x = s(3, app.dpi);
+            let highlight = RECT { left: rect.left - x, right: rect.right + x, ..rect };
+            round_fill(hdc, &highlight, x, bg);
+            let new_width = text_width(hdc, app.fonts.sub_bold, "New");
+            let gap = s(6, app.dpi);
+            let mut label = rect;
+            rect.right -= new_width + gap;
+            label.left = (rect.left + text_width(hdc, app.fonts.sub, &line.text)).min(rect.right) + gap;
+            draw_text(hdc, app.fonts.sub_bold, "New", p.accent_text, &mut label, DT_VCENTER);
+        }
+        draw_text(hdc, app.fonts.sub, &line.text, p.text, &mut rect, DT_VCENTER | DT_END_ELLIPSIS);
+        rect.left += text_width(hdc, app.fonts.sub, &line.text);
+        if rect.left < rect.right && !line.suffix.is_empty() {
+            draw_text(hdc, app.fonts.sub, &line.suffix, p.text_tertiary, &mut rect, DT_VCENTER | DT_END_ELLIPSIS);
+        }
+    });
+}
+
+fn draw_preview(hdc: HDC, app: &App, path: &str, count: usize, y: i32, w: i32, mut draw_line: impl FnMut(usize, RECT)) {
     let d = app.dpi;
     let x = s(PAD_X, d);
     let pad = s(SCRIPT_PREVIEW_PAD, d);
     let line_h = s(SCRIPT_PREVIEW_LINE, d);
-    let mut path = RECT { left: x, top: y + pad, right: w - x, bottom: y + pad + line_h };
-    draw_text(hdc, app.fonts.mono, &confirm.path, pal().accent_text, &mut path, DT_VCENTER | DT_PATH_ELLIPSIS);
-    if confirm.preview.is_empty() {
+    let mut path_rect = RECT { left: x, top: y + pad, right: w - x, bottom: y + pad + line_h };
+    draw_text(hdc, app.fonts.mono, path, pal().accent_text, &mut path_rect, DT_VCENTER | DT_PATH_ELLIPSIS);
+    if count == 0 {
         return;
     }
-    let top = path.bottom + pad;
-    let block = RECT { left: x, top, right: w - x, bottom: top + 2 * pad + line_h * confirm.preview.len() as i32 };
+    let top = path_rect.bottom + pad;
+    let block = RECT { left: x, top, right: w - x, bottom: top + 2 * pad + line_h * count as i32 };
     round_fill(hdc, &block, s(6, d), pal().bg_subtle);
-    for (i, text) in confirm.preview.iter().enumerate() {
+    for i in 0..count {
         let top = top + pad + i as i32 * line_h;
-        let mut line = RECT { left: x + pad, top, right: w - x - pad, bottom: top + line_h };
-        draw_text(hdc, app.fonts.mono, &text.replace('\t', "    "), pal().text, &mut line, DT_VCENTER | DT_END_ELLIPSIS);
+        draw_line(i, RECT { left: x + pad, top, right: w - x - pad, bottom: top + line_h });
+    }
+}
+
+fn draw_shield(hdc: HDC, x: i32, y: i32, size: i32, color: u32) {
+    let point = |dx: i32, dy: i32| POINT { x: x + dx * size / 200, y: y + dy * size / 200 };
+    unsafe {
+        let pen = CreatePen(PS_SOLID, (size / 14).max(1), rgb(color));
+        let old = SelectObject(hdc, pen.into());
+        let _ = Polyline(hdc, &[point(45, 92), point(45, 48), point(100, 28), point(155, 48), point(155, 92)]);
+        let _ = PolyBezier(hdc, &[
+            point(155, 92), point(155, 128), point(131, 153), point(100, 165),
+            point(69, 153), point(45, 128), point(45, 92),
+        ]);
+        let _ = Polyline(hdc, &[point(76, 100), point(93, 117), point(125, 83)]);
+        SelectObject(hdc, old);
+        let _ = DeleteObject(pen.into());
     }
 }
 
@@ -1024,6 +1075,7 @@ fn draw_row(hdc: HDC, app: &mut App, row: &Row, index: Option<usize>, selected: 
     // アイコン(K2)
     let isz = s(ICON, d);
     let iy = y + (rh - isz) / 2;
+    let ask_permission = index.is_none() && app.ext.permission.is_some();
     let (path, g) = icon_of(row);
     let drawn = frame.is_some() || match (&path, &row.icon) {
         (Some(p), _) => app.icons.draw(hdc, p, ix, iy),
@@ -1034,7 +1086,9 @@ fn draw_row(hdc: HDC, app: &mut App, row: &Row, index: Option<usize>, selected: 
         }
         _ => false,
     };
-    if !drawn {
+    if ask_permission {
+        draw_shield(hdc, ix, iy, isz, pal().accent_text);
+    } else if !drawn {
         let color = if matches!(row.action, Action::SaveAiScript) { pal().accent_text } else { pal().text_secondary };
         draw_glyph(hdc, app, g, ix, iy, isz, color, false);
     }
@@ -1064,7 +1118,7 @@ fn draw_row(hdc: HDC, app: &mut App, row: &Row, index: Option<usize>, selected: 
     let (name, sub, color) = if let Some((name, sub)) = &confirmation {
         (*name, sub.as_ref(), p.accent_text)
     } else {
-        let color = if ended { p.text_tertiary } else if bad { p.danger } else { p.text };
+        let color = if ask_permission { p.accent_text } else if ended { p.text_tertiary } else if bad { p.danger } else { p.text };
         (row.name.as_str(), row.sub.as_str(), color)
     };
     let positions = if confirm { &[][..] } else { &row.positions };
@@ -1081,7 +1135,9 @@ fn draw_row(hdc: HDC, app: &mut App, row: &Row, index: Option<usize>, selected: 
         draw_name(hdc, app, name, positions, nx, top, max_w, color, confirm, accent_match);
     }
     if let Some(mut src) = sub_rect {
-        let sub_color = if ended {
+        let sub_color = if ask_permission {
+            p.accent_text
+        } else if ended {
             mix(p.text_tertiary, if selected { p.bg_muted } else { p.bg }, 0.5)
         } else {
             p.text_tertiary

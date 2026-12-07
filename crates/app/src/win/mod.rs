@@ -11,6 +11,7 @@ mod dict;
 mod ext;
 mod ext_actions;
 mod ext_detail;
+mod ext_permission;
 mod ext_test;
 mod icons;
 mod i18n;
@@ -986,6 +987,12 @@ impl App {
 
     fn status_text(&self) -> Option<StatusText<'_>> {
         use std::borrow::Cow;
+        if let Some((text, error)) = &self.ext.permission_status {
+            return Some(StatusText::ExtResult(text, *error));
+        }
+        if self.ext.permission.is_some() {
+            return Some(StatusText::Shortcuts(vec![("Enter", Cow::Borrowed("Allow")), ("Esc", Cow::Borrowed("Cancel"))]));
+        }
         if self.kind_actions.confirmation.as_ref().is_some_and(kind_actions::Confirmation::is_keyword) {
             return Some(StatusText::Shortcuts(vec![("Enter", Cow::Borrowed("Run")), ("Esc", Cow::Borrowed("Cancel"))]));
         }
@@ -1158,6 +1165,9 @@ impl App {
         }
         if let Some(confirm) = &self.kind_actions.confirmation {
             h += theme::SCRIPT_PREVIEW_PAD * 4 + theme::SCRIPT_PREVIEW_LINE * (confirm.preview.len() as i32 + 1);
+        }
+        if let Some(prompt) = &self.ext.permission {
+            h += theme::SCRIPT_PREVIEW_PAD * 4 + theme::SCRIPT_PREVIEW_LINE * (prompt.lines.len() as i32 + 1);
         }
         if self.kind_actions.inline.is_some() {
             h += theme::ARG_HEAD_H;
@@ -1544,6 +1554,7 @@ impl App {
         *self.shared.config.lock().unwrap() = cfg;
         self.rebuild_commands();
         self.ext.settings.set_options(&self.config.ext);
+        self.ext.settings.set_off(&self.config.extensions.off);
         self.apply_apps();
         self.sync_clip_listener();
         self.apply_selection_hotkey();
@@ -3085,6 +3096,20 @@ impl App {
         if repeat && self.menu_enter_held {
             return;
         }
+        if let Some(prompt) = &self.ext.permission {
+            if mods == 0 && !repeat && by_keyboard {
+                self.menu_enter_held = true;
+                let list = prompt.meta.items.then(|| prompt.meta.name.clone());
+                self.ext.allow_permission();
+                if self.ext.permission_status.as_ref().is_some_and(|(_, error)| !error) {
+                    if let Some(name) = list {
+                        self.lists.invalidate_extension(&name);
+                    }
+                }
+                self.refresh();
+            }
+            return;
+        }
         let _d = diag::doing("Enter (open)");
         if self.ai_offer.showing && (repeat || mods != 0) {
             return;
@@ -3466,6 +3491,9 @@ impl App {
     // ---- Tabのメニュー(D7, C2, C3, K8) ----
 
     fn open_menu(&mut self) {
+        if self.ext.permission.is_some() {
+            return;
+        }
         self.wait_pending();
         if !self.wait_ext() {
             return;
@@ -4437,6 +4465,13 @@ impl App {
         let (hwnd, gen) = (self.hwnd, self.gen);
         let calc = self.mode == Mode::Calc;
         let (meta, rest) = self.ext.find(text, &taken, calc)?;
+        match self.ext.access(&meta)? {
+            hikidashi_ext::Access::Allowed => {}
+            hikidashi_ext::Access::Off => return None,
+            hikidashi_ext::Access::NeedsPermission { first, new_net, new_clipboard } => {
+                return Some(vec![self.ext.ask_permission(meta, first, &new_net, new_clipboard, hwnd)]);
+            }
+        }
         if let Some(row) = self.ext.setup_row(&meta) {
             self.ext.cancel_delayed_search(hwnd);
             return Some(vec![row]);
@@ -5474,6 +5509,7 @@ pub fn run() {
         std::thread::spawn(storage::remove_old_copy);
         indexer::start(&app.shared, hwnd);
         app.ext.settings.set_options(&app.config.ext);
+        app.ext.settings.set_off(&app.config.extensions.off);
         app.ext.start();
         diag::start(hwnd);
         app.icons.start(hwnd);

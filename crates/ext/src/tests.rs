@@ -1151,6 +1151,61 @@ fn action_row(id: &str) -> ActionRow {
     }
 }
 
+#[test]
+fn permission_gate_blocks_search_items_detail_and_actions() {
+    let dir = tmpdir("permission-gate");
+    let source = r#"
+        export const meta = { api: 1, keyword: "test", net: ["https://example.com/api/"] };
+        export function search(q, ctx) {
+            ctx.http({url:"https://example.com/api/search"});
+            return [{title: "Found"}];
+        }
+        export function detail(row, ctx) {
+            ctx.http({url:"https://example.com/api/detail"});
+            return "Details";
+        }
+        export function act(row, ctx) {
+            ctx.http({url:"https://example.com/api/action"});
+            return "Done";
+        }
+    "#;
+    fs::write(dir.join("test.js"), source).unwrap();
+    fs::write(dir.join("items.js"), r#"
+        export const meta = { api: 1, keyword: "items", net: ["https://example.com/api/"] };
+        export function items(ctx) {
+            ctx.http({url:"https://example.com/api/items"});
+            return [{title: "Listed"}];
+        }
+    "#).unwrap();
+    let fake = Arc::new(FakeHttp::default());
+    let allowed = Arc::new(AtomicBool::new(false));
+    let policy = allowed.clone();
+    let host = ExtHost::start_with_access(vec![dir.clone()], Some(fake.clone()), move |meta, _, _| {
+        if policy.load(Ordering::Acquire) {
+            Access::Allowed
+        } else {
+            Access::NeedsPermission { first: true, new_net: meta.net.clone(), new_clipboard: false }
+        }
+    });
+    let search = host.list().into_iter().find(|meta| meta.name == "test").unwrap();
+    let row = action_row("row");
+    assert!(host.search_extension(&search, "x", None, next_gen()).recv().unwrap().failed);
+    assert!(host.items("items", None).recv().unwrap().rows.is_err());
+    assert!(host.detail("test", row.clone()).recv().unwrap().result.is_err());
+    assert!(host.run_action("test", 0, row.clone()).recv().unwrap().result.is_err());
+    assert!(fake.calls.lock().unwrap().is_empty());
+
+    allowed.store(true, Ordering::Release);
+    assert_eq!(host.search_extension(&search, "x", None, next_gen()).recv().unwrap().rows[0].title, "Found");
+    assert_eq!(host.items("items", None).recv().unwrap().rows.unwrap()[0].title, "Listed");
+    assert_eq!(host.detail("test", row.clone()).recv().unwrap().result.unwrap(), "Details");
+    assert_eq!(host.run_action("test", 0, row.clone()).recv().unwrap().result.unwrap().message, "Done");
+    assert_eq!(fake.calls.lock().unwrap().len(), 4);
+
+    drop(host);
+    fs::remove_dir_all(dir).unwrap();
+}
+
 fn host_with_other_search(tag: &str, source: &str, http: Arc<FakeHttp>) -> ExtHost {
     let dir = tmpdir(tag);
     fs::write(dir.join("a.js"), source).unwrap();

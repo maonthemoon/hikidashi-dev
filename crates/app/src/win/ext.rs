@@ -1,15 +1,15 @@
 //! JavaScriptの拡張(`hikidashi-ext`)をランチャーにつなぐ. 同梱のものは起動時に書き出し, 利用者のものが優先.
 //! 検索は専用のスレッドで動き, 結果は`WM_APP_EXT`で窓に知らせる(画面のスレッドでは待たない).
 
-use super::{clipboard, net, secrets, storage};
+use super::{clipboard, ext_permission::{Permissions, Prompt}, net, secrets, storage};
 use hikidashi_core::ext_view::wait_remaining;
 use hikidashi_core::help;
 use hikidashi_core::router::{Action, Icon, Row, RowKind, Sym};
 use hikidashi_core::scripts as cscripts;
 use hikidashi_ext::presentation::enter_runs_action;
-use hikidashi_ext::{missing_setting, ActionRow, ExtCopy, ExtHost, ExtMeta, ExtRow, GuidePart, HttpLog, LogRedactions, Options, SearchResult, Seg};
+use hikidashi_ext::{missing_setting, Access, ActionRow, ExtCopy, ExtHost, ExtMeta, ExtRow, GuidePart, HttpLog, LogRedactions, Options, SearchResult, Seg};
 use std::collections::HashSet;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
@@ -47,6 +47,10 @@ fn write_agents() {
 /// 同梱の拡張の書き出し先
 fn bundled_dir() -> PathBuf {
     storage::install_dir().join("extensions")
+}
+
+pub(super) fn is_bundled(path: &Path, source: &str) -> bool {
+    BUNDLED.iter().any(|(name, text)| source == *text && path == bundled_dir().join(name))
 }
 
 /// 同梱の拡張を書き出す(中身が違うときだけ)
@@ -99,6 +103,9 @@ pub struct Ext {
     log_redactions: LogRedactions,
     pub(super) setup: Option<(String, String)>,
     setup_logged: bool,
+    pub(super) permission: Option<Prompt>,
+    previous_ask: Option<String>,
+    pub(super) permission_status: Option<(String, bool)>,
     input: String,
     input_changed_at: Instant,
     delayed: Option<DelayedSearch>,
@@ -115,11 +122,19 @@ pub(super) struct ExtSettings {
     host: Slot,
     options: Arc<Mutex<Options>>,
     secrets: Arc<Mutex<Option<Options>>>,
+    permissions: Arc<Permissions>,
 }
 
 impl ExtSettings {
     pub(super) fn host(&self) -> Option<Arc<ExtHost>> {
         self.host.lock().unwrap().clone()
+    }
+
+    pub(super) fn set_off(&self, names: &[String]) {
+        self.permissions.set_off(names);
+        if let Some(host) = self.host() {
+            self.permissions.log_off(host.list());
+        }
     }
 
     /// 設定ファイルの`[ext.…]`を渡す
@@ -206,6 +221,9 @@ impl Ext {
             log_redactions: LogRedactions::default(),
             setup: None,
             setup_logged: false,
+            permission: None,
+            previous_ask: None,
+            permission_status: None,
             input: String::new(),
             input_changed_at: Instant::now(),
             delayed: None,
@@ -222,13 +240,18 @@ impl Ext {
         let _ = std::thread::Builder::new().name("ext-start".into()).spawn(move || {
             write_agents();
             write_bundled();
-            let host = Arc::new(ExtHost::start(vec![user_dir(), bundled_dir()], Some(Arc::new(net::Transport))));
+            let permissions = settings.permissions.clone();
+            let host = Arc::new(ExtHost::start_with_access(
+                vec![user_dir(), bundled_dir()], Some(Arc::new(net::Transport)),
+                move |meta, path, source| permissions.access(meta, path, source),
+            ));
             log_load_messages(&host, &logged);
             let options = settings.options.lock().unwrap();
             let mut secrets = settings.secrets.lock().unwrap();
             host.set_options(options.clone());
             host.set_secrets(secrets.get_or_insert_with(secrets::load).clone());
-            *settings.host.lock().unwrap() = Some(host);
+            *settings.host.lock().unwrap() = Some(host.clone());
+            settings.permissions.log_off(host.list());
         });
     }
 
@@ -264,6 +287,7 @@ impl Ext {
         self.input_changed_at = Instant::now();
         self.delayed = None;
         self.setup_logged = false;
+        self.permission_status = None;
         true
     }
 
@@ -284,8 +308,8 @@ impl Ext {
     /// 計算のモードで, 打ちかけの語から拡張の名前を補う行(`mi`→`mipi`)
     pub fn hints(&self, text: &str, taken: &[String]) -> Vec<Row> {
         let t = text.trim().to_lowercase();
-        let Some(h) = self.host().filter(|_| !t.is_empty()) else { return vec![] };
-        h.list()
+        if t.is_empty() { return vec![]; }
+        self.enabled_list()
             .into_iter()
             .filter(|m| m.calc && m.keyword.to_lowercase().starts_with(&t) && !taken.contains(&m.keyword.to_lowercase()))
             .map(|m| Row { name: m.keyword.clone(), sub: m.title.clone(), sub_bold: vec![], sub_full_path: None, tag: "try".into(), positions: vec![], action: Action::Fill(format!("{} ", m.keyword)), kind: None, learn_key: None, warn: false, icon: Icon::Calc, score: 0, parts: Default::default() })
@@ -296,8 +320,7 @@ impl Ext {
     pub fn help_rows(&mut self, taken: &[String]) -> Vec<help::Entry> {
         // 拡張を抜けたので, 次に入ったときはクリップボードを読み直す
         self.active = None;
-        let Some(h) = self.host() else { return vec![] };
-        h.list()
+        self.enabled_list()
             .into_iter()
             .filter(|m| !m.keyword.is_empty() && !taken.contains(&m.keyword.to_lowercase()))
             .map(|m| help::help_row(&m.keyword, &m.title, &m.name, "extension"))
@@ -322,6 +345,41 @@ impl Ext {
         self.settings.host()
     }
 
+    pub(super) fn enabled_list(&self) -> Vec<ExtMeta> {
+        let Some(host) = self.host() else { return vec![] };
+        host.list().into_iter().filter(|meta| self.settings.permissions.enabled(&meta.name)).collect()
+    }
+
+    pub(super) fn access(&self, meta: &ExtMeta) -> Option<Access> {
+        self.host()?.access(meta)
+    }
+
+    pub(super) fn ask_permission(&mut self, meta: ExtMeta, first: bool, new_net: &[String], new_clipboard: bool, hwnd: HWND) -> Row {
+        self.cancel_delayed_search(hwnd);
+        self.pending = None;
+        self.clear_rows();
+        self.active = None;
+        self.view = true;
+        if self.previous_ask.as_deref() != Some(&meta.name) {
+            storage::log(&format!("ext: ask allow {}", meta.name));
+        }
+        let (prompt, row) = Prompt::new(meta, first, new_net, new_clipboard);
+        self.permission = Some(prompt);
+        row
+    }
+
+    pub(super) fn allow_permission(&mut self) {
+        let Some(prompt) = &self.permission else { return };
+        self.permission_status = match self.access(&prompt.meta) {
+            Some(Access::NeedsPermission { .. }) => match self.settings.permissions.allow(&prompt.meta) {
+                Ok(()) => Some((format!("Allowed {}", prompt.meta.title), false)),
+                Err(reason) => Some((format!("Could not save extension permission: {reason}"), true)),
+            },
+            Some(Access::Allowed) => Some((format!("Allowed {}", prompt.meta.title), false)),
+            _ => None,
+        };
+    }
+
     /// 窓を出すたびに読み直し(変わったものだけ), 読めないものと名前の重なりをログに書く
     pub fn reload(&self, taken: &[String], hwnd: HWND) {
         let Some(h) = self.host() else { return };
@@ -335,10 +393,12 @@ impl Ext {
         }
         let done = h.reload_async();
         let logged = self.logged.clone();
+        let permissions = self.settings.permissions.clone();
         let window = hwnd.0 as isize;
         std::thread::spawn(move || {
             if done.recv().is_ok_and(|changed| changed) {
                 log_load_messages(&h, &logged);
+                permissions.log_off(h.list());
                 unsafe { let _ = PostMessageW(Some(HWND(window as *mut _)), WM_APP_EXT_RELOAD, WPARAM(0), LPARAM(0)); }
             }
         });
@@ -346,7 +406,8 @@ impl Ext {
 
     /// 一覧を作り直す前に呼ぶ
     pub fn begin_refresh(&mut self) {
-        self.prev_view = std::mem::take(&mut self.view) && self.setup.is_none();
+        self.prev_view = std::mem::take(&mut self.view) && self.setup.is_none() && self.permission.is_none();
+        self.previous_ask = self.permission.take().map(|prompt| prompt.meta.name);
         if self.delayed.is_none() {
             self.pending = None;
         }
@@ -362,6 +423,9 @@ impl Ext {
         self.delayed = None;
         self.setup = None;
         self.setup_logged = false;
+        self.permission = None;
+        self.previous_ask = None;
+        self.permission_status = None;
         self.input.clear();
         self.clear_rows();
     }
@@ -369,9 +433,8 @@ impl Ext {
     /// 入力が`keyword `で始まる拡張と, そのあとの文字. `taken`(接頭辞とスクリプトのkeyword. 小文字)と重なるものは使わない
     /// `calc`(計算のモード)なら`meta.calc`のものだけ
     pub(super) fn find(&mut self, text: &str, taken: &[String], calc: bool) -> Option<(ExtMeta, String)> {
-        let host = self.host()?;
         let text = text.trim_start();
-        let found = host.list().into_iter().find_map(|m| {
+        let found = self.enabled_list().into_iter().find_map(|m| {
             let kw = m.keyword.to_lowercase();
             if taken.contains(&kw) || (calc && !m.calc) {
                 return None;
@@ -465,7 +528,7 @@ impl Ext {
 
     fn submit_search(&mut self, host: &ExtHost, meta: ExtMeta, rest: &str, hwnd: HWND, gen: u64) {
         let clip = if meta.clipboard { self.active.as_ref().and_then(|a| a.1.clone()) } else { None };
-        let rx = host.search(&meta.keyword, rest, clip, gen);
+        let rx = host.search_extension(&meta, rest, clip, gen);
         self.pending = Some(gen);
         self.request_id += 1;
         let request_id = self.request_id;

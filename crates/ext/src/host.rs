@@ -4,7 +4,7 @@ use super::{
 };
 use rquickjs::Runtime;
 use std::collections::{BTreeMap, VecDeque};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Arc, Condvar, Mutex};
@@ -13,11 +13,24 @@ use std::time::{Duration, SystemTime};
 
 struct Extension {
     meta: Arc<ExtMeta>,
-    source: Arc<str>,
+    source: Arc<Source>,
     search: Option<Lane>,
     detail: Option<Lane>,
     job: Option<Lane>,
 }
+
+struct Source {
+    path: PathBuf,
+    text: String,
+}
+
+pub enum Access {
+    Allowed,
+    Off,
+    NeedsPermission { first: bool, new_net: Vec<String>, new_clipboard: bool },
+}
+
+type AccessPolicy = Arc<dyn Fn(&ExtMeta, &Path, &str) -> Access + Send + Sync>;
 
 impl Extension {
     fn close(&self) {
@@ -43,6 +56,7 @@ pub struct ExtHost {
     catalogue: Arc<Mutex<Catalogue>>,
     settings: Arc<Mutex<Settings>>,
     http: Option<Arc<dyn Http>>,
+    access: AccessPolicy,
     stopping: Arc<AtomicBool>,
     loader: Option<JoinHandle<()>>,
 }
@@ -51,6 +65,13 @@ impl ExtHost {
     /// 専用のスレッドを立て, フォルダーの`*.js`を読む(読み終わるまで待つ).
     /// フォルダーは先のものほど優先(同じファイル名は先のものを使う).
     pub fn start(dirs: Vec<PathBuf>, http: Option<Arc<dyn Http>>) -> Self {
+        Self::start_with_access(dirs, http, |_, _, _| Access::Allowed)
+    }
+
+    pub fn start_with_access(
+        dirs: Vec<PathBuf>, http: Option<Arc<dyn Http>>,
+        access: impl Fn(&ExtMeta, &Path, &str) -> Access + Send + Sync + 'static,
+    ) -> Self {
         let (tx, rx) = channel();
         let (ready, wait) = channel();
         let catalogue = Arc::new(Mutex::new(Catalogue::default()));
@@ -60,12 +81,19 @@ impl ExtHost {
             .spawn(move || load_extensions(dirs, rx, ready, worker_catalogue, worker_stop))
             .expect("拡張の読み込みスレッドを立てられない");
         let _ = wait.recv();
-        Self { tx, catalogue, settings: Arc::default(), http, stopping, loader: Some(loader) }
+        Self { tx, catalogue, settings: Arc::default(), http, access: Arc::new(access), stopping, loader: Some(loader) }
     }
 
     /// 読み込めた拡張の一覧(ファイル名順)
     pub fn list(&self) -> Vec<ExtMeta> {
         self.catalogue.lock().unwrap().extensions.values().map(|ext| (*ext.meta).clone()).collect()
+    }
+
+    /// 表示している宣言が読み込み直しで変わっていたら, 古い宣言で判定しない.
+    pub fn access(&self, meta: &ExtMeta) -> Option<Access> {
+        let catalogue = self.catalogue.lock().unwrap();
+        let ext = catalogue.extensions.get(&meta.name).filter(|ext| ext.meta.as_ref() == meta)?;
+        Some((self.access)(meta, &ext.source.path, &ext.source.text))
     }
 
     /// 拡張ごとの設定を渡す
@@ -104,10 +132,21 @@ impl ExtHost {
     /// 実行中だった検索には, `cancelled`を立てて空の行と通信ログを返す.
     /// keywordに合う拡張がなければ空の行が届く.
     pub fn search(&self, keyword: &str, query: &str, clipboard: Option<String>, generation: u64) -> Receiver<SearchResult> {
-        let (reply, rx) = channel();
         let kw = keyword.to_lowercase();
+        self.search_matching(|meta| meta.keyword.to_lowercase() == kw, query, clipboard, generation)
+    }
+
+    /// 一覧を見て選んだ拡張に渡す. 同じkeywordの別のファイルに渡さない.
+    pub fn search_extension(&self, meta: &ExtMeta, query: &str, clipboard: Option<String>, generation: u64) -> Receiver<SearchResult> {
+        self.search_matching(|current| current == meta, query, clipboard, generation)
+    }
+
+    fn search_matching(
+        &self, matches: impl Fn(&ExtMeta) -> bool, query: &str, clipboard: Option<String>, generation: u64,
+    ) -> Receiver<SearchResult> {
+        let (reply, rx) = channel();
         let mut catalogue = self.catalogue.lock().unwrap();
-        let ext = catalogue.extensions.values_mut().find(|ext| ext.meta.keyword.to_lowercase() == kw);
+        let ext = catalogue.extensions.values_mut().find(|ext| matches(&ext.meta));
         if let Some(ext) = ext.filter(|ext| !ext.meta.items) {
             self.submit(ext, Request::Search { query: query.into(), clipboard, generation, reply });
         } else {
@@ -157,13 +196,17 @@ impl ExtHost {
     }
 
     fn submit(&self, ext: &mut Extension, request: Request) {
+        if !matches!((self.access)(&ext.meta, &ext.source.path, &ext.source.text), Access::Allowed) {
+            request.fail(&ext.meta, "Extension is off or needs permission", false);
+            return;
+        }
         let (lane, name) = match request {
             Request::Search { .. } => (&mut ext.search, "search"),
             Request::Detail { .. } => (&mut ext.detail, "detail"),
             _ => (&mut ext.job, "job"),
         };
         if lane.is_none() {
-            match Lane::start(name, ext.meta.clone(), ext.source.clone(), self.settings.clone(), self.http.clone()) {
+            match Lane::start(name, ext.meta.clone(), ext.source.clone(), self.settings.clone(), self.http.clone(), self.access.clone()) {
                 Ok(started) => *lane = Some(started),
                 Err(err) => {
                     request.fail(&ext.meta, &err, false);
@@ -275,7 +318,8 @@ fn reload_all(
                 read_meta(&module, guard, &name)
             }).map_err(|err| err.message)?;
             let ext = Extension {
-                meta: Arc::new(meta), source: source.into(), search: None, detail: None, job: None,
+                meta: Arc::new(meta), source: Arc::new(Source { path: path.clone(), text: source }),
+                search: None, detail: None, job: None,
             };
             Ok::<_, String>((ext, warnings))
         })();
@@ -334,8 +378,8 @@ impl Request {
         }
     }
 
-    fn run(self, runner: &Runner<'_>, loaded: &Result<Loaded, String>, queue: &Mutex<Queue>) {
-        let mut ready = loaded.as_ref().map_err(String::as_str);
+    fn run(self, runner: &Runner<'_>, loaded: Result<&Loaded, &str>, queue: &Mutex<Queue>) {
+        let mut ready = loaded;
         if runner.cancel.load(Ordering::Acquire) {
             ready = Err("cancelled");
         }
@@ -459,7 +503,8 @@ struct Lane {
 
 impl Lane {
     fn start(
-        name: &str, meta: Arc<ExtMeta>, source: Arc<str>, settings: Arc<Mutex<Settings>>, http: Option<Arc<dyn Http>>,
+        name: &str, meta: Arc<ExtMeta>, source: Arc<Source>, settings: Arc<Mutex<Settings>>,
+        http: Option<Arc<dyn Http>>, access: AccessPolicy,
     ) -> Result<Self, String> {
         let state = Arc::new(LaneState::default());
         let worker = state.clone();
@@ -470,12 +515,18 @@ impl Lane {
                 let runtime = Guard::runtime(false);
                 let guard = runtime.as_ref().map(|(_, guard)| guard.clone()).unwrap_or_default();
                 let loaded = runtime.as_ref().map_err(String::clone).and_then(|(rt, _)| {
-                    guard.load(&worker.stopping, || load_module(rt, &guard, &format!("{}.js", meta.name), &source))
+                    guard.load(&worker.stopping, || load_module(rt, &guard, &format!("{}.js", meta.name), &source.text))
                         .map_err(|err| err.message)
                 });
                 while let Some((request, cancel)) = worker.next() {
                     let runner = Runner { guard: &guard, settings: &settings, meta: &meta, cancel: &cancel, http: http.clone(), redaction: Redaction::Log };
-                    request.run(&runner, &loaded, &worker.queue);
+                    // 待っている間に設定や許可のファイルが変わることがある.
+                    let ready = if matches!(access(&meta, &source.path, &source.text), Access::Allowed) {
+                        loaded.as_ref().map_err(String::as_str)
+                    } else {
+                        Err("Extension is off or needs permission")
+                    };
+                    request.run(&runner, ready, &worker.queue);
                     #[cfg(test)]
                     if pause_between_searches {
                         drop(super::tests::LATEST_SEARCH_GATE.lock().unwrap());

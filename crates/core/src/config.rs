@@ -43,6 +43,13 @@ pub struct Config {
     pub hotkeys: Hotkeys,
     /// 拡張ごとの設定(`[ext.mipi] masked_write = "…"`. K52). 中身は拡張に渡すだけ
     pub ext: BTreeMap<String, BTreeMap<String, String>>,
+    pub extensions: Extensions,
+}
+
+#[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
+#[serde(default, deny_unknown_fields)]
+pub struct Extensions {
+    pub off: Vec<String>,
 }
 
 pub enum ExtensionSetting<'a> {
@@ -790,6 +797,7 @@ impl Default for Config {
             debug: DebugConfig::default(),
             hotkeys: Hotkeys::default(),
             ext: BTreeMap::new(),
+            extensions: Extensions::default(),
         }
     }
 }
@@ -1228,6 +1236,11 @@ pub fn to_toml(c: &Config) -> String {
     line("[hotkeys]");
     line(&format!("selection = {}", q(&c.hotkeys.selection)));
     line("");
+    line("# off: extensions that are turned off (file names without .js).");
+    line("[extensions]");
+    let off = c.extensions.off.iter().map(|name| q(name)).collect::<Vec<_>>();
+    line(&format!("off = [{}]", off.join(", ")));
+    line("");
     line("# Settings for extensions. masked_write: the 8 command bits of Masked Write in MIPI RFFE (not public, so not built in).");
     if !c.ext.contains_key("mipi") {
         line("# [ext.mipi]");
@@ -1590,6 +1603,20 @@ mod tests {
             assert!(c.debug.ai_watch);
             assert_eq!(Config::parse(&to_toml(&c)).unwrap(), c);
         }
+    }
+
+    #[test]
+    fn disabled_extensions_default_to_empty_and_round_trip_with_extension_options() {
+        assert!(Config::parse("[extensions]\n").unwrap().extensions.off.is_empty());
+        let config = Config::parse(r#"
+[extensions]
+off = ["mipi", "my extension"]
+[ext.mipi]
+masked_write = "01010101"
+"#).unwrap();
+        assert_eq!(config.extensions.off, ["mipi", "my extension"]);
+        assert_eq!(config.ext["mipi"]["masked_write"], "01010101");
+        assert_eq!(Config::parse(&to_toml(&config)).unwrap(), config);
     }
 
     #[test]

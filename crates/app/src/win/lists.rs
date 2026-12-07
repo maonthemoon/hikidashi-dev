@@ -3,7 +3,7 @@
 use super::{clipboard, ext, scripts, storage, App, HWND, LPARAM, WPARAM, SearchFiles};
 use hikidashi_core::router::{Row, RowKind};
 use hikidashi_core::scripts::{self as cscripts, ListCache, ListEntry, Script, TIMEOUT_SECS};
-use hikidashi_ext::{ActionRow, ExtHost, ExtItem, ExtMeta, ItemKind, LogRedactions};
+use hikidashi_ext::{Access, ActionRow, ExtHost, ExtItem, ExtMeta, ItemKind, LogRedactions};
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
@@ -116,6 +116,11 @@ pub struct Request {
 
 impl Request {
     fn ensure(self, reason: Option<&str>) {
+        if let Target::Extension(meta) = &self.target {
+            if !matches!(self.host.as_ref().and_then(|host| host.access(meta)), Some(Access::Allowed)) {
+                return;
+            }
+        }
         let state = self.lists.state(&self.target);
         {
             let mut st = state.lock().unwrap();
@@ -191,6 +196,9 @@ impl Request {
 
     fn read_ext(&self, meta: &ExtMeta) -> Result<(CachedList, Duration), String> {
         let host = self.host.as_ref().ok_or("Extension host is unavailable")?;
+        if !matches!(host.access(meta), Some(Access::Allowed)) {
+            return Err("Extension is off or needs permission".into());
+        }
         let clip = if meta.clipboard { clipboard::read_text(HWND(self.hwnd as *mut _)) } else { None };
         let result = host.items(&meta.name, clip).recv().map_err(|e| e.to_string())?;
         ext::log_http(result.http);
@@ -252,7 +260,7 @@ impl App {
             && script.keyword.as_deref().is_some_and(|key| key.eq_ignore_ascii_case(keyword))
         ).map(|script| Target::Script(script.clone())).or_else(|| {
             let taken = self.ext_taken();
-            self.ext.host()?.list().into_iter().find(|meta| {
+            self.ext.enabled_list().into_iter().find(|meta| {
                 meta.items && meta.keyword.eq_ignore_ascii_case(keyword) && !taken.contains(&meta.keyword.to_lowercase())
             }).map(Target::Extension)
         });
@@ -267,6 +275,9 @@ impl App {
                 }
             },
             Target::Extension(meta) => {
+                if !matches!(self.ext.access(meta), Some(Access::Allowed)) {
+                    return ArgumentList::Available { cache: None, status: None };
+                }
                 if let Some(setting) = self.ext.missing_setting(meta) {
                     return ArgumentList::Available { cache: None, status: Some(format!("{} is not set", setting.label)) };
                 }

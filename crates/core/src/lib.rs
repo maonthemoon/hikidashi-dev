@@ -17,6 +17,7 @@ pub mod boxdrive;
 pub mod search;
 pub mod searchlog;
 pub mod ext_view;
+pub mod ext_permissions;
 pub mod ext_test;
 pub mod builtin;
 pub mod config;
