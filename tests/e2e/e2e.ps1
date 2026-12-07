@@ -1976,6 +1976,8 @@ export function items(ctx) {
             $l = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Loopback, $port)
             $l.Start()
             while ($true) {
+                # AcceptTcpClientで止まったままだとStop-Jobが約2分返らない(v36, v38, v40, v41で1件ごとに約2分). Start-Sleepで待てば止められる
+                while (-not $l.Pending()) { Start-Sleep -Milliseconds 20 }
                 $c = $l.AcceptTcpClient()
                 try {
                     $s = $c.GetStream()
