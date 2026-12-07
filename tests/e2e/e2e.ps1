@@ -966,9 +966,8 @@ try {
         Clear-Input
         [E2E]::Type("cal ")
         Check "18a 前の予定を読む" (Wait-Until { (Get-LogSince $n) -match "calendar: loaded 7 appointments from the cache" } 5000)
-        # v1(11章の8の2. T4): 行は同梱の拡張 calendar.js から取る. 開いた位置のログは T1 の ext: <名前> showing の行(番号は1から).
-        # 位置は今と同じ: 0からで top 1(今日の頭 k102 ended), select 2(次の予定 k102 next). 今の calendar: showing の行は0からで (top 1, selected 2) だった
-        Check "18a 開いた位置(今日の頭が上, 次の予定を選ぶ)" (Wait-Until { (Get-LogSince $n) -match [regex]::Escape("ext: calendar showing 6 rows (top 2, selected 3)") } 5000)
+        # v1(11章の8の2. T4): 行は同梱の拡張 calendar.js から取る. 開いた位置のログは T1 の ext: <名前> showing の行(番号は0から. 今の calendar: showing と同じ数え方)
+        Check "18a 開いた位置(今日の頭が上, 次の予定を選ぶ)" (Wait-Until { (Get-LogSince $n) -match [regex]::Escape("ext: calendar showing 6 rows (top 1, selected 2)") } 5000)
         Check "18b 読み直して読めなかった" (Wait-Until { (Get-LogSince $n) -match $fail } 15000)
         Start-Sleep -Milliseconds 3000
         $l = Get-LogSince $n
@@ -2936,7 +2935,7 @@ export function items(ctx) {
 '@
         if (Open-Launcher) {
             $n = Enter-Fresh "e2ep x"
-            Check "v51a select と top を書いた結果のログ" (Wait-Until { (Get-LogSince $n) -match [regex]::Escape("ext: e2eparts showing 3 rows (top 1, selected 2)") } 5000)
+            Check "v51a select と top を書いた結果のログ" (Wait-Until { (Get-LogSince $n) -match [regex]::Escape("ext: e2eparts showing 3 rows (top 0, selected 1)") } 5000)
             Start-Sleep -Milliseconds 500
             Save-Screen "v51a しるし(Outlook, クレイ色のkill 2), 太字, 薄い字, 2行目を選ぶ, 下の帯E2E-STATUS" | Out-Null
             $m = (Get-Log).Length
