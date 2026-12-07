@@ -2648,7 +2648,7 @@ export function search(q) { return [{ title: "Row " + q }]; }
         Write-V1Ext "e2ehist" @'
 export const meta = { api: 1, title: "E2E hist", keyword: "e2ehist", uses: ["clipboard-history"] };
 export function search(q, ctx) {
-  return ctx.clipboard.history({ limit: 20 }).filter(e => e.text.includes(q)).map(e => ({ title: "hist " + e.text }));
+  return ctx.clipboardHistory({ limit: 20 }).filter(e => e.text.includes(q)).map(e => ({ title: "hist " + e.text }));
 }
 '@ -NoAllow
         Set-Clipboard -Value "E2E-HIST-4711"
