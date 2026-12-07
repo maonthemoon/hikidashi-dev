@@ -413,7 +413,7 @@ try {
             Write-Host "  タスクバー(Shell_TrayWnd)が見つからないので, 残るかは見ない"
         }
         Save-Screen "9 explorerを閉じたあと" | Out-Null
-    } { & $reset; Get-Process notepad -ErrorAction SilentlyContinue | Stop-Process -Force }
+    } { & $script:reset; Get-Process notepad -ErrorAction SilentlyContinue | Stop-Process -Force }
 
     # K88: [ui] mode_buttonsの読み書き(ログで見る)と, ?の一覧のBoxのアイコン(箱. 画像で見る)
     Invoke-Case "10 モードのボタンの設定" {
@@ -1212,6 +1212,8 @@ try {
         $text = if ($orig -match '(?m)^\s*roots\s*=') { [regex]::Replace($orig, '(?m)^\s*roots\s*=.*$', $line.Replace('$', '$$')) } else { $orig.TrimEnd() + "`n[files]`n$line`n" }
         $text = $text.TrimEnd() + "`n" + $Extra.TrimEnd() + "`n"
         # 同じ表を2つ書くと設定を読めない(ケース6, 23)ので, [debug]があればその中に書く
+        # 前のケースが戻せずに search_log が残っていると, 同じ鍵が2つになって設定を読めない. 先に消す
+        $text = [regex]::Replace($text, '(?m)^[ \t]*search_log[ \t]*=.*(\r?\n)?', '')
         $text = if ($text -match '(?m)^\[debug\][ \t\r]*$') { [regex]::Replace($text, '(?m)^\[debug\][ \t\r]*$', "[debug]`nsearch_log = true") } else { $text.TrimEnd() + "`n[debug]`nsearch_log = true`n" }
         $text | Set-Content -Encoding utf8NoBOM -NoNewline $cfg
         Wait-Until { (Get-LogSince $n) -match [regex]::Escape("user index: ${v1base}:") } 15000 | Out-Null
@@ -2054,7 +2056,8 @@ export function items(ctx) {
     function Set-V1Allowed([string]$Name, [string[]]$Net, [bool]$Clipboard = $false, [string[]]$Uses = @(), [string[]]$Run = @()) {
         $all = if (Test-Path $allowFile) { try { Get-Content $allowFile -Raw | ConvertFrom-Json -AsHashtable } catch { @{} } } else { @{} }
         if (-not $all) { $all = @{} }
-        $all[$Name] = [ordered]@{ net = @($Net); clipboard = $Clipboard; uses = @($Uses); run = @($Run); date = (Get-Date -Format "yyyy-MM-dd") }
+        # 空の配列を if の式で受けると $null になり, @($null) は [null] と書かれて本体が読めない. $null を除く
+        $all[$Name] = [ordered]@{ net = @($Net | Where-Object { $_ }); clipboard = $Clipboard; uses = @($Uses | Where-Object { $_ }); run = @($Run | Where-Object { $_ }); date = (Get-Date -Format "yyyy-MM-dd") }
         $all | ConvertTo-Json -Depth 5 | Set-Content -Encoding utf8NoBOM $allowFile
     }
     function Write-V1Ext([string]$Name, [string]$Js, [switch]$NoAllow) {
@@ -2697,7 +2700,7 @@ export function doBoth(row) { return { paste: "a", open: "https://example.com/" 
         "" | Set-Content -NoNewline $file
         Get-Process notepad -ErrorAction SilentlyContinue | Stop-Process -Force
         Start-Process notepad.exe $file
-        function Get-PasteNotepad { @(Get-Process notepad -ErrorAction SilentlyContinue | ForEach-Object { [E2E]::Windows($_.Id) } | Where-Object { $_.Title -like "ext-paste*" }) | Select-Object -First 1 }
+        function Get-PasteNotepad { @(Get-Process notepad -ErrorAction SilentlyContinue | ForEach-Object { [E2E]::Windows($_.Id) } | Where-Object { $_.Title -like "*ext-paste*" }) | Select-Object -First 1 }
         $ok = Wait-Until { [bool](Get-PasteNotepad) } 10000
         Check "v47a メモ帳が開く" $ok
         if ($ok) { [E2E]::Focus((Get-PasteNotepad).Handle) | Out-Null; Start-Sleep -Milliseconds 500 }
@@ -2738,7 +2741,7 @@ export function doBoth(row) { return { paste: "a", open: "https://example.com/" 
         Restore-Config $orig
         Start-Sleep -Milliseconds 1000
         Check "v47 落ちない" (-not $script:E2EProc.HasExited)
-    } { & $reset; Get-Process notepad -ErrorAction SilentlyContinue | Stop-Process -Force }
+    } { & $script:reset; Get-Process notepad -ErrorAction SilentlyContinue | Stop-Process -Force }
 
     # X37: 拡張がプロセスの一覧を読み, { kill } で終わらせる. 確認は今の kill と同じ(1回目のEnterは確かめるだけ)
     Invoke-Case "v48 拡張から終わらせる" {
@@ -2785,7 +2788,7 @@ export function end(row, ctx) {
         Restore-Config $orig
         Start-Sleep -Milliseconds 1000
         Check "v48 落ちない" (-not $script:E2EProc.HasExited)
-    } { & $reset; Get-Process notepad -ErrorAction SilentlyContinue | Stop-Process -Force }
+    } { & $script:reset; Get-Process notepad -ErrorAction SilentlyContinue | Stop-Process -Force }
 
     # X36, X37: 拡張が宣言したプログラムを許可を得て動かす. typing: true なら打っている間も. シェルは宣言できない
     Invoke-Case "v49 拡張からプログラムを動かす" {
