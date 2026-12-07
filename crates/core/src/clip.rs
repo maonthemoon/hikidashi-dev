@@ -2,6 +2,7 @@
 //! ここは履歴の持ち方, 絞り込み, 行の文字(時刻の表示など)だけ.
 
 use crate::router::{Action, Icon, Row, RowKind, MAX_ROWS};
+use serde::Deserialize;
 
 /// 覚える件数の上限
 pub const MAX_ENTRIES: usize = 200;
@@ -10,14 +11,14 @@ pub const MAX_TEXT_BYTES: usize = 1024 * 1024;
 /// 1行目の文字数の上限(越えたら`…`)
 const NAME_CHARS: usize = 100;
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Deserialize)]
 pub enum ClipKind {
     Text(String),
     /// Explorerでコピーしたファイルとフォルダー(パスだけ)
     Files(Vec<String>),
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Deserialize)]
 pub struct ClipEntry {
     pub id: u64,
     pub kind: ClipKind,
@@ -33,6 +34,18 @@ pub struct ClipHistory {
 }
 
 impl ClipHistory {
+    pub fn entries(&self) -> &[ClipEntry] {
+        &self.entries
+    }
+
+    /// 別プロセスの試しで履歴ファイルを読み込む.
+    pub fn entries_from_json(bytes: &[u8]) -> serde_json::Result<Vec<ClipEntry>> {
+        let mut entries: Vec<ClipEntry> =
+            serde_json::from_slice(bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(bytes))?;
+        entries.sort_by_key(|entry| std::cmp::Reverse(entry.at));
+        Ok(entries)
+    }
+
     pub fn len(&self) -> usize {
         self.entries.len()
     }

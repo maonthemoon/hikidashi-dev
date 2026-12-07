@@ -141,6 +141,11 @@ const SYSTEM: &[&str] = &[
     "memory compression", "secure system", "lsaiso.exe", "sihost.exe", "ctfmon.exe", EXPLORER_EXE, "conhost.exe", "msmpeng.exe", "audiodg.exe",
 ];
 
+/// 通常のkill一覧に出せるプロセスか. Explorerは専用の行で扱う.
+pub fn listed_process(pid: u32, exe: &str, own: u32) -> bool {
+    pid > 4 && pid != own && !SYSTEM.iter().any(|name| exe.eq_ignore_ascii_case(name))
+}
+
 #[derive(Default)]
 struct Group {
     exe: String,
@@ -155,10 +160,10 @@ pub fn items(procs: Vec<Proc>, wins: Vec<WinInfo>, own: u32, mut describe: impl 
     let mut by_exe = HashMap::new();
     let mut by_pid = HashMap::new();
     for p in procs {
-        let exe = p.exe.to_lowercase();
-        if p.pid <= 4 || p.pid == own || SYSTEM.contains(&exe.as_str()) {
+        if !listed_process(p.pid, &p.exe, own) {
             continue;
         }
+        let exe = p.exe.to_lowercase();
         let index = *by_exe.entry(exe).or_insert_with(|| {
             let index = groups.len();
             groups.push(Group { exe: p.exe, ..Default::default() });
@@ -213,8 +218,14 @@ pub fn counted_tag(item: &Item) -> Option<String> {
 }
 
 fn display_name(exe: &str, path: &str, describe: impl FnOnce(&str) -> Option<String>) -> String {
-    let description = if path.is_empty() { None } else { describe(path) };
-    description.filter(|s| !s.trim().is_empty()).unwrap_or_else(|| exe.to_string())
+    description(path, describe).unwrap_or_else(|| exe.to_string())
+}
+
+pub fn description(path: &str, describe: impl FnOnce(&str) -> Option<String>) -> Option<String> {
+    if path.is_empty() {
+        return None;
+    }
+    describe(path).filter(|s| !s.trim().is_empty())
 }
 
 fn sort_key(it: &Item) -> (bool, String, String) {

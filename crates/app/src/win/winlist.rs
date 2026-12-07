@@ -197,27 +197,70 @@ pub fn explorer_processes() -> Result<Vec<u32>, String> {
     explorer_pids(&entries).map_err(|e| format!("Could not identify the current Windows session: {}", e.message()))
 }
 
-/// ToolhelpのプロセスとAlt+Tabの窓からkillの一覧を作る.
-pub fn process_items(wins: &[Win], descriptions: &mut HashMap<String, Option<String>>) -> Vec<Item> {
-    let paths: HashMap<_, _> = wins.iter().map(|w| (w.pid, &w.exe)).collect();
-    let entries = process_entries().unwrap_or_default();
-    let folders: Vec<_> = explorer_folder_windows(&explorer_pids(&entries).unwrap_or_default()).into_iter().map(|(hwnd, pid)| ExplorerFolder {
+struct ExplorerState {
+    folders: Vec<ExplorerFolder>,
+    taskbar_pid: Option<u32>,
+    taskbar_hung: bool,
+}
+
+fn explorer_state(entries: &[(u32, String)]) -> ExplorerState {
+    let folders = explorer_folder_windows(&explorer_pids(entries).unwrap_or_default()).into_iter().map(|(hwnd, pid)| ExplorerFolder {
         pid,
         title: window_title(hwnd).unwrap_or_default(),
         hung: unsafe { IsHungAppWindow(hwnd).as_bool() },
     }).collect();
     let taskbar = explorer_taskbar();
-    let taskbar_pid = taskbar.and_then(window_pid);
-    let taskbar_hung = taskbar.is_some_and(|hwnd| unsafe { IsHungAppWindow(hwnd).as_bool() });
-    let procs = entries.into_iter().map(|(pid, exe)| {
+    ExplorerState {
+        folders,
+        taskbar_pid: taskbar.and_then(window_pid),
+        taskbar_hung: taskbar.is_some_and(|hwnd| unsafe { IsHungAppWindow(hwnd).as_bool() }),
+    }
+}
+
+fn process_paths(entries: impl Iterator<Item = (u32, String)>, wins: &[Win]) -> Vec<Proc> {
+    let paths: HashMap<_, _> = wins.iter().map(|w| (w.pid, &w.exe)).collect();
+    entries.map(|(pid, exe)| {
         let path = paths.get(&pid).map_or_else(|| process_path(pid), |p| (*p).clone());
         Proc { pid, exe, path }
-    }).collect();
+    }).collect()
+}
+
+/// ToolhelpのプロセスとAlt+Tabの窓からkillの一覧を作る.
+pub fn process_items(wins: &[Win], descriptions: &mut HashMap<String, Option<String>>) -> Vec<Item> {
+    let entries = process_entries().unwrap_or_default();
+    let explorer = explorer_state(&entries);
+    let procs = process_paths(entries.into_iter(), wins);
     let wins = wins.iter().map(|w| WinInfo { pid: w.pid, title: w.title.clone() }).collect();
     let mut describe = |path: &str| cached_description(descriptions, path, file_description);
     let mut items = kill::items(procs, wins, std::process::id(), &mut describe);
-    kill::add_explorer(&mut items, &folders, taskbar_pid, taskbar_hung, explorer_path().unwrap_or_default(), describe);
+    kill::add_explorer(&mut items, &explorer.folders, explorer.taskbar_pid, explorer.taskbar_hung, explorer_path().unwrap_or_default(), describe);
     items
+}
+
+/// killの対象をPIDごとに返す. 窓の順序はkillの一覧に使う列挙順.
+pub fn extension_processes(own_window: isize, descriptions: &mut HashMap<String, Option<String>>) -> Vec<hikidashi_ext::Process> {
+    let wins = windows(own_window);
+    let entries = process_entries().unwrap_or_default();
+    let explorer = explorer_state(&entries);
+    let own = std::process::id();
+    let entries = entries.into_iter().filter(|(pid, exe)| {
+        kill::listed_process(*pid, exe, own) || (exe.eq_ignore_ascii_case(EXPLORER_EXE)
+            && (explorer.folders.iter().any(|folder| folder.pid == *pid)
+                || (explorer.taskbar_hung && explorer.taskbar_pid == Some(*pid))))
+    });
+    let procs = process_paths(entries, &wins);
+    let mut titles = HashMap::<u32, Vec<String>>::new();
+    for win in wins {
+        titles.entry(win.pid).or_default().push(win.title);
+    }
+    procs.into_iter().map(|proc| {
+        let description = kill::description(&proc.path, |path| cached_description(descriptions, path, file_description))
+            .unwrap_or_default();
+        hikidashi_ext::Process {
+            pid: proc.pid, name: proc.exe, path: proc.path,
+            titles: titles.remove(&proc.pid).unwrap_or_default(), description,
+        }
+    }).collect()
 }
 
 fn cached_description(

@@ -1,6 +1,6 @@
 //! 窓を作らずに拡張を試し, 呼び出し元へ結果を返す.
 
-use super::{lists, net, secrets, storage};
+use super::{ext_services::WindowsServices, lists, net, secrets, storage, util};
 use hikidashi_core::{config::Config, ext_test, learn::Learn, scripts::ListCache};
 use hikidashi_ext::{test_extension, ExtItem, TestOptions, TestReport};
 use std::io::Write;
@@ -22,7 +22,9 @@ pub(super) fn run() -> Option<i32> {
         }
     };
     let mut opts = TestOptions {
-        inputs: args.inputs, online: args.online, filter_items: Some(&filter_items), ..TestOptions::default()
+        inputs: args.inputs, online: args.online, filter_items: Some(&filter_items),
+        local_today: Some(hikidashi_core::calendar::local_now(util::now_secs(), util::tz_offset_secs()).div_euclid(86_400)),
+        ..TestOptions::default()
     };
     if opts.online {
         let name = args.file.file_stem().unwrap_or_default().to_string_lossy();
@@ -31,6 +33,7 @@ pub(super) fn run() -> Option<i32> {
         opts.settings = config.and_then(|mut config| config.ext.remove(name.as_ref())).unwrap_or_default();
         opts.secrets = secrets::load().remove(name.as_ref()).unwrap_or_default();
         opts.http = Some(Arc::new(net::Transport));
+        opts.services = Some(Arc::new(WindowsServices::command_line()));
     }
     let report = test_extension(&args.file, &opts);
     let text = if args.json { report.to_json().to_string() } else { report.to_string() };
@@ -42,7 +45,11 @@ pub(super) fn run() -> Option<i32> {
 }
 
 pub(super) fn test_offline(path: &Path) -> TestReport {
-    test_extension(path, &TestOptions { filter_items: Some(&filter_items), ..TestOptions::default() })
+    test_extension(path, &TestOptions {
+        filter_items: Some(&filter_items),
+        local_today: Some(hikidashi_core::calendar::local_now(util::now_secs(), util::tz_offset_secs()).div_euclid(86_400)),
+        ..TestOptions::default()
+    })
 }
 
 fn filter_items(query: &str, rows: &[ExtItem]) -> Vec<usize> {

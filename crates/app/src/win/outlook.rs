@@ -35,9 +35,9 @@ const MAX_SCAN: usize = 5000;
 /// 画面に出す結果はUIスレッドで差し替える. 裏でOutlookを読む間も前回の予定を使える.
 #[derive(Default)]
 pub struct Cal {
-    pub cache: Option<Cache>,
+    pub cache: Option<Arc<Cache>>,
     cache_checked: bool,
-    fetched: Option<Instant>,
+    last_read: Option<Instant>,
     pub running: bool,
     /// 読めなかったときの理由の短い文(読めたらNone)
     pub error: Option<String>,
@@ -56,7 +56,7 @@ impl Cal {
                     format!("{:04}-{:02}-{:02} {:02}:{:02}", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute)
                 });
                 storage::log(&format!("calendar: loaded {} appointments from the cache (read at {read_at})", cache.events.len()));
-                self.cache = Some(cache);
+                self.cache = Some(Arc::new(cache));
             }
             Err(e) => storage::log(&format!("calendar: could not load calendar.json: {e}")),
         }
@@ -64,11 +64,22 @@ impl Cal {
 
     /// 読めてから5分たったら読み直す. 失敗のあとは一覧を開き直すまで待つ.
     pub fn begin_read(&mut self, opening: bool) -> bool {
-        if self.running || (self.error.is_some() && !opening) || self.fetched.is_some_and(|t| t.elapsed().as_secs() < REFRESH_SECS) {
+        if self.running || (self.error.is_some() && !opening) || (self.error.is_none() && self.read_recently()) {
             return false;
         }
         self.running = true;
         true
+    }
+
+    fn read_recently(&self) -> bool {
+        self.last_read.is_some_and(|t| t.elapsed().as_secs() < REFRESH_SECS)
+    }
+
+    /// ランチャーを開いた直後の呼び出しは, 失敗後でも読み直す.
+    pub fn refresh_for_extension(&mut self, hwnd: HWND, opening: bool) {
+        if self.begin_read(opening) {
+            self.read_in_background(hwnd);
+        }
     }
 
     /// 前回の予定を画面に出してから, 裏のスレッドを立ち上げる.
@@ -114,15 +125,14 @@ impl Cal {
     pub fn finish(&mut self) -> bool {
         let Some(result) = self.pending.lock().unwrap().take() else { return false };
         self.running = false;
+        self.last_read = Some(Instant::now());
         match result {
             Ok(cache) => {
-                self.cache = Some(cache);
-                self.fetched = Some(Instant::now());
+                self.cache = Some(Arc::new(cache));
                 self.error = None;
                 true
             }
             Err(reason) => {
-                self.fetched = None;
                 self.error = Some(reason);
                 false
             }

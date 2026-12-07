@@ -1,0 +1,227 @@
+//! 拡張から読める本体のサービスと, 試しで使う作り物.
+
+use rquickjs::{function::Opt, Ctx, Exception, Function, Object, Value};
+use serde_json::{json, Value as Json};
+use std::rc::Rc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
+
+const DAY: i64 = 86_400;
+
+pub struct ClipboardEntry {
+    pub text: String,
+    pub files: Vec<String>,
+    pub at: u64,
+}
+
+/// 現地時間をUTCとみなしたUNIX秒の範囲. 終端は翌日の0時で, 範囲に含めない.
+#[derive(Clone, Copy)]
+pub struct CalendarRange {
+    pub from: i64,
+    pub until: i64,
+}
+
+pub struct CalendarEvent {
+    pub id: String,
+    pub subject: String,
+    pub location: String,
+    pub start: String,
+    pub end: String,
+    pub all_day: bool,
+}
+
+#[derive(Default)]
+pub struct CalendarStatus {
+    pub read_at: u64,
+    pub reading: bool,
+    pub error: String,
+}
+
+pub struct Process {
+    pub pid: u32,
+    pub name: String,
+    pub path: String,
+    pub titles: Vec<String>,
+    pub description: String,
+}
+
+pub trait Services: Send + Sync {
+    fn clipboard_history(&self, limit: usize) -> Vec<ClipboardEntry>;
+    fn calendar_events(&self, range: CalendarRange) -> Vec<CalendarEvent>;
+    fn calendar_status(&self) -> CalendarStatus;
+    fn processes(&self) -> Vec<Process>;
+
+    /// 現地時間をUTCとみなした今のUNIX秒.
+    fn local_now(&self) -> i64;
+}
+
+#[derive(Default)]
+pub(super) struct ExampleServices {
+    pub clipboard_history: Vec<Json>,
+    pub calendar_events: Vec<Json>,
+    pub calendar_status: Option<Json>,
+    pub processes: Vec<Json>,
+    pub local_today: Option<i64>,
+}
+
+#[derive(Clone)]
+pub(super) enum ServiceSource {
+    Host(Option<Arc<dyn Services>>),
+    Example(Arc<ExampleServices>),
+}
+
+impl ServiceSource {
+    fn clipboard_history(&self, limit: usize) -> Json {
+        match self {
+            Self::Host(host) => Json::Array(host.iter().flat_map(|host| host.clipboard_history(limit))
+                .take(limit).map(|e| json!({ "text": e.text, "files": e.files, "at": e.at })).collect()),
+            Self::Example(e) => Json::Array(e.clipboard_history.iter().take(limit).cloned().collect()),
+        }
+    }
+
+    fn calendar_events(&self, range: CalendarRange) -> Json {
+        match self {
+            Self::Host(host) => Json::Array(host.iter().flat_map(|host| host.calendar_events(range)).map(|e| json!({
+                "id": e.id, "subject": e.subject, "location": e.location,
+                "start": e.start, "end": e.end, "allDay": e.all_day,
+            })).collect()),
+            Self::Example(e) => Json::Array(e.calendar_events.clone()),
+        }
+    }
+
+    fn calendar_status(&self) -> Json {
+        if let Self::Example(e) = self {
+            if let Some(status) = &e.calendar_status {
+                return status.clone();
+            }
+        }
+        let status = match self {
+            Self::Host(Some(host)) => host.calendar_status(),
+            _ => CalendarStatus::default(),
+        };
+        json!({ "readAt": status.read_at, "reading": status.reading, "error": status.error })
+    }
+
+    fn processes(&self) -> Json {
+        match self {
+            Self::Host(host) => Json::Array(host.iter().flat_map(|host| host.processes()).map(|p| json!({
+                "pid": p.pid, "name": p.name, "path": p.path,
+                "title": p.titles.first().map_or("", String::as_str), "titles": p.titles,
+                "description": p.description,
+            })).collect()),
+            Self::Example(e) => Json::Array(e.processes.clone()),
+        }
+    }
+
+    fn local_today(&self) -> i64 {
+        let now = match self {
+            Self::Host(Some(host)) => host.local_now(),
+            Self::Example(e) => return e.local_today.unwrap_or_else(|| {
+                SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs() as i64
+            }),
+            _ => SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs() as i64,
+        };
+        now.div_euclid(DAY)
+    }
+}
+
+pub(super) struct ServiceCall {
+    source: ServiceSource,
+    deadline: Instant,
+    cancel: Arc<AtomicBool>,
+}
+
+impl ServiceCall {
+    pub fn new(source: ServiceSource, deadline: Instant, cancel: Arc<AtomicBool>) -> Rc<Self> {
+        Rc::new(Self { source, deadline, cancel })
+    }
+
+    pub fn install<'js>(self: &Rc<Self>, object: &Object<'js>, uses: &[String]) -> rquickjs::Result<()> {
+        self.bind(object, uses, "clipboardHistory", "clipboard-history", |source, opts| {
+            Ok(source.clipboard_history(clip_limit(opts)?))
+        })?;
+        self.bind(object, uses, "calendarEvents", "calendar", |source, opts| {
+            Ok(source.calendar_events(calendar_range(source, opts)?))
+        })?;
+        self.bind(object, uses, "calendarStatus", "calendar", |source, _| Ok(source.calendar_status()))?;
+        self.bind(object, uses, "processes", "processes", |source, _| Ok(source.processes()))
+    }
+
+    fn bind<'js>(
+        self: &Rc<Self>, object: &Object<'js>, uses: &[String], name: &'static str, permission: &'static str,
+        read: impl Fn(&ServiceSource, Option<&Value<'js>>) -> rquickjs::Result<Json> + 'js,
+    ) -> rquickjs::Result<()> {
+        let allowed = uses.iter().any(|service| service == permission);
+        // 拡張がctxを保存しても, 呼び出しが終わったらそのctxからは読めない.
+        let call = Rc::downgrade(self);
+        object.set(name, Function::new(object.ctx().clone(), move |ctx: Ctx<'js>, Opt(opts): Opt<Value<'js>>| {
+            if !allowed {
+                return Err(Exception::throw_message(&ctx, &format!("Add \"{permission}\" to meta.uses.")));
+            }
+            let call = call.upgrade().filter(|call| {
+                !call.cancel.load(Ordering::Acquire) && Instant::now() < call.deadline
+            }).ok_or_else(|| Exception::throw_message(&ctx, &format!("{name} is not available")))?;
+            let result = read(&call.source, opts.as_ref())?;
+            ctx.json_parse(result.to_string())
+        })?)
+    }
+}
+
+fn option<'js>(opts: Option<&Value<'js>>, name: &str) -> rquickjs::Result<Option<Value<'js>>> {
+    let Some(opts) = opts.filter(|value| !value.is_undefined()) else { return Ok(None) };
+    let object = opts.as_object().filter(|_| !opts.is_array() && !opts.is_function())
+        .ok_or_else(|| Exception::throw_message(opts.ctx(), "Service options must be an object"))?;
+    let value: Value = object.get(name)?;
+    Ok((!value.is_undefined()).then_some(value))
+}
+
+fn clip_limit(opts: Option<&Value<'_>>) -> rquickjs::Result<usize> {
+    let Some(value) = option(opts, "limit")? else { return Ok(20) };
+    let limit = value.as_number().filter(|n| *n >= 0.0 && n.fract() == 0.0)
+        .ok_or_else(|| Exception::throw_message(value.ctx(), "clipboardHistory: limit must be a nonnegative integer"))?;
+    Ok(limit.min(200.0) as usize)
+}
+
+fn calendar_range(source: &ServiceSource, opts: Option<&Value<'_>>) -> rquickjs::Result<CalendarRange> {
+    let from = date_option(opts, "from")?.unwrap_or_else(|| source.local_today());
+    let to = date_option(opts, "to")?.unwrap_or(from + 6);
+    if let Some(opts) = opts {
+        if to < from {
+            return Err(Exception::throw_message(opts.ctx(), "calendarEvents: to must be on or after from"));
+        }
+        if to - from >= 31 {
+            return Err(Exception::throw_message(opts.ctx(), "calendarEvents: the range must be 31 days or less"));
+        }
+    }
+    Ok(CalendarRange { from: from * DAY, until: (to + 1) * DAY })
+}
+
+fn date_option(opts: Option<&Value<'_>>, name: &str) -> rquickjs::Result<Option<i64>> {
+    let Some(value) = option(opts, name)? else { return Ok(None) };
+    let day = value.as_string().and_then(|s| s.to_string().ok()).and_then(|s| date_days(&s));
+    day.map(Some).ok_or_else(|| Exception::throw_message(value.ctx(), &format!("calendarEvents: {name} must be a date in YYYY-MM-DD format")))
+}
+
+fn date_days(date: &str) -> Option<i64> {
+    let (year, rest) = date.split_once('-')?;
+    let (month, day) = rest.split_once('-')?;
+    for (part, len) in [(year, 4), (month, 2), (day, 2)] {
+        if part.len() != len || !part.bytes().all(|b| b.is_ascii_digit()) {
+            return None;
+        }
+    }
+    let year: i64 = year.parse().ok().filter(|&y| y > 0)?;
+    let month: usize = month.parse().ok()?;
+    let day: i64 = day.parse().ok()?;
+    let leap = i64::from(year % 4 == 0 && (year % 100 != 0 || year % 400 == 0));
+    let months = [31, 28 + leap, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+    let index = month.checked_sub(1)?;
+    if !(1..=*months.get(index)?).contains(&day) {
+        return None;
+    }
+    let previous = year - 1;
+    // 0001-01-01から1970-01-01までの日数を引く.
+    Some(previous * 365 + previous / 4 - previous / 100 + previous / 400
+        + months[..index].iter().sum::<i64>() + day - 1 - 719_162)
+}

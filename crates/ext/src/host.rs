@@ -1,6 +1,6 @@
 use super::{
     load_module, read_meta, search_error, short_error, ActionResult, ActionRow, DetailResult, ExtMeta, Guard,
-    Http, ItemsResult, Loaded, LogRedactions, Options, Redaction, Runner, SearchResult, Settings, TestError,
+    Http, ItemsResult, Loaded, LogRedactions, Options, Redaction, Runner, SearchResult, ServiceSource, Services, Settings, TestError,
 };
 use rquickjs::Runtime;
 use std::collections::{BTreeMap, VecDeque};
@@ -85,6 +85,7 @@ pub struct ExtHost {
     settings: Arc<Mutex<Settings>>,
     http: Option<Arc<dyn Http>>,
     access: AccessPolicy,
+    services: Option<Arc<dyn Services>>,
     stopping: Arc<AtomicBool>,
     loader: Option<JoinHandle<()>>,
 }
@@ -109,7 +110,12 @@ impl ExtHost {
             .spawn(move || load_extensions(dirs, rx, ready, worker_catalogue, worker_stop))
             .expect("拡張の読み込みスレッドを立てられない");
         let _ = wait.recv();
-        Self { tx, catalogue, settings: Arc::default(), http, access: Arc::new(access), stopping, loader: Some(loader) }
+        Self { tx, catalogue, settings: Arc::default(), http, access: Arc::new(access), services: None, stopping, loader: Some(loader) }
+    }
+
+    pub fn with_services(mut self, services: Arc<dyn Services>) -> Self {
+        self.services = Some(services);
+        self
     }
 
     /// 読み込めた拡張の一覧(ファイル名順)
@@ -240,7 +246,7 @@ impl ExtHost {
             _ => (&mut ext.job, "job"),
         };
         if lane.is_none() {
-            match Lane::start(name, ext.meta.clone(), ext.source.clone(), self.settings.clone(), self.http.clone(), self.access.clone()) {
+            match Lane::start(name, ext.meta.clone(), ext.source.clone(), self.settings.clone(), self.http.clone(), self.access.clone(), ServiceSource::Host(self.services.clone())) {
                 Ok(started) => *lane = Some(started),
                 Err(err) => {
                     request.fail(&ext.meta, &err, false);
@@ -554,7 +560,7 @@ struct Lane {
 impl Lane {
     fn start(
         name: &str, meta: Arc<ExtMeta>, source: Arc<Source>, settings: Arc<Mutex<Settings>>,
-        http: Option<Arc<dyn Http>>, access: AccessPolicy,
+        http: Option<Arc<dyn Http>>, access: AccessPolicy, services: ServiceSource,
     ) -> Result<Self, String> {
         let state = Arc::new(LaneState::default());
         let worker = state.clone();
@@ -569,7 +575,7 @@ impl Lane {
                         .map_err(|err| err.message)
                 });
                 while let Some((request, cancel)) = worker.next() {
-                    let runner = Runner { guard: &guard, settings: &settings, meta: &meta, cancel: &cancel, http: http.clone(), redaction: Redaction::Log };
+                    let runner = Runner { guard: &guard, settings: &settings, meta: &meta, cancel: &cancel, http: http.clone(), redaction: Redaction::Log, services: services.clone() };
                     // 待っている間に設定や許可のファイルが変わることがある.
                     let ready = if matches!(access(&meta, &source.path, &source.text), Access::Allowed) {
                         loaded.as_ref().map_err(String::as_str)

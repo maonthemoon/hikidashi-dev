@@ -1953,3 +1953,187 @@ export function search(q) { if (q === "loop") while (true) {} return []; }
                Some("Make it faster, or use items for lists you can collect in advance."));
     assert!(report.examples[1].ok, "{report}");
 }
+
+struct ReadingServices;
+
+impl Services for ReadingServices {
+    fn local_now(&self) -> i64 {
+        2 * 86_400 + 310
+    }
+
+    fn clipboard_history(&self, limit: usize) -> Vec<ClipboardEntry> {
+        (0..205).take(limit).map(|i| ClipboardEntry {
+            text: if i == 1 { String::new() } else { format!("Copy {i}") },
+            files: if i == 1 { vec![r"C:\Docs\note.txt".into(), r"C:\Docs\folder".into()] } else { vec![] },
+            at: 1000 - i as u64,
+        }).collect()
+    }
+
+    fn calendar_events(&self, range: CalendarRange) -> Vec<CalendarEvent> {
+        // 範囲の先頭と末尾にかかる予定, および範囲の外の予定.
+        [(1, "Before"), (2, "Today"), (8, "Last default day"), (9, "Next week"), (31, "First of February")]
+            .into_iter().filter(|(day, _)| (range.from..range.until).contains(&(day * 86_400)))
+            .map(|(day, subject)| CalendarEvent {
+                id: format!("event-{day}"),
+                subject: subject.into(),
+                location: "Room A".into(),
+                start: "1970-01-03T00:00".into(),
+                end: "1970-01-04T00:00".into(),
+                all_day: true,
+            }).collect()
+    }
+
+    fn calendar_status(&self) -> CalendarStatus {
+        CalendarStatus { read_at: 12_345, reading: true, error: "Could not read the calendar".into() }
+    }
+
+    fn processes(&self) -> Vec<Process> {
+        vec![
+            Process {
+                pid: 100, name: "notepad.exe".into(), path: r"C:\Windows\notepad.exe".into(),
+                titles: vec!["Second note".into(), "First note".into()], description: "Notepad".into(),
+            },
+            Process { pid: 101, name: "background.exe".into(), path: "".into(), titles: vec![], description: "".into() },
+        ]
+    }
+}
+
+#[test]
+fn service_results_and_options_from_extension_host() {
+    let path = trial_source("read-services", r#"
+export const meta = { api: 1, keyword: "reads", uses: ["clipboard-history", "calendar", "processes"] };
+export function search(q, ctx) {
+  function normalized(value) {
+    if (Array.isArray(value)) return value.map(normalized);
+    if (value && typeof value === "object") {
+      return Object.fromEntries(Object.keys(value).sort().map(k => [k, normalized(value[k])]));
+    }
+    return value;
+  }
+  function check(value, expected) {
+    if (JSON.stringify(normalized(value)) !== JSON.stringify(normalized(expected))) {
+      throw Error("Expected " + JSON.stringify(expected));
+    }
+  }
+  if (q === "clipboard") {
+    const clips = ctx.clipboardHistory();
+    check(clips.length, 20);
+    check(clips[0], {at: 1000, files: [], text: "Copy 0"});
+    check(clips[1], {at: 999, files: ["C:\\Docs\\note.txt", "C:\\Docs\\folder"], text: ""});
+    check(ctx.clipboardHistory({limit: 1}), [clips[0]]);
+    check(ctx.clipboardHistory({limit: 0}), []);
+    check(ctx.clipboardHistory({limit: 999}).length, 200);
+  } else if (q === "calendar") {
+    const events = ctx.calendarEvents();
+    check(events[0], {allDay: true, end: "1970-01-04T00:00", id: "event-2", location: "Room A",
+                      start: "1970-01-03T00:00", subject: "Today"});
+    check(events.map(e => e.subject), ["Today", "Last default day"]);
+    check(ctx.calendarEvents({from: "1970-01-02", to: "1970-01-02"}).map(e => e.subject), ["Before"]);
+    check(ctx.calendarEvents({from: "1970-01-02", to: "1970-02-01"}).at(-1).subject, "First of February");
+    check(ctx.calendarEvents({from: "1970-01-02"}).map(e => e.subject), ["Before", "Today"]);
+    check(ctx.calendarEvents({to: "1970-01-03"}).map(e => e.subject), ["Today"]);
+    check(ctx.calendarEvents({from: "2000-02-29", to: "2000-02-29"}), []);
+    check(ctx.calendarStatus(), {error: "Could not read the calendar", readAt: 12345, reading: true});
+  } else if (q === "processes") {
+    check(ctx.processes(), [
+      {description: "Notepad", name: "notepad.exe", path: "C:\\Windows\\notepad.exe", pid: 100,
+       title: "Second note", titles: ["Second note", "First note"]},
+      {description: "", name: "background.exe", path: "", pid: 101, title: "", titles: []}
+    ]);
+  } else {
+    const error = (options) => {
+      try { ctx.calendarEvents(options); } catch (e) { if (e instanceof Error) return e.message; }
+    };
+    check(error({from: "1970-01-02", to: "1970-02-02"}), "calendarEvents: the range must be 31 days or less");
+    check(error({from: "2100-02-29", to: "2100-03-03"}), "calendarEvents: from must be a date in YYYY-MM-DD format");
+  }
+  return [{title: "Read " + q}];
+}
+"#);
+    let host = ExtHost::start(vec![path.parent().unwrap().to_owned()], None).with_services(Arc::new(ReadingServices));
+    for query in ["clipboard", "calendar", "processes", "bad dates"] {
+        let rows = run(&host, "reads", query, None);
+        assert_eq!(rows[0].title, format!("Read {query}"), "{:?}", rows[0]);
+    }
+}
+
+#[test]
+fn trial_service_fixtures_and_empty_values() {
+    let path = trial_source("read-service-fixtures", r#"
+export const meta = {api: 1, keyword: "reads", uses: ["clipboard-history", "calendar", "processes"], examples: [
+  {input: "", services: {
+    clipboardHistory: [{text: "Recent copy", files: [], at: 7}, {text: "Older copy", files: [], at: 6}],
+    calendarEvents: [{id: "outside", subject: "Outside requested range", location: "",
+                      start: "2020-01-01T12:00", end: "2020-01-01T13:00", allDay: false}],
+    calendarStatus: {readAt: 7, reading: true, error: "Fixture"},
+    processes: [{pid: 1, name: "mock.exe", path: "", title: "", titles: [], description: ""}]
+  }, expect: ["Recent copy · Outside requested range"], action: "describe", expectMessage: "Fixture", detail: true},
+  {input: "", expect: ["Empty"]}
+]};
+export function items(ctx) {
+  const clips = ctx.clipboardHistory({limit: 1});
+  const events = ctx.calendarEvents({from: "1970-01-01", to: "1970-01-01"});
+  const status = ctx.calendarStatus();
+  const procs = ctx.processes();
+  if (!clips.length) {
+    if (events.length || procs.length || status.readAt !== 0 || status.reading !== false || status.error !== "") {
+      throw Error("Expected empty values");
+    }
+    return [{title: "Empty"}];
+  }
+  if (clips.length !== 1 || procs[0].name !== "mock.exe" || status.readAt !== 7 || !status.reading) {
+    throw Error("Expected fixture values");
+  }
+  return [{title: clips[0].text + " · " + events[0].subject, actions: [{title: "Describe", run: "describe"}]}];
+}
+export function describe(row, ctx) { return ctx.calendarStatus().error; }
+export function detail(row, ctx) { return ctx.processes()[0].name; }
+"#);
+    let report = test_extension(&path, &TestOptions { services: Some(Arc::new(ReadingServices)), ..Default::default() });
+    assert!(report.ok, "{report}");
+    assert_eq!(report.examples[0].detail.as_deref(), Some("mock.exe"));
+    assert_eq!(report.examples[1].rows[0].title, "Empty");
+}
+
+#[test]
+fn trial_services_check_declarations_and_online_uses_the_host() {
+    let path = trial_source("read-services-no-permission", r#"
+export const meta = {api: 1, keyword: "reads", examples: [
+  {input: "clipboardHistory", services: {clipboardHistory: []}},
+  "calendarEvents", "calendarStatus", "processes"
+]};
+export function search(q, ctx) { return ctx[q](); }
+"#);
+    let report = test_extension(&path, &TestOptions::default());
+    assert!(!report.ok);
+    for (example, permission) in report.examples.iter().zip(["clipboard-history", "calendar", "calendar", "processes"]) {
+        assert_eq!(example.error.as_ref().unwrap().message, format!("Error: Add \"{permission}\" to meta.uses."));
+    }
+
+    let path = trial_source("read-services-online", r#"
+export const meta = {api: 1, keyword: "reads", uses: ["clipboard-history"], examples: [
+  {input: "", services: {clipboardHistory: [{text: "Fixture copy", files: [], at: 100}]}}
+]};
+export function search(q, ctx) { return [{title: ctx.clipboardHistory()[0].text}]; }
+"#);
+    let report = test_extension(&path, &TestOptions {
+        online: true, services: Some(Arc::new(ReadingServices)), ..TestOptions::default()
+    });
+    assert!(report.ok, "{report}");
+    assert_eq!(report.examples[0].rows[0].title, "Copy 0");
+}
+
+#[test]
+fn offline_calendar_default_date_uses_supplied_local_today() {
+    let path = trial_source("calendar-local-today", r#"
+export const meta = {api: 1, keyword: "date", uses: ["calendar"], examples: [""]};
+export function search(q, ctx) {
+  ctx.calendarEvents({to: "1970-02-01"});
+  return [{title: "ok"}];
+}
+"#);
+    let report = test_extension(&path, &TestOptions {
+        local_today: Some(1), ..TestOptions::default()
+    });
+    assert!(report.ok, "{report}");
+}

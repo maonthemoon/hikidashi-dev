@@ -31,6 +31,9 @@ use http::{without_query, CallHttp, Redaction};
 pub use http::{CancelToken, Http, HttpLog, HttpRequest, HttpResponse, LogRedactions, RequestUrl, MAX_HTTP_RESPONSE_BYTES};
 pub mod presentation;
 pub mod secrets;
+mod services;
+use services::{ServiceCall, ServiceSource};
+pub use services::{CalendarEvent, CalendarRange, CalendarStatus, ClipboardEntry, Process, Services};
 mod trial;
 pub use trial::{test_extension, ExampleReport, ItemFilter, SourceLine, TestError, TestMeta, TestOptions, TestReport, TestRow};
 
@@ -514,6 +517,7 @@ struct Runner<'a> {
     cancel: &'a Arc<AtomicBool>,
     http: Option<Arc<dyn Http>>,
     redaction: Redaction,
+    services: ServiceSource,
 }
 
 type Invocation<T> = (Result<T, Failure>, Vec<HttpLog>, Duration, LogRedactions);
@@ -554,12 +558,15 @@ impl Runner<'_> {
         let deadline = self.guard.arm(timeout, self.cancel);
         let http = CallHttp::new(self.http.clone(), &self.meta.net, deadline, self.cancel.clone(),
             matches!(kind, CallKind::Action), &secrets, self.redaction);
+        let services = ServiceCall::new(self.services.clone(), deadline, self.cancel.clone());
         let mut result = loaded.ctx.with(|c| {
             let err = |e| exception_failure(&c, e, self.guard.diagnostics);
             let exports = loaded.exports.clone().restore(&c).map_err(err)?;
             let ctx = call_context(&c, raw, clipboard, &options, &secrets, &http).map_err(err)?;
+            services.install(&ctx, &self.meta.uses).map_err(err)?;
             call(&c, &exports, ctx)
         });
+        drop(services);
         // 通信が期限を過ぎて戻り, JSがそのままreturnした場合も時間切れにする.
         let interrupted = self.guard.check();
         self.guard.disarm();

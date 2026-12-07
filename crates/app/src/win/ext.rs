@@ -255,7 +255,7 @@ impl Ext {
     }
 
     /// 読み込みを待つので, 起動を遅らせないよう裏のスレッドで始める
-    pub fn start(&self) {
+    pub fn start(&self, services: Arc<dyn hikidashi_ext::Services>) {
         let settings = self.settings.clone();
         let logged = self.logged.clone();
         let _ = std::thread::Builder::new().name("ext-start".into()).spawn(move || {
@@ -265,7 +265,7 @@ impl Ext {
             let host = Arc::new(ExtHost::start_with_access(
                 vec![user_dir(), bundled_dir()], Some(Arc::new(net::Transport)),
                 move |meta, path, source| permissions.access(meta, path, source),
-            ));
+            ).with_services(services));
             log_load_messages(&host, &logged);
             let options = settings.options.lock().unwrap();
             let mut secrets = settings.secrets.lock().unwrap();

@@ -1,8 +1,9 @@
 use super::{
     array_len, exception_failure, load_module, read_meta, without_query, ActionRow, CancelToken,
     ExtItem, ExtMeta, Failure, Guard, Http, HttpRequest, HttpResponse, Invocation, Loaded, LogRedactions,
-    Redaction, Runner, SettingKind, SettingValues, Settings,
+    Redaction, Runner, ServiceSource, Services, SettingKind, SettingValues, Settings,
 };
+use super::services::ExampleServices;
 use rquickjs::{Array, FromJs, Object, Value};
 use std::path::Path;
 use std::sync::{atomic::AtomicBool, Arc, Mutex};
@@ -20,6 +21,9 @@ pub struct TestOptions<'a> {
     pub inputs: Vec<String>,
     pub online: bool,
     pub http: Option<Arc<dyn Http>>,
+    pub services: Option<Arc<dyn Services>>,
+    /// 現地日付のUNIX日番号. オフライン試しの省略日付に使う.
+    pub local_today: Option<i64>,
     pub settings: SettingValues,
     pub secrets: SettingValues,
     pub filter_items: Option<&'a ItemFilter<'a>>,
@@ -29,6 +33,7 @@ pub struct TestOptions<'a> {
 struct Example {
     settings: SettingValues,
     replies: Vec<Reply>,
+    services: ExampleServices,
     expect: Option<Vec<String>>,
     action: Option<String>,
     expect_message: Option<String>,
@@ -102,6 +107,22 @@ fn read_example(value: Value<'_>, index: usize, online: bool, guard: &Guard) -> 
             ..Example::default()
         };
         if !online {
+            if let Some(value) = field::<Value>(obj, "services", &path, "an object")? {
+                let path = format!("{path}.services");
+                let services = as_record(&value).ok_or_else(|| format!("{path} must be an object"))?;
+                example.services = ExampleServices {
+                    clipboard_history: service_array(services, "clipboardHistory", &path)?,
+                    calendar_events: service_array(services, "calendarEvents", &path)?,
+                    calendar_status: field::<Value>(services, "calendarStatus", &path, "an object")?
+                        .map(|value| {
+                            let key = format!("{path}.calendarStatus");
+                            as_record(&value).ok_or_else(|| format!("{key} must be an object"))?;
+                            fixture_json(value, &key)
+                        }).transpose()?,
+                    processes: service_array(services, "processes", &path)?,
+                    local_today: None,
+                };
+            }
             if let Some(settings) = field::<Value>(obj, "settings", &path, "an object")? {
                 let settings = as_record(&settings).ok_or_else(|| format!("{path}.settings must be an object"))?;
                 example.settings = settings.props::<String, String>().collect::<rquickjs::Result<_>>()
@@ -121,6 +142,23 @@ fn read_example(value: Value<'_>, index: usize, online: bool, guard: &Guard) -> 
         Ok(example)
     })();
     ParsedExample { input, config }
+}
+
+fn service_array(obj: &Object<'_>, key: &str, path: &str) -> Result<Vec<serde_json::Value>, Failure> {
+    let Some(array) = field::<Array>(obj, key, path, "an array")? else { return Ok(vec![]) };
+    let path = format!("{path}.{key}");
+    match fixture_json(array.into_value(), &path)? {
+        serde_json::Value::Array(values) => Ok(values),
+        _ => Err(format!("{path} must be an array").into()),
+    }
+}
+
+fn fixture_json(value: Value<'_>, path: &str) -> Result<serde_json::Value, Failure> {
+    let invalid = || format!("{path} must be JSON serializable");
+    let ctx = value.ctx().clone();
+    let text = ctx.json_stringify(value).map_err(|err| exception_failure(&ctx, err, true))?
+        .and_then(|text| text.to_string().ok()).ok_or_else(invalid)?;
+    serde_json::from_str(&text).map_err(|_| invalid().into())
 }
 
 fn as_record<'a, 'js>(value: &'a Value<'js>) -> Option<&'a Object<'js>> {
@@ -252,7 +290,14 @@ pub fn test_extension(path: &Path, opts: &TestOptions<'_>) -> TestReport {
             };
             let settings = example_settings(&meta, &config, opts);
             let redaction = if opts.online { Redaction::OnlineReport } else { Redaction::OfflineReport };
-            let runner = Runner { guard: &guard, settings: &settings, meta: &meta, cancel: &cancel, http, redaction };
+            let services = if opts.online {
+                ServiceSource::Host(opts.services.clone())
+            } else {
+                let mut example = std::mem::take(&mut config.services);
+                example.local_today = opts.local_today;
+                ServiceSource::Example(Arc::new(example))
+            };
+            let runner = Runner { guard: &guard, settings: &settings, meta: &meta, cancel: &cancel, http, redaction, services };
             let outcome = run_example(&runner, &loaded, &config, opts, &mut result, &mut redactions);
             if let Some(missing) = fixture.and_then(|f| f.missing.lock().unwrap().take()) {
                 // JSでcatchしていても, 足りない作り物の応答を報告する.

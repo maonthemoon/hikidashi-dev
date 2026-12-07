@@ -81,7 +81,7 @@ impl App {
             self.clip_listening = false;
         }
         if !self.config.search.clipboard_history {
-            self.clips.clear();
+            self.clips.lock().unwrap().clear();
         }
         if !ai {
             self.ai_offer.offer = None;
@@ -112,7 +112,7 @@ impl App {
             _ => None,
         };
         if history {
-            self.clips.add(kind.clone(), util::now_secs());
+            self.clips.lock().unwrap().add(kind.clone(), util::now_secs());
         }
         if let Some(script) = script {
             let title = format!("Save as an action? · {}", script.title);

@@ -197,6 +197,19 @@ fn sort(v: &mut [&Event]) {
     v.sort_by(|a, b| a.start.cmp(&b.start).then_with(|| a.subject.cmp(&b.subject)));
 }
 
+/// 指定の範囲にかかる予定を始まる順に返す.
+pub fn events_in_range(events: &[Event], from: i64, until: i64) -> Vec<&Event> {
+    let mut events: Vec<_> = events.iter().filter(|e| overlaps(e, from, until)).collect();
+    sort(&mut events);
+    events
+}
+
+/// 現地の秒を年月日と時分で表す.
+pub fn local_iso_minute(t: i64) -> String {
+    let (y, m, d, h, min) = parts(t);
+    format!("{y:04}-{m:02}-{d:02}T{h:02}:{min:02}")
+}
+
 /// 絞り込み. 何も打っていなければ, 7日前から14日後までにかかる予定.
 /// 語を打ったら, 件名と場所に語が全部含まれるもの(大文字小文字と全角半角の英数字は区別しない)を, 読んだ範囲から全部(終わったものも含む).
 /// どちらも始まる順に最大`MAX_ROWS`件.
@@ -304,6 +317,21 @@ mod tests {
 
     fn all_day(subject: &str, day: i64) -> Event {
         Event { subject: subject.into(), location: String::new(), start: day, end: day + DAY, all_day: true, entry_id: format!("id-{subject}") }
+    }
+
+    #[test]
+    fn explicit_range_includes_overlapping_events_in_start_order() {
+        let events = [
+            ev("Midnight after", "", D + DAY, 0),
+            ev("End of day", "", D + DAY - 60, 30),
+            ev("Ends at start", "", D - H, 60),
+            ev("Overnight", "", D - H, 90),
+            all_day("All day", D),
+        ];
+        let results = events_in_range(&events, D, D + DAY);
+        assert_eq!(results.iter().map(|e| e.subject.as_str()).collect::<Vec<_>>(), ["Overnight", "All day", "End of day"]);
+        assert_eq!(local_iso_minute(results[0].start), "2026-11-26T23:00");
+        assert_eq!(local_iso_minute(results[0].end), "2026-11-27T00:30");
     }
 
     #[test]

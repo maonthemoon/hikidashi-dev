@@ -12,6 +12,7 @@ mod ext;
 mod ext_actions;
 mod ext_detail;
 mod ext_permission;
+mod ext_services;
 mod ext_test;
 mod icons;
 mod i18n;
@@ -278,7 +279,7 @@ pub struct App {
     /// ホットキーの登録で, 選んだ文字で開くホットキーを変えているところ
     capture_sel: bool,
     /// クリップボードの履歴(メモリだけ)
-    clips: ClipHistory,
+    clips: Arc<std::sync::Mutex<ClipHistory>>,
     /// 保存した結果(`snap `)
     snaps: hikidashi_core::snapshot::Snapshots,
     /// `snap `の一覧で開いて見返している保存の入力(Noneなら一覧)
@@ -288,7 +289,7 @@ pub struct App {
     /// この通し番号のクリップボードの更新は履歴に残さない(選んだ文字の取り込みで一時的に変えたもの)
     clip_ignore: Option<u32>,
     /// Outlookの予定(`cal `. K62)
-    cal: outlook::Cal,
+    cal: Arc<std::sync::Mutex<outlook::Cal>>,
     outlook_installed: bool,
     /// `cal`の一覧を開いているときの, 最初に見せる行. 行が少なくてもここまでスクロールできる.
     calendar_top: Option<usize>,
@@ -338,10 +339,16 @@ impl RowLookup for App {
     }
 
     fn clip_text(&self, id: u64) -> Option<String> {
-        match &self.clips.get(id)?.kind {
+        match &self.clips.lock().unwrap().get(id)?.kind {
             ClipKind::Text(text) => Some(text.clone()),
             ClipKind::Files(_) => None,
         }
+    }
+}
+
+impl App {
+    fn clip_entry(&self, id: u64) -> Option<hikidashi_core::clip::ClipEntry> {
+        self.clips.lock().unwrap().get(id).cloned()
     }
 }
 
@@ -597,11 +604,14 @@ impl App {
             let opening = self.calendar_top.is_none();
             self.searcher.cancel();
             self.pending = None;
-            self.cal.load_cache();
-            let read = self.cal.begin_read(opening);
+            let read = {
+                let mut cal = self.cal.lock().unwrap();
+                cal.load_cache();
+                cal.begin_read(opening)
+            };
             self.show_calendar_rows(&text, opening);
             if read {
-                self.cal.read_in_background(self.hwnd);
+                self.cal.lock().unwrap().read_in_background(self.hwnd);
             }
             return;
         }
@@ -755,7 +765,7 @@ impl App {
             return router::search_notice(self.mode, text, false).map(|row| vec![row]);
         }
         if self.mode == Mode::Clipboard {
-            return Some(clip_rows(&self.clips, text));
+            return Some(clip_rows(&self.clips.lock().unwrap(), text));
         }
         // 保存した結果: 開いているときは保存した行, そうでなければ一覧
         if self.mode == Mode::Snapshot {
@@ -791,13 +801,17 @@ impl App {
 
     fn show_calendar_rows(&mut self, text: &str, log: bool) {
         let (now, tz) = (util::now_secs(), util::tz_offset_secs());
-        let events = self.cal.cache.as_ref().map_or(&[][..], |cache| cache.events.as_slice());
-        let rows = if !events.is_empty() || (!self.cal.running && self.cal.error.is_none()) {
+        let (cache, running, error) = {
+            let cal = self.cal.lock().unwrap();
+            (cal.cache.clone(), cal.running, cal.error.clone())
+        };
+        let events = cache.as_ref().map_or(&[][..], |cache| cache.events.as_slice());
+        let rows = if !events.is_empty() || (!running && error.is_none()) {
             calendar::rows(events, text, now, tz)
-        } else if self.cal.running {
+        } else if running {
             vec![calendar::reading_row()]
         } else {
-            vec![calendar::error_row(self.cal.error.as_deref().unwrap_or_default())]
+            vec![calendar::error_row(error.as_deref().unwrap_or_default())]
         };
         let (top, selected) = if text.trim().is_empty() { calendar::initial_position(&rows, now, tz, router::VISIBLE_ROWS) } else { (0, 0) };
         // 同じシリーズの別の回を選ばないよう, 始まりの時刻も照合する.
@@ -954,11 +968,12 @@ impl App {
             return Some((error.skipped_message(), true));
         }
         if self.calendar_top.is_some() && self.menu.is_none() {
-            if let Some(cache) = self.cal.cache.as_ref().filter(|cache| !cache.events.is_empty()) {
-                if self.cal.running {
+            let cal = self.cal.lock().unwrap();
+            if let Some(cache) = cal.cache.as_ref().filter(|cache| !cache.events.is_empty()) {
+                if cal.running {
                     return Some((i18n::tr("Updating from Outlook…"), false));
                 }
-                if self.cal.error.is_some() {
+                if cal.error.is_some() {
                     let time = outlook::read_time_label(cache.read_at).unwrap_or_else(|| "unknown time".into());
                     return Some((i18n::tr(&format!("Could not read Outlook · showing appointments read at {time}")), true));
                 }
@@ -3764,7 +3779,7 @@ impl App {
         let hwnd = self.hwnd;
         // 履歴から消すだけは, 窓を閉じずに一覧を作り直す
         if let MenuAct::ClipDelete(id) = act {
-            self.clips.remove(*id);
+            self.clips.lock().unwrap().remove(*id);
             self.refresh();
             return;
         }
@@ -3855,7 +3870,7 @@ impl App {
                 Some(p) => clipboard::set_files(hwnd, std::slice::from_ref(p)),
                 None => Ok(()),
             },
-            MenuAct::ClipCopy(id) => match self.clips.get(*id).cloned() {
+            MenuAct::ClipCopy(id) => match self.clip_entry(*id) {
                 Some(e) => clipboard::set_kind(hwnd, &e.kind),
                 None => Ok(()),
             },
@@ -4262,6 +4277,7 @@ impl App {
         if !self.wait_ext() {
             return;
         }
+        let empty_clips = ClipHistory::default();
         let rows: Vec<SnapRow> = self
             .rows
             .iter()
@@ -4282,7 +4298,11 @@ impl App {
                 } else {
                     None
                 };
-                SnapRow::capture(row, kind, self, &self.clips, copy)
+                if matches!(row.action, Action::Clip(_)) {
+                    SnapRow::capture(row, kind, self, &self.clips.lock().unwrap(), copy)
+                } else {
+                    SnapRow::capture(row, kind, self, &empty_clips, copy)
+                }
             })
             .collect();
         let message = if mode == Mode::Calc {
@@ -4318,7 +4338,7 @@ impl App {
 
     /// 履歴の1件を貼る: 窓を閉じ, クリップボードに入れ, 前のアプリが前面に戻ってからShift+Insertを送る
     fn paste_clip(&mut self, id: u64) {
-        let Some(e) = self.clips.get(id).cloned() else { return };
+        let Some(e) = self.clip_entry(id) else { return };
         // 消えたファイルは何もしない
         if let ClipKind::Files(f) = &e.kind {
             if f.iter().any(|p| !p.starts_with("\\\\") && !Path::new(p).exists()) {
@@ -4519,9 +4539,12 @@ impl App {
 
     /// Outlookの結果を受け取り, 一覧を開いていれば表示に反映する.
     fn on_calendar(&mut self) {
-        let replaced = self.cal.finish();
+        let refresh_rows = {
+            let mut cal = self.cal.lock().unwrap();
+            cal.finish() || cal.cache.as_ref().is_none_or(|cache| cache.events.is_empty())
+        };
         if self.visible() && self.calendar_top.is_some() && !self.entering_action() {
-            if replaced || self.cal.cache.as_ref().is_none_or(|cache| cache.events.is_empty()) {
+            if refresh_rows {
                 self.show_calendar_rows(&self.edit_text(), true);
             } else {
                 self.layout();
@@ -5406,7 +5429,7 @@ pub fn run() {
         sel_hotkey: None,
         sel_registered: false,
         capture_sel: false,
-        clips: ClipHistory::default(),
+        clips: Default::default(),
         snaps: storage::load_snapshots(),
         snap_view: None,
         clip_listening: false,
@@ -5510,7 +5533,9 @@ pub fn run() {
         indexer::start(&app.shared, hwnd);
         app.ext.settings.set_options(&app.config.ext);
         app.ext.settings.set_off(&app.config.extensions.off);
-        app.ext.start();
+        app.ext.start(Arc::new(ext_services::WindowsServices::launcher(
+            hwnd, app.clips.clone(), app.cal.clone(), app.outlook_installed,
+        )));
         diag::start(hwnd);
         app.icons.start(hwnd);
         app.reload_bookmarks();
