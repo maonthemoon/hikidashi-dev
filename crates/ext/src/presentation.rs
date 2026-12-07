@@ -1,6 +1,43 @@
 //! 拡張の行と操作を表示するときの決まり.
 
-use crate::ExtRow;
+use crate::{ExtMeta, ExtRow, SettingValues, missing_setting};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ExtensionStatus {
+    Ok,
+    NeedsSetup,
+    NotAllowed,
+    Error,
+    Off,
+}
+
+impl ExtensionStatus {
+    pub fn for_settings(meta: Option<&ExtMeta>, enabled: bool, needs_permission: bool,
+        options: &SettingValues, secrets: &SettingValues) -> Self
+    {
+        if !enabled {
+            return Self::Off;
+        }
+        let Some(meta) = meta else { return Self::Error };
+        if needs_permission {
+            Self::NotAllowed
+        } else if missing_setting(meta, options, secrets).is_some() {
+            Self::NeedsSetup
+        } else {
+            Self::Ok
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Ok => "OK",
+            Self::NeedsSetup => "Needs setup",
+            Self::NotAllowed => "Not allowed",
+            Self::Error => "Error",
+            Self::Off => "Off",
+        }
+    }
+}
 
 pub fn enter_runs_action(row: &ExtRow) -> bool {
     !row.actions.is_empty() && !row.copy_explicit && row.url.is_none() && row.fill.is_none()

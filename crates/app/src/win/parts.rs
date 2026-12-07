@@ -359,6 +359,8 @@ pub enum Kind {
     Field(HWND),
     /// キーの枠
     Cap,
+    /// 拡張のエラーと試しの結果
+    Notice(bool),
     /// 一覧の枠. 見出しと下の帯の高さ
     List { owner: HWND, head: i32, bar: i32 },
 }
@@ -402,6 +404,10 @@ pub fn paint_decos(hwnd: HWND, hdc: HDC, dy: i32) {
             Kind::Line => fill(hdc, &RECT { bottom: r.top + one, ..r }, p.border_faint),
             Kind::Field(owner) => round(hdc, &r, s(6, dpi), Some(frame(owner)), p.field),
             Kind::Cap => round(hdc, &r, s(6, dpi), Some((p.border, one)), p.bg_subtle),
+            Kind::Notice(ok) => {
+                let (border, bg) = if ok { (p.ok, p.ok_bg) } else { (p.danger, error_bg(p)) };
+                round(hdc, &r, s(6, dpi), Some((border, one)), bg);
+            }
             Kind::List { owner, head, bar } => {
                 let (c, bw) = frame(owner);
                 if head == 0 && bar == 0 {
@@ -420,6 +426,10 @@ pub fn paint_decos(hwnd: HWND, hdc: HDC, dy: i32) {
             }
         }
     }
+}
+
+pub(super) fn error_bg(_: &Palette) -> u32 {
+    if is_dark() { 0x3D2927 } else { 0xFBEEEA }
 }
 
 /// フォーカスが変わった部品の枠を描き直す
@@ -565,13 +575,10 @@ fn paint_check(h: HWND, hdc: HDC, rc: &RECT) {
             round(hdc, &b, bh / 2, Some((p.off, line)), if down { p.btn_down } else { bg });
         }
         round(hdc, &RECT { left: x, top: top + gap, right: x + d, bottom: top + gap + d }, d / 2, None, if on { 0xFFFFFF } else { p.off });
-    } else if on {
-        round(hdc, &b, s(4, dpi), None, if !enabled { p.off } else if down { FILL_DOWN } else { FILL });
-        let k = dpi as f32 / 96.0;
-        let at = |x: f32, y: f32| (left as f32 + x * k, top as f32 + y * k);
-        stroke(hdc, &[at(5.0, 10.5), at(8.7, 14.0), at(15.0, 6.5)], 2.0 * k, 0xFFFFFF);
     } else {
-        round(hdc, &b, s(4, dpi), Some((p.off, line)), if down { p.btn_down } else { p.field });
+        let (checked_fill, unchecked_fill) = (if !enabled { p.off } else if down { FILL_DOWN } else { FILL },
+            if down { p.btn_down } else { p.field });
+        draw_cell_check(hdc, &b, dpi, on, checked_fill, unchecked_fill);
     }
     if cell {
         return;
@@ -585,6 +592,18 @@ fn paint_check(h: HWND, hdc: HDC, rc: &RECT) {
         t.bottom = mid;
         draw_text(hdc, &text_of(h), font_of(h), fg, t, DT_BOTTOM | DT_LEFT | DT_END_ELLIPSIS);
         draw_text(hdc, &hint, extra_font(&HINT_FONT, h), p.text_tertiary, RECT { top: mid, bottom: rc.bottom, ..t }, DT_TOP | DT_LEFT | DT_END_ELLIPSIS);
+    }
+}
+
+fn draw_cell_check(hdc: HDC, r: &RECT, dpi: u32, on: bool, checked_fill: u32, unchecked_fill: u32) {
+    if on {
+        round(hdc, r, s(4, dpi), None, checked_fill);
+        let k = dpi as f32 / 96.0;
+        let at = |x: f32, y: f32| (r.left as f32 + x * k, r.top as f32 + y * k);
+        stroke(hdc, &[at(5.0, 10.5), at(8.7, 14.0), at(15.0, 6.5)], 2.0 * k, 0xFFFFFF);
+    } else {
+        let line = s(1, dpi).max(1) + (dpi > 96) as i32;
+        round(hdc, r, s(4, dpi), Some((pal().off, line)), unchecked_fill);
     }
 }
 
@@ -800,6 +819,8 @@ pub unsafe fn draw_extension_item(d: &DRAWITEMSTRUCT) {
     draw_list_cells(d, true);
 }
 
+pub(super) const EXTENSION_CHECK_W: i32 = 38;
+
 unsafe fn draw_list_cells(d: &DRAWITEMSTRUCT, extension: bool) {
     let r = d.rcItem;
     let p = pal();
@@ -822,11 +843,25 @@ unsafe fn draw_list_cells(d: &DRAWITEMSTRUCT, extension: bool) {
             round(hdc, &RECT { left: r.left + m, top: r.top + s(1, dpi), right: r.right - m, bottom: r.bottom - s(1, dpi) }, s(6, dpi), None, p.selected);
         }
         let mut x = r.left + s(12, dpi);
+        let off = extension && text.rsplit_once('\t').is_some_and(|(_, status)| status == "Off");
+        if extension {
+            let size = s(20, dpi);
+            let top = r.top + (r.bottom - r.top - size) / 2;
+            let check = RECT { left: x, top, right: x + size, bottom: top + size };
+            draw_cell_check(hdc, &check, dpi, !off, FILL, p.field);
+            x = r.left + s(EXTENSION_CHECK_W, dpi);
+        }
         for (i, cell) in text.split('\t').enumerate() {
             let right = cols.get(i).map_or(r.right - s(10, dpi), |cw| x + s(*cw, dpi));
             let (font, color, align) = match (extension, i) {
+                (true, 0) if off => (font, p.text_tertiary, DT_LEFT),
                 (true, 1) => (extra_font(&HINT_FONT, h), p.text_tertiary, DT_LEFT),
-                (true, 2) => (extra_font(&HINT_FONT, h), if cell == "Error" { p.danger } else { p.text_tertiary }, DT_RIGHT),
+                (true, 2) if off => break,
+                (true, 2) => (extra_font(&HINT_FONT, h), match cell {
+                    "Error" => p.danger,
+                    "Not allowed" => p.accent_text,
+                    _ => p.text_tertiary,
+                }, DT_RIGHT),
                 _ => (font, p.text, DT_LEFT),
             };
             draw_text(hdc, cell, font, color, RECT { left: x, right: right - s(8, dpi), ..r }, DT_VCENTER | align | DT_END_ELLIPSIS);

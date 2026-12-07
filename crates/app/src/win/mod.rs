@@ -4601,8 +4601,8 @@ fn wndproc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESUL
                 Some(LRESULT(0))
             }
             settings::WM_APP_AI_ASK => {
-                if let Some(prompt) = settings::take_ai_prompt() {
-                    app.ask_ai_action(&prompt);
+                if let Some((prompt, watch_answer)) = settings::take_ai_prompt() {
+                    app.ask_ai(&prompt, watch_answer);
                 }
                 Some(LRESULT(0))
             }

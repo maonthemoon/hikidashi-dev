@@ -24,7 +24,7 @@ use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::SystemServices::{SS_CENTER, SS_CENTERIMAGE, SS_LEFT, SS_NOPREFIX};
 use windows::Win32::UI::Controls::*;
 use windows::Win32::UI::HiDpi::{AdjustWindowRectExForDpi, GetDpiForWindow};
-use windows::Win32::UI::Input::KeyboardAndMouse::{EnableWindow, GetFocus, SetFocus};
+use windows::Win32::UI::Input::KeyboardAndMouse::{EnableWindow, GetFocus, SetFocus, VK_SPACE};
 use windows::Win32::UI::Shell::Common::COMDLG_FILTERSPEC;
 use windows::Win32::UI::Shell::{FileOpenDialog, IFileOpenDialog, FOS_FORCEFILESYSTEM, FOS_PICKFOLDERS, SIGDN_FILESYSPATH};
 use windows::Win32::UI::WindowsAndMessaging::*;
@@ -138,6 +138,13 @@ const ID_ALIAS_DEL: i32 = 603;
 const ID_EXTENSIONS: i32 = 750;
 const ID_EXT_FIELD: i32 = 751;
 const ID_EXT_TOGGLE: i32 = 752;
+const ID_EXT_ALLOW: i32 = 753;
+const ID_EXT_REVOKE: i32 = 754;
+const ID_EXT_OPEN_FILE: i32 = 755;
+const ID_EXT_COPY_ERROR: i32 = 756;
+const ID_EXT_OPEN_FOLDER: i32 = 757;
+const ID_EXT_AI: i32 = 758;
+const ID_EXT_TEST: i32 = 759;
 // 項目を直す小さな窓
 const E_NAME: i32 = 10;
 const E_ARGS: i32 = 11;
@@ -149,6 +156,8 @@ const E_APP: i32 = 16;
 const E_APPS: i32 = 17;
 const E_BROWSE: i32 = 18;
 const E_URL_HINT: i32 = 19;
+const E_CHANGE_EXTENSION: i32 = 20;
+const E_COPY_EXTENSION_PROMPT: i32 = 21;
 
 const EXTENSIONS_SECTION: usize = 8;
 const SECTIONS: [&str; 9] = ["General", "Hotkeys", "Keywords", "Search", "Apps", "Actions", "Web", "Aliases", "Extensions"];
@@ -241,6 +250,7 @@ const F_BODY: u8 = 0;
 const F_HEAD: u8 = 1;
 const F_BOLD: u8 = 2;
 const F_HINT: u8 = 3;
+const F_MONO: u8 = 4;
 
 impl Maker {
     fn raw(&mut self, class: PCWSTR, text: &str, style: u32, ex: WINDOW_EX_STYLE, id: i32, font: u8) -> HWND {
@@ -676,18 +686,19 @@ fn pick(owner: HWND, what: Pick, title: &str) -> Option<String> {
     }
 }
 
-fn fonts_for(dpi: u32) -> [HFONT; 4] {
+fn fonts_for(dpi: u32) -> [HFONT; 5] {
     let face = paint::body_face();
-    [paint::font(face, s(FONT_PX, dpi), 400), paint::font(face, s(HEAD_PX, dpi), 600), paint::font(face, s(FONT_PX, dpi), 600), paint::font(face, s(HINT_PX, dpi), 400)]
+    [paint::font(face, s(FONT_PX, dpi), 400), paint::font(face, s(HEAD_PX, dpi), 600), paint::font(face, s(FONT_PX, dpi), 600),
+        paint::font(face, s(HINT_PX, dpi), 400), paint::font("Consolas", s(HINT_PX, dpi), 400)]
 }
 
-fn apply_fonts(made: &[(HWND, u8)], fonts: &[HFONT; 4]) {
+fn apply_fonts(made: &[(HWND, u8)], fonts: &[HFONT; 5]) {
     for (h, f) in made {
         unsafe { SendMessageW(*h, WM_SETFONT, Some(WPARAM(fonts[*f as usize].0 as usize)), Some(LPARAM(1))) };
     }
 }
 
-fn delete_fonts(fonts: &[HFONT; 4]) {
+fn delete_fonts(fonts: &[HFONT; 5]) {
     for f in fonts {
         unsafe {
             let _ = DeleteObject((*f).into());
@@ -772,7 +783,7 @@ fn common_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> Option<L
             WM_DRAWITEM => {
                 let d = &*(lparam.0 as *const DRAWITEMSTRUCT);
                 match (d.CtlType, d.CtlID as i32) {
-                    (ODT_BUTTON, ID_SAVE | ID_ACTION_AI) => parts::draw_button(d, Btn::Primary),
+                    (ODT_BUTTON, ID_SAVE | ID_ACTION_AI | ID_EXT_ALLOW) => parts::draw_button(d, Btn::Primary),
                     (ODT_BUTTON, ID_OPENFILE | ID_PROMPT) => parts::draw_button(d, Btn::Link),
                     (ODT_BUTTON, _) => parts::draw_button(d, Btn::Normal),
                     (ODT_LISTBOX, ID_SIDE) => {
@@ -827,7 +838,7 @@ struct Settings {
     extensions: extensions::Pane,
     pending_extension_focus: Option<(String, String)>,
     dpi: u32,
-    fonts: [HFONT; 4],
+    fonts: [HFONT; 5],
     made: Vec<(HWND, u8)>,
     sections: Vec<Section>,
     footer: Vec<Pos>,
@@ -875,12 +886,13 @@ enum Task {
     ClearSelectionHotkey,
     OpenFile,
     OpenScriptsFolder,
+    OpenExtension(std::path::PathBuf, bool),
 }
 
 thread_local! {
     static SETTINGS: RefCell<Option<Settings>> = const { RefCell::new(None) };
     static EDITOR: RefCell<Option<Editor>> = const { RefCell::new(None) };
-    static AI_PROMPT: RefCell<Option<String>> = const { RefCell::new(None) };
+    static AI_PROMPT: RefCell<Option<(String, bool)>> = const { RefCell::new(None) };
 }
 
 fn with_settings<R>(f: impl FnOnce(&mut Settings) -> R) -> Option<R> {
@@ -890,7 +902,7 @@ fn with_settings<R>(f: impl FnOnce(&mut Settings) -> R) -> Option<R> {
     })
 }
 
-pub fn take_ai_prompt() -> Option<String> {
+pub fn take_ai_prompt() -> Option<(String, bool)> {
     AI_PROMPT.with(|p| p.take())
 }
 
@@ -923,7 +935,7 @@ pub(super) fn open_extension(a: OpenArgs, name: &str, key: &str) {
         s.pending_extension_focus = Some((name.to_string(), key.to_string()));
         if s.current != EXTENSIONS_SECTION {
             s.show_section(EXTENSIONS_SECTION);
-        } else if s.load_extensions() {
+        } else if s.load_extensions(false) {
             s.show_extension_controls();
         }
         s.focus_extension(name, key);
@@ -1024,6 +1036,16 @@ pub fn pre_translate(msg: &MSG) -> bool {
                 continue;
             }
             if msg.message == WM_MOUSEWHEEL && wheel(h, msg) {
+                return true;
+            }
+            if GetDlgCtrlID(msg.hwnd) == ID_EXTENSIONS && msg.wParam.0 == VK_SPACE.0 as usize
+                && matches!(msg.message, WM_KEYDOWN | WM_KEYUP | WM_CHAR)
+            {
+                if msg.message == WM_KEYDOWN && msg.lParam.0 & (1 << 30) == 0 {
+                    if let Some(index) = list_sel(msg.hwnd) {
+                        run_tasks(with_settings(|s| s.toggle_extension(index)).unwrap_or_default());
+                    }
+                }
                 return true;
             }
             let before = GetFocus();
@@ -1654,7 +1676,7 @@ impl Settings {
         if i == EXTENSIONS_SECTION {
             // ランチャーを開いたときと同じ非同期の拡張再読み込みを開始する.
             super::with_app(|app| app.reload_ext());
-            self.load_extensions();
+            self.load_extensions(true);
         }
         for (k, sec) in self.sections.iter().enumerate() {
             for p in &sec.pos {
@@ -1878,6 +1900,7 @@ impl Settings {
             if let Err(e) = storage::write_config(&text) {
                 if edits.secret_count > 0 {
                     self.extension_saved(&edits.name, edits.secret_count);
+                    self.refresh_extension_rows();
                 }
                 self.say(Status::Error(tr(&format!("Cannot save config.toml: {e}"))));
                 return vec![];
@@ -1886,6 +1909,9 @@ impl Settings {
             let c = Config::parse(&text).unwrap_or(c);
             if c.ext != self.orig.ext {
                 self.extensions.link.set_options(&c.ext);
+            }
+            if c.extensions.off != self.orig.extensions.off {
+                self.extensions.link.set_off(&c.extensions.off);
             }
             let fallback_changed = c.fallback != self.orig.fallback || c.google != self.orig.google ||
                 c.keys.chatgpt != self.orig.keys.chatgpt || c.keys.google != self.orig.keys.google;
@@ -1903,6 +1929,12 @@ impl Settings {
         let extension_count = edits.option_count + edits.secret_count;
         if extension_count > 0 {
             self.extension_saved(&edits.name, extension_count);
+        }
+        if changed || extension_count > 0 {
+            if self.current == EXTENSIONS_SECTION {
+                self.reload_extension_grants();
+            }
+            self.refresh_extension_rows();
         }
         let auto = on != self.autostart;
         if auto {
@@ -2182,7 +2214,7 @@ impl Settings {
                 self.work.fallback = c.fallback;
                 self.refresh_fallbacks(Some(i));
             }
-            EditKind::AiAction => unreachable!(),
+            EditKind::AiAction | EditKind::AiExtension(_) => unreachable!(),
         }
         Ok(())
     }
@@ -2332,6 +2364,9 @@ impl Settings {
     fn command(&mut self, id: i32, code: u32, source: HWND) -> Vec<Task> {
         if id == ID_EXTENSIONS && code == LBN_SELCHANGE {
             return self.select_extension();
+        }
+        if (ID_EXT_ALLOW..=ID_EXT_TEST).contains(&id) && code == BN_CLICKED {
+            return self.extension_command(id);
         }
         let mut tasks = self.handle(id, code, source);
         if [BN_CLICKED, CBN_SELCHANGE, EN_KILLFOCUS].contains(&code) {
@@ -2564,6 +2599,21 @@ fn run_tasks(tasks: Vec<Task>) {
                     with_settings(|s| s.say(Status::Error(tr(&format!("Could not open the scripts folder: {e}")))));
                 }
             }
+            Task::OpenExtension(path, folder) => {
+                let result = if folder { std::fs::create_dir_all(&path).map_err(|e| e.to_string()) } else { Ok(()) }
+                    .and_then(|()| {
+                        if folder {
+                            actions::shell("open", &path.to_string_lossy(), "", "", false)
+                        } else if actions::shell("edit", &path.to_string_lossy(), "", "", false).is_ok() {
+                            Ok(())
+                        } else {
+                            actions::shell("open", "notepad.exe", &format!("\"{}\"", path.display()), "", false)
+                        }
+                    });
+                if let Err(error) = result {
+                    with_settings(|s| s.say(Status::Error(error)));
+                }
+            }
             Task::OpenFile => {
                 // 開いたままでよい. 直して保存すると, この画面も作り直す(`sync`)
                 let p = storage::config_path();
@@ -2624,10 +2674,11 @@ fn settings_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESU
             }
             WM_TIMER => {
                 if wparam.0 == TIMER_EXTENSIONS {
-                    if st.current == EXTENSIONS_SECTION && st.load_extensions() {
+                    if st.current == EXTENSIONS_SECTION && st.load_extensions(false) {
                         st.show_extension_controls();
                     }
                     if st.current == EXTENSIONS_SECTION {
+                        st.poll_extension_tests();
                         if let Some((name, _)) = st.pending_extension_focus.as_ref() {
                             let loaded = st.extensions.has_entry(name);
                             if loaded {
@@ -2644,8 +2695,13 @@ fn settings_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESU
             }
             WM_ACTIVATE if loword(wparam.0) != WA_INACTIVE as u16 => {
                 st.refresh_action_scripts();
-                if st.current == EXTENSIONS_SECTION && st.load_extensions() {
-                    st.show_extension_controls();
+                if st.current == EXTENSIONS_SECTION {
+                    super::with_app(|app| app.reload_ext());
+                    if st.load_extensions(false) {
+                        st.show_extension_controls();
+                    } else if st.reload_extension_grants() {
+                        st.refresh_extension_rows();
+                    }
                 }
                 None
             }
@@ -2697,6 +2753,7 @@ enum EditKind {
     OpenExt { orig: Option<String>, ext: String, app: String },
     Fallback { index: Option<usize>, builtin: Option<String>, name: String, url: String, key: String },
     AiAction,
+    AiExtension(Option<std::sync::Arc<hikidashi_ext::ExtensionFile>>),
 }
 
 /// 種類によって出す部品. `modes`は出す種類の番号
@@ -2709,7 +2766,7 @@ struct Editor {
     hwnd: HWND,
     owner: HWND,
     kind: EditKind,
-    fonts: [HFONT; 4],
+    fonts: [HFONT; 5],
     base: Vec<Deco>,
     groups: Vec<Group>,
     apps: Vec<String>,
@@ -2767,6 +2824,18 @@ fn editor_filter(hwnd: HWND) {
     }
 }
 
+fn ai_request_field(page: &mut Page<'_>) {
+    let (x, width) = (page.x, page.w);
+    let label = page.m.label("What should it do?");
+    page.at(label, x, page.y, width, 22);
+    page.y += 26;
+    let input = page.m.raw(w!("EDIT"), "", WS_TABSTOP.0 | WS_VSCROLL.0 | (ES_MULTILINE | ES_AUTOVSCROLL | ES_WANTRETURN) as u32,
+        WINDOW_EX_STYLE(0), E_VALUE, F_BODY);
+    page.deco(Kind::Field(input), x, page.y, width, 110);
+    page.at(input, x + 10, page.y + 8, width - 20, 94);
+    page.y += 118;
+}
+
 fn open_editor(owner: HWND, kind: EditKind) {
     if editor_hwnd().is_some() {
         return;
@@ -2784,10 +2853,12 @@ fn open_editor(owner: HWND, kind: EditKind) {
         EditKind::Fallback { index: None, .. } => "Add fallback",
         EditKind::Fallback { .. } => "Edit fallback",
         EditKind::AiAction => "Create with AI",
+        EditKind::AiExtension(_) => "Create an extension with AI",
     };
-    let ai = matches!(kind, EditKind::AiAction);
+    let ai = matches!(kind, EditKind::AiAction | EditKind::AiExtension(_));
+    let ai_extension = matches!(kind, EditKind::AiExtension(_));
     let focus_id = match &kind {
-        EditKind::AiAction => E_VALUE,
+        EditKind::AiAction | EditKind::AiExtension(_) => E_VALUE,
         EditKind::Fallback { builtin: Some(builtin), .. } => {
             if builtin == "chatgpt" { E_KIND } else { E_VALUE }
         }
@@ -2917,16 +2988,26 @@ fn open_editor(owner: HWND, kind: EditKind) {
             let y = p.y;
             groups.push(Group { modes: &[0], section: p.finish() });
             let mut p = Page::new(&mut m, X, y, FW);
-            let label = p.m.label("What should it do?");
-            p.at(label, X, p.y, FW, 22);
-            p.y += 26;
-            let e = p.m.raw(w!("EDIT"), "", WS_TABSTOP.0 | WS_VSCROLL.0 | (ES_MULTILINE | ES_AUTOVSCROLL | ES_WANTRETURN) as u32, WINDOW_EX_STYLE(0), E_VALUE, F_BODY);
-            p.deco(Kind::Field(e), X, p.y, FW, 110);
-            p.at(e, X + 10, p.y + 8, FW - 20, 94);
-            p.y += 118;
+            ai_request_field(&mut p);
             bottom = p.y;
             base.pos.extend(p.out.pos);
             base.deco.extend(p.out.deco);
+        }
+        EditKind::AiExtension(entry) => {
+            ai_request_field(&mut p);
+            let guide = p.m.hint("Hikidashi adds the extension guide to your request.");
+            p.at(guide, X, p.y, FW, 24);
+            p.y += 28;
+            if let Some(entry) = entry {
+                let filename = entry.path.file_name().unwrap_or(entry.path.as_os_str()).to_string_lossy();
+                let label = format!("Change {}", filename.replace('&', "&&"));
+                let check = p.m.raw(w!("BUTTON"), &label, WS_TABSTOP.0 | BS_AUTOCHECKBOX as u32,
+                    WINDOW_EX_STYLE(0), E_CHANGE_EXTENSION, F_BODY);
+                p.at(check, X, p.y, FW, 26);
+                p.y += 30;
+            }
+            bottom = p.y;
+            base = p.finish();
         }
     }
     let err = m.raw(w!("STATIC"), "", (SS_LEFT.0 | SS_NOPREFIX.0) as u32, WINDOW_EX_STYLE(0), E_ERROR, F_HINT);
@@ -2935,13 +3016,20 @@ fn open_editor(owner: HWND, kind: EditKind) {
     let submit = if ai { "Ask ChatGPT" } else { "OK" };
     let ok = m.button(ID_SAVE, submit);
     let ok_w = button_w(submit, 100);
-    let wide_error = matches!(kind, EditKind::UrlAction { .. } | EditKind::OpenExt { .. } | EditKind::Fallback { .. } | EditKind::AiAction);
+    let wide_error = ai || matches!(kind, EditKind::UrlAction { .. } | EditKind::OpenExt { .. } | EditKind::Fallback { .. });
     let error_pos = (err, X, bottom + 4, if wide_error { FW } else { FW - 220 }, 36);
     if wide_error {
         bottom += 36;
     }
-    let foot = [error_pos, (cancel, X + FW - ok_w - 108, bottom + 6, 100, 32), (ok, X + FW - ok_w, bottom + 6, ok_w, 32)]
-        .map(|(hwnd, x, y, w, h)| Pos { hwnd, x, y, w, h });
+    let mut next = X + FW - ok_w - 8;
+    let mut foot = vec![error_pos];
+    if ai_extension {
+        let width = button_w("Copy prompt", 100);
+        foot.push((m.button(E_COPY_EXTENSION_PROMPT, "Copy prompt"), next - width, bottom + 6, width, 32));
+        next -= width + 8;
+    }
+    foot.extend([(cancel, next - 100, bottom + 6, 100, 32), (ok, X + FW - ok_w, bottom + 6, ok_w, 32)]);
+    let foot: Vec<_> = foot.into_iter().map(|(hwnd, x, y, w, h)| Pos { hwnd, x, y, w, h }).collect();
     bottom += 58;
     let fonts = fonts_for(dpi);
     apply_fonts(&m.made, &fonts);
@@ -3029,7 +3117,7 @@ fn editor_values(hwnd: HWND, kind: &EditKind) -> EditKind {
             index: *index, builtin: builtin.clone(), name: t(E_NAME), url: text(item(hwnd, E_VALUE)),
             key: enter_key_value(item(hwnd, E_KIND), key),
         },
-        EditKind::AiAction => unreachable!(),
+        EditKind::AiAction | EditKind::AiExtension(_) => unreachable!(),
     }
 }
 
@@ -3052,14 +3140,34 @@ fn submit_ai_action(hwnd: HWND) -> Result<(), String> {
             }
         }
     }
-    let prompt = hikidashi_core::aiprompt::prompt(kind, &extensions, request.trim());
+    send_ai_prompt(hikidashi_core::aiprompt::prompt(kind, &extensions, request.trim()), true)
+}
+
+fn send_ai_prompt(prompt: String, watch_answer: bool) -> Result<(), String> {
     let Some(launcher) = with_settings(|s| s.launcher) else { return Err("Could not ask ChatGPT.".into()); };
-    AI_PROMPT.with(|p| p.replace(Some(prompt)));
+    AI_PROMPT.with(|p| p.replace(Some((prompt, watch_answer))));
     if unsafe { PostMessageW(Some(launcher), WM_APP_AI_ASK, WPARAM(0), LPARAM(0)) }.is_err() {
         take_ai_prompt();
         return Err("Could not ask ChatGPT.".into());
     }
     Ok(())
+}
+
+fn submit_ai_extension(hwnd: HWND, entry: Option<&hikidashi_ext::ExtensionFile>, copy: bool) -> Result<(), String> {
+    let request = text(item(hwnd, E_VALUE));
+    if request.trim().is_empty() {
+        return Err("Describe what the extension should do.".into());
+    }
+    let revision = entry.filter(|_| checked(item(hwnd, E_CHANGE_EXTENSION)));
+    let prompt = with_settings(|s| s.extension_prompt(request.trim(), revision))
+        .ok_or("Could not create the extension prompt.")??;
+    if copy { actions::copy_text(hwnd, &prompt) } else { send_ai_prompt(prompt, false) }
+}
+
+fn extension_prompt_feedback(hwnd: HWND, result: Result<(), String>) {
+    let label = item(hwnd, E_ERROR);
+    tint(label, if result.is_ok() { |p| p.ok } else { |p| p.danger });
+    set_raw_text(label, &result.err().unwrap_or_else(|| "Copied".into()));
 }
 
 fn editor_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
@@ -3074,6 +3182,13 @@ fn editor_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT
                 ID_SAVE => {
                     let kind = EDITOR.with(|e| e.borrow().as_ref().map(|e| e.kind.clone()));
                     if let Some(kind) = kind {
+                        if let EditKind::AiExtension(entry) = &kind {
+                            match submit_ai_extension(hwnd, entry.as_deref(), false) {
+                                Ok(()) => close_editor(),
+                                Err(error) => extension_prompt_feedback(hwnd, Err(error)),
+                            }
+                            return LRESULT(0);
+                        }
                         if matches!(kind, EditKind::AiAction) {
                             match submit_ai_action(hwnd) {
                                 Ok(()) => close_editor(),
@@ -3089,6 +3204,12 @@ fn editor_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT
                                 run_tasks(with_settings(|s| s.apply()).unwrap_or_default());
                             }
                         }
+                    }
+                }
+                E_COPY_EXTENSION_PROMPT => {
+                    let kind = EDITOR.with(|e| e.borrow().as_ref().map(|e| e.kind.clone()));
+                    if let Some(EditKind::AiExtension(entry)) = kind {
+                        extension_prompt_feedback(hwnd, submit_ai_extension(hwnd, entry.as_deref(), true));
                     }
                 }
                 ID_CANCEL => close_editor(),

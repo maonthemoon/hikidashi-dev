@@ -5,7 +5,7 @@ use std::{collections::BTreeMap, io, path::Path};
 
 pub const FILE_NAME: &str = "ext-allowed.json";
 
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(Debug, Deserialize, Serialize, PartialEq, Eq)]
 pub struct Grant {
     pub net: Vec<String>,
     pub clipboard: bool,
@@ -21,7 +21,7 @@ impl Grant {
     }
 }
 
-#[derive(Debug, Default, Deserialize, Serialize)]
+#[derive(Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(transparent)]
 pub struct Grants(BTreeMap<String, Grant>);
 
@@ -52,6 +52,10 @@ impl Grants {
         grant.net = net;
         grant.clipboard = clipboard;
         grant.date = date;
+    }
+
+    pub fn revoke(&mut self, name: &str) -> bool {
+        self.0.remove(name).is_some()
     }
 
     pub fn to_json(&self) -> Result<Vec<u8>, serde_json::Error> {

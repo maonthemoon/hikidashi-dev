@@ -541,6 +541,39 @@ fn metaのないファイルなどはエラー() {
 }
 
 #[test]
+fn settings_classifies_extensions_and_keeps_the_load_diagnostic() {
+    use crate::presentation::ExtensionStatus;
+
+    let dir = tmpdir("settings-status");
+    fs::write(dir.join("tasks.js"), r#"export const meta = {
+        api: 1, keyword: "tasks", net: ["https://example.test/"],
+        settings: [{ key: "token", required: true, secret: true }],
+    };
+    export function search() { return []; }"#).unwrap();
+    fs::write(dir.join("broken.js"), "// previous\nexport const meta = ;\n// next").unwrap();
+    let host = ExtHost::start(vec![dir.clone()], None);
+    let files = host.files();
+    let [broken, tasks] = files.as_slice() else { panic!("expected both files") };
+    let empty = SettingValues::new();
+    let secrets = SettingValues::from([("token".into(), "configured".into())]);
+    for (file, enabled, needs_permission, secrets, expected) in [
+        (tasks, true, false, &secrets, "OK"),
+        (tasks, true, false, &empty, "Needs setup"),
+        (tasks, true, true, &empty, "Not allowed"),
+        (broken, true, false, &empty, "Error"),
+        (tasks, false, true, &empty, "Off"),
+        (broken, false, false, &empty, "Off"),
+    ] {
+        assert_eq!(ExtensionStatus::for_settings(file.meta.as_deref(), enabled, needs_permission, &empty, secrets).label(), expected);
+    }
+    let error = broken.load_error.as_deref().unwrap();
+    assert!(error.starts_with("broken.js:2:") && error.contains("  SyntaxError:"), "{error}");
+    assert!(error.contains("1 | // previous\n  2 | export const meta = ;\n  3 | // next"), "{error}");
+    drop(host);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn reloadで変更が反映される() {
     let d = tmpdir("reload");
     let p = d.join("r.js");

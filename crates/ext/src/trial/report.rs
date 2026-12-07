@@ -98,6 +98,30 @@ impl ExampleReport {
 }
 
 impl TestError {
+    pub(crate) fn load_diagnostic(file: &str, source: &str, error: Failure) -> String {
+        use std::fmt::Write;
+
+        let mut error = Self::new(file, source, error, None);
+        if let Some(line) = error.line {
+            if let Some(text) = source.lines().nth(line) {
+                error.source.push(SourceLine { line: line + 1, text: text.to_owned() });
+            }
+        }
+        error.redact(&LogRedactions::default());
+        let mut text = error.file;
+        if let Some(line) = error.line {
+            let _ = write!(text, ":{line}");
+            if let Some(column) = error.column {
+                let _ = write!(text, ":{column}");
+            }
+        }
+        let _ = write!(text, "  {}", error.message);
+        for source in error.source {
+            let _ = write!(text, "\n  {} | {}", source.line, source.text);
+        }
+        text
+    }
+
     pub(super) fn new(file: &str, source: &str, error: Failure, example: Option<usize>) -> Self {
         let hint = match error.message.as_str() {
             "metaがexportされていない" => Some(r#"Export const meta = { api: 1, keyword: "..." }."#.into()),

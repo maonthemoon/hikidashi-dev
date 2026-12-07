@@ -31,10 +31,10 @@ fn subtitle(script: &AiScript) -> String {
 }
 
 impl App {
-    pub(super) fn ask_ai_action(&mut self, prompt: &str) {
+    pub(super) fn ask_ai(&mut self, prompt: &str, watch_answer: bool) {
         storage::log(&format!("ai: asked chatgpt ({} chars)", prompt.chars().count()));
         match self.chatgpt_preload.ask_chatgpt(self.hwnd, prompt, &self.config) {
-            Ok(()) => {
+            Ok(()) if watch_answer => {
                 let until = Instant::now() + WATCH_DURATION;
                 let timer = unsafe { SetTimer(Some(self.hwnd), TIMER_AI_WATCH, WATCH_DURATION.as_millis() as u32, None) };
                 if timer != 0 {
@@ -42,6 +42,7 @@ impl App {
                     self.sync_clip_listener();
                 }
             }
+            Ok(()) => {}
             Err(e) => settings::ai_error(e),
         }
     }

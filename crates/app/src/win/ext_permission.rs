@@ -37,6 +37,10 @@ impl State {
 }
 
 impl Permissions {
+    pub fn grants(&self) -> Grants {
+        self.0.lock().unwrap().read()
+    }
+
     pub fn set_off(&self, names: &[String]) {
         let mut state = self.0.lock().unwrap();
         state.off = names.to_vec();
@@ -67,19 +71,11 @@ impl Permissions {
         if state.off.contains(&meta.name) {
             return Access::Off;
         }
-        if (meta.net.is_empty() && !meta.clipboard) || ext::is_bundled(path, source) {
+        if !requires_permission(meta, path, source) {
             return Access::Allowed;
         }
         let grants = state.read();
-        if grants.allows(&meta.name, &meta.net, meta.clipboard) {
-            return Access::Allowed;
-        }
-        let previous = grants.get(&meta.name);
-        Access::NeedsPermission {
-            first: previous.is_none(),
-            new_net: meta.net.iter().filter(|url| previous.is_none_or(|grant| !grant.net.contains(url))).cloned().collect(),
-            new_clipboard: meta.clipboard && previous.is_none_or(|grant| !grant.clipboard),
-        }
+        permission_access(meta, &grants)
     }
 
     pub fn allow(&self, meta: &ExtMeta) -> Result<(), String> {
@@ -96,6 +92,33 @@ impl Permissions {
         storage::log(&format!("ext: allowed {} net={} clipboard={}", meta.name, meta.net.len(),
             if meta.clipboard { "yes" } else { "no" }));
         Ok(())
+    }
+
+    pub fn revoke(&self, name: &str) -> Result<(), String> {
+        let _state = self.0.lock().unwrap();
+        let mut grants = Grants::read(&storage::data_dir().join(FILE_NAME))?;
+        if grants.revoke(name) {
+            let bytes = grants.to_json().map_err(|err| err.to_string())?;
+            storage::write_atomic(FILE_NAME, &bytes).map_err(|err| err.to_string())?;
+            storage::log(&format!("ext: revoked {name}"));
+        }
+        Ok(())
+    }
+}
+
+pub(super) fn requires_permission(meta: &ExtMeta, path: &Path, source: &str) -> bool {
+    (!meta.net.is_empty() || meta.clipboard) && !ext::is_bundled(path, source)
+}
+
+pub(super) fn permission_access(meta: &ExtMeta, grants: &Grants) -> Access {
+    if grants.allows(&meta.name, &meta.net, meta.clipboard) {
+        return Access::Allowed;
+    }
+    let previous = grants.get(&meta.name);
+    Access::NeedsPermission {
+        first: previous.is_none(),
+        new_net: meta.net.iter().filter(|url| previous.is_none_or(|grant| !grant.net.contains(url))).cloned().collect(),
+        new_clipboard: meta.clipboard && previous.is_none_or(|grant| !grant.clipboard),
     }
 }
 

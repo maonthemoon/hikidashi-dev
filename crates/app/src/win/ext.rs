@@ -122,7 +122,7 @@ pub(super) struct ExtSettings {
     host: Slot,
     options: Arc<Mutex<Options>>,
     secrets: Arc<Mutex<Option<Options>>>,
-    permissions: Arc<Permissions>,
+    pub(super) permissions: Arc<Permissions>,
 }
 
 impl ExtSettings {

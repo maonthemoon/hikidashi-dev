@@ -2,8 +2,9 @@
 
 use super::{lists, net, secrets, storage};
 use hikidashi_core::{config::Config, ext_test, learn::Learn, scripts::ListCache};
-use hikidashi_ext::{test_extension, ExtItem, TestOptions};
+use hikidashi_ext::{test_extension, ExtItem, TestOptions, TestReport};
 use std::io::Write;
+use std::path::Path;
 use std::sync::Arc;
 use windows::Win32::Foundation::HANDLE;
 use windows::Win32::Storage::FileSystem::{GetFileType, FILE_TYPE_DISK, FILE_TYPE_PIPE};
@@ -38,6 +39,10 @@ pub(super) fn run() -> Option<i32> {
     storage::log(&format!("ext-test: {} {}", file.as_deref().unwrap_or("(no filename)"),
         if report.ok { "ok" } else { "failed" }));
     Some(i32::from(!report.ok))
+}
+
+pub(super) fn test_offline(path: &Path) -> TestReport {
+    test_extension(path, &TestOptions { filter_items: Some(&filter_items), ..TestOptions::default() })
 }
 
 fn filter_items(query: &str, rows: &[ExtItem]) -> Vec<usize> {

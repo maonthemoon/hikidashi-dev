@@ -23,7 +23,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 mod host;
-pub use host::{Access, ExtHost};
+pub use host::{Access, ExtHost, ExtensionFile};
 mod http;
 use http::{without_query, CallHttp, Redaction};
 pub use http::{CancelToken, Http, HttpLog, HttpRequest, HttpResponse, LogRedactions, RequestUrl, MAX_HTTP_RESPONSE_BYTES};

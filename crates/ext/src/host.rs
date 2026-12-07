@@ -1,6 +1,6 @@
 use super::{
-    load_module, read_meta, search_error, ActionResult, ActionRow, DetailResult, ExtMeta, Guard,
-    Http, ItemsResult, Loaded, LogRedactions, Options, Redaction, Runner, SearchResult, Settings,
+    load_module, read_meta, search_error, short_error, ActionResult, ActionRow, DetailResult, ExtMeta, Guard,
+    Http, ItemsResult, Loaded, LogRedactions, Options, Redaction, Runner, SearchResult, Settings, TestError,
 };
 use rquickjs::Runtime;
 use std::collections::{BTreeMap, VecDeque};
@@ -24,6 +24,21 @@ struct Source {
     text: String,
 }
 
+/// 設定画面で使うファイルの情報. ファイルを読み直したときは別のArcになる.
+pub struct ExtensionFile {
+    pub name: String,
+    pub path: PathBuf,
+    pub meta: Option<Arc<ExtMeta>>,
+    pub load_error: Option<String>,
+    source: Option<Arc<Source>>,
+}
+
+impl ExtensionFile {
+    pub fn source(&self) -> Option<&str> {
+        self.source.as_ref().map(|source| source.text.as_str())
+    }
+}
+
 pub enum Access {
     Allowed,
     Off,
@@ -44,6 +59,7 @@ impl Extension {
 struct Catalogue {
     extensions: BTreeMap<String, Extension>,
     errors: Vec<(String, String)>,
+    files: Vec<Arc<ExtensionFile>>,
 }
 
 enum Load {
@@ -108,6 +124,10 @@ impl ExtHost {
     /// 読めなかったファイルと理由
     pub fn errors(&self) -> Vec<(String, String)> {
         self.catalogue.lock().unwrap().errors.clone()
+    }
+
+    pub fn files(&self) -> Vec<Arc<ExtensionFile>> {
+        self.catalogue.lock().unwrap().files.clone()
     }
 
     /// ファイルの更新日時が変わったものを読み直す(待たない).
@@ -236,7 +256,7 @@ impl Drop for ExtHost {
 type Stamp = (SystemTime, u64);
 
 struct FileState {
-    path: PathBuf,
+    file: Arc<ExtensionFile>,
     stamp: Option<Stamp>,
     errors: Vec<String>,
 }
@@ -245,7 +265,7 @@ fn load_extensions(
     dirs: Vec<PathBuf>, rx: Receiver<Load>, ready: Sender<()>, catalogue: Arc<Mutex<Catalogue>>,
     stopping: Arc<AtomicBool>,
 ) {
-    let (runtime, guard) = Guard::runtime(false).expect("QuickJSを初期化できない");
+    let (runtime, guard) = Guard::runtime(true).expect("QuickJSを初期化できない");
     let mut known = BTreeMap::new();
     let _ = reload_all(&runtime, &guard, &dirs, &mut known, &catalogue, &stopping);
     let _ = ready.send(());
@@ -305,29 +325,38 @@ fn reload_all(
             Ok((m.modified()?, m.len()))
         });
         if let Ok(stamp) = stamp {
-            if known.get(&name).is_some_and(|f| f.path == path && f.stamp == Some(stamp)) {
+            if known.get(&name).is_some_and(|f| f.file.path == path && f.stamp == Some(stamp)) {
                 continue;
             }
         }
+        let filename = path.file_name().unwrap_or(path.as_os_str()).to_string_lossy();
+        let mut source = String::new();
         let loaded = (|| {
             stamp.as_ref().map_err(|err| format!("読めない: {err}"))?;
-            let source = std::fs::read(&path).map_err(|err| format!("読めない: {err}"))?;
-            let source = String::from_utf8(source).map_err(|_| "UTF-8ではない".to_string())?;
-            let (meta, warnings) = guard.load(stopping, || {
-                let module = load_module(rt, guard, &format!("{name}.js"), &source)?;
+            let bytes = std::fs::read(&path).map_err(|err| format!("読めない: {err}"))?;
+            source = String::from_utf8(bytes).map_err(|_| "UTF-8ではない")?;
+            guard.load(stopping, || {
+                let module = load_module(rt, guard, &filename, &source)?;
                 read_meta(&module, guard, &name)
-            }).map_err(|err| err.message)?;
-            let ext = Extension {
+            })
+        })();
+        let (ext, errors, load_error) = match loaded {
+            Ok((meta, warnings)) => (Some(Extension {
                 meta: Arc::new(meta), source: Arc::new(Source { path: path.clone(), text: source }),
                 search: None, detail: None, job: None,
-            };
-            Ok::<_, String>((ext, warnings))
-        })();
-        let (ext, errors) = match loaded {
-            Ok((ext, warnings)) => (Some(ext), warnings),
-            Err(reason) => (None, vec![reason]),
+            }), warnings, None),
+            Err(error) => {
+                let redactions = LogRedactions::default();
+                let reason = short_error(&redactions.redact(&error.message));
+                (None, vec![reason], Some(TestError::load_diagnostic(&filename, &source, error)))
+            }
         };
-        known.insert(name.clone(), FileState { path, stamp: stamp.ok(), errors });
+        let file = Arc::new(ExtensionFile {
+            name: name.clone(), path, load_error,
+            meta: ext.as_ref().map(|ext| ext.meta.clone()),
+            source: ext.as_ref().map(|ext| ext.source.clone()),
+        });
+        known.insert(name.clone(), FileState { file, stamp: stamp.ok(), errors });
         changes.push((name, ext));
     }
 
@@ -350,10 +379,12 @@ fn reload_all(
     catalogue.errors = known.iter().flat_map(|(name, file)| {
         file.errors.iter().map(move |reason| (name.clone(), reason.clone()))
     }).collect();
+    catalogue.files = known.values().map(|state| state.file.clone()).collect();
     drop(catalogue);
     drop(retired);
     changed
 }
+
 
 enum Request {
     Search { query: String, clipboard: Option<String>, generation: u64, reply: Sender<SearchResult> },

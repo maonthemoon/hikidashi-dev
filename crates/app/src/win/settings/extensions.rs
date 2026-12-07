@@ -1,35 +1,42 @@
 //! 設定画面のExtensionsの一覧と, 選んだ拡張の項目.
 
 use super::{
-    apply_fonts, button_w, drop_sel, ensure_visible, list_sel, parts, refill_selected, set_raw_text,
-    s, storage, text, tint, Maker, Page, Settings, Task, BODY_W, CTL_H, EXTENSIONS_SECTION,
-    F_BODY, F_BOLD, F_HEAD, F_HINT, ID_EXTENSIONS, ID_EXT_FIELD, ID_EXT_TOGGLE, ITEM_H, PAD,
+    actions, apply_fonts, button_w, drop_sel, ensure_visible, list_sel, parts, refill_selected,
+    s, set_raw_text, storage, text, tint, EditKind, Kind, Maker, Page, Settings, Status, Task, BODY_W, CTL_H,
+    EXTENSIONS_SECTION, F_BODY, F_BOLD, F_HEAD, F_HINT, F_MONO, ID_EXTENSIONS, ID_EXT_ALLOW,
+    ID_EXT_AI, ID_EXT_COPY_ERROR, ID_EXT_FIELD, ID_EXT_OPEN_FILE, ID_EXT_OPEN_FOLDER, ID_EXT_REVOKE,
+    ID_EXT_TEST, ID_EXT_TOGGLE, ITEM_H, PAD,
     TIMER_EXTENSIONS,
 };
 use crate::win::dark;
 use crate::win::ext::{self, ExtSettings};
+use crate::win::ext_permission::{permission_access, requires_permission, Prompt};
+use crate::win::ext_test::test_offline;
 use crate::win::lists::Lists;
 use crate::win::util::WStr;
 use hikidashi_core::config::{Config, ExtensionSetting, ExtensionSettingFile};
-use hikidashi_ext::{missing_setting, ExtMeta, Options, SettingKind, SettingSpec};
+use hikidashi_core::ext_permissions::Grants;
+use hikidashi_ext::presentation::ExtensionStatus;
+use hikidashi_ext::{Access, ExtensionFile, Options, SettingKind, SettingSpec, TestReport};
 use std::collections::BTreeMap;
+use std::sync::{mpsc, Arc};
 use windows::core::w;
-use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
+use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::InvalidateRect;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::SystemServices::{SS_LEFT, SS_NOPREFIX};
 use windows::Win32::UI::Controls::{EM_GETMODIFY, EM_SETCUEBANNER, EM_SETPASSWORDCHAR};
-use windows::Win32::UI::Input::KeyboardAndMouse::SetFocus;
+use windows::Win32::UI::Input::KeyboardAndMouse::{EnableWindow, GetFocus, SetFocus};
+use windows::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 const LABEL_W: i32 = 190;
 const FIELD_GAP: i32 = 10;
 const LIST_ROWS: i32 = 5;
 
-#[derive(PartialEq, Eq)]
-struct Entry {
-    name: String,
-    meta: Option<ExtMeta>,
+enum Trial {
+    Running { hash: u64, receive: mpsc::Receiver<TestReport> },
+    Done { hash: u64, ok: bool, text: String },
 }
 
 struct Field {
@@ -72,7 +79,10 @@ pub(super) struct Pane {
     pub(super) link: ExtSettings,
     lists: Lists,
     secrets: Options,
-    entries: Option<Vec<Entry>>,
+    entries: Option<Vec<Arc<ExtensionFile>>>,
+    grants: Grants,
+    trials: BTreeMap<String, Trial>,
+    detail_dirty: bool,
     selected: Option<usize>,
     fields: Vec<Field>,
     list: HWND,
@@ -91,13 +101,21 @@ pub(super) struct Edits {
 impl Pane {
     pub(super) fn new(link: ExtSettings, lists: Lists) -> Self {
         Self {
-            link, lists, secrets: Options::new(), entries: None, selected: None, fields: vec![],
+            link, lists, secrets: Options::new(), entries: None, grants: Grants::default(),
+            trials: BTreeMap::new(), detail_dirty: false, selected: None, fields: vec![],
             list: HWND::default(), base: (0, 0, 0),
         }
     }
 
-    fn selected_entry(&self) -> Option<&Entry> {
+    fn selected_entry(&self) -> Option<&Arc<ExtensionFile>> {
         self.entries.as_ref()?.get(self.selected?)
+    }
+
+    fn report(&self, name: &str, hash: u64) -> Option<&str> {
+        match self.trials.get(name) {
+            Some(Trial::Done { hash: tested, text, .. }) if *tested == hash => Some(text),
+            _ => None,
+        }
     }
 
     pub(super) fn has_entry(&self, name: &str) -> bool {
@@ -121,22 +139,26 @@ impl Pane {
 
     fn rows(&self, config: &Config) -> Vec<String> {
         let empty = Default::default();
-        self.entries.iter().flatten().map(|entry| {
-            let Some(meta) = &entry.meta else {
-                return format!("{}\t\tError", entry.name);
-            };
-            let status = if missing_setting(
-                meta, config.ext.get(&entry.name).unwrap_or(&empty),
+        let mut statuses = Vec::new();
+        let rows = self.entries.iter().flatten().map(|entry| {
+            let meta = entry.meta.as_deref();
+            let needs_permission = meta.is_some_and(|meta| {
+                requires_permission(meta, &entry.path, entry.source().unwrap_or_default())
+                    && !self.grants.allows(&entry.name, &meta.net, meta.clipboard)
+            });
+            let status = ExtensionStatus::for_settings(
+                meta, !config.extensions.off.contains(&entry.name), needs_permission,
+                config.ext.get(&entry.name).unwrap_or(&empty),
                 self.secrets.get(&entry.name).unwrap_or(&empty),
-            ).is_some() {
-                "Needs setup"
-            } else {
-                "OK"
-            };
-            let title = meta.title.replace(['\t', '\r', '\n'], " ");
-            let keyword = meta.keyword.replace(['\t', '\r', '\n'], " ");
+            ).label();
+            statuses.push(format!("{}={status}", entry.name));
+            let filename = filename(entry);
+            let title = meta.map_or(filename.as_ref(), |meta| meta.title.as_str()).replace(['\t', '\r', '\n'], " ");
+            let keyword = meta.map_or("", |meta| meta.keyword.as_str()).replace(['\t', '\r', '\n'], " ");
             format!("{title}\t{keyword}\t{status}")
-        }).collect()
+        }).collect();
+        storage::log(&format!("settings: extensions {}", statuses.join(", ")));
+        rows
     }
 
     pub(super) fn collect(&self, config: &mut Config) -> Edits {
@@ -185,22 +207,22 @@ impl Pane {
 
 impl Settings {
     /// 読み込まれた拡張の一覧を使う. 起動直後は読み込みが終わってから一覧を更新する.
-    pub(super) fn load_extensions(&mut self) -> bool {
-        let host = self.extensions.link.host();
+    pub(super) fn load_extensions(&mut self, opening: bool) -> bool {
         // 再読み込み中はホストが古い一覧を返すため, 節を表示している間は
         // 短い間隔で一覧を確認する. 変更がなければ既存の部品は作り直さない.
         unsafe { SetTimer(Some(self.hwnd), TIMER_EXTENSIONS, 300, None); }
-        let mut entries = BTreeMap::new();
-        if let Some(host) = host {
-            for meta in host.list() {
-                entries.insert(meta.name.clone(), Some(meta));
+        let entries = self.extensions.link.host().map_or_else(Vec::new, |host| host.files());
+        let same = self.extensions.entries.as_ref().is_some_and(|old| {
+            old.len() == entries.len() && old.iter().zip(&entries).all(|(a, b)| Arc::ptr_eq(a, b))
+        });
+        if same {
+            if opening {
+                self.reload_extension_grants();
+                self.refresh_extension_rows();
             }
-            for (name, _) in host.errors() {
-                entries.entry(name).or_insert(None);
-            }
+            return false;
         }
-        let entries: Vec<_> = entries.into_iter().map(|(name, meta)| Entry { name, meta }).collect();
-        if self.extensions.entries.as_ref() == Some(&entries) || self.extensions.has_edits(&self.orig) {
+        if self.extensions.has_edits(&self.orig) {
             return false;
         }
         let selected = self.extensions.selected_entry()
@@ -209,13 +231,14 @@ impl Settings {
         if !entries.is_empty() {
             self.extensions.secrets = self.extensions.link.secret_values();
         }
+        self.extensions.grants = self.extensions.link.permissions.grants();
         self.extensions.entries = Some(entries);
         self.remove_extension_controls(0);
         let mut maker = self.extension_maker();
         let mut page = Page::new(&mut maker, PAD, 16, BODY_W);
         let title = page.m.raw_label("Extensions", F_HEAD);
         page.at(title, page.x, page.y, page.w, 30);
-        page.y += 40;
+        page.y += 36;
         let rows = self.extensions.rows(&self.orig);
         if rows.is_empty() {
             let message = format!("No extensions. Put .js files in {}", ext::user_dir().display());
@@ -224,10 +247,16 @@ impl Settings {
             page.at(hint, page.x, page.y, page.w, 44);
             page.y += 44;
         } else {
+            let dir = storage::data_dir();
+            let root = dir.file_name().and_then(|name| name.to_str()).unwrap_or("Hikidashi");
+            add_note(&mut page, &format!(r"Extensions in %APPDATA%\{root}\extensions. Ones you added run only after you allow them."), 34);
             page.list(ID_EXTENSIONS, &rows, &[BODY_W - 240, 104], &[], LIST_ROWS, vec![]);
         }
         let section = page.finish();
         self.extensions.list = section.pos.last().filter(|_| !rows.is_empty()).map_or(HWND::default(), |p| p.hwnd);
+        if !self.extensions.list.is_invalid() {
+            unsafe { let _ = SetWindowSubclass(self.extensions.list, Some(extension_list_proc), 2, 0); }
+        }
         self.extensions.base = (section.pos.len(), section.deco.len(), section.h);
         self.sections[EXTENSIONS_SECTION] = section;
         self.add_extension_controls(maker);
@@ -260,6 +289,7 @@ impl Settings {
         let (controls, decorations, top) = self.extensions.base;
         self.remove_extension_controls(controls);
         self.extensions.selected = selected;
+        self.extensions.detail_dirty = false;
         self.extensions.fields.clear();
         if let Some(index) = selected {
             unsafe {
@@ -269,20 +299,30 @@ impl Settings {
         let mut maker = self.extension_maker();
         let mut page = Page::new(&mut maker, PAD, top, BODY_W);
         if let Some(entry) = self.extensions.selected_entry() {
-            let name = entry.meta.as_ref().map_or(entry.name.as_str(), |meta| &meta.title);
+            let file = filename(entry);
+            let name = entry.meta.as_ref().map_or(file.as_ref(), |meta| &meta.title);
             let heading = page.m.raw_label(name, F_BOLD);
-            page.at(heading, PAD, page.y, LABEL_W, 24);
-            let filename = page.m.raw_label(&format!("{}.js", entry.name), F_HINT);
-            tint(filename, |p| p.text_tertiary);
-            page.at(filename, PAD + LABEL_W + FIELD_GAP, page.y, BODY_W - LABEL_W - FIELD_GAP, 24);
+            let heading_width = button_w(name, LABEL_W).min(BODY_W * 2 / 3);
+            page.at(heading, PAD, page.y, heading_width, 24);
+            let subtitle = page.m.raw_label(if entry.meta.is_some() { &file } else { "Couldn't load" }, F_HINT);
+            tint(subtitle, |p| p.text_tertiary);
+            page.at(subtitle, PAD + heading_width + FIELD_GAP, page.y, BODY_W - heading_width - FIELD_GAP, 24);
             page.y += 32;
 
+            if let Some(error) = &entry.load_error {
+                add_report(&mut page, error, false);
+                add_buttons(&mut page, &[(ID_EXT_OPEN_FILE, "Open file"), (ID_EXT_COPY_ERROR, "Copy error")]);
+            } else {
+                add_permission(&mut page, entry, &self.extensions.grants);
+            }
+            match self.extensions.trials.get(&entry.name) {
+                Some(Trial::Running { .. }) => add_note(&mut page, "Testing…", 28),
+                Some(Trial::Done { ok, text, .. }) => add_report(&mut page, text, *ok),
+                None => {}
+            }
             let specs = entry.meta.as_ref().map_or(&[][..], |meta| &meta.settings);
-            if specs.is_empty() {
-                let hint = page.m.raw_label("No settings", F_HINT);
-                tint(hint, |p| p.text_tertiary);
-                page.at(hint, PAD, page.y, BODY_W, 22);
-                page.y += 28;
+            if entry.meta.is_some() && specs.is_empty() {
+                add_note(&mut page, "No settings", 28);
             }
             let options = self.orig.ext.get(&entry.name);
             let secrets = self.extensions.secrets.get(&entry.name);
@@ -300,6 +340,13 @@ impl Settings {
             }
             self.extensions.fields = fields;
         }
+        let buttons = add_buttons(&mut page, &[
+            (ID_EXT_OPEN_FOLDER, "Open folder"), (ID_EXT_AI, "Create with AI…"), (ID_EXT_TEST, "Test"),
+        ]);
+        let can_test = self.extensions.selected_entry().is_some_and(|entry| {
+            !matches!(self.extensions.trials.get(&entry.name), Some(Trial::Running { .. }))
+        });
+        unsafe { let _ = EnableWindow(buttons[2], can_test); }
         let form = page.finish();
         let section = &mut self.sections[EXTENSIONS_SECTION];
         section.deco.truncate(decorations);
@@ -355,11 +402,268 @@ impl Settings {
     pub(super) fn extension_saved(&self, name: &str, count: usize) {
         self.extensions.lists.invalidate_extension(name);
         storage::log(&format!("settings: ext {name:?} saved {count} values"));
+    }
+
+    pub(super) fn refresh_extension_rows(&self) {
+        if self.extensions.entries.is_none() {
+            return;
+        }
+        let rows = self.extensions.rows(&self.work);
         let list = self.extensions.list;
+        if list.is_invalid() {
+            return;
+        }
         let top = unsafe { SendMessageW(list, LB_GETTOPINDEX, None, None).0.max(0) as usize };
-        refill_selected(list, &self.extensions.rows(&self.orig), list_sel(list));
+        refill_selected(list, &rows, self.extensions.selected);
         unsafe { SendMessageW(list, LB_SETTOPINDEX, Some(WPARAM(top)), None); }
     }
+
+    pub(super) fn reload_extension_grants(&mut self) -> bool {
+        let grants = self.extensions.link.permissions.grants();
+        if self.extensions.grants == grants {
+            return false;
+        }
+        self.extensions.grants = grants;
+        self.extensions.detail_dirty = true;
+        true
+    }
+
+    pub(super) fn toggle_extension(&mut self, index: usize) -> Vec<Task> {
+        let Some(entry) = self.extensions.entries.as_ref().and_then(|entries| entries.get(index)) else { return vec![] };
+        let off = &mut self.work.extensions.off;
+        if off.contains(&entry.name) {
+            off.retain(|name| *name != entry.name);
+        } else {
+            off.push(entry.name.clone());
+        }
+        let tasks = self.apply();
+        if self.work.extensions.off != self.orig.extensions.off {
+            self.refresh_extension_rows();
+        }
+        tasks
+    }
+
+    pub(super) fn extension_command(&mut self, id: i32) -> Vec<Task> {
+        let entry = self.extensions.selected_entry().cloned();
+        match id {
+            ID_EXT_OPEN_FOLDER => vec![Task::OpenExtension(ext::user_dir(), true)],
+            ID_EXT_AI => vec![Task::Editor(EditKind::AiExtension(entry))],
+            ID_EXT_OPEN_FILE => entry.map_or_else(Vec::new, |entry| vec![Task::OpenExtension(entry.path.clone(), false)]),
+            ID_EXT_COPY_ERROR => {
+                    if let Some(error) = entry.as_ref().and_then(|entry| entry.load_error.as_deref()) {
+                    let status = match actions::copy_text(self.hwnd, error) {
+                        Ok(()) => Status::Ok("Copied".into()),
+                        Err(error) => Status::Error(error),
+                    };
+                    self.say(status);
+                }
+                vec![]
+            }
+            ID_EXT_ALLOW | ID_EXT_REVOKE => {
+                if let Some(meta) = entry.as_ref().and_then(|entry| entry.meta.as_deref()) {
+                    let permissions = &self.extensions.link.permissions;
+                    let result = if id == ID_EXT_ALLOW { permissions.allow(meta) } else { permissions.revoke(&meta.name) };
+                    match result {
+                        Ok(()) => {
+                            self.reload_extension_grants();
+                            self.refresh_extension_rows();
+                            self.refresh_extension_form();
+                        }
+                        Err(error) => self.say(Status::Error(format!("Could not save extension permission: {error}"))),
+                    }
+                }
+                vec![]
+            }
+            ID_EXT_TEST => {
+                if let Some(entry) = entry.filter(|entry| !matches!(self.extensions.trials.get(&entry.name), Some(Trial::Running { .. }))) {
+                    let (send, receive) = mpsc::channel();
+                    let path = entry.path.clone();
+                    let hash = std::fs::read(&path).map(|bytes| hash_bytes(&bytes)).unwrap_or_default();
+                    match std::thread::Builder::new().name("ext-test".into()).spawn(move || {
+                        let _ = send.send(test_offline(&path));
+                    }) {
+                        Ok(_) => {
+                            self.extensions.trials.insert(entry.name.clone(), Trial::Running { hash, receive });
+                            self.extensions.detail_dirty = true;
+                            self.refresh_extension_form();
+                        }
+                        Err(error) => self.say(Status::Error(format!("Could not start the extension test: {error}"))),
+                    }
+                }
+                vec![]
+            }
+            _ => vec![],
+        }
+    }
+
+    pub(super) fn poll_extension_tests(&mut self) {
+        let selected = self.extensions.selected_entry().map(|entry| entry.name.clone());
+        for (name, trial) in &mut self.extensions.trials {
+            let Trial::Running { hash, receive } = trial else { continue };
+            let hash = *hash;
+            *trial = match receive.try_recv() {
+                Ok(report) => Trial::Done { hash, ok: report.ok, text: report.to_string() },
+                Err(mpsc::TryRecvError::Disconnected) => Trial::Done { hash, ok: false, text: "Could not finish the extension test.".into() },
+                Err(mpsc::TryRecvError::Empty) => continue,
+            };
+            self.extensions.detail_dirty |= selected.as_ref() == Some(name);
+        }
+        self.refresh_extension_form();
+    }
+
+    fn refresh_extension_form(&mut self) {
+        if self.extensions.detail_dirty && super::editor_hwnd().is_none() && !self.extensions.has_edits(&self.orig) {
+            let focus = unsafe { GetFocus() };
+            let focused_field = self.extensions.fields.iter().position(|field| field.input == focus);
+            let focused_button = unsafe { GetDlgCtrlID(focus) };
+            self.build_extension_form(self.extensions.selected);
+            self.show_extension_controls();
+            if let Some(index) = focused_field {
+                unsafe { let _ = SetFocus(Some(self.extensions.fields[index].input)); }
+            } else if matches!(focused_button, ID_EXT_ALLOW | ID_EXT_REVOKE | ID_EXT_TEST) {
+                unsafe { let _ = SetFocus(Some(self.extensions.list)); }
+            }
+        }
+    }
+
+    pub(super) fn extension_prompt(&mut self, request: &str, entry: Option<&ExtensionFile>) -> Result<String, String> {
+        use hikidashi_core::aiprompt::{extension_prompt, ExtensionRevision};
+        let Some(entry) = entry else { return Ok(extension_prompt(request, None)); };
+        self.poll_extension_tests();
+        let current = self.extensions.entries.iter().flatten().find(|current| current.path == entry.path);
+        let bytes = std::fs::read(&entry.path).map_err(|err| format!("Could not read {}: {err}", filename(entry)))?;
+        let hash = hash_bytes(&bytes);
+        let source = String::from_utf8_lossy(&bytes);
+        let snapshot = current.filter(|current| current.source().is_some_and(|text| hash_bytes(text.as_bytes()) == hash));
+        Ok(extension_prompt(request, Some(ExtensionRevision {
+            filename: &filename(entry), source: &source,
+            load_error: snapshot.and_then(|current| current.load_error.as_deref()),
+            test_report: self.extensions.report(&entry.name, hash),
+        })))
+    }
+}
+
+fn hash_bytes(bytes: &[u8]) -> u64 {
+    let mut hash = 0xcbf29ce484222325u64;
+    for &byte in bytes { hash = (hash ^ u64::from(byte)).wrapping_mul(0x100000001b3); }
+    hash
+}
+
+fn filename(entry: &ExtensionFile) -> std::borrow::Cow<'_, str> {
+    entry.path.file_name().unwrap_or(entry.path.as_os_str()).to_string_lossy()
+}
+
+fn add_note(page: &mut Page<'_>, message: &str, height: i32) {
+    let label = page.m.raw(w!("STATIC"), message, (SS_LEFT.0 | SS_NOPREFIX.0) as u32, WINDOW_EX_STYLE(0), -1, F_HINT);
+    tint(label, |p| p.text_tertiary);
+    page.at(label, PAD, page.y, BODY_W, height);
+    page.y += height;
+}
+
+fn add_buttons(page: &mut Page<'_>, buttons: &[(i32, &str)]) -> Vec<HWND> {
+    let mut x = PAD;
+    let handles = buttons.iter().map(|&(id, title)| {
+        let width = button_w(title, 64);
+        let button = page.m.button(id, title);
+        page.at(button, x, page.y, width, CTL_H);
+        x += width + 8;
+        button
+    }).collect();
+    page.y += CTL_H + 12;
+    handles
+}
+
+fn add_permission(page: &mut Page<'_>, entry: &ExtensionFile, grants: &Grants) {
+    let Some(meta) = entry.meta.as_deref() else { return };
+    if !requires_permission(meta, &entry.path, entry.source().unwrap_or_default()) {
+        return;
+    }
+    match permission_access(meta, grants) {
+        Access::Allowed => {
+            let Some(grant) = grants.get(&entry.name) else { return };
+            let destinations = meta.net.iter().map(|url| url.split('?').next().unwrap_or(url)).collect::<Vec<_>>().join(", ");
+            let summary = if destinations.is_empty() {
+                format!("Allowed {}: reads the clipboard", grant.date)
+            } else {
+                let clipboard = if meta.clipboard { " and reads the clipboard" } else { "" };
+                format!("Allowed {}: sends what you type to {destinations}{clipboard}", grant.date)
+            };
+            let width = BODY_W - 90;
+            let height = label_height(&summary, width).max(CTL_H);
+            let label = page.m.raw(w!("STATIC"), &summary, (SS_LEFT.0 | SS_NOPREFIX.0) as u32, WINDOW_EX_STYLE(0), -1, F_HINT);
+            tint(label, |p| p.text_secondary);
+            page.at(label, PAD, page.y + 4, width, height);
+            let revoke = page.m.button(ID_EXT_REVOKE, "Revoke");
+            page.at(revoke, PAD + width + 8, page.y, 82, CTL_H);
+            page.y += height + 8;
+        }
+        Access::NeedsPermission { first, new_net, new_clipboard } => {
+            let (prompt, _) = Prompt::new(meta.clone(), first, &new_net, new_clipboard);
+            let top = page.y;
+            page.y += 8;
+            for line in prompt.lines {
+                let message = format!("{}{}{}", line.text, line.suffix, if line.new { "  New" } else { "" });
+                let label = page.m.raw(w!("STATIC"), &message, (SS_LEFT.0 | SS_NOPREFIX.0) as u32, WINDOW_EX_STYLE(0), -1, F_HINT);
+                tint(label, if line.new { |p| p.accent_text } else if line.text.is_empty() { |p| p.text_tertiary } else { |p| p.text_secondary });
+                parts::surface(label, |p| p.card);
+                let height = label_height(&message, BODY_W - 20);
+                page.at(label, PAD + 10, page.y, BODY_W - 20, height);
+                page.y += height;
+            }
+            page.y += 8;
+            page.deco(Kind::Card, PAD, top, BODY_W, page.y - top);
+            page.y += 8;
+            let note = page.m.raw_label("Nothing is sent until you allow it.", F_HINT);
+            tint(note, |p| p.text_tertiary);
+            page.at(note, PAD + 82, page.y + 4, BODY_W - 82, 24);
+            add_buttons(page, &[(ID_EXT_ALLOW, "Allow")]);
+        }
+        Access::Off => {}
+    }
+}
+
+fn label_height(text: &str, width: i32) -> i32 {
+    // 長い送り先を表示できるよう, 折り返し分の高さを取る.
+    let cols = (width / 8) as usize;
+    20 * text.lines().map(|line| line.chars().count().div_ceil(cols).max(1) as i32).sum::<i32>().max(1)
+}
+
+fn add_report(page: &mut Page<'_>, report: &str, ok: bool) {
+    let value = report.replace("\r\n", "\n").replace('\n', "\r\n");
+    let h = page.m.raw(w!("EDIT"), &value,
+        WS_TABSTOP.0 | WS_VSCROLL.0 | (ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL) as u32,
+        WINDOW_EX_STYLE(0), -1, F_MONO);
+    tint(h, if ok { |p| p.ok } else { |p| p.danger });
+    parts::surface(h, if ok { |p| p.ok_bg } else { parts::error_bg });
+    let height = (label_height(report, BODY_W - 40) + 14).clamp(46, 180);
+    page.deco(Kind::Notice(ok), PAD, page.y, BODY_W, height);
+    page.at(h, PAD + 10, page.y + 7, BODY_W - 20, height - 14);
+    page.y += height + 10;
+}
+
+extern "system" fn extension_list_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM, _id: usize, _data: usize) -> LRESULT {
+    if matches!(msg, WM_LBUTTONDOWN | WM_LBUTTONDBLCLK) {
+        let x = super::loword(lparam.0 as usize) as i16 as i32;
+        let y = super::hiword(lparam.0 as usize) as i16 as i32;
+        let dpi = unsafe { super::GetDpiForWindow(hwnd) }.max(96);
+        if x >= 0 && x < s(parts::EXTENSION_CHECK_W, dpi) {
+            if msg == WM_LBUTTONDOWN {
+                unsafe {
+                    let hit = SendMessageW(hwnd, LB_ITEMFROMPOINT, None, Some(lparam)).0 as usize;
+                    let index = super::loword(hit) as usize;
+                    let mut rect = RECT::default();
+                    let found = SendMessageW(hwnd, LB_GETITEMRECT, Some(WPARAM(index)), Some(LPARAM(&mut rect as *mut RECT as isize))).0;
+                    if super::hiword(hit) == 0 && found != LB_ERR as isize && (rect.top..rect.bottom).contains(&y) {
+                        let _ = SetFocus(Some(hwnd));
+                        let tasks = super::with_settings(|settings| settings.toggle_extension(index)).unwrap_or_default();
+                        super::run_tasks(tasks);
+                    }
+                }
+            }
+            return LRESULT(0);
+        }
+    }
+    unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) }
 }
 
 fn add_field(page: &mut Page<'_>, spec: &SettingSpec, value: &str) -> Field {

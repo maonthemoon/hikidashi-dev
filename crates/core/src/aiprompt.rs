@@ -126,8 +126,27 @@ export function send(row, ctx) {
 }
 ```"#;
 
-pub fn extension_prompt(request: &str) -> String {
-    format!("{EXTENSION_SPEC}\n\nUser request:\n{request}")
+pub struct ExtensionRevision<'a> {
+    pub filename: &'a str,
+    pub source: &'a str,
+    pub load_error: Option<&'a str>,
+    pub test_report: Option<&'a str>,
+}
+
+pub fn extension_prompt(request: &str, revision: Option<ExtensionRevision<'_>>) -> String {
+    use std::fmt::Write;
+
+    let mut prompt = format!("{EXTENSION_SPEC}\n\nUser request:\n{request}");
+    if let Some(revision) = revision {
+        let _ = write!(prompt, "\n\nReturn the complete file with the same filename: {}.\n\nCurrent file:\n{}",
+            revision.filename, revision.source);
+        for (heading, text) in [("Load error", revision.load_error), ("Test report", revision.test_report)] {
+            if let Some(text) = text {
+                let _ = write!(prompt, "\n\n{heading}:\n{text}");
+            }
+        }
+    }
+    prompt
 }
 
 pub fn extension_agents(exe: &str) -> String {
@@ -254,7 +273,7 @@ mod tests {
 
     #[test]
     fn extension_prompt_recommends_local_lists_and_describes_network_search_delay() {
-        let text = extension_prompt("Find articles in my space");
+        let text = extension_prompt("Find articles in my space", None);
         assert!(text.contains("Use items for lists you can collect in advance"));
         assert!(text.contains("filters these lists locally"));
         let network_settings = text.lines().find(|line| line.contains("meta.wait_ms")).unwrap();
@@ -263,11 +282,33 @@ mod tests {
 
     #[test]
     fn extension_prompt_documents_the_file_api_examples_and_permission() {
-        let text = extension_prompt("Find tasks");
+        let text = extension_prompt("Find tasks", None);
         for required in ["api: 1", "meta.examples", "expect: [", "http: [", "--ext-test", "--online", "// file:",
             "meta.clipboard", "meta.net", "asks for the user's permission on first use"] {
             assert!(text.contains(required), "missing {required}");
         }
+    }
+
+    #[test]
+    fn extension_prompt_creates_or_revises_the_selected_file() {
+        let request = "Include completed tasks";
+        let fresh = extension_prompt(request, None);
+        assert!(fresh.ends_with(request));
+        let source = "export function search() {\n  return [;\n}";
+        let error = "tasks.js:2:11  SyntaxError: unexpected token";
+        let report = "tasks.js: FAILED\n1 error";
+        let revision = extension_prompt(request, Some(ExtensionRevision {
+            filename: "tasks.js", source, load_error: Some(error), test_report: Some(report),
+        }));
+        assert!(revision.starts_with(&fresh));
+        assert!(revision.contains("Return the complete file with the same filename: tasks.js."));
+        assert!(revision.contains(&format!("Current file:\n{source}")));
+        assert!(revision.contains(&format!("Load error:\n{error}")));
+        assert!(revision.contains(&format!("Test report:\n{report}")));
+        let no_diagnostics = extension_prompt(request, Some(ExtensionRevision {
+            filename: "tasks.js", source, load_error: None, test_report: None,
+        }));
+        assert!(no_diagnostics.ends_with(source));
     }
 
     #[test]
