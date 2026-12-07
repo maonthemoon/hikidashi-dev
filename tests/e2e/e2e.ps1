@@ -2050,10 +2050,11 @@ export function items(ctx) {
     function Get-NetLog([string]$LogPath = $netLog) { if (Test-Path $LogPath) { @(Get-Content $LogPath | Where-Object { $_ }) } else { @() } }
     # 11章の7(X33): 送り先(meta.net)かクリップボードを書いた拡張は, 初めて使うときに許可を聞く. 前からのケースでは許可済みとして ext-allowed.json に書く
     $allowFile = Join-Path $cfgDir "ext-allowed.json"
-    function Set-V1Allowed([string]$Name, [string[]]$Net, [bool]$Clipboard = $false) {
+    # X37: uses は許可のいるサービス(clipboard-history, calendar, contacts, processes, kill)だけ. run は "<名前>=<プログラム> <引数…>"(typing: true なら後ろに " [typing]")
+    function Set-V1Allowed([string]$Name, [string[]]$Net, [bool]$Clipboard = $false, [string[]]$Uses = @(), [string[]]$Run = @()) {
         $all = if (Test-Path $allowFile) { try { Get-Content $allowFile -Raw | ConvertFrom-Json -AsHashtable } catch { @{} } } else { @{} }
         if (-not $all) { $all = @{} }
-        $all[$Name] = [ordered]@{ net = @($Net); clipboard = $Clipboard; date = (Get-Date -Format "yyyy-MM-dd") }
+        $all[$Name] = [ordered]@{ net = @($Net); clipboard = $Clipboard; uses = @($Uses); run = @($Run); date = (Get-Date -Format "yyyy-MM-dd") }
         $all | ConvertTo-Json -Depth 5 | Set-Content -Encoding utf8NoBOM $allowFile
     }
     function Write-V1Ext([string]$Name, [string]$Js, [switch]$NoAllow) {
@@ -2063,7 +2064,9 @@ export function items(ctx) {
         $m = [regex]::Match($Js, 'net:\s*\[([^\]]*)\]')
         $net = if ($m.Success) { @([regex]::Matches($m.Groups[1].Value, '"([^"]+)"') | ForEach-Object { $_.Groups[1].Value }) } else { @() }
         $clip = $Js -match 'clipboard:\s*true'
-        if ($net.Count -gt 0 -or $clip) { Set-V1Allowed $Name $net $clip }
+        $u = [regex]::Match($Js, 'uses:\s*\[([^\]]*)\]')
+        $uses = if ($u.Success) { @([regex]::Matches($u.Groups[1].Value, '"([^"]+)"') | ForEach-Object { $_.Groups[1].Value } | Where-Object { $_ -in @("clipboard-history", "calendar", "contacts", "processes", "kill") }) } else { @() }
+        if ($net.Count -gt 0 -or $clip -or $uses.Count -gt 0) { Set-V1Allowed $Name $net $clip $uses }
     }
     # 打って→で開いたメニューで題の操作を選び, Enterを押す. 選べなければ$false
     function Invoke-RowAction([string]$Text, [string]$Title) {
@@ -2636,6 +2639,221 @@ export function search(q) { return [{ title: "Row " + q }]; }
         Restore-Config $orig
         Start-Sleep -Milliseconds 1000
         Check "v45 落ちない" (-not $script:E2EProc.HasExited)
+    } $reset
+
+    # X37: 拡張が本体のサービスを使う. 中身を読むもの(クリップボードの履歴など)は許可を聞く(ChatGPTだけの拡張は聞かないことは単体テストで見る. 行を選ぶと先読みでブラウザーが動くため)
+    Invoke-Case "v46 サービスの許可とクリップボードの履歴" {
+        $orig = Set-V1Config ""
+        Remove-V1Allowed "e2ehist"
+        Write-V1Ext "e2ehist" @'
+export const meta = { api: 1, title: "E2E hist", keyword: "e2ehist", uses: ["clipboard-history"] };
+export function search(q, ctx) {
+  return ctx.clipboard.history({ limit: 20 }).filter(e => e.text.includes(q)).map(e => ({ title: "hist " + e.text }));
+}
+'@ -NoAllow
+        Set-Clipboard -Value "E2E-HIST-4711"
+        Start-Sleep -Milliseconds 1000
+        Set-Clipboard -Value "e2e"
+        Start-Sleep -Milliseconds 800
+        if (Open-Launcher) {
+            Clear-Input
+            $n = (Get-Log).Length
+            [E2E]::Type("e2ehist 4711")
+            Check "v46a 履歴を読む拡張は許可を聞く" (Wait-Until { (Get-LogSince $n) -match 'ext: ask allow e2ehist' } 5000)
+            Start-Sleep -Milliseconds 400
+            Save-Screen "v46a Allow E2E hist? と Reads your clipboard history" | Out-Null
+            [E2E]::Press($VK.Enter)
+            Check "v46b 許可した(uses)" (Wait-Until { (Get-LogSince $n) -match 'ext: allowed e2ehist net=0 clipboard=no uses=clipboard-history run=0' } 3000)
+            Check "v46b ext-allowed.json に uses を書く" ((Test-Path $allowFile) -and ((Get-Content $allowFile -Raw) -match '"clipboard-history"'))
+            Start-Sleep -Milliseconds 800
+            Save-Screen "v46b 履歴の行" | Out-Null
+            [E2E]::Press($VK.Enter)
+            Check "v46c 履歴の行が出る(Enterで選んだ行)" (Wait-Until { (Get-LogSince $n) -match 'search: enter "e2ehist 4711" picked #1 copy "hist E2E-HIST-4711"' } 3000)
+        } else { Check "v46a 窓が開く" $false }
+        Close-Launcher
+        Remove-Item (Join-Path $extDir "e2ehist.js") -Force -ErrorAction SilentlyContinue
+        Remove-V1Allowed "e2ehist"
+        Restore-Config $orig
+        Start-Sleep -Milliseconds 1000
+        Check "v46 落ちない" (-not $script:E2EProc.HasExited)
+    } $reset
+
+    # X37: 書く操作は操作の戻り値に書く. { paste } は前のウィンドウに貼る. 宣言していないサービスと, 2つ同時はエラー
+    Invoke-Case "v47 操作の戻り値で貼る" {
+        $orig = Set-V1Config ""
+        Write-V1Ext "e2epaste" @'
+export const meta = { api: 1, title: "E2E paste", keyword: "e2epaste" };
+export function search(q) {
+  return [{ title: "paste " + q, actions: [
+    { name: "Paste it", run: "doPaste" }, { name: "Ask GPT", run: "doGpt" }, { name: "Both", run: "doBoth" }] }];
+}
+export function doPaste(row) { return { paste: "E2E-PASTED-123" }; }
+export function doGpt(row) { return { chatgpt: "hello" }; }
+export function doBoth(row) { return { paste: "a", open: "https://example.com/" }; }
+'@
+        $dir = Join-Path $env:TEMP "e2e-paste"
+        New-Item -ItemType Directory -Force -Path $dir | Out-Null
+        $file = Join-Path $dir "ext-paste.txt"
+        "" | Set-Content -NoNewline $file
+        Get-Process notepad -ErrorAction SilentlyContinue | Stop-Process -Force
+        Start-Process notepad.exe $file
+        function Get-PasteNotepad { @(Get-Process notepad -ErrorAction SilentlyContinue | ForEach-Object { [E2E]::Windows($_.Id) } | Where-Object { $_.Title -like "ext-paste*" }) | Select-Object -First 1 }
+        $ok = Wait-Until { [bool](Get-PasteNotepad) } 10000
+        Check "v47a メモ帳が開く" $ok
+        if ($ok) { [E2E]::Focus((Get-PasteNotepad).Handle) | Out-Null; Start-Sleep -Milliseconds 500 }
+        if ($ok -and (Open-Launcher)) {
+            Clear-Input
+            $n = (Get-Log).Length
+            if (Invoke-RowAction "e2epaste x" "Paste it") {
+                Check "v47a 貼った(ログ)" (Wait-Until { (Get-LogSince $n) -match 'ext: paste e2epaste 14 chars' } 5000)
+                Check "v47a ランチャーが閉じる" (Wait-Until { -not (Get-Launcher) } 3000)
+                Start-Sleep -Milliseconds 800
+                [E2E]::Focus((Get-PasteNotepad).Handle) | Out-Null
+                Start-Sleep -Milliseconds 300
+                [E2E]::Press($VK.S, $VK.Ctrl)
+                Check "v47a メモ帳に貼られた(保存したファイル)" (Wait-Until { (Get-Content $file -Raw -ErrorAction SilentlyContinue) -match 'E2E-PASTED-123' } 5000)
+                Save-Screen "v47a メモ帳に貼った" | Out-Null
+            } else { Check "v47a メニューに Paste it" $false }
+        } elseif ($ok) { Check "v47a 窓が開く" $false }
+        Close-Launcher
+        Get-Process notepad -ErrorAction SilentlyContinue | Stop-Process -Force
+        if (Open-Launcher) {
+            Clear-Input
+            $n = (Get-Log).Length
+            if (Invoke-RowAction "e2epaste x" "Ask GPT") {
+                Check "v47b uses に書いていない chatgpt はエラー" (Wait-Until { (Get-LogSince $n) -match 'ext: action "e2epaste" "Ask GPT" failed: [^\r\n]*Add "chatgpt" to meta\.uses' } 5000)
+                Start-Sleep -Milliseconds 400
+                Save-Screen "v47b Add chatgpt to meta.uses の帯" | Out-Null
+            } else { Check "v47b メニューに Ask GPT" $false }
+            Close-Launcher
+            Open-Launcher | Out-Null
+            Clear-Input
+            $n = (Get-Log).Length
+            if (Invoke-RowAction "e2epaste x" "Both") {
+                Check "v47c 2つ同時はエラー" (Wait-Until { (Get-LogSince $n) -match 'ext: action "e2epaste" "Both" failed: [^\r\n]*Return only one of' } 5000)
+            } else { Check "v47c メニューに Both" $false }
+        } else { Check "v47b 窓が開く" $false }
+        Close-Launcher
+        Remove-Item (Join-Path $extDir "e2epaste.js") -Force -ErrorAction SilentlyContinue
+        Restore-Config $orig
+        Start-Sleep -Milliseconds 1000
+        Check "v47 落ちない" (-not $script:E2EProc.HasExited)
+    } { & $reset; Get-Process notepad -ErrorAction SilentlyContinue | Stop-Process -Force }
+
+    # X37: 拡張がプロセスの一覧を読み, { kill } で終わらせる. 確認は今の kill と同じ(1回目のEnterは確かめるだけ)
+    Invoke-Case "v48 拡張から終わらせる" {
+        $orig = Set-V1Config ""
+        Write-V1Ext "e2ekill" @'
+export const meta = { api: 1, title: "E2E kill", keyword: "e2ekill", uses: ["processes", "kill"] };
+export function search(q, ctx) {
+  const n = ctx.processes().filter(p => p.title.startsWith("ext-kill-")).length;
+  return [{ title: "End test notepads", subtitle: n + " found", actions: [{ name: "End", run: "end" }] }];
+}
+export function end(row, ctx) {
+  return { kill: ctx.processes().filter(p => p.title.startsWith("ext-kill-")).map(p => p.pid) };
+}
+'@
+        $dir = Join-Path $env:TEMP "e2e-extkill"
+        New-Item -ItemType Directory -Force -Path $dir | Out-Null
+        "a" | Set-Content (Join-Path $dir "ext-kill-a.txt")
+        "b" | Set-Content (Join-Path $dir "ext-kill-b.txt")
+        Get-Process notepad -ErrorAction SilentlyContinue | Stop-Process -Force
+        Start-Process notepad.exe (Join-Path $dir "ext-kill-a.txt")
+        Start-Process notepad.exe (Join-Path $dir "ext-kill-b.txt")
+        $two = Wait-Until { @(Get-Process notepad -ErrorAction SilentlyContinue | ForEach-Object { [E2E]::Windows($_.Id) } | Where-Object { $_.Title -like "ext-kill-*" }).Count -ge 2 } 10000
+        Check "v48 メモ帳のウィンドウが2つ開く" $two
+        $count = @(Get-Process notepad -ErrorAction SilentlyContinue | Where-Object { @([E2E]::Windows($_.Id) | Where-Object { $_.Title -like "ext-kill-*" }).Count -gt 0 }).Count
+        Write-Host "  ext-kill のメモ帳のプロセス: $count"
+        if ($two -and (Open-Launcher)) {
+            Clear-Input
+            $n = (Get-Log).Length
+            [E2E]::Type("e2ekill ")
+            Start-Sleep -Milliseconds 1200
+            [E2E]::Press($VK.Enter)
+            $word = if ($count -eq 1) { "process" } else { "processes" }
+            Check "v48a 1回目のEnterは確かめる(ログ)" (Wait-Until { (Get-LogSince $n) -match "ext: kill ask e2ekill $count $word" } 5000)
+            Start-Sleep -Milliseconds 800
+            Check "v48a 1回目のEnterではメモ帳が残る" (@(Get-Process notepad -ErrorAction SilentlyContinue).Count -ge $count)
+            Save-Screen "v48a Press Enter again to end" | Out-Null
+            [E2E]::Press($VK.Enter)
+            Check "v48b 2回目のEnterで終わる" (Wait-Until { @(Get-Process notepad -ErrorAction SilentlyContinue | ForEach-Object { [E2E]::Windows($_.Id) } | Where-Object { $_.Title -like "ext-kill-*" }).Count -eq 0 } 5000)
+            Check "v48b 終わらせたログ" (Wait-Until { (Get-LogSince $n) -match "ext: kill e2ekill ended $count failed 0" } 3000)
+        } elseif ($two) { Check "v48 窓が開く" $false }
+        Close-Launcher
+        Remove-Item (Join-Path $extDir "e2ekill.js") -Force -ErrorAction SilentlyContinue
+        Remove-V1Allowed "e2ekill"
+        Restore-Config $orig
+        Start-Sleep -Milliseconds 1000
+        Check "v48 落ちない" (-not $script:E2EProc.HasExited)
+    } { & $reset; Get-Process notepad -ErrorAction SilentlyContinue | Stop-Process -Force }
+
+    # X36, X37: 拡張が宣言したプログラムを許可を得て動かす. typing: true なら打っている間も. シェルは宣言できない
+    Invoke-Case "v49 拡張からプログラムを動かす" {
+        $orig = Set-V1Config ""
+        Remove-V1Allowed "e2erun"
+        Write-V1Ext "e2erun" @'
+export const meta = { api: 1, title: "E2E run", keyword: "e2erun",
+  run: { find: { program: "where.exe", args: ["{name}"], typing: true } } };
+export function search(q, ctx) {
+  if (!q) return [];
+  const r = ctx.run("find", { name: q });
+  return r.stdout.split(/\r?\n/).filter(Boolean).map(l => ({ title: l.trim() }));
+}
+'@ -NoAllow
+        Write-V1Ext "e2eshell" @'
+export const meta = { api: 1, title: "E2E shell", keyword: "e2eshell",
+  run: { ls: { program: "powershell.exe", args: ["-Command", "Get-ChildItem {dir}"] } } };
+export function search(q, ctx) { return [{ title: "shell" }]; }
+'@ -NoAllow
+        if (Open-Launcher) {
+            Clear-Input
+            $n = (Get-Log).Length
+            [E2E]::Type("e2erun notepad.exe")
+            Check "v49a プログラムを動かす拡張は許可を聞く" (Wait-Until { (Get-LogSince $n) -match 'ext: ask allow e2erun' } 5000)
+            Start-Sleep -Milliseconds 400
+            Check "v49a 許可の前は動かさない" ((Get-LogSince $n) -notmatch 'ext: run e2erun\.find')
+            Save-Screen "v49a Runs where.exe {name} と runs while you type" | Out-Null
+            [E2E]::Press($VK.Enter)
+            Check "v49b 許可した(run)" (Wait-Until { (Get-LogSince $n) -match 'ext: allowed e2erun net=0 clipboard=no uses=- run=1' } 3000)
+            Check "v49b ext-allowed.json に run を書く" ((Test-Path $allowFile) -and ((Get-Content $allowFile -Raw) -match 'find=where\.exe \{name\} \[typing\]'))
+            Check "v49b 打っている間に動かした" (Wait-Until { (Get-LogSince $n) -match 'ext: run e2erun\.find exit 0 \d+ms' } 5000)
+            Start-Sleep -Milliseconds 500
+            Save-Screen "v49b where.exe の出力の行" | Out-Null
+            [E2E]::Press($VK.Enter)
+            Check "v49c 出力が行になる(Enterで選んだ行)" (Wait-Until { (Get-LogSince $n) -match '(?i)search: enter "e2erun notepad\.exe" picked #1 copy "C:\\{1,2}Windows\\{1,2}System32\\{1,2}notepad\.exe"' } 3000)
+        } else { Check "v49a 窓が開く" $false }
+        Close-Launcher
+        Check "v49d シェルは宣言できない(読み込みのエラー)" (Wait-Until { (Get-Log) -match 'ext: could not load e2eshell: powershell\.exe can run any command\. Use a script in the scripts folder instead\.' } 3000)
+        Remove-Item (Join-Path $extDir "e2erun.js"), (Join-Path $extDir "e2eshell.js") -Force -ErrorAction SilentlyContinue
+        Remove-V1Allowed "e2erun"
+        Restore-Config $orig
+        Start-Sleep -Milliseconds 1000
+        Check "v49 落ちない" (-not $script:E2EProc.HasExited)
+    } $reset
+
+    # X38: 読み込みの警告(meta.api がないなど)は ext: warning の行. could not load は読み込めなかったときだけ
+    Invoke-Case "v50 読み込みの警告のログ" {
+        $orig = Set-V1Config ""
+        Write-V1Ext "e2eold" @'
+export const meta = { title: "E2E old", keyword: "e2eold" };
+export function search(q) { return [{ title: "old " + q }]; }
+'@
+        if (Open-Launcher) {
+            Clear-Input
+            $n = (Get-Log).Length
+            [E2E]::Type("e2eold x")
+            Start-Sleep -Milliseconds 1200
+            [E2E]::Press($VK.Enter)
+            Check "v50a api のない拡張も動く(Enterで選んだ行)" (Wait-Until { (Get-LogSince $n) -match 'search: enter "e2eold x" picked #1 copy "old x"' } 3000)
+        } else { Check "v50a 窓が開く" $false }
+        Close-Launcher
+        $l = Get-Log
+        Check "v50b 警告の行" ($l -match 'ext: warning e2eold: meta\.api is missing\. Add api: 1 to meta\.')
+        Check "v50b could not load と出さない" ($l -notmatch 'ext: could not load e2eold')
+        Remove-Item (Join-Path $extDir "e2eold.js") -Force -ErrorAction SilentlyContinue
+        Restore-Config $orig
+        Start-Sleep -Milliseconds 1000
+        Check "v50 落ちない" (-not $script:E2EProc.HasExited)
     } $reset
 
     # K77: 検索の入力欄に画像を貼ると書く窓. 書く窓はほかの窓が前に出ても閉じず, Escで閉じ, 出し直すと文と画像を全部選んだ形
