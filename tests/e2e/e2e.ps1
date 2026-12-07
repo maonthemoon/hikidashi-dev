@@ -1967,11 +1967,12 @@ export function items(ctx) {
     # 小さなHTTPのサーバー(127.0.0.1:18765). 受けた要求を1行ずつ($netLog に "METHOD /path?query")書き, JSONか文を返す
     $netPort = 18765
     $netLog = Join-Path $env:TEMP "e2e-net.log"
-    function Start-NetServer {
-        Remove-Item $netLog -Force -ErrorAction SilentlyContinue
-        New-Item -ItemType File -Force -Path $netLog | Out-Null
-        $job = Start-Job -ArgumentList $netPort, $netLog -ScriptBlock {
-            param($port, $logPath)
+    # -DelayMs: 要求を受けて記録したあと, 返すまで待つ時間(1つずつしか受けないので, 待つ間の次の要求は待たされる)
+    function Start-NetServer([int]$Port = $netPort, [int]$DelayMs = 0, [string]$LogPath = $netLog) {
+        Remove-Item $LogPath -Force -ErrorAction SilentlyContinue
+        New-Item -ItemType File -Force -Path $LogPath | Out-Null
+        $job = Start-Job -ArgumentList $Port, $LogPath, $DelayMs -ScriptBlock {
+            param($port, $logPath, $delay)
             $l = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Loopback, $port)
             $l.Start()
             while ($true) {
@@ -1987,7 +1988,8 @@ export function items(ctx) {
                     $parts = $first -split ' '
                     Add-Content -Path $logPath -Value ($parts[0] + " " + $parts[1])
                     $path = $parts[1]
-                    if ($path -like "/search*") {
+                    if ($delay -gt 0) { Start-Sleep -Milliseconds $delay }
+                    if ($path -like "/search*" -or $path -like "/slow*") {
                         $q = [uri]::UnescapeDataString(($path -replace '^.*[?&]q=([^&]*).*$', '$1'))
                         $body = '[{"id":"r1","title":"Result ' + $q + '"},{"id":"r2","title":"Second ' + $q + '"}]'
                     } else { $body = '{"ok":true}' }
@@ -1998,13 +2000,13 @@ export function items(ctx) {
             }
         }
         # 待ち受けが始まるまで待つ
-        Wait-Until { try { $t = [System.Net.Sockets.TcpClient]::new("127.0.0.1", $netPort); $t.Close(); $true } catch { $false } } 10000 | Out-Null
+        Wait-Until { try { $t = [System.Net.Sockets.TcpClient]::new("127.0.0.1", $Port); $t.Close(); $true } catch { $false } } 10000 | Out-Null
         Start-Sleep -Milliseconds 300
-        Set-Content -Path $netLog -Value $null
+        Set-Content -Path $LogPath -Value $null
         return $job
     }
     function Stop-NetServer($job) { if ($job) { Stop-Job $job -ErrorAction SilentlyContinue; Remove-Job $job -Force -ErrorAction SilentlyContinue } }
-    function Get-NetLog { if (Test-Path $netLog) { @(Get-Content $netLog | Where-Object { $_ }) } else { @() } }
+    function Get-NetLog([string]$LogPath = $netLog) { if (Test-Path $LogPath) { @(Get-Content $LogPath | Where-Object { $_ }) } else { @() } }
     function Write-V1Ext([string]$Name, [string]$Js) {
         New-Item -ItemType Directory -Force -Path $extDir | Out-Null
         $Js | Set-Content -Encoding utf8NoBOM (Join-Path $extDir "$Name.js")
@@ -2238,6 +2240,87 @@ export function detail(row, ctx) { return "Due: 12/9\nProject: E2E\nDetail of " 
         Remove-Item (Join-Path $extDir "e2ekey.js") -Force -ErrorAction SilentlyContinue
         Start-Sleep -Milliseconds 1000
         Check "v39 落ちない" (-not $script:E2EProc.HasExited)
+    } $reset
+
+    # X32: 拡張ごとにレーンで動く. 拡張Aの遅い操作の間も, 拡張Bの打つたびの検索は待たない
+    Invoke-Case "v40 遅い操作の間もほかの拡張の検索" {
+        $orig = Set-V1Config ""
+        $job = Start-NetServer
+        Write-V1Ext "e2elanea" @'
+export const meta = { title: "E2E lane A", keyword: "e2elanea" };
+export function items(ctx) {
+  return [{ id: "s", title: "Slow target", kind: "text", value: "slow", actions: [{ title: "Slow", run: "slow" }] }];
+}
+export function slow(row, ctx) { const t = Date.now(); while (Date.now() - t < 3000) {} return { message: "Slow done" }; }
+'@
+        Write-V1Ext "e2elaneb" @'
+export const meta = { title: "E2E lane B", keyword: "e2elaneb", net: ["http://127.0.0.1:18765/"] };
+export function search(q, ctx) {
+  if (!q) return [];
+  const r = ctx.http({ url: "http://127.0.0.1:18765/search?q=" + encodeURIComponent(q) });
+  return JSON.parse(r.text).map(x => ({ id: x.id, title: x.title, copy: x.title }));
+}
+'@
+        $n = (Get-Log).Length
+        if (Invoke-RowAction "e2elanea slow" "Slow") {
+            Check "v40a 遅い操作が始まる" (Wait-Until { (Get-LogSince $n) -match 'ext: action "e2elanea" "Slow"' } 3000)
+            Clear-Input; [E2E]::Press($VK.Back); Start-Sleep -Milliseconds 100
+            [E2E]::Type("e2elaneb xy")
+            Check "v40b ほかの拡張の検索が動く" (Wait-Until { (Get-LogSince $n) -match 'ext: search "e2elaneb" after \d+ms' } 2500)
+            Check "v40b サーバーにGETが届く" (Wait-Until { (Get-NetLog) -contains "GET /search?q=xy" } 2000)
+            $l = Get-LogSince $n
+            $bAt = $l.IndexOf('ext: search "e2elaneb" after'); $aAt = [regex]::Match($l, 'ext: action "e2elanea" "Slow" ok').Index
+            $aDone = [regex]::IsMatch($l, 'ext: action "e2elanea" "Slow" ok')
+            Write-Host "  B: $bAt, Aの終わり: $(if ($aDone) { $aAt } else { 'まだ' })"
+            Check "v40c Bの検索がAの操作の終わりより前" (($bAt -ge 0) -and ((-not $aDone) -or ($bAt -lt $aAt)))
+            Save-Screen "v40c 拡張Bの結果(Aの操作の間)" | Out-Null
+            Check "v40d Aの操作も済む" (Wait-Until { (Get-LogSince $n) -match 'ext: action "e2elanea" "Slow" ok \d+ms' } 6000)
+        } else { Check "v40a メニューにSlowがある" $false }
+        Close-Launcher
+        Remove-Item (Join-Path $extDir "e2elanea.js"), (Join-Path $extDir "e2elaneb.js") -Force -ErrorAction SilentlyContinue
+        Stop-NetServer $job
+        Restore-Config $orig
+        Start-Sleep -Milliseconds 1000
+        Check "v40 落ちない" (-not $script:E2EProc.HasExited)
+    } $reset
+
+    # X32: 打ち直したら, 動いている検索と通信を打ち切る
+    Invoke-Case "v41 打ち直したら打ち切る" {
+        $slowLog = Join-Path $env:TEMP "e2e-net-slow.log"
+        $job = Start-NetServer -Port 18766 -DelayMs 2000 -LogPath $slowLog
+        Write-V1Ext "e2elanec" @'
+export const meta = { title: "E2E lane C", keyword: "e2elanec", net: ["http://127.0.0.1:18766/"] };
+export function search(q, ctx) {
+  if (!q) return [];
+  const r = ctx.http({ url: "http://127.0.0.1:18766/slow?q=" + encodeURIComponent(q) });
+  return JSON.parse(r.text).map(x => ({ id: x.id, title: x.title, copy: x.title }));
+}
+'@
+        if (Open-Launcher) {
+            Clear-Input
+            [E2E]::Type("e2elanec ")
+            Start-Sleep -Milliseconds 1500
+            $n = (Get-Log).Length
+            [E2E]::Type("a")
+            $started = Wait-Until { (Get-NetLog $slowLog) -contains "GET /slow?q=a" } 3000
+            Check "v41a 問い合わせが始まる" $started
+            if ($started) {
+                [E2E]::Type("b")
+                $sw = [Diagnostics.Stopwatch]::StartNew()
+                $cut = Wait-Until { ((Get-LogSince $n) -match 'ext: search "e2elanec" cancelled \d+ms') -and ((Get-LogSince $n) -match 'ext: http GET http://127\.0\.0\.1:18766/slow cancelled \d+ms') } 3000
+                Write-Host ("  打ち切りのログまで: " + $sw.ElapsedMilliseconds + "ms")
+                Check "v41b 1秒以内に打ち切る(検索と通信)" ($cut -and $sw.ElapsedMilliseconds -le 1000)
+                Check "v41c 打ち直した入力の問い合わせが届く" (Wait-Until { (Get-NetLog $slowLog) -contains "GET /slow?q=ab" } 6000)
+                Check "v41c その結果が返る" (Wait-Until { (Get-LogSince $n) -match 'ext: http GET http://127\.0\.0\.1:18766/slow 200 \d+ms' } 5000)
+                Start-Sleep -Milliseconds 300
+                Save-Screen "v41c Result ab の行" | Out-Null
+            }
+        } else { Check "v41a 窓が開く" $false }
+        Close-Launcher
+        Remove-Item (Join-Path $extDir "e2elanec.js") -Force -ErrorAction SilentlyContinue
+        Stop-NetServer $job
+        Start-Sleep -Milliseconds 1000
+        Check "v41 落ちない" (-not $script:E2EProc.HasExited)
     } $reset
 
     # K77: 検索の入力欄に画像を貼ると書く窓. 書く窓はほかの窓が前に出ても閉じず, Escで閉じ, 出し直すと文と画像を全部選んだ形
