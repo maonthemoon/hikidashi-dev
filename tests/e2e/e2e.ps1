@@ -1356,6 +1356,79 @@ try {
         if (-not $ok) { Write-Host ("  クリップボード: " + (& $clip)) }
         Check "24 落ちない" (-not $script:E2EProc.HasExited)
     } $reset
+
+    # K114: 見つからない根(手元とつながらない共有フォルダー)があっても, ほかの根の索引はできる. あとで見つかれば作る.
+    # sync.dbはあるがBoxのフォルダーがない(サインインしていない)ときは, bxでBox Drive was not found
+    Invoke-Case "25 見つからない根とBoxのフォルダー" {
+        $base = "C:\e2e-roots\k114"
+        $present = Join-Path $base "present"; $missing = Join-Path $base "missing"
+        $unc = "\\192.0.2.1\e2e-share"
+        Remove-Item -Recurse -Force $base -ErrorAction SilentlyContinue
+        New-Item -ItemType Directory -Force -Path $present | Out-Null
+        "x" | Set-Content (Join-Path $present "k114-present.txt")
+        $cfg = Join-Path $cfgDir "config.toml"
+        $orig = if (Test-Path $cfg) { Get-Content $cfg -Raw } else { "" }
+        $n = (Get-Log).Length
+        $line = "roots = ['%USERPROFILE%', '$unc', '$missing', '$present']"
+        $text = if ($orig -match '(?m)^\s*roots\s*=') { [regex]::Replace($orig, '(?m)^\s*roots\s*=.*$', $line.Replace('$', '$$')) } else { $orig.TrimEnd() + "`n[files]`n$line`n" }
+        $text = $text.TrimEnd() + "`n[debug]`nsearch_log = true`n"
+        $text | Set-Content -Encoding utf8NoBOM -NoNewline $cfg
+        $ep = [regex]::Escape("user index: ${present}:")
+        $em = [regex]::Escape("user index: ${missing}: not found (looks again every 5 min)")
+        $t0 = Get-Date
+        $got = Wait-Until { $l = Get-LogSince $n; ($l -match $ep) -and ($l -match $em) } 15000
+        Write-Host ("  " + [int]((Get-Date) - $t0).TotalMilliseconds + " ms: " + (((Get-LogSince $n) -split "`r?`n" | Where-Object { $_ -match "user index|stuck|done after" }) -join " / "))
+        Check "25a ある根の索引ができ, ない根はnot found" $got
+        # 設定の[files]が変わったときだけ作り直すので, 根の並びを変えて保存する
+        $withRoots = { param($r) [regex]::Replace($text, '(?m)^\s*roots\s*=.*$', ("roots = [" + (($r | ForEach-Object { "'$_'" }) -join ", ") + "]").Replace('$', '$$')) }
+        # 25b 見つからなかった根を作って設定を保存し直すと, 索引ができる
+        New-Item -ItemType Directory -Force -Path $missing | Out-Null
+        "x" | Set-Content (Join-Path $missing "k114-later.txt")
+        $n = (Get-Log).Length
+        (& $withRoots @('%USERPROFILE%', $unc, $present, $missing)) | Set-Content -Encoding utf8NoBOM -NoNewline $cfg
+        $got = Wait-Until { (Get-LogSince $n) -match ([regex]::Escape("user index: ${missing}:") + " \d+ entries") } 15000
+        Check "25b あとで作った根の索引ができる" $got
+        $opened = Open-Launcher
+        if ($opened) {
+            Clear-Input
+            $n = (Get-Log).Length
+            [E2E]::Type("k114-later")
+            Start-Sleep -Milliseconds 1200
+            Check "25b あとで作った根のファイルが出る" ((Get-LogSince $n) -match 'search: "k114-later"[^\r\n]*top "k114-later\.txt"')
+            Save-Screen "25b k114-later" | Out-Null
+            [E2E]::Press($VK.Esc)
+            Wait-Until { -not (Get-Launcher) } 3000 | Out-Null
+        }
+        # 25c sync.dbはあるがBoxのフォルダーがない. 本物のBox Driveがあるときは試さない
+        $boxData = Join-Path $env:LOCALAPPDATA "Box\Box\data"
+        if (Test-Path $boxData) {
+            Write-Host "  Box Driveのデータがあるので25cは試さない"
+        } else {
+            New-Item -ItemType Directory -Force -Path $boxData | Out-Null
+            "" | Set-Content (Join-Path $boxData "sync.db")
+            (Join-Path $base "nobox") | Set-Content (Join-Path $boxData "sync_root_folder.txt")
+            $n = (Get-Log).Length
+            (& $withRoots @('%USERPROFILE%', $present, $missing, $unc)) | Set-Content -Encoding utf8NoBOM -NoNewline $cfg
+            $got = Wait-Until { (Get-LogSince $n) -match "box drive: Box folder not found" } 15000
+            Check "25c Boxのフォルダーがないとログに書く" $got
+            $opened = Open-Launcher
+            if ($opened) {
+                Clear-Input
+                $n = (Get-Log).Length
+                [E2E]::Type("bx ")
+                Start-Sleep -Milliseconds 1200
+                Save-Screen "25c bx (Boxのフォルダーなし)" | Out-Null
+                Check "25c bx の1行目はBox Drive was not found" ((Get-LogSince $n) -match 'mode box rows 1 [^\r\n]*top "Box Drive was not found"')
+                [E2E]::Press($VK.Esc)
+                Wait-Until { -not (Get-Launcher) } 3000 | Out-Null
+            }
+            Remove-Item -Recurse -Force (Join-Path $env:LOCALAPPDATA "Box") -ErrorAction SilentlyContinue
+        }
+        Restore-Config $orig
+        Start-Sleep -Milliseconds 1500
+        Remove-Item -Recurse -Force $base -ErrorAction SilentlyContinue
+        Check "25 落ちない" (-not $script:E2EProc.HasExited)
+    } $reset
 }
 catch {
     Check "例外: $_" $false
