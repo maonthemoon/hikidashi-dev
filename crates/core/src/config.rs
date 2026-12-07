@@ -45,6 +45,57 @@ pub struct Config {
     pub ext: BTreeMap<String, BTreeMap<String, String>>,
 }
 
+pub enum ExtensionSetting<'a> {
+    Option(&'a str),
+    Secret(&'a str),
+}
+
+pub enum ExtensionSettingFile {
+    Config,
+    Secrets,
+}
+
+impl Config {
+    /// 画面で直した1項目を保存先に振り分ける. 秘密の項目を直したら古い平文のキーも消す.
+    pub fn set_extension_setting(
+        &mut self,
+        secrets: &mut BTreeMap<String, BTreeMap<String, String>>,
+        name: &str,
+        key: &str,
+        value: ExtensionSetting<'_>,
+    ) -> Option<ExtensionSettingFile> {
+        match value {
+            ExtensionSetting::Option(value) => {
+                let old = self.ext.get(name).and_then(|values| values.get(key));
+                if old.map_or("", String::as_str) == value {
+                    return None;
+                }
+                self.ext.entry(name.into()).or_default().insert(key.into(), value.into());
+                Some(ExtensionSettingFile::Config)
+            }
+            ExtensionSetting::Secret(value) => {
+                let removed_plaintext = self.ext.get_mut(name).is_some_and(|values| values.remove(key).is_some());
+                let old = secrets.get(name).and_then(|values| values.get(key));
+                let desired = (!value.is_empty()).then_some(value);
+                if old.map(String::as_str) == desired {
+                    return removed_plaintext.then_some(ExtensionSettingFile::Config);
+                }
+                if value.is_empty() {
+                    if let Some(values) = secrets.get_mut(name) {
+                        values.remove(key);
+                        if values.is_empty() {
+                            secrets.remove(name);
+                        }
+                    }
+                } else {
+                    secrets.entry(name.into()).or_default().insert(key.into(), value.into());
+                }
+                Some(ExtensionSettingFile::Secrets)
+            }
+        }
+    }
+}
+
 #[derive(Debug, Clone, Default, Deserialize, PartialEq)]
 #[serde(default, deny_unknown_fields)]
 pub struct Open {
@@ -1565,6 +1616,42 @@ mod tests {
         let text = to_toml(&c);
         assert_eq!(Config::parse(&text).unwrap(), c, "{text}");
         assert!(text.contains(r"roots = ['%USERPROFILE%', 'D:\work']"), "{text}");
+    }
+
+    #[test]
+    fn extension_options_keep_unedited_keys_and_other_extensions() {
+        let mut c = Config::parse(r#"
+            [ext."issue-tracker"]
+            project = "old project"
+            custom = "keep me"
+            [ext.other]
+            project = "other project"
+        "#).unwrap();
+        c.set_extension_setting(&mut BTreeMap::new(), "issue-tracker", "project", ExtensionSetting::Option("new project"));
+        let saved = Config::parse(&to_toml(&c)).unwrap();
+        assert_eq!(saved.ext["issue-tracker"]["project"], "new project");
+        assert_eq!(saved.ext["issue-tracker"]["custom"], "keep me");
+        assert_eq!(saved.ext["other"]["project"], "other project");
+    }
+
+    #[test]
+    fn extension_secrets_are_saved_outside_toml_and_can_be_cleared() {
+        let mut c = Config::parse("[ext.issues]\ntoken = 'old-plaintext-token'\nproject = 'RF'").unwrap();
+        let mut secrets = BTreeMap::new();
+        c.set_extension_setting(&mut secrets, "issues", "token", ExtensionSetting::Secret("private-token"));
+        c.set_extension_setting(&mut secrets, "issues", "backup", ExtensionSetting::Secret("backup-token"));
+        let saved = to_toml(&c);
+        assert!(!saved.contains("private-token"));
+        assert!(!saved.contains("old-plaintext-token"));
+        assert!(!saved.contains("backup-token"));
+        let saved = Config::parse(&saved).unwrap();
+        assert_eq!(saved.ext["issues"]["project"], "RF");
+        assert!(!saved.ext["issues"].contains_key("token"));
+        assert_eq!(secrets["issues"]["token"], "private-token");
+
+        c.set_extension_setting(&mut secrets, "issues", "token", ExtensionSetting::Secret(""));
+        assert!(!secrets["issues"].contains_key("token"));
+        assert_eq!(secrets["issues"]["backup"], "backup-token");
     }
 
     #[test]

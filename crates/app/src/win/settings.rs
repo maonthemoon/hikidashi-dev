@@ -29,6 +29,8 @@ use windows::Win32::UI::Shell::Common::COMDLG_FILTERSPEC;
 use windows::Win32::UI::Shell::{FileOpenDialog, IFileOpenDialog, FOS_FORCEFILESYSTEM, FOS_PICKFOLDERS, SIGDN_FILESYSPATH};
 use windows::Win32::UI::WindowsAndMessaging::*;
 
+mod extensions;
+
 const CLASS: PCWSTR = w!("HikidashiSettings");
 /// 区分の中身を入れる枠. 入りきらなければスクロールする(K43)
 const PANEL_CLASS: PCWSTR = w!("HikidashiPanel");
@@ -60,6 +62,7 @@ pub const WM_APP_AI_ASK: u32 = WM_APP + 46;
 /// 下の帯の知らせを出す, 消す
 const TIMER_SHOW: usize = 1;
 const TIMER_HIDE: usize = 2;
+const TIMER_EXTENSIONS: usize = 3;
 
 // 部品の番号. 1と2はEnterとEscで押される(IsDialogMessage)
 const ID_SAVE: i32 = 1;
@@ -132,6 +135,9 @@ const ID_ALIASES: i32 = 600;
 const ID_ALIAS_ADD: i32 = 601;
 const ID_ALIAS_EDIT: i32 = 602;
 const ID_ALIAS_DEL: i32 = 603;
+const ID_EXTENSIONS: i32 = 750;
+const ID_EXT_FIELD: i32 = 751;
+const ID_EXT_TOGGLE: i32 = 752;
 // 項目を直す小さな窓
 const E_NAME: i32 = 10;
 const E_ARGS: i32 = 11;
@@ -144,7 +150,8 @@ const E_APPS: i32 = 17;
 const E_BROWSE: i32 = 18;
 const E_URL_HINT: i32 = 19;
 
-const SECTIONS: [&str; 8] = ["General", "Hotkeys", "Keywords", "Search", "Apps", "Actions", "Web", "Aliases"];
+const EXTENSIONS_SECTION: usize = 8;
+const SECTIONS: [&str; 9] = ["General", "Hotkeys", "Keywords", "Search", "Apps", "Actions", "Web", "Aliases", "Extensions"];
 const PREFIX_LABELS: [&str; 13] = ["Apps", "Files", "Bookmarks", "End a process", "WSL", "Box", "Google", "ChatGPT", "Clipboard history", "Calculator", "Saved calculations", "Calendar", "Dictionary"];
 /// キーワードで探すものの説明(K52)
 const PREFIX_NOTES: [&str; 13] = [
@@ -189,6 +196,8 @@ pub struct OpenArgs {
     pub hotkey: String,
     pub exe: String,
     pub apps: Vec<String>,
+    pub(super) extensions: super::ext::ExtSettings,
+    pub(super) lists: super::lists::Lists,
 }
 
 // ---------------------------------------------------------------- 並べ方
@@ -259,7 +268,10 @@ impl Maker {
     }
     fn label(&mut self, text: &str) -> HWND {
         let text = &tr(text);
-        self.raw(w!("STATIC"), text, (SS_LEFT.0 | SS_CENTERIMAGE.0 | SS_NOPREFIX.0) as u32, WINDOW_EX_STYLE(0), -1, F_BODY)
+        self.raw_label(text, F_BODY)
+    }
+    fn raw_label(&mut self, text: &str, font: u8) -> HWND {
+        self.raw(w!("STATIC"), text, (SS_LEFT.0 | SS_CENTERIMAGE.0 | SS_NOPREFIX.0) as u32, WINDOW_EX_STYLE(0), -1, font)
     }
     fn hint(&mut self, text: &str) -> HWND {
         let text = &tr(text);
@@ -763,7 +775,13 @@ fn common_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> Option<L
                     (ODT_BUTTON, ID_SAVE | ID_ACTION_AI) => parts::draw_button(d, Btn::Primary),
                     (ODT_BUTTON, ID_OPENFILE | ID_PROMPT) => parts::draw_button(d, Btn::Link),
                     (ODT_BUTTON, _) => parts::draw_button(d, Btn::Normal),
-                    (ODT_LISTBOX, ID_SIDE) => parts::draw_side_item(d, &tr(SECTIONS.get(d.itemID as usize).copied().unwrap_or(""))),
+                    (ODT_LISTBOX, ID_SIDE) => {
+                        let i = d.itemID as usize;
+                        let label = SECTIONS.get(i).copied().unwrap_or("");
+                        let label = if i == EXTENSIONS_SECTION { label.into() } else { tr(label) };
+                        parts::draw_side_item(d, &label);
+                    }
+                    (ODT_LISTBOX, ID_EXTENSIONS) => parts::draw_extension_item(d),
                     (ODT_LISTBOX, _) => parts::draw_list_item(d),
                     _ => return None,
                 }
@@ -806,6 +824,8 @@ struct Settings {
     action_scripts: Vec<Script>,
     action_script_signature: Vec<(String, Option<std::time::SystemTime>)>,
     action_urls: Vec<ActionUrlRef>,
+    extensions: extensions::Pane,
+    pending_extension_focus: Option<(String, String)>,
     dpi: u32,
     fonts: [HFONT; 4],
     made: Vec<(HWND, u8)>,
@@ -896,14 +916,17 @@ pub fn open_section(a: OpenArgs, section: &str) {
     open_at(a, SECTIONS.iter().position(|s| *s == section).unwrap_or(0), None, true);
 }
 
-/// 拡張と項目を指定して設定を開く. 項目を選ぶ処理はExtensionsの節と一緒に足す.
-pub(super) fn open_extension(a: OpenArgs, _name: &str, _key: &str) {
-    let section = SECTIONS.iter().position(|s| *s == "Extensions").unwrap_or(0);
-    open_at(a, section, None, true);
+/// 拡張と項目を指定して設定を開く.
+pub(super) fn open_extension(a: OpenArgs, name: &str, key: &str) {
+    open_at(a, EXTENSIONS_SECTION, None, true);
     with_settings(|s| {
-        if s.current != section {
-            s.show_section(section);
+        s.pending_extension_focus = Some((name.to_string(), key.to_string()));
+        if s.current != EXTENSIONS_SECTION {
+            s.show_section(EXTENSIONS_SECTION);
+        } else if s.load_extensions() {
+            s.show_extension_controls();
         }
+        s.focus_extension(name, key);
     });
 }
 
@@ -1097,6 +1120,10 @@ fn wheel(hwnd: HWND, msg: &MSG) -> bool {
             // 中身が多い一覧は, それ自身をスクロールする
             let own = GetWindowLongPtrW(c, GWL_STYLE) as u32 & WS_VSCROLL.0 != 0;
             if own && dark::class_name(c) == "ListBox" {
+                if GetDlgCtrlID(c) == ID_EXTENSIONS && msg.hwnd != c {
+                    SendMessageW(c, WM_MOUSEWHEEL, Some(msg.wParam), Some(msg.lParam));
+                    return true;
+                }
                 return false;
             }
         }
@@ -1514,6 +1541,7 @@ fn build(hwnd: HWND, hinst: windows::Win32::Foundation::HINSTANCE, a: OpenArgs, 
         p.list(ID_ALIASES, &alias_rows(c), &[110, 110], &["Word", "Kind", "Opens"], 12, bar);
         sections.push(p.finish());
     }
+    sections.push(Section::default()); // Extensionsは開いたときの拡張の一覧から作る.
     // 下の帯
     m.parent = hwnd;
     let open_file = m.button(ID_OPENFILE, "Open config file");
@@ -1537,6 +1565,8 @@ fn build(hwnd: HWND, hinst: windows::Win32::Foundation::HINSTANCE, a: OpenArgs, 
         action_scripts,
         action_script_signature,
         action_urls,
+        extensions: extensions::Pane::new(a.extensions, a.lists),
+        pending_extension_focus: None,
         dpi,
         fonts,
         made: m.made,
@@ -1596,6 +1626,7 @@ impl Settings {
         for id in [ID_ROOTS, ID_SKIP, ID_NAMES, ID_APPDIRS, ID_OPENWITH, ID_ALIASES, ID_YOUR_ACTIONS, ID_OPEN_EXT, ID_FALLBACKS] {
             unsafe { SendMessageW(item(self.hwnd, id), LB_SETITEMHEIGHT, Some(WPARAM(0)), Some(LPARAM(s(ITEM_H, d) as isize))) };
         }
+        self.extensions.size_list(d);
         place(&self.footer, 0, client_h - FOOT_H + 14, d);
         unsafe {
             // 入りきるときは, スクロールの帯は隠れる
@@ -1614,8 +1645,17 @@ impl Settings {
     }
 
     fn show_section(&mut self, i: usize) {
+        if self.current == EXTENSIONS_SECTION && i != EXTENSIONS_SECTION {
+            self.extensions.hide_secrets();
+            unsafe { let _ = KillTimer(Some(self.hwnd), TIMER_EXTENSIONS); }
+        }
         self.current = i;
         self.refresh_action_scripts();
+        if i == EXTENSIONS_SECTION {
+            // ランチャーを開いたときと同じ非同期の拡張再読み込みを開始する.
+            super::with_app(|app| app.reload_ext());
+            self.load_extensions();
+        }
         for (k, sec) in self.sections.iter().enumerate() {
             for p in &sec.pos {
                 unsafe {
@@ -1819,21 +1859,34 @@ impl Settings {
         if self.asking {
             return vec![];
         }
-        let (c, err) = self.collect();
+        let (mut c, err) = self.collect();
+        let mut edits = self.extensions.collect(&mut c);
         let on = checked(item(self.hwnd, ID_AUTOSTART));
         let changed = c != self.orig;
-        if changed {
-            if self.broken {
-                self.asking = true;
-                return vec![Task::AskReplace];
+        if changed && self.broken {
+            self.asking = true;
+            return vec![Task::AskReplace];
+        }
+        if edits.secret_count > 0 {
+            if let Err(e) = self.extensions.save_secrets(std::mem::take(&mut edits.secrets)) {
+                self.say(Status::Error(format!("Cannot save secrets.dat: {e}")));
+                return vec![];
             }
+        }
+        if changed {
             let text = config::to_toml(&c);
             if let Err(e) = storage::write_config(&text) {
+                if edits.secret_count > 0 {
+                    self.extension_saved(&edits.name, edits.secret_count);
+                }
                 self.say(Status::Error(tr(&format!("Cannot save config.toml: {e}"))));
                 return vec![];
             }
             // ファイルを読み直した形で持つ(読むだけの古い項目の違いで, 作り直さないように)
             let c = Config::parse(&text).unwrap_or(c);
+            if c.ext != self.orig.ext {
+                self.extensions.link.set_options(&c.ext);
+            }
             let fallback_changed = c.fallback != self.orig.fallback || c.google != self.orig.google ||
                 c.keys.chatgpt != self.orig.keys.chatgpt || c.keys.google != self.orig.keys.google;
             if self.written.len() >= 8 {
@@ -1847,6 +1900,10 @@ impl Settings {
                 storage::log(&format!("settings: fallback {} rows", self.work.fallback.len()));
             }
         }
+        let extension_count = edits.option_count + edits.secret_count;
+        if extension_count > 0 {
+            self.extension_saved(&edits.name, extension_count);
+        }
         let auto = on != self.autostart;
         if auto {
             system::set_autostart(on, &self.exe);
@@ -1854,7 +1911,7 @@ impl Settings {
         }
         match err {
             Some(e) => self.say(Status::Error(tr(&e))),
-            None if changed || auto => self.say(Status::Ok(tr("Applied"))),
+            None if changed || auto || extension_count > 0 => self.say(Status::Ok(tr("Applied"))),
             None if !self.broken && matches!(self.status, Status::Error(_)) => self.say(Status::None),
             None => {}
         }
@@ -2272,8 +2329,11 @@ impl Settings {
     }
 
     /// 部品からの知らせ. 押した, 選んだ, 打ち終えて離れたときは, 変わっていればすぐ反映する
-    fn command(&mut self, id: i32, code: u32) -> Vec<Task> {
-        let mut tasks = self.handle(id, code);
+    fn command(&mut self, id: i32, code: u32, source: HWND) -> Vec<Task> {
+        if id == ID_EXTENSIONS && code == LBN_SELCHANGE {
+            return self.select_extension();
+        }
+        let mut tasks = self.handle(id, code, source);
         if [BN_CLICKED, CBN_SELCHANGE, EN_KILLFOCUS].contains(&code) {
             let first = self.apply();
             tasks.splice(0..0, first);
@@ -2281,12 +2341,16 @@ impl Settings {
         tasks
     }
 
-    fn handle(&mut self, id: i32, code: u32) -> Vec<Task> {
+    fn handle(&mut self, id: i32, code: u32, source: HWND) -> Vec<Task> {
         match id {
             ID_SIDE if code == LBN_SELCHANGE => {
                 if let Some(i) = list_sel(self.side) {
                     self.show_section(i);
                 }
+                vec![]
+            }
+            ID_EXT_TOGGLE if code == BN_CLICKED => {
+                self.extensions.toggle_secret(source);
                 vec![]
             }
             ID_SAVE => {
@@ -2432,10 +2496,10 @@ fn run_tasks(tasks: Vec<Task>) {
                 // 打っている途中の欄も反映してから閉じる(書き間違いのあるファイルは, 聞かずに置き換えない)
                 let left = with_settings(|s| {
                     if s.broken {
-                        s.collect().0 != s.orig
+                        s.collect().0 != s.orig || s.extensions.has_edits(&s.orig)
                     } else {
                         s.apply();
-                        s.collect().1.is_some()
+                        s.collect().1.is_some() || s.extensions.has_edits(&s.orig)
                     }
                 });
                 if left != Some(true) || system::message_box_yes_no(hwnd, "Some changes are not applied. Close anyway?", "Hikidashi Settings") {
@@ -2555,15 +2619,34 @@ fn settings_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESU
             WM_COMMAND => {
                 let id = loword(wparam.0) as i32;
                 let code = hiword(wparam.0) as u32;
-                tasks = st.command(id, code);
+                tasks = st.command(id, code, HWND(lparam.0 as *mut _));
                 Some(LRESULT(0))
             }
             WM_TIMER => {
-                st.timer(wparam.0);
+                if wparam.0 == TIMER_EXTENSIONS {
+                    if st.current == EXTENSIONS_SECTION && st.load_extensions() {
+                        st.show_extension_controls();
+                    }
+                    if st.current == EXTENSIONS_SECTION {
+                        if let Some((name, _)) = st.pending_extension_focus.as_ref() {
+                            let loaded = st.extensions.has_entry(name);
+                            if loaded {
+                                if let Some((name, key)) = st.pending_extension_focus.take() {
+                                    st.focus_extension(&name, &key);
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    st.timer(wparam.0);
+                }
                 Some(LRESULT(0))
             }
             WM_ACTIVATE if loword(wparam.0) != WA_INACTIVE as u16 => {
                 st.refresh_action_scripts();
+                if st.current == EXTENSIONS_SECTION && st.load_extensions() {
+                    st.show_extension_controls();
+                }
                 None
             }
             WM_CLOSE => {

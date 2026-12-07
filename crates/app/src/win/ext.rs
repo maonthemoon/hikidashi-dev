@@ -59,7 +59,7 @@ struct DelayedSearch {
 }
 
 pub struct Ext {
-    host: Slot,
+    pub(super) settings: ExtSettings,
     result: SearchSlot,
     /// 入っているkeyword(小文字)と, そのとき読んだクリップボードの文字(入った最初に1回だけ読む)
     active: Option<(String, Option<String>)>,
@@ -76,8 +76,6 @@ pub struct Ext {
     pub bands: Vec<Vec<Seg>>,
     pub bads: Vec<bool>,
     pub completes: Vec<Option<String>>,
-    options: Arc<Mutex<Options>>,
-    secrets: Arc<Mutex<Option<Options>>>,
     meta: Option<ExtMeta>,
     rows: Vec<(ActionRow, bool)>,
     search_failed: bool,
@@ -91,6 +89,43 @@ pub struct Ext {
     pending: Option<u64>,
     /// ログに書いた内容(同じものは1回だけ)
     logged: Arc<Mutex<HashSet<String>>>,
+}
+
+#[derive(Clone, Default)]
+pub(super) struct ExtSettings {
+    host: Slot,
+    options: Arc<Mutex<Options>>,
+    secrets: Arc<Mutex<Option<Options>>>,
+}
+
+impl ExtSettings {
+    pub(super) fn host(&self) -> Option<Arc<ExtHost>> {
+        self.host.lock().unwrap().clone()
+    }
+
+    /// 設定ファイルの`[ext.…]`を渡す
+    pub(super) fn set_options(&self, values: &Options) {
+        let mut options = self.options.lock().unwrap();
+        *options = values.clone();
+        if let Some(host) = self.host() {
+            host.set_options(values.clone());
+        }
+    }
+
+    pub(super) fn secret_values(&self) -> Options {
+        self.secrets.lock().unwrap().get_or_insert_with(secrets::load).clone()
+    }
+
+    /// 設定画面で保存したあと, ディスクと拡張ホストに同じ値を置く.
+    pub(super) fn save_secrets(&self, values: Options) -> Result<(), String> {
+        let mut current = self.secrets.lock().unwrap();
+        secrets::save(&values)?;
+        if let Some(host) = self.host() {
+            host.set_secrets(values.clone());
+        }
+        *current = Some(values);
+        Ok(())
+    }
 }
 
 fn log_once(logged: &Mutex<HashSet<String>>, msg: String) {
@@ -133,7 +168,7 @@ pub fn url_ok(u: &str) -> bool {
 impl Ext {
     pub fn new() -> Ext {
         Ext {
-            host: Arc::new(Mutex::new(None)),
+            settings: ExtSettings::default(),
             result: Arc::new(Mutex::new(None)),
             active: None,
             view: false,
@@ -145,8 +180,6 @@ impl Ext {
             bands: vec![],
             bads: vec![],
             completes: vec![],
-            options: Arc::new(Mutex::new(Options::new())),
-            secrets: Arc::new(Mutex::new(None)),
             meta: None,
             rows: Vec::new(),
             search_failed: false,
@@ -163,42 +196,23 @@ impl Ext {
 
     /// 読み込みを待つので, 起動を遅らせないよう裏のスレッドで始める
     pub fn start(&self) {
-        let (slot, logged, options, secrets) = (self.host.clone(), self.logged.clone(), self.options.clone(), self.secrets.clone());
+        let settings = self.settings.clone();
+        let logged = self.logged.clone();
         let _ = std::thread::Builder::new().name("ext-start".into()).spawn(move || {
             write_bundled();
             let host = Arc::new(ExtHost::start(vec![user_dir(), bundled_dir()], Some(Arc::new(net::Transport))));
             log_load_messages(&host, &logged);
-            let options = options.lock().unwrap();
-            let mut secrets = secrets.lock().unwrap();
+            let options = settings.options.lock().unwrap();
+            let mut secrets = settings.secrets.lock().unwrap();
             host.set_options(options.clone());
             host.set_secrets(secrets.get_or_insert_with(secrets::load).clone());
-            *slot.lock().unwrap() = Some(host);
+            *settings.host.lock().unwrap() = Some(host);
         });
     }
 
-    /// 設定ファイルの`[ext.…]`を渡す
-    pub fn set_options(&self, o: &Options) {
-        *self.options.lock().unwrap() = o.clone();
-        if let Some(h) = self.host() {
-            h.set_options(o.clone());
-        }
-    }
-
-    /// 設定画面で保存したあと, ディスクと拡張ホストに同じ値を置く.
-    #[allow(dead_code)] // T4の設定画面から呼ぶ.
-    pub(super) fn save_secrets(&self, values: Options) -> Result<(), String> {
-        let mut current = self.secrets.lock().unwrap();
-        secrets::save(&values)?;
-        if let Some(host) = self.host() {
-            host.set_secrets(values.clone());
-        }
-        *current = Some(values);
-        Ok(())
-    }
-
     pub(super) fn missing_setting(&self, meta: &ExtMeta) -> Option<hikidashi_ext::SettingSpec> {
-        let options = self.options.lock().unwrap();
-        let secrets = self.secrets.lock().unwrap();
+        let options = self.settings.options.lock().unwrap();
+        let secrets = self.settings.secrets.lock().unwrap();
         let empty = Default::default();
         missing_setting(meta, options.get(&meta.name).unwrap_or(&empty),
             secrets.as_ref().and_then(|s| s.get(&meta.name)).unwrap_or(&empty))
@@ -283,7 +297,7 @@ impl Ext {
     }
 
     pub(super) fn host(&self) -> Option<Arc<ExtHost>> {
-        self.host.lock().unwrap().clone()
+        self.settings.host()
     }
 
     /// 窓を出すたびに読み直し(変わったものだけ), 読めないものと名前の重なりをログに書く

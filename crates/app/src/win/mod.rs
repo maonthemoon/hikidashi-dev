@@ -1539,7 +1539,7 @@ impl App {
         self.config = cfg.clone();
         *self.shared.config.lock().unwrap() = cfg;
         self.rebuild_commands();
-        self.ext.set_options(&self.config.ext);
+        self.ext.settings.set_options(&self.config.ext);
         self.apply_apps();
         self.sync_clip_listener();
         self.apply_selection_hotkey();
@@ -3893,6 +3893,8 @@ impl App {
             hotkey: self.hotkey.map(|h| h.format()).unwrap_or_default(),
             exe: self.exe_path.clone(),
             apps,
+            extensions: self.ext.settings.clone(),
+            lists: self.lists.clone(),
         }
     }
 
@@ -5455,7 +5457,7 @@ pub fn run() {
         system::fix_autostart(&app.exe_path);
         std::thread::spawn(storage::remove_old_copy);
         indexer::start(&app.shared, hwnd);
-        app.ext.set_options(&app.config.ext);
+        app.ext.settings.set_options(&app.config.ext);
         app.ext.start();
         diag::start(hwnd);
         app.icons.start(hwnd);

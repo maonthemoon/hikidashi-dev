@@ -793,6 +793,14 @@ extern "system" fn list_proc(h: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM, 
 }
 
 pub unsafe fn draw_list_item(d: &DRAWITEMSTRUCT) {
+    draw_list_cells(d, false);
+}
+
+pub unsafe fn draw_extension_item(d: &DRAWITEMSTRUCT) {
+    draw_list_cells(d, true);
+}
+
+unsafe fn draw_list_cells(d: &DRAWITEMSTRUCT, extension: bool) {
     let r = d.rcItem;
     let p = pal();
     if d.itemID == u32::MAX {
@@ -816,7 +824,12 @@ pub unsafe fn draw_list_item(d: &DRAWITEMSTRUCT) {
         let mut x = r.left + s(12, dpi);
         for (i, cell) in text.split('\t').enumerate() {
             let right = cols.get(i).map_or(r.right - s(10, dpi), |cw| x + s(*cw, dpi));
-            draw_text(hdc, cell, font, p.text, RECT { left: x, right: right - s(8, dpi), ..r }, DT_VCENTER | DT_LEFT | DT_END_ELLIPSIS);
+            let (font, color, align) = match (extension, i) {
+                (true, 1) => (extra_font(&HINT_FONT, h), p.text_tertiary, DT_LEFT),
+                (true, 2) => (extra_font(&HINT_FONT, h), if cell == "Error" { p.danger } else { p.text_tertiary }, DT_RIGHT),
+                _ => (font, p.text, DT_LEFT),
+            };
+            draw_text(hdc, cell, font, color, RECT { left: x, right: right - s(8, dpi), ..r }, DT_VCENTER | align | DT_END_ELLIPSIS);
             x = right;
         }
     });

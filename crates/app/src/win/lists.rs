@@ -90,6 +90,11 @@ impl Lists {
             Key::Extension(_) => true,
         });
     }
+
+    /// 設定が変わった拡張は, 次に開いたときに新しい設定で一覧を読む.
+    pub(super) fn invalidate_extension(&self, name: &str) {
+        self.0.lock().unwrap().remove(&Key::Extension(name.into()));
+    }
 }
 
 pub struct View {
