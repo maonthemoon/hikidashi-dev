@@ -1252,6 +1252,22 @@ try {
         ($body -join "`r`n") | Set-Content -Encoding utf8 (Join-Path $v1scripts $Name)
     }
 
+    # 11章の7(X33): キーワードのスクリプトにも初回の確認が付く. 前からのケースでは確かめ済みとして trusted.tsv に書く
+    # 形はHikidashiと同じ: パス, タブ, 中身のFNV-1a 64の16進16桁(小文字)
+    function Get-Fnv64([byte[]]$Bytes) {
+        $h = [System.Numerics.BigInteger]::Parse("14695981039346656037")
+        $p = [System.Numerics.BigInteger]::Parse("1099511628211")
+        $m = [System.Numerics.BigInteger]::Pow(2, 64)
+        foreach ($b in $Bytes) { $h = [System.Numerics.BigInteger]::Remainder([System.Numerics.BigInteger]::Multiply([System.Numerics.BigInteger]::op_ExclusiveOr($h, [System.Numerics.BigInteger]$b), $p), $m) }
+        return $h.ToString("x").TrimStart('0').PadLeft(16, '0')
+    }
+    function Set-V1Trusted([string]$Path) {
+        $tsv = Join-Path $cfgDir "trusted.tsv"
+        $lines = if (Test-Path $tsv) { @(Get-Content $tsv | Where-Object { $_ -and -not $_.StartsWith("$Path`t") }) } else { @() }
+        $lines += "$Path`t$(Get-Fnv64 ([IO.File]::ReadAllBytes($Path)))"
+        ($lines -join "`n") + "`n" | Set-Content -Encoding utf8NoBOM -NoNewline $tsv
+    }
+
     # X18, X15: フォルダーの操作のスクリプトが→のメニューのYour actionsに出る. 初めては確かめ, もう一度Enterで動く. 待たないものは終わりを知らせる
     Invoke-Case "v24 操作のスクリプト" {
         $out = Join-Path $v1base "act-out.txt"
@@ -1774,6 +1790,7 @@ export function items(ctx) {
             ('($args -join "|") | Set-Content -Encoding utf8 "' + $Out + '"'),
             '"done"')
         ($body -join "`r`n") | Set-Content -Encoding utf8 (Join-Path $v1scripts $Name)
+        Set-V1Trusted (Join-Path $v1scripts $Name)
     }
     # 入力を空にして(モードも抜けて)打つ. 打つ前のログの位置を返す
     function Enter-Fresh([string]$Text) {
@@ -2018,9 +2035,22 @@ export function items(ctx) {
     }
     function Stop-NetServer($job) { if ($job) { Stop-Job $job -ErrorAction SilentlyContinue; Remove-Job $job -Force -ErrorAction SilentlyContinue } }
     function Get-NetLog([string]$LogPath = $netLog) { if (Test-Path $LogPath) { @(Get-Content $LogPath | Where-Object { $_ }) } else { @() } }
-    function Write-V1Ext([string]$Name, [string]$Js) {
+    # 11章の7(X33): 送り先(meta.net)かクリップボードを書いた拡張は, 初めて使うときに許可を聞く. 前からのケースでは許可済みとして ext-allowed.json に書く
+    $allowFile = Join-Path $cfgDir "ext-allowed.json"
+    function Set-V1Allowed([string]$Name, [string[]]$Net, [bool]$Clipboard = $false) {
+        $all = if (Test-Path $allowFile) { try { Get-Content $allowFile -Raw | ConvertFrom-Json -AsHashtable } catch { @{} } } else { @{} }
+        if (-not $all) { $all = @{} }
+        $all[$Name] = [ordered]@{ net = @($Net); clipboard = $Clipboard; date = (Get-Date -Format "yyyy-MM-dd") }
+        $all | ConvertTo-Json -Depth 5 | Set-Content -Encoding utf8NoBOM $allowFile
+    }
+    function Write-V1Ext([string]$Name, [string]$Js, [switch]$NoAllow) {
         New-Item -ItemType Directory -Force -Path $extDir | Out-Null
         $Js | Set-Content -Encoding utf8NoBOM (Join-Path $extDir "$Name.js")
+        if ($NoAllow) { return }
+        $m = [regex]::Match($Js, 'net:\s*\[([^\]]*)\]')
+        $net = if ($m.Success) { @([regex]::Matches($m.Groups[1].Value, '"([^"]+)"') | ForEach-Object { $_.Groups[1].Value }) } else { @() }
+        $clip = $Js -match 'clipboard:\s*true'
+        if ($net.Count -gt 0 -or $clip) { Set-V1Allowed $Name $net $clip }
     }
     # 打って→で開いたメニューで題の操作を選び, Enterを押す. 選べなければ$false
     function Invoke-RowAction([string]$Text, [string]$Title) {
@@ -2343,6 +2373,246 @@ export function search(q, ctx) {
         Stop-NetServer $job
         Start-Sleep -Milliseconds 1000
         Check "v41 落ちない" (-not $script:E2EProc.HasExited)
+    } $reset
+
+    # ---- v1の11章の7(拡張の許可と一覧, --ext-test, キーワードのスクリプトの初回の確認. X33, X34)で使う道具 ----
+    function Remove-V1Allowed([string]$Name) {
+        if (-not (Test-Path $allowFile)) { return }
+        $all = try { Get-Content $allowFile -Raw | ConvertFrom-Json -AsHashtable } catch { @{} }
+        if ($all -and $all.ContainsKey($Name)) { $all.Remove($Name); $all | ConvertTo-Json -Depth 5 | Set-Content -Encoding utf8NoBOM $allowFile }
+    }
+    # Hikidashi.exe --ext-test を PowerShell の決まった呼び方(| Out-String)で動かす. 止まったときのために別のjobで30秒まで待つ. @{ Out; Code } を返す
+    function Invoke-ExtTest([string[]]$Arguments) {
+        $exeFull = (Resolve-Path $Exe).Path
+        $Arguments = @("--ext-test") + @($Arguments)
+        $j = Start-Job -ArgumentList $exeFull, $Arguments -ScriptBlock {
+            param($exe, $argv)
+            $o = (& $exe @argv | Out-String)
+            [pscustomobject]@{ Out = $o; Code = $LASTEXITCODE }
+        }
+        if (-not (Wait-Job $j -Timeout 30)) { Stop-Job $j; Remove-Job $j -Force; Write-Host "  --ext-test が30秒で終わらない"; return [pscustomobject]@{ Out = ""; Code = -1 } }
+        $r = Receive-Job $j; Remove-Job $j -Force
+        Write-Host ("  --ext-test " + ($Arguments -join " ") + " -> exit " + $r.Code)
+        Write-Host $r.Out
+        return $r
+    }
+
+    # X34: --ext-test. 例(meta.examples)と作り物の応答で, 本当には通信せずに試す. 出力は呼んだ側へ. 合格0, 不合格1. extensions\AGENTS.md
+    Invoke-Case "v42 --ext-test" {
+        $tdir = Join-Path $env:TEMP "e2e-exttest"
+        New-Item -ItemType Directory -Force -Path $tdir | Out-Null
+        $good = Join-Path $tdir "e2etest.js"
+        @'
+export const meta = { api: 1, title: "E2E test", keyword: "e2etest", net: ["http://127.0.0.1:18765/"],
+  examples: [
+    { input: "abc", http: [{ url: "http://127.0.0.1:18765/search", json: [{ title: "Result abc" }] }], expect: ["Result abc"] },
+    "plain"
+  ] };
+export function search(q, ctx) {
+  if (q === "plain") return [{ title: "Plain " + q }];
+  const r = ctx.http({ url: "http://127.0.0.1:18765/search?q=" + encodeURIComponent(q) });
+  return JSON.parse(r.text).map(x => ({ title: x.title }));
+}
+'@ | Set-Content -Encoding utf8NoBOM $good
+        $bad = Join-Path $tdir "e2ebad.js"
+        @'
+export const meta = { api: 1, keyword: "e2ebad" };
+export function search(q) {
+  return [{ title: q }));
+}
+'@ | Set-Content -Encoding utf8NoBOM $bad
+        # 試しのHTTPのサーバーは立てない(本当に通信すれば失敗する)
+        $r = Invoke-ExtTest @($good)
+        $lines = @($r.Out -split "`r?`n" | Where-Object { $_ })
+        Check "v42a 1行目" ($lines.Count -gt 0 -and $lines[0] -eq "e2etest.js: OK (api 1, keyword e2etest, search)")
+        Check "v42a 集計" ($r.Out -match '(?m)^2 examples, 0 failed\s*$')
+        Check "v42a 作り物の応答の行" ($r.Out -match 'Result abc')
+        Check "v42a 終了コード0" ($r.Code -eq 0)
+        $r = Invoke-ExtTest @($bad)
+        $lines = @($r.Out -split "`r?`n" | Where-Object { $_ })
+        Check "v42b 1行目" ($lines.Count -gt 0 -and $lines[0] -eq "e2ebad.js: FAILED")
+        Check "v42b 場所(ファイル名:行)" ($r.Out -match 'e2ebad\.js:\d+')
+        Check "v42b 最後の行が 1 error" ($lines.Count -gt 0 -and $lines[-1] -match '^1 error\s*$')
+        Check "v42b 終了コード1" ($r.Code -eq 1)
+        $r = Invoke-ExtTest @()
+        Check "v42c ファイルがない使い方は終了コード2" ($r.Code -eq 2)
+        Check "v42c 使い方を出す" ($r.Out -match 'usage: Hikidashi\.exe --ext-test')
+        Start-Sleep -Milliseconds 500
+        Check "v42c 動いているHikidashiは終わらない" (-not $script:E2EProc.HasExited)
+        # AGENTS.md は起動したときと拡張のフォルダーを読み直したときに書く
+        if (Open-Launcher) { Close-Launcher }
+        $agents = Join-Path $extDir "AGENTS.md"
+        Check "v42d extensions\AGENTS.md がある" (Wait-Until { Test-Path $agents } 5000)
+        if (Test-Path $agents) {
+            $first = (Get-Content $agents -TotalCount 1)
+            Check "v42d 1行目" ($first -eq "<!-- Hikidashi writes this file. Your changes are replaced. -->")
+            Check "v42d 試し方が書いてある" ((Get-Content $agents -Raw) -match '--ext-test')
+        }
+        Remove-Item $tdir -Recurse -Force -ErrorAction SilentlyContinue
+        Check "v42 落ちない" (-not $script:E2EProc.HasExited)
+    } $reset
+
+    # X33: 送り先(meta.net)を書いた拡張は, 初めて使うときに許可を聞く. 許可までは送らない. 宣言が増えたら聞き直す. 書かない拡張は聞かない. [extensions] off
+    Invoke-Case "v43 拡張の許可とオン/オフ" {
+        $orig = Set-V1Config ""
+        $job = Start-NetServer
+        Remove-V1Allowed "e2eperm"
+        $permJs = @'
+export const meta = { api: 1, title: "E2E perm", keyword: "e2eperm", net: [NET] };
+export function search(q, ctx) {
+  const r = ctx.http({ url: "http://127.0.0.1:18765/search?q=" + encodeURIComponent(q) });
+  return JSON.parse(r.text).map(x => ({ title: x.title }));
+}
+'@
+        Write-V1Ext "e2eperm" ($permJs.Replace("NET", '"http://127.0.0.1:18765/"')) -NoAllow
+        Write-V1Ext "e2eplain" @'
+export const meta = { api: 1, title: "E2E plain", keyword: "e2eplain" };
+export function search(q) { return [{ title: "Plain row " + q }]; }
+'@
+        if (Open-Launcher) {
+            Clear-Input
+            $n = (Get-Log).Length
+            [E2E]::Type("e2eperm abc")
+            Check "v43a 許可を聞く" (Wait-Until { (Get-LogSince $n) -match 'ext: ask allow e2eperm' } 5000)
+            Start-Sleep -Milliseconds 1000
+            Check "v43a 許可の前は送らない" (@(Get-NetLog).Count -eq 0)
+            Save-Screen "v43a Allow E2E perm? と中身の箱" | Out-Null
+            [E2E]::Press($VK.Enter)
+            Check "v43b 許可した" (Wait-Until { (Get-LogSince $n) -match 'ext: allowed e2eperm net=1 clipboard=no' } 3000)
+            Check "v43b 許可のあと送る" (Wait-Until { (Get-NetLog) -contains "GET /search?q=abc" } 5000)
+            Check "v43b ext-allowed.json に書く" ((Test-Path $allowFile) -and ((Get-Content $allowFile -Raw) -match '"e2eperm"'))
+            Start-Sleep -Milliseconds 500
+            Save-Screen "v43b 結果の行と下の帯 Allowed E2E perm" | Out-Null
+        } else { Check "v43a 窓が開く" $false }
+        Close-Launcher
+        # 送り先を1つ足した版(許可のファイルはそのまま)
+        Write-V1Ext "e2eperm" ($permJs.Replace("NET", '"http://127.0.0.1:18765/", "http://127.0.0.1:18766/"')) -NoAllow
+        if (Open-Launcher) {
+            Clear-Input
+            $n = (Get-Log).Length
+            [E2E]::Type("e2eperm abc")
+            Check "v43c 宣言が増えたら聞き直す" (Wait-Until { (Get-LogSince $n) -match 'ext: ask allow e2eperm' } 5000)
+            Start-Sleep -Milliseconds 400
+            Save-Screen "v43c wants to send to a new place と New の行" | Out-Null
+        } else { Check "v43c 窓が開く" $false }
+        Close-Launcher
+        # 送り先を書かない拡張は聞かない
+        if (Open-Launcher) {
+            Clear-Input
+            $n = (Get-Log).Length
+            [E2E]::Type("e2eplain x")
+            Start-Sleep -Milliseconds 1500
+            Check "v43d 送り先のない拡張は聞かない" ((Get-LogSince $n) -notmatch 'ext: ask allow e2eplain')
+            Set-Clipboard -Value "before"
+            [E2E]::Press($VK.Enter)
+            $clip = { $c = Get-Clipboard -Raw; if ($c) { $c.TrimEnd() } else { "" } }
+            Check "v43d 拡張の行が出る(Enterでコピー)" (Wait-Until { (& $clip) -eq "Plain row x" } 3000)
+        } else { Check "v43d 窓が開く" $false }
+        Close-Launcher
+        # オフ
+        $n = (Get-Log).Length
+        Restore-Config $orig
+        $orig = Set-V1Config "[extensions]`noff = [`"e2eplain`"]"
+        Check "v43e オフのログ" (Wait-Until { (Get-LogSince $n) -match 'ext: off e2eplain' } 8000)
+        if (Open-Launcher) {
+            Clear-Input
+            [E2E]::Type("e2eplain x")
+            Start-Sleep -Milliseconds 1500
+            Save-Screen "v43e オフの拡張のキーワードはふつうの検索" | Out-Null
+        } else { Check "v43e 窓が開く" $false }
+        Close-Launcher
+        Remove-Item (Join-Path $extDir "e2eperm.js"), (Join-Path $extDir "e2eplain.js") -Force -ErrorAction SilentlyContinue
+        Remove-V1Allowed "e2eperm"
+        Restore-Config $orig
+        Stop-NetServer $job
+        Start-Sleep -Milliseconds 1000
+        Check "v43 落ちない" (-not $script:E2EProc.HasExited)
+    } $reset
+
+    # X33: 設定画面のExtensionsの一覧. 状態は OK, Needs setup, Not allowed, Error
+    Invoke-Case "v44 設定画面のExtensions" {
+        Remove-Item (Join-Path $cfgDir "secrets.dat") -Force -ErrorAction SilentlyContinue
+        Remove-V1Allowed "e2eperm"
+        Write-V1Ext "e2ekey" $keyJs
+        Write-V1Ext "e2eperm" @'
+export const meta = { api: 1, title: "E2E perm", keyword: "e2eperm", net: ["http://127.0.0.1:18765/"] };
+export function search(q, ctx) { return []; }
+'@ -NoAllow
+        Write-V1Ext "e2ebad" @'
+export const meta = { api: 1, keyword: "e2ebad" };
+export function search(q) {
+  return [{ title: q }));
+}
+'@
+        Write-V1Ext "e2eok" @'
+export const meta = { api: 1, title: "E2E ok", keyword: "e2eok", examples: [{ input: "a", expect: ["Row a"] }] };
+export function search(q) { return [{ title: "Row " + q }]; }
+'@
+        if (Open-Launcher) {
+            Clear-Input
+            $n = (Get-Log).Length
+            [E2E]::Type("e2ekey ")
+            Wait-Until { (Get-LogSince $n) -match 'ext: needs setting "e2ekey" "token"' } 5000 | Out-Null
+            Start-Sleep -Milliseconds 300
+            [E2E]::Press($VK.Enter)
+            $shown = Wait-Until { [bool](Get-SettingsWindow) } 6000
+            Check "v44a 設定画面が開く" $shown
+            if ($shown) {
+                $ok = Wait-Until { (Get-LogSince $n) -match 'settings: extensions [^\r\n]*e2ebad=Error' } 5000
+                $line = ([regex]::Match((Get-LogSince $n), '(?m)settings: extensions [^\r\n]*')).Value
+                Write-Host "  $line"
+                Check "v44a 読めない拡張は Error" $ok
+                Check "v44a 設定が要る拡張は Needs setup" ($line -match 'e2ekey=Needs setup')
+                Check "v44a 許可していない拡張は Not allowed" ($line -match 'e2eperm=Not allowed')
+                Check "v44a ふつうの拡張は OK" ($line -match 'e2eok=OK')
+                Start-Sleep -Milliseconds 800
+                Save-Screen "v44a Extensions の一覧(行の頭のチェックと状態)" | Out-Null
+                [E2E]::Press($VK.F4, $VK.Alt)
+                Wait-Until { -not (Get-SettingsWindow) } 3000 | Out-Null
+            }
+        } else { Check "v44a 窓が開く" $false }
+        Close-Launcher
+        foreach ($x in "e2ekey", "e2eperm", "e2ebad", "e2eok") { Remove-Item (Join-Path $extDir "$x.js") -Force -ErrorAction SilentlyContinue }
+        Start-Sleep -Milliseconds 1000
+        Check "v44 落ちない" (-not $script:E2EProc.HasExited)
+    } $reset
+
+    # X33: キーワードのスクリプトも, 初めて動かすときと中身が変わったときに確かめる
+    Invoke-Case "v45 キーワードのスクリプトの初回の確認" {
+        $out = Join-Path $v1base "kwc-out.txt"
+        Remove-Item $out -Force -ErrorAction SilentlyContinue
+        $orig = Set-V1Config
+        $kwc = Join-Path $v1scripts "e2e-kwc.ps1"
+        Write-V1Script "e2e-kwc.ps1" @("title E2E kwc", "keyword e2ekwc") $out
+        if (Open-Launcher) {
+            $n = Enter-Fresh "e2ekwc"
+            Start-Sleep -Milliseconds 900
+            [E2E]::Press($VK.Enter)
+            Check "v45a 初めては確認を出す" (Wait-Until { (Get-LogSince $n) -match 'scripts: confirm first run "E2E kwc"' } 3000)
+            Start-Sleep -Milliseconds 1000
+            Check "v45a 確認の間は動かない" (-not (Test-Path $out))
+            Save-Screen "v45a This is the first time it runs と中身" | Out-Null
+            [E2E]::Press($VK.Enter)
+            Check "v45b もう一度Enterで覚える" (Wait-Until { (Get-LogSince $n) -match 'scripts: trusted "E2E kwc"' } 3000)
+            Check "v45b 動く" (Wait-Until { Test-Path $out } 10000)
+        } else { Check "v45a 窓が開く" $false }
+        Close-Launcher
+        Remove-Item $out -Force -ErrorAction SilentlyContinue
+        Add-Content -Path $kwc -Value "# changed"
+        if (Open-Launcher) {
+            $n = Enter-Fresh "e2ekwc"
+            Start-Sleep -Milliseconds 900
+            [E2E]::Press($VK.Enter)
+            Check "v45c 変わったらまた確認" (Wait-Until { (Get-LogSince $n) -match 'scripts: confirm first run "E2E kwc"' } 3000)
+            Start-Sleep -Milliseconds 1000
+            Check "v45c 確認の間は動かない" (-not (Test-Path $out))
+            Save-Screen "v45c The script changed" | Out-Null
+        } else { Check "v45c 窓が開く" $false }
+        Close-Launcher
+        Remove-Item $kwc -Force -ErrorAction SilentlyContinue
+        Restore-Config $orig
+        Start-Sleep -Milliseconds 1000
+        Check "v45 落ちない" (-not $script:E2EProc.HasExited)
     } $reset
 
     # K77: 検索の入力欄に画像を貼ると書く窓. 書く窓はほかの窓が前に出ても閉じず, Escで閉じ, 出し直すと文と画像を全部選んだ形
