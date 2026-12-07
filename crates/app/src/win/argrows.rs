@@ -207,7 +207,12 @@ impl App {
             }
             Source::MissingWsl => vec![],
             Source::List(keyword) => {
-                let (cache, status) = self.argument_list(keyword);
+                let lists::ArgumentList::Available { cache, status } = self.argument_list(keyword) else {
+                    view.recent.clear();
+                    view.status = None;
+                    view.replace_rows(vec![], true);
+                    return;
+                };
                 view.status = status;
                 let boost = self.learn.for_query(view.text.trim(), super::util::now_secs());
                 if view.text.trim().is_empty() {

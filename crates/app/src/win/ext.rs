@@ -28,6 +28,22 @@ pub(super) fn user_dir() -> PathBuf {
     storage::data_dir().join("extensions")
 }
 
+fn write_agents() {
+    let write = || -> std::io::Result<()> {
+        let exe = std::env::current_exe()?;
+        let text = hikidashi_core::aiprompt::extension_agents(&exe.to_string_lossy());
+        let dir = user_dir();
+        if std::fs::read(dir.join("AGENTS.md")).ok().as_deref() != Some(text.as_bytes()) {
+            std::fs::create_dir_all(dir)?;
+            storage::write_atomic("extensions/AGENTS.md", text.as_bytes())?;
+        }
+        Ok(())
+    };
+    if let Err(err) = write() {
+        storage::log(&format!("ext: could not write AGENTS.md: {err}"));
+    }
+}
+
 /// 同梱の拡張の書き出し先
 fn bundled_dir() -> PathBuf {
     storage::install_dir().join("extensions")
@@ -204,6 +220,7 @@ impl Ext {
         let settings = self.settings.clone();
         let logged = self.logged.clone();
         let _ = std::thread::Builder::new().name("ext-start".into()).spawn(move || {
+            write_agents();
             write_bundled();
             let host = Arc::new(ExtHost::start(vec![user_dir(), bundled_dir()], Some(Arc::new(net::Transport))));
             log_load_messages(&host, &logged);
@@ -308,6 +325,7 @@ impl Ext {
     /// 窓を出すたびに読み直し(変わったものだけ), 読めないものと名前の重なりをログに書く
     pub fn reload(&self, taken: &[String], hwnd: HWND) {
         let Some(h) = self.host() else { return };
+        write_agents();
         log_load_messages(&h, &self.logged);
         for m in h.list() {
             let kw = m.keyword.to_lowercase();

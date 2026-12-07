@@ -11,6 +11,7 @@ mod dict;
 mod ext;
 mod ext_actions;
 mod ext_detail;
+mod ext_test;
 mod icons;
 mod i18n;
 mod indexer;
@@ -783,8 +784,8 @@ impl App {
         }
         let Some((i, rest)) = cscripts::list_target(&self.scripts, text) else { return self.ext_rows(text) };
         let rest = rest.to_string();
-        let s = self.scripts.get(i)?.clone();
-        Some(self.open_list(lists::Target::Script(s), rest))
+        let path = self.scripts.get(i)?.path.clone();
+        Some(self.load_keyword_list(&path, rest))
     }
 
     fn show_calendar_rows(&mut self, text: &str, log: bool) {
@@ -985,6 +986,9 @@ impl App {
 
     fn status_text(&self) -> Option<StatusText<'_>> {
         use std::borrow::Cow;
+        if self.kind_actions.confirmation.as_ref().is_some_and(kind_actions::Confirmation::is_keyword) {
+            return Some(StatusText::Shortcuts(vec![("Enter", Cow::Borrowed("Run")), ("Esc", Cow::Borrowed("Cancel"))]));
+        }
         if let Some(prompt) = &self.kind_actions.arguments {
             if prompt.required_until.is_some() {
                 return Some(StatusText::Message(format!("Type {}", prompt.flow.current().0.name), false));
@@ -2084,8 +2088,9 @@ impl App {
             return self.on_script_argument_key(vk, ctrl, shift, alt, repeat);
         }
         if self.kind_actions.confirmation.is_some() {
-            if escape {
-                self.refresh();
+            if escape && !repeat {
+                self.dismiss_esc_held = true;
+                self.cancel_script_confirmation();
             } else if vk == VK_RETURN.0 && !repeat && !ctrl && !shift && !alt {
                 self.confirm_action();
             }
@@ -3105,8 +3110,7 @@ impl App {
             keyword_script_index(&row.action, item.as_ref(), &self.scripts, text.trim())
         });
         if mods == 0 && !repeat && self.mode == Mode::All && !self.script_view
-            && selected_keyword_script.is_some()
-            && self.ask_keyword_arguments(text.trim_start()) {
+            && selected_keyword_script.is_some_and(|index| self.ask_keyword_arguments(index)) {
             return;
         }
         let q = text.trim().to_string();
@@ -4328,8 +4332,7 @@ impl App {
     }
 
     /// `run`のスクリプトを裏で動かす. 窓は閉じず, 実行中は`Running…`の行を出す
-    fn start_script(&mut self, index: usize, input: scripts::RunInput) {
-        let Some(s) = self.scripts.get(index).cloned() else { return };
+    fn launch_script(&mut self, s: Script, input: scripts::RunInput) {
         self.cancel_search_preload();
         self.script_job += 1;
         let job = self.script_job;
@@ -5209,6 +5212,9 @@ fn log_config(cfg: &Config, err: Option<&config::ConfigError>) {
 }
 
 pub fn run() {
+    if let Some(code) = ext_test::run() {
+        std::process::exit(code);
+    }
     std::panic::set_hook(Box::new(|info| {
         storage::log(&format!("panic: {info}"));
     }));

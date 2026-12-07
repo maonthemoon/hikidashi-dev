@@ -5,7 +5,7 @@ use hikidashi_core::aiprompt::{self, AiScript};
 use hikidashi_core::argflow::{split_arguments, trim_trailing_empty_fields};
 use hikidashi_core::argmemo::ArgumentValue;
 use hikidashi_core::scripts::{self, Lang, RunOutcome, Script, ScriptMode, ScriptWait, TIMEOUT_SECS};
-use hikidashi_core::trust::Trust;
+use hikidashi_core::trust::{Confirmation, Trust};
 use std::io::{self, Read, Write};
 use std::os::windows::fs::OpenOptionsExt;
 use std::os::windows::process::CommandExt;
@@ -40,6 +40,16 @@ pub fn read_trust() -> io::Result<Trust> {
 
 pub fn write_trust(trust: &Trust) -> io::Result<()> {
     storage::write_atomic(TRUST_FILE, trust.to_text().as_bytes())
+}
+
+pub fn check_trust(path: &str, bytes: &[u8], previewed: Option<&[u8]>) -> Result<Confirmation, String> {
+    let mut trust = read_trust().map_err(|e| format!("Could not read trusted.tsv: {e}"))?;
+    let decision = trust.confirmation(path, bytes, previewed);
+    if decision == Confirmation::Approved {
+        trust.trust(path, bytes);
+        write_trust(&trust).map_err(|e| format!("Could not save trusted.tsv: {e}"))?;
+    }
+    Ok(decision)
 }
 
 pub fn save_ai_script(script: &AiScript) -> io::Result<String> {
@@ -133,10 +143,17 @@ fn powershell(path: &str, bypass: bool) -> Command {
     c
 }
 
-fn spawn_python(mut spawn: impl FnMut(Command) -> std::io::Result<Child>) -> Result<Child, String> {
+fn spawn_python(s: &Script, mut spawn: impl FnMut(Command) -> io::Result<Child>) -> Result<Child, String> {
+    let mut launch = |mut c: Command| {
+        c.arg(&s.path);
+        spawn(c)
+    };
+    if let Some(python) = &s.python {
+        return launch(Command::new(storage::expand(python))).map_err(|e| e.to_string());
+    }
     let mut c = Command::new("py");
     c.arg("-3");
-    spawn(c).or_else(|_| spawn(Command::new("python"))).map_err(|e| format!("py and python were not found ({e})"))
+    launch(c).or_else(|_| launch(Command::new("python"))).map_err(|e| format!("py and python were not found ({e})"))
 }
 
 /// cmdで特別な意味を持つ文字を`^`で打ち消す.
@@ -168,10 +185,7 @@ fn spawn(s: &Script, args: &[String], legacy_batch_remainder: Option<&str>) -> R
             c.arg("/c").arg(&s.path);
             c
         }
-        Lang::Python => return spawn_python(|mut c| {
-            c.arg(&s.path).args(args);
-            base(c).spawn()
-        }),
+        Lang::Python => return spawn_python(s, |c| base(c).args(args).spawn()),
     };
     base(c).args(args).spawn().map_err(|e| e.to_string())
 }
@@ -192,17 +206,7 @@ pub fn spawn_action(s: &Script, value: &str, args: &[String], cwd: &Path) -> Res
         Lang::PowerShell => powershell(&s.path, true),
         // WindowsのCommandはバッチをcmd.exeで開き, 引数をcmd用に引用する.
         Lang::Batch => Command::new(&s.path),
-        Lang::Python => {
-            let Some(python) = &s.python else {
-                return spawn_python(|mut c| {
-                    c.arg(&s.path);
-                    spawn(c)
-                });
-            };
-            let mut c = Command::new(storage::expand(python));
-            c.arg(&s.path);
-            c
-        }
+        Lang::Python => return spawn_python(s, spawn),
     };
     spawn(c).map_err(|e| e.to_string())
 }
@@ -212,11 +216,33 @@ pub fn preview(bytes: &[u8]) -> Vec<String> {
 }
 
 pub fn read_action(path: &str, bytes: &[u8]) -> Result<Script, String> {
-    let script = Script::from_source_with_options(path, &scripts::decode(bytes, system_cp), storage::expand, |_| {})?;
+    let script = parse(path, bytes)?;
     if script.action_target.is_none() {
         return Err(format!("{path}: missing @hikidashi.for"));
     }
     Ok(script)
+}
+
+fn parse(path: &str, bytes: &[u8]) -> Result<Script, String> {
+    Script::from_source_with_options(path, &scripts::decode(bytes, system_cp), storage::expand, |_| {})
+}
+
+pub fn read_keyword(path: &str, mode: ScriptMode) -> Result<(Script, Vec<u8>), String> {
+    let bytes = std::fs::read(path).map_err(|e| format!("Could not read {path}: {e}"))?;
+    let script = parse(path, &bytes)?;
+    if script.mode != mode || script.keyword.is_none() {
+        return Err(format!("{path}: no longer a {} script with @hikidashi.keyword", if mode == ScriptMode::List { "list" } else { "run" }));
+    }
+    Ok((script, bytes))
+}
+
+pub fn trusted_list(s: &Script) -> Result<Option<Script>, String> {
+    let (script, bytes) = read_keyword(&s.path, ScriptMode::List)?;
+    if check_trust(&script.path, &bytes, None)? != Confirmation::Trusted {
+        storage::log(&format!("scripts: list \"{}\" not trusted", script.title));
+        return Ok(None);
+    }
+    Ok(Some(script))
 }
 
 pub fn wait_action(mut child: Child, wait: ScriptWait) -> (RunOutcome, Instant) {

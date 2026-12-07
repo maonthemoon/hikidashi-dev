@@ -1,6 +1,6 @@
 //! 行の操作の確認と実行, 実行結果の通知.
 
-use super::{actions, argrows, i18n, scripts, set_cue, storage, system, App, Menu, HWND, LPARAM, WPARAM};
+use super::{actions, argrows, i18n, lists, scripts, set_cue, storage, system, App, Menu, HWND, LPARAM, WPARAM};
 use hikidashi_core::argflow::{self, Advance, ArgFlow, ChoiceInput, SplitArgument};
 use hikidashi_core::argrows::{Selection, Selections};
 use hikidashi_core::argmemo::{ArgMemo, ArgumentValue};
@@ -8,6 +8,7 @@ use hikidashi_core::config;
 use hikidashi_core::kind_actions::{self, KindActionType};
 use hikidashi_core::router::{self, Row};
 use hikidashi_core::scripts::{self as cscripts, ActionArgument, ArgumentKind, ArgumentPlace, RunOutcome, Script, ScriptMode, ScriptWait};
+use hikidashi_core::trust::Confirmation as TrustDecision;
 use std::collections::VecDeque;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -29,8 +30,25 @@ pub struct Confirmation {
     pub preview: Vec<String>,
     pub row: Row,
     bytes: Vec<u8>,
-    menu: Menu,
-    value: String,
+    origin: ConfirmOrigin,
+}
+
+enum ConfirmOrigin {
+    Action { menu: Menu, value: String },
+    Keyword(KeywordIntent),
+}
+
+enum KeywordIntent {
+    Run(scripts::RunInput),
+    Arguments,
+    Inline { prompt: Box<InlinePrompt>, candidates: Option<Box<argrows::View>> },
+    List(String),
+}
+
+impl Confirmation {
+    pub fn is_keyword(&self) -> bool {
+        matches!(self.origin, ConfirmOrigin::Keyword(_))
+    }
 }
 
 pub struct ArgumentPrompt {
@@ -49,7 +67,7 @@ pub struct ArgumentPrompt {
 
 enum PromptOrigin {
     Row { bytes: Vec<u8>, menu: Menu, value: String },
-    Keyword(usize),
+    Keyword,
 }
 
 pub struct InlinePrompt {
@@ -77,7 +95,7 @@ impl ArgumentPrompt {
     pub fn row(&self) -> Option<(&Row, usize)> {
         match &self.origin {
             PromptOrigin::Row { menu, .. } => Some((&menu.row, menu.row_index)),
-            PromptOrigin::Keyword(_) => None,
+            PromptOrigin::Keyword => None,
         }
     }
 
@@ -180,26 +198,41 @@ impl App {
     }
 
     pub fn confirm_action(&mut self) {
-        if let Some(Confirmation { path, bytes, menu, value, .. }) = self.kind_actions.confirmation.take() {
-            self.check_action(menu, value, path, Some(bytes));
+        let Some(Confirmation { path, bytes, origin, .. }) = self.kind_actions.confirmation.take() else { return };
+        match origin {
+            ConfirmOrigin::Action { menu, value } => self.check_action(menu, value, path, Some(bytes)),
+            ConfirmOrigin::Keyword(intent) => {
+                if let Some(rows) = self.check_keyword(&path, intent, Some(&bytes)) {
+                    let text = self.edit_text();
+                    self.log_search_results(&text, self.mode, super::SearchFiles::NotSearched, &rows);
+                    self.set_rows(rows, vec![]);
+                }
+            }
         }
+    }
+
+    pub fn cancel_script_confirmation(&mut self) {
+        if let Some(Confirmation { path, origin: ConfirmOrigin::Keyword(KeywordIntent::List(_)), .. }) =
+            self.kind_actions.confirmation.take()
+        {
+            // キーワードの後ろの空白を消し, 確認を閉じた直後に一覧を開き直さない.
+            let keyword = self.scripts.iter().find(|s| s.path == path).and_then(|s| s.keyword.clone()).unwrap_or_default();
+            self.set_edit_text(&keyword);
+        }
+        self.refresh();
     }
 
     fn check_action(&mut self, menu: Menu, value: String, path: String, confirmed: Option<Vec<u8>>) {
         let result = (|| {
             let bytes = std::fs::read(&path).map_err(|e| format!("Could not read {path}: {e}"))?;
             let mut script = scripts::read_action(&path, &bytes)?;
-            let mut trust = scripts::read_trust().map_err(|e| format!("Could not read trusted.tsv: {e}"))?;
-            let approved = confirmed.as_ref() == Some(&bytes);
-            let changed_since_preview = confirmed.is_some() && !approved;
-            if changed_since_preview || (!approved && trust.needs_confirm(&path, &bytes)) {
-                let changed = changed_since_preview || trust.has_record(&path);
-                self.preview_action(script, bytes, menu, value, changed);
-                return Ok(());
-            }
-            if approved {
-                trust.trust(&path, &bytes);
-                scripts::write_trust(&trust).map_err(|e| format!("Could not save trusted.tsv: {e}"))?;
+            match scripts::check_trust(&path, &bytes, confirmed.as_deref())? {
+                decision @ (TrustDecision::FirstRun | TrustDecision::Changed) => {
+                    storage::log(&format!("action: confirm first run \"{}\"", script.title));
+                    self.preview_script(script, bytes, ConfirmOrigin::Action { menu, value }, decision == TrustDecision::Changed);
+                    return Ok(());
+                }
+                TrustDecision::Approved | TrustDecision::Trusted => {}
             }
             if let Some(flow) = ArgFlow::new(std::mem::take(&mut script.arguments)) {
                 self.begin_arguments(script, PromptOrigin::Row { bytes, menu, value }, flow, load_argmemo(), Selections::default());
@@ -216,8 +249,7 @@ impl App {
         }
     }
 
-    fn preview_action(&mut self, script: Script, bytes: Vec<u8>, menu: Menu, value: String, changed: bool) {
-        storage::log(&format!("action: confirm first run \"{}\"", script.title));
+    fn preview_script(&mut self, script: Script, bytes: Vec<u8>, origin: ConfirmOrigin, changed: bool) {
         let sub = if changed {
             "The script changed. Press Enter again to run it."
         } else {
@@ -228,10 +260,77 @@ impl App {
         row.sub = sub.into();
         row.tag = "script".into();
         self.kind_actions.confirmation = Some(Confirmation {
-            path: script.path, preview: scripts::preview(&bytes), row, bytes, menu, value,
+            path: script.path, preview: scripts::preview(&bytes), row, bytes, origin,
         });
         self.pause_search_for_action();
         self.layout();
+    }
+
+    fn check_keyword(&mut self, path: &str, intent: KeywordIntent, confirmed: Option<&[u8]>) -> Option<Vec<Row>> {
+        let mode = if matches!(intent, KeywordIntent::List(_)) { ScriptMode::List } else { ScriptMode::Run };
+        let result = (|| {
+            let (script, bytes) = scripts::read_keyword(path, mode)?;
+            match scripts::check_trust(path, &bytes, confirmed)? {
+                decision @ (TrustDecision::FirstRun | TrustDecision::Changed) => {
+                    storage::log(&format!("scripts: confirm first run \"{}\"", script.title));
+                    self.preview_script(script, bytes, ConfirmOrigin::Keyword(intent), decision == TrustDecision::Changed);
+                    return Ok(None);
+                }
+                TrustDecision::Approved => {
+                    storage::log(&format!("scripts: trusted \"{}\"", script.title));
+                    if mode == ScriptMode::List {
+                        self.lists.invalidate_script(path);
+                    }
+                }
+                TrustDecision::Trusted => {}
+            }
+            match intent {
+                KeywordIntent::Run(input) => self.launch_script(script, input),
+                KeywordIntent::Arguments => {
+                    if let Some(flow) = ArgFlow::new(script.arguments.clone()) {
+                        self.begin_arguments(script, PromptOrigin::Keyword, flow, load_argmemo(), Selections::default());
+                    } else {
+                        self.launch_script(script, scripts::RunInput::Text(String::new()));
+                    }
+                }
+                KeywordIntent::Inline { prompt, candidates } => {
+                    let index = prompt.script;
+                    if self.scripts[index].keyword == script.keyword && self.scripts[index].arguments == script.arguments {
+                        self.kind_actions.inline = Some(*prompt);
+                        self.kind_actions.candidates = candidates.map(|view| *view);
+                        self.advance_inline_argument();
+                    } else {
+                        self.check_scripts();
+                        self.refresh();
+                    }
+                }
+                KeywordIntent::List(query) => return Ok(Some(self.open_list(lists::Target::Script(script), query))),
+            }
+            Ok::<_, String>(None)
+        })();
+        match result {
+            Ok(rows) => rows,
+            Err(error) => {
+                if mode == ScriptMode::List {
+                    return Some(vec![cscripts::error_row(&error)]);
+                }
+                self.fail(error);
+                None
+            }
+        }
+    }
+
+    pub fn load_keyword_list(&mut self, path: &str, query: String) -> Vec<Row> {
+        self.check_keyword(path, KeywordIntent::List(query), None).unwrap_or_default()
+    }
+
+    pub fn start_script(&mut self, index: usize, input: scripts::RunInput) {
+        let Some(script) = self.scripts.get(index).cloned() else { return };
+        if script.keyword.is_some() {
+            self.check_keyword(&script.path, KeywordIntent::Run(input), None);
+        } else {
+            self.launch_script(script, input);
+        }
     }
 
     // 入力や確認を表示している間も, 戻ったときの検索結果は残しておく.
@@ -368,7 +467,7 @@ impl App {
                     self.menu = Some(menu);
                     self.layout();
                 }
-                PromptOrigin::Keyword(_) => self.refresh(),
+                PromptOrigin::Keyword => self.refresh(),
             }
         }
     }
@@ -458,18 +557,22 @@ impl App {
         true
     }
 
-    pub fn ask_keyword_arguments(&mut self, text: &str) -> bool {
-        let Some(index) = self.scripts.iter().position(|script| {
-            is_keyword_with_arguments(script) && script.keyword.as_deref().is_some_and(|keyword| keyword.eq_ignore_ascii_case(text))
-        }) else { return false };
-        let script = self.scripts[index].clone();
-        let flow = ArgFlow::new(script.arguments.clone()).unwrap();
-        self.begin_arguments(script, PromptOrigin::Keyword(index), flow, load_argmemo(), Selections::default());
+    pub fn ask_keyword_arguments(&mut self, index: usize) -> bool {
+        let Some(script) = self.scripts.get(index).filter(|script| is_keyword_with_arguments(script)) else { return false };
+        let path = script.path.clone();
+        self.check_keyword(&path, KeywordIntent::Arguments, None);
         true
     }
 
     pub fn submit_inline_argument(&mut self) {
         self.wait_argument_files();
+        let Some(prompt) = self.kind_actions.inline.take() else { return };
+        let path = self.scripts[prompt.script].path.clone();
+        let candidates = self.kind_actions.candidates.take().map(Box::new);
+        self.check_keyword(&path, KeywordIntent::Inline { prompt: Box::new(prompt), candidates }, None);
+    }
+
+    fn advance_inline_argument(&mut self) {
         let Some(inline) = &self.kind_actions.inline else { return };
         let current = inline.current();
         let script = &self.scripts[inline.script];
@@ -497,7 +600,7 @@ impl App {
             let script = script.clone();
             let drafts = fields.into_iter().map(|field| field.value).zip(values);
             let flow = ArgFlow::resume(script.arguments.clone(), drafts).unwrap();
-            self.begin_arguments(script, PromptOrigin::Keyword(inline.script), flow, inline.memo, inline.selections);
+            self.begin_arguments(script, PromptOrigin::Keyword, flow, inline.memo, inline.selections);
         } else if script.arguments.iter().any(argrows::uses_rows) {
             // 末尾の区切りだけでできた空欄は, 選んだ値があるときだけ渡す.
             let picked: Vec<_> = fields.iter().enumerate().filter_map(|(index, field)| {
@@ -678,9 +781,9 @@ impl App {
         });
         let (bytes, menu, value) = match origin {
             PromptOrigin::Row { bytes, menu, value } => (bytes, menu, value),
-            PromptOrigin::Keyword(index) => {
+            PromptOrigin::Keyword => {
                 self.learn_argument_selections(learned());
-                self.start_script(index, scripts::RunInput::Values { values: args.to_vec(), picked });
+                self.check_keyword(&script.path, KeywordIntent::Run(scripts::RunInput::Values { values: args.to_vec(), picked }), None);
                 return;
             }
         };

@@ -3,7 +3,7 @@
 use super::{clipboard, ext, scripts, storage, App, HWND, LPARAM, WPARAM, SearchFiles};
 use hikidashi_core::router::{Row, RowKind};
 use hikidashi_core::scripts::{self as cscripts, ListCache, ListEntry, Script, TIMEOUT_SECS};
-use hikidashi_ext::{ActionRow, ExtHost, ExtMeta, ItemKind, LogRedactions};
+use hikidashi_ext::{ActionRow, ExtHost, ExtItem, ExtMeta, ItemKind, LogRedactions};
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
@@ -89,6 +89,10 @@ impl Lists {
             Key::Script(path) => scripts.iter().any(|s| s.path == *path),
             Key::Extension(_) => true,
         });
+    }
+
+    pub(super) fn invalidate_script(&self, path: &str) {
+        self.0.lock().unwrap().remove(&Key::Script(path.into()));
     }
 
     /// 設定が変わった拡張は, 次に開いたときに新しい設定で一覧を読む.
@@ -195,23 +199,27 @@ impl Request {
         }
         let items = result.rows?;
         let actions = items.iter().map(ActionRow::from).collect();
-        let rows = items.into_iter().map(|row| {
-            let kind = match row.kind {
-                ItemKind::File => RowKind::File,
-                ItemKind::Folder => RowKind::Folder,
-                ItemKind::App => RowKind::App,
-                ItemKind::Url => RowKind::Url,
-                ItemKind::Text => RowKind::Text,
-            };
-            ListEntry { id: row.id, title: row.title, subtitle: row.subtitle, words: row.words,
-                target: Some((kind, row.value)), ..Default::default() }
-        }).collect();
+        let rows = items.iter().map(ext_list_entry).collect();
         Ok((self.cache(rows, actions, result.log_redactions), result.elapsed))
     }
 }
 
+pub(super) fn ext_list_entry(row: &ExtItem) -> ListEntry {
+    let kind = match row.kind {
+        ItemKind::File => RowKind::File,
+        ItemKind::Folder => RowKind::Folder,
+        ItemKind::App => RowKind::App,
+        ItemKind::Url => RowKind::Url,
+        ItemKind::Text => RowKind::Text,
+    };
+    ListEntry { id: row.id.clone(), title: row.title.clone(), subtitle: row.subtitle.clone(),
+        words: row.words.clone(), target: Some((kind, row.value.clone())), ..Default::default() }
+}
+
 fn read_script(s: &Script) -> Result<Vec<ListEntry>, String> {
-    let o = scripts::run(s, "");
+    // ワーカーに渡した後に, ファイルや許可が変わっていないかを見る.
+    let script = scripts::trusted_list(s)?.ok_or("Script confirmation required")?;
+    let o = scripts::run(&script, "");
     let error = if let Some(error) = o.spawn_error {
         error
     } else if o.timed_out {
@@ -233,8 +241,13 @@ pub fn path_exists(path: &str) -> bool {
     Path::new(path).exists()
 }
 
+pub(super) enum ArgumentList {
+    Available { cache: Option<Arc<ListCache>>, status: Option<String> },
+    NotTrusted,
+}
+
 impl App {
-    pub(super) fn argument_list(&self, keyword: &str) -> (Option<Arc<ListCache>>, Option<String>) {
+    pub(super) fn argument_list(&self, keyword: &str) -> ArgumentList {
         let target = self.scripts.iter().find(|script| script.mode == cscripts::ScriptMode::List
             && script.keyword.as_deref().is_some_and(|key| key.eq_ignore_ascii_case(keyword))
         ).map(|script| Target::Script(script.clone())).or_else(|| {
@@ -243,17 +256,27 @@ impl App {
                 meta.items && meta.keyword.eq_ignore_ascii_case(keyword) && !taken.contains(&meta.keyword.to_lowercase())
             }).map(Target::Extension)
         });
-        let Some(target) = target else { return (None, None) };
-        if let Target::Extension(meta) = &target {
-            if let Some(setting) = self.ext.missing_setting(meta) {
-                return (None, Some(format!("{} is not set", setting.label)));
+        let Some(target) = target else { return ArgumentList::Available { cache: None, status: None } };
+        match &target {
+            Target::Script(script) => match scripts::trusted_list(script) {
+                Ok(Some(_)) => {}
+                Ok(None) => return ArgumentList::NotTrusted,
+                Err(error) => {
+                    storage::log(&format!("scripts: list {} failed: {error}", script.path));
+                    return ArgumentList::NotTrusted;
+                }
+            },
+            Target::Extension(meta) => {
+                if let Some(setting) = self.ext.missing_setting(meta) {
+                    return ArgumentList::Available { cache: None, status: Some(format!("{} is not set", setting.label)) };
+                }
             }
         }
         self.list_request(&target).ensure(None);
         let state = self.lists.state(&target);
         let st = state.lock().unwrap();
         let loading = (st.cache.is_none() && (st.running || st.error.is_none())).then(|| "Loading…".into());
-        (st.cache.as_ref().map(|cache| cache.rows.clone()), loading)
+        ArgumentList::Available { cache: st.cache.as_ref().map(|cache| cache.rows.clone()), status: loading }
     }
 
     fn list_request(&self, target: &Target) -> Request {

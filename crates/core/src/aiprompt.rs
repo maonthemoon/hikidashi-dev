@@ -39,9 +39,13 @@ param([string]$Path)
 Set-Clipboard -Value $Path
 ```";
 
-const EXTENSION_SPEC: &str = r#"Write one JavaScript module for a Hikidashi extension. Return only one JavaScript code block with the complete module.
+const EXTENSION_SPEC: &str = r#"Return one complete Hikidashi extension in a JavaScript code block. Start the file with `// file: <name>.js`. The user saves it in `%APPDATA%\Hikidashi\extensions` and tries it with `Test` in Settings.
 
-Export const meta with a keyword and an optional title. Export search(query, ctx) for live results or items(ctx) for a list the launcher can search locally. If both are exported, items takes precedence. Each function returns an array of rows. A search row has a title and optional id, subtitle, copy, url, fill, complete, and actions. The default copy is the title. An items row has a nonempty title and optional id, subtitle, words (search aliases), kind (file, folder, app, url, or text), value, and actions. Its default kind is text and its default value is the title. The default id for either kind of row is the empty string.
+Run `Hikidashi.exe --ext-test <file>` and fix failures until the report is OK with zero failed examples. Use `--online` for real requests.
+
+Export const meta with `api: 1`, a keyword, and an optional title. Export search(query, ctx) for live results or items(ctx) for a list the launcher can search locally. If both are exported, items takes precedence. Each function returns an array of rows. A search row has a title and optional id, subtitle, copy, url, fill, complete, and actions. The default copy is the title. An items row has a nonempty title and optional id, subtitle, words (search aliases), kind (file, folder, app, url, or text), value, and actions. Its default kind is text and its default value is the title. The default id for either kind of row is the empty string.
+
+In `meta.examples`, use input strings or `{ input, expect?, settings?, http?, action?, expectMessage?, detail? }`. Use `expect` to list exact result titles and `settings` for test settings and secrets as strings. For network calls, include mock replies in `http` as `{ url, method?, status?, body? }`. You can use `json` in place of `body`. Match the URL without its query. Defaults are GET and 200. Use `action` to run an export on the first row and `expectMessage` to check for a substring in its message. Set `detail: true` to test detail on that row.
 
 Use items for lists you can collect in advance, such as article titles, tasks, or people. The launcher filters these lists locally as the user types, without calling the extension or sending network requests to filter them. Limit network requests in search to data that is unavailable locally. For example, use items in one Confluence extension to collect article titles from your space, and use search in a separate extension to search article bodies on the server.
 
@@ -49,7 +53,7 @@ The launcher loads a separate copy of the module for search, for detail, and for
 
 Declare settings in meta.settings in display order. Each entry is { key, label?, secret?, required?, choices?, placeholder? }. Use only ASCII letters, digits, and underscores in key. The label defaults to the key. Use choices (an array of strings) for a dropdown or secret: true for a secret value. A field cannot be both. With required: true, the user must supply a nonempty value. Read string values from ctx.settings. It combines the user's extension options with decrypted secrets, which take precedence on matching keys. ctx.options contains only the options from the extension's config section. Never write secrets, request headers, or request or response bodies to logs or error messages. When including a URL in a diagnostic, omit its query.
 
-Declare each allowed URL prefix in meta.net. Use HTTPS, or HTTP on localhost or 127.0.0.1 for local tools and tests. Use a full host and a trailing slash to constrain the prefix. meta.wait_ms delays calls to search until the user stops typing, in the range 0 to 2000 ms. It defaults to 100 ms when meta.net has any allowed prefix and to 0 otherwise.
+Declare each allowed URL prefix in meta.net. Use HTTPS, or HTTP on localhost or 127.0.0.1 for local tools and tests. Use a full host and a trailing slash to constrain the prefix. Set `meta.clipboard` to `true` to read `ctx.clipboard`. Hikidashi asks for the user's permission on first use of an extension that declares clipboard or network access. meta.wait_ms delays calls to search until the user stops typing, in the range 0 to 2000 ms. It defaults to 100 ms when meta.net has any allowed prefix and to 0 otherwise.
 
 ctx.http({ method?, url, headers?, body? }) sends a synchronous request. The default method is GET. Headers are an object with string values and the body is a string. The URL must start with a declared prefix. Use only GET inside search, items, and detail. Do writes such as POST, PUT, and DELETE inside actions. Each call can send at most 20 requests. The response is { status, text }, where text is a UTF-8 string up to 4 MiB of response data. Check status yourself, since non-2xx responses do not throw. A transport failure throws an Error. A search has a 200 ms deadline, or 3000 ms for an extension with a nonempty meta.net. Items and detail have 3000 ms and actions have 10000 ms. These deadlines include HTTP time.
 
@@ -57,13 +61,17 @@ Add actions: [{ title, run }] to a row to let the user choose an action. run nam
 
 Asana task list example. Replace the example API prefix with the API base URL and enter a project ID and token in settings.
 ```javascript
+// file: tasks.js
 const api = "https://example.com/asana/api/1.0/";
 export const meta = {
-  keyword: "tasks", title: "Asana tasks", net: [api],
+  api: 1, keyword: "tasks", title: "Asana tasks", net: [api],
   settings: [
     { key: "token", label: "Asana token", secret: true, required: true },
     { key: "project", label: "Project ID", required: true },
   ],
+  examples: [{ input: "", settings: { token: "test", project: "123" },
+    http: [{ url: api + "projects/123/tasks", json: { data: [{ gid: "456", name: "Write report" }] } }],
+    expect: ["Write report"] }],
 };
 function asana(ctx, path, method = "GET", data) {
   const req = { method, url: api + path, headers: { Authorization: "Bearer " + ctx.settings.token } };
@@ -95,9 +103,13 @@ export function detail(row, ctx) {
 
 Teams memo example. Use a workflow webhook that accepts a JSON object with a text field and posts its value to Teams. Replace the example prefix with the allowed webhook URL prefix.
 ```javascript
+// file: memo.js
 export const meta = {
-  keyword: "memo", title: "Teams memo", net: ["https://example.com/teams/"],
+  api: 1, keyword: "memo", title: "Teams memo", net: ["https://example.com/teams/"],
   settings: [{ key: "webhook", label: "Workflow URL", secret: true, required: true }],
+  examples: [{ input: "Status update", expect: ["Send memo"], action: "send", expectMessage: "Sent",
+    settings: { webhook: "https://example.com/teams/test" },
+    http: [{ url: "https://example.com/teams/test", method: "POST" }] }],
 };
 export function search(query) {
   return query ? [{ title: "Send memo", subtitle: query, copy: query,
@@ -116,6 +128,18 @@ export function send(row, ctx) {
 
 pub fn extension_prompt(request: &str) -> String {
     format!("{EXTENSION_SPEC}\n\nUser request:\n{request}")
+}
+
+pub fn extension_agents(exe: &str) -> String {
+    let mut text = format!("<!-- Hikidashi writes this file. Your changes are replaced. -->\n\n{EXTENSION_SPEC}\n\n## Testing\n\n\
+        From Command Prompt, replace `<file>.js` with the file to test.\n\n```cmd\n\"{exe}\" --ext-test <file>.js\n```\n");
+    if let Some(wsl) = crate::pathlike::to_wsl(exe.strip_prefix(r"\\?\").unwrap_or(exe)) {
+        let wsl = wsl.replace('\\', "\\\\").replace('$', "\\$").replace('`', "\\`").replace('"', "\\\"");
+        text.push_str(&format!("\nFrom WSL, use the mounted Windows drive.\n\n```sh\n\"{wsl}\" --ext-test <file>.js\n```\n"));
+    }
+    text.push_str("\nIn PowerShell, put `&` before the quoted executable path and append `| Out-String` to wait for the output.\n\n\
+        Add `--online` to send real requests with this PC's settings and secrets. Add `--json` for a machine-readable report.\n");
+    text
 }
 
 fn fence_info(line: &str) -> Option<(usize, &str)> {
@@ -235,6 +259,24 @@ mod tests {
         assert!(text.contains("filters these lists locally"));
         let network_settings = text.lines().find(|line| line.contains("meta.wait_ms")).unwrap();
         assert!(network_settings.contains("defaults to 100 ms when meta.net"));
+    }
+
+    #[test]
+    fn extension_prompt_documents_the_file_api_examples_and_permission() {
+        let text = extension_prompt("Find tasks");
+        for required in ["api: 1", "meta.examples", "expect: [", "http: [", "--ext-test", "--online", "// file:",
+            "meta.clipboard", "meta.net", "asks for the user's permission on first use"] {
+            assert!(text.contains(required), "missing {required}");
+        }
+    }
+
+    #[test]
+    fn extension_agents_quotes_windows_and_wsl_executable_paths() {
+        let text = extension_agents(r"C:\Program Files\Hikidashi\Hikidashi.exe");
+        assert_eq!(text.lines().next(), Some("<!-- Hikidashi writes this file. Your changes are replaced. -->"));
+        assert!(text.contains(r#""C:\Program Files\Hikidashi\Hikidashi.exe" --ext-test <file>.js"#));
+        assert!(text.contains(r#""/mnt/c/Program Files/Hikidashi/Hikidashi.exe" --ext-test <file>.js"#));
+        assert!(text.contains("| Out-String"));
     }
 
     #[test]
