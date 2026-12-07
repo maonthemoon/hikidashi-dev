@@ -215,10 +215,9 @@ fn is_bits(text: &str, min: usize) -> bool {
     min > 0 && t.len() >= min && t.iter().all(|c| matches!(c, '0' | '1')) && t.iter().filter(|c| **c == '1').count() >= 3
 }
 
-/// 開いてよいURLか(`https://`と`http://`だけ)
+/// 開いてよいURLか(`https://`, `http://`, `ms-settings:`)
 pub fn url_ok(u: &str) -> bool {
-    let l = u.trim_start().to_ascii_lowercase();
-    l.starts_with("https://") || l.starts_with("http://")
+    hikidashi_ext::action_url_ok(&u.trim_start().to_ascii_lowercase())
 }
 
 impl Ext {

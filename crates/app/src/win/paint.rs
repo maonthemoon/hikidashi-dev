@@ -1166,6 +1166,9 @@ fn row_confirm<'a>(app: &App, row: &'a Row, selected: bool) -> Option<(&'a str, 
     if !selected {
         return None;
     }
+    if let Some(subtitle) = app.ext_kill_subtitle() {
+        return Some((&row.name, subtitle));
+    }
     let target = app.confirm.as_deref()?;
     let Action::Item { source, index } = row.action else { return None };
     let item = app.item_ref(source, index)?;

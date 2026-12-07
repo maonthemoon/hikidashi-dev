@@ -76,7 +76,17 @@ ctx.http({ method?, url, headers?, body? }) sends a synchronous request. The def
 
 Add actions: [{ title, run }] to a row to let the user choose an action. run names an exported function with arguments (row, ctx). Export detail(row, ctx) to show additional text. Both receive { id, title, subtitle, value, kind }. A search row passes its copy as value and "text" as kind. An action may return undefined or null for no message and no change, a string to show as a message, or { message?, refresh?, close? }. Use refresh: true to reload an items list and close: true to close the launcher and show the message as a notification. Throw an Error with a user-facing message on failure. detail must return a string, capped at 4000 characters. An empty string means there is no detail.
 
-An action may return `{ start: { run: "name", values: { placeholder: value } } }` to close the launcher and start a declared program in the background. The launcher shows a notification with the extension title when the program finishes. typing is optional for a program started this way. Test reports `would start "name"` for this result.
+An action result may include one of the following fields. The launcher acts after the function returns and ignores message, refresh, and close for these results. These fields have no effect in search, items, or detail. The launcher closes for every result below except kill.
+
+- `{ chatgpt: "question" }` requires "chatgpt" in meta.uses. It hands the question to ChatGPT using the launcher's Send automatically setting. Test reports `would ask ChatGPT (N chars)`.
+- `{ paste: "text" }` puts text on the clipboard and pastes it into the window that was active before the launcher opened. The text stays on the clipboard. Test reports `would paste N chars`.
+- `{ kill: [pid, ...] }` requires "kill" in meta.uses. Supply numeric process IDs. The launcher keeps only IDs in its process list and fails if none remain. Enter on the same row again to confirm. Editing the query, changing rows, or pressing Esc cancels the confirmation. For Explorer, the launcher closes folder windows and preserves the taskbar. After confirmation, it refreshes the items list if the extension exports items. Test reports `would end N processes` using the number of IDs in the returned array.
+- `{ open: "url" }` accepts URLs starting with https://, http://, or ms-settings:. The row's url field also supports ms-settings:. Test reports `would open URL` without the query.
+- `{ system: "displayOff" }` turns off the display. `{ system: "lock" }` locks the workstation. Test reports `would run system displayOff` or `would run system lock`.
+- `{ calendar: { open: "id" } }` requires "calendar" in meta.uses. Pass the id from ctx.calendarEvents to open the appointment in Outlook. Test reports `would open a calendar item`.
+- `{ start: { run: "name", values: { placeholder: value } } }` starts a declared program in the background. The launcher shows a notification with the extension title when the program finishes. typing is optional for a program started this way. Test reports `would start "name"`.
+
+Returning more than one of these fields fails with `Return only one of chatgpt, paste, kill, open, system, calendar, start.`. A missing service declaration fails with a message such as `Add "chatgpt" to meta.uses.`. Settings Test and offline `--ext-test` apply the same field and declaration checks and report the requested effect without performing it.
 
 Asana task list example. Replace the example API prefix with the API base URL and enter a project ID and token in settings.
 ```javascript

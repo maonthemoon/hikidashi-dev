@@ -549,11 +549,12 @@ impl App {
         self.user_moved = false;
         self.menu = None;
         self.confirm = None;
+        self.ext_actions.cancel_kill();
         self.script_view = false;
         self.unpicked_view = false;
         let input_changed = self.ext.observe_input(self.input());
         if input_changed {
-            self.ext_actions.result = None;
+            self.ext_actions.clear_result();
         }
         self.ext.begin_refresh();
         self.list_view = None;
@@ -852,6 +853,7 @@ impl App {
         self.tables = tables;
         self.sel = keep.unwrap_or(0);
         self.top = 0;
+        self.check_ext_kill_selection();
         self.ensure_visible();
         self.layout();
         self.schedule_search_preload();
@@ -859,7 +861,12 @@ impl App {
 
     fn should_preload_from_search(&self) -> bool {
         self.visible() && !self.composing() && !self.capture
-            && chatgpt::preload_for_search(&self.edit_text(), self.rows.first().map(|r| &r.action))
+            && (chatgpt::preload_for_search(&self.edit_text(), self.rows.first().map(|r| &r.action))
+                || self.selected_ext_uses_chatgpt())
+    }
+
+    fn selected_ext_uses_chatgpt(&self) -> bool {
+        !self.nothing_selected() && self.ext_row(self.sel).is_some_and(|(meta, _)| meta.uses.iter().any(|s| s == "chatgpt"))
     }
 
     fn schedule_search_preload(&mut self) {
@@ -1058,8 +1065,8 @@ impl App {
             if let Some((title, frame)) = self.ext_actions.running() {
                 return Some(StatusText::ExtRunning(format!("{title}…"), frame));
             }
-            if let Some((text, bad)) = self.ext_actions.result.as_ref().filter(|(_, bad)| *bad || self.list_status().is_none()) {
-                return Some(StatusText::ExtResult(text, *bad));
+            if let Some((text, bad)) = self.ext_actions.status(|| self.list_status().is_some()) {
+                return Some(StatusText::ExtResult(text, bad));
             }
         }
         if let Some((text, error)) = self.status_message() {
@@ -1130,8 +1137,12 @@ impl App {
         }
     }
 
-    fn clear_ext_action_result(&mut self) {
-        if self.ext_actions.result.take().is_some() {
+    fn on_ext_selection_changed(&mut self) {
+        self.ext_actions.cancel_kill();
+        if self.ext.view || self.list_ext_row(self.sel).is_some() {
+            self.schedule_search_preload();
+        }
+        if self.ext_actions.clear_result() {
             self.layout();
         }
     }
@@ -1413,7 +1424,8 @@ impl App {
         self.ext.cancel_delayed_search(self.hwnd);
         self.ext.reset();
         self.ext_detail.reset(self.hwnd);
-        self.ext_actions.result = None;
+        self.ext_actions.clear_result();
+        self.ext_actions.cancel_kill();
         self.list_view = None;
         unsafe {
             let _ = ShowWindow(self.hwnd, SW_HIDE);
@@ -1777,7 +1789,7 @@ impl App {
         self.user_moved = true;
         self.confirm = None;
         self.ensure_visible();
-        self.clear_ext_action_result();
+        self.on_ext_selection_changed();
         self.repaint_selection();
     }
 
@@ -1798,7 +1810,7 @@ impl App {
             self.sel = self.sel.clamp(top, last);
             self.user_moved = true;
             self.confirm = None;
-            self.clear_ext_action_result();
+            self.on_ext_selection_changed();
         }
         if self.visible_rows() != old_visible {
             self.layout();
@@ -1997,6 +2009,7 @@ impl App {
         };
         // モード選択を開いたら, 実行確認を解除する.
         self.confirm = None;
+        self.ext_actions.cancel_kill();
         if ring.animating() && unsafe { SetTimer(Some(self.hwnd), TIMER_MODE_RING, 16, None) } == 0 {
             ring.finish_animation();
         }
@@ -2064,7 +2077,7 @@ impl App {
             self.sel = if delta > 0 { 0 } else { self.rows.len() - 1 };
             self.user_moved = true;
             self.ensure_visible();
-            self.clear_ext_action_result();
+            self.on_ext_selection_changed();
             self.repaint_selection();
             return;
         }
@@ -2082,7 +2095,7 @@ impl App {
                 self.sel = selected;
                 self.ensure_visible();
                 if changed {
-                    self.clear_ext_action_result();
+                    self.on_ext_selection_changed();
                 }
             }
             self.confirm = None;
@@ -2169,6 +2182,7 @@ impl App {
             }
             v if v == VK_ESCAPE.0 => {
                 self.confirm = None;
+                self.ext_actions.cancel_kill();
                 if std::mem::take(&mut self.ai_offer.showing) {
                     self.message = None;
                     self.dismiss_esc_held = true;
@@ -2386,6 +2400,7 @@ impl App {
         self.browse.reset();
         self.menu = None;
         self.confirm = None;
+        self.ext_actions.cancel_kill();
         self.message = None;
         self.mode = Mode::All;
         self.calendar_top = None;
@@ -3140,6 +3155,9 @@ impl App {
             if let Some(mi) = m.items.get(m.sel).cloned() {
                 self.run_menu(m, &mi.act);
             }
+            return;
+        }
+        if mods == 0 && self.on_ext_kill_enter(repeat, by_keyboard) {
             return;
         }
         let text = self.edit_text();

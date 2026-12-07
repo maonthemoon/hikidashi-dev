@@ -2271,8 +2271,136 @@ export function act(row, ctx) {
     assert_eq!(search.rows[0].title, "Ready");
     assert_eq!(search.log_redactions.redact("1e+21"), "1e+21");
     let outcome = host.run_action(&meta.name, 0, action_row("")).recv().unwrap().result.unwrap();
-    let command = outcome.start.unwrap();
+    let Some(ActionEffect::Start(command)) = outcome.effect else { panic!("expected a background program") };
     assert_eq!(command.name, "selected");
     assert_eq!(command.program, "where.exe");
     assert_eq!(command.args, ["1e+21/1e+21", r#"prefix some "name""#, "keep {not-a-key}"]);
+}
+
+#[test]
+fn write_action_effects_are_parsed_and_reported_without_their_payloads() {
+    let path = trial_source("write-effect-results", r#"
+const results = {
+  chatgpt: {chatgpt: "問🙂"},
+  paste: {paste: "貼🦀!"},
+  kill: {kill: [17, 4294967295]},
+  https: {open: "https://example.com/path?query=private"},
+  http: {open: "http://example.com/"},
+  settings: {open: "ms-settings:display?settings-private"},
+  off: {system: "displayOff"},
+  lock: {system: "lock"},
+  calendar: {calendar: {open: "private-event-id"}},
+};
+export const meta = {api: 1, keyword: "test", uses: ["chatgpt", "kill", "calendar"],
+  examples: Object.keys(results).map(input => ({input, action: "act"}))};
+export function search(q) { return [{title: q, copy: q, paste: "unused", actions: [{title: "Run", run: "act"}]}]; }
+export function act(row) {
+  return { ...results[row.value], message: "unused private message", refresh: true, close: true };
+}
+"#);
+    let host = ExtHost::start(vec![path.parent().unwrap().to_owned()], None);
+    let [meta] = host.list().try_into().unwrap();
+    let cases = [
+        ("chatgpt", ActionEffect::ChatGpt("問🙂".into()), "would ask ChatGPT (2 chars)"),
+        ("paste", ActionEffect::Paste("貼🦀!".into()), "would paste 3 chars"),
+        ("kill", ActionEffect::Kill(vec![17, u32::MAX]), "would end 2 processes"),
+        ("https", ActionEffect::Open("https://example.com/path?query=private".into()), "would open https://example.com/path"),
+        ("http", ActionEffect::Open("http://example.com/".into()), "would open http://example.com/"),
+        ("settings", ActionEffect::Open("ms-settings:display?settings-private".into()), "would open ms-settings:display"),
+        ("off", ActionEffect::System(SystemEffect::DisplayOff), "would run system displayOff"),
+        ("lock", ActionEffect::System(SystemEffect::Lock), "would run system lock"),
+        ("calendar", ActionEffect::CalendarOpen("private-event-id".into()), "would open a calendar item"),
+    ];
+    let report = test_extension(&path, &TestOptions::default());
+    assert!(report.ok, "{report}");
+    assert_eq!(report.examples.len(), cases.len());
+    for ((input, effect, note), example) in cases.into_iter().zip(&report.examples) {
+        let row = run(&host, &meta.keyword, input, None).remove(0);
+        let outcome = host.run_action(&meta.name, 0, &row).recv().unwrap().result.unwrap();
+        assert_eq!(outcome.effect, Some(effect));
+        assert_eq!(example.notes, [note]);
+        assert!(example.message.is_none());
+    }
+}
+
+#[test]
+fn action_effect_does_not_satisfy_expect_message() {
+    let path = trial_source("effect-expect-message", r#"
+export const meta = {api: 1, keyword: "test", examples: [
+  {input: "go", action: "act", expectMessage: "Done"}
+]};
+export function search() { return [{title: "Ready", actions: [{title: "Run", run: "act"}]}]; }
+export function act() { return {paste: "text"}; }
+"#);
+    let report = test_extension(&path, &TestOptions::default());
+    assert!(!report.ok, "{report}");
+    let [example] = &report.examples[..] else { panic!("{report}") };
+    assert_eq!(example.notes, ["would paste 4 chars"]);
+    assert!(example.message.is_none());
+    assert_eq!(example.error.as_ref().unwrap().message, "action message did not contain expectMessage");
+}
+
+#[test]
+fn write_action_rejects_conflicting_effects_and_invalid_values() {
+    let path = trial_source("write-effect-errors", r#"
+const results = {
+  conflict: {paste: "text", open: "https://example.com"},
+  startConflict: {open: "https://example.com", start: {run: "tool"}},
+  chatgpt: {chatgpt: 123},
+  paste: {paste: null},
+  kill: {kill: 123},
+  killString: {kill: ["123"]},
+  killFraction: {kill: [12.3]},
+  killNegative: {kill: [-1]},
+  killOverflow: {kill: [4294967296]},
+  open: {open: true},
+  file: {open: "file:///example"},
+  space: {open: " https://example.com"},
+  system: {system: false},
+  sleep: {system: "sleep"},
+  calendar: {calendar: [{open: "item"}]},
+  calendarId: {calendar: {open: 123}},
+  start: {start: "tool"},
+};
+export const meta = {api: 1, keyword: "test", uses: ["chatgpt", "kill", "calendar"],
+  run: {tool: {program: "where.exe"}}, examples: Object.keys(results).map(input => ({input, action: "act"}))};
+export function search(q) { return [{title: q, actions: [{title: "Run", run: "act"}]}]; }
+export function act(row) { return results[row.title]; }
+"#);
+    let conflict = "Return only one of chatgpt, paste, kill, open, system, calendar, start.";
+    let kill = "kill must be an array of process IDs.";
+    let open = "open must start with https://, http:// or ms-settings:";
+    let calendar = "calendar must be an object with a string open ID.";
+    let report = test_extension(&path, &TestOptions::default());
+    assert!(!report.ok);
+    let expected = [conflict, conflict, "chatgpt must be a string.", "paste must be a string.",
+        kill, kill, kill, kill, kill, "open must be a string.", open, open, "system must be a string.",
+        "system must be \"displayOff\" or \"lock\".", calendar, calendar, "start must be an object with run and values"];
+    assert_eq!(report.examples.len(), expected.len());
+    for (example, reason) in report.examples.iter().zip(expected) {
+        assert_eq!(example.error.as_ref().unwrap().message, format!("Error: {reason}"));
+    }
+}
+
+#[test]
+fn write_action_requires_each_effects_own_service_declaration() {
+    let path = trial_source("write-effect-permissions", r#"
+const results = {chatgpt: {chatgpt: "question"}, kill: {kill: [17]}, calendar: {calendar: {open: "item"}}};
+export const meta = {api: 1, keyword: "test", uses: ["processes"],
+  examples: Object.keys(results).map(input => ({input, action: "act"}))};
+export function search(q) { return [{title: q, actions: [{title: "Run", run: "act"}]}]; }
+export function act(row) { return results[row.title]; }
+"#);
+    let host = ExtHost::start(vec![path.parent().unwrap().to_owned()], None);
+    let [meta] = host.list().try_into().unwrap();
+    let report = test_extension(&path, &TestOptions::default());
+    assert!(!report.ok);
+    assert_eq!(report.examples.len(), 3);
+    for (service, example) in ["chatgpt", "kill", "calendar"].into_iter().zip(&report.examples) {
+        let row = run(&host, &meta.keyword, service, None).remove(0);
+        let outcome = host.run_action(&meta.name, 0, &row).recv().unwrap().result;
+        let reason = format!("Add \"{service}\" to meta.uses.");
+        assert_eq!(outcome.unwrap_err(), reason);
+        assert_eq!(example.error.as_ref().unwrap().message, format!("Error: {reason}"));
+    }
 }

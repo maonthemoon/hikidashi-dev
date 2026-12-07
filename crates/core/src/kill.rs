@@ -2,7 +2,7 @@
 
 use crate::catalog::{Item, Kind};
 use std::borrow::Cow;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 pub struct Proc {
     pub pid: u32,
@@ -146,6 +146,13 @@ pub fn listed_process(pid: u32, exe: &str, own: u32) -> bool {
     pid > 4 && pid != own && !SYSTEM.iter().any(|name| exe.eq_ignore_ascii_case(name))
 }
 
+/// 一覧に載っているPIDだけを, 依頼された順に1回ずつ確認する.
+pub fn filter_requested_pids(requested: &[u32], listed: impl IntoIterator<Item = u32>) -> Result<Vec<u32>, &'static str> {
+    let mut listed: HashSet<_> = listed.into_iter().collect();
+    let pids: Vec<_> = requested.iter().copied().filter(|pid| listed.remove(pid)).collect();
+    if pids.is_empty() { Err("No programs to end.") } else { Ok(pids) }
+}
+
 #[derive(Default)]
 struct Group {
     exe: String,
@@ -206,10 +213,18 @@ pub fn confirmation(item: &Item) -> Option<Cow<'static, str>> {
         return None;
     }
     if item.data > 1 {
-        return Some(format!("Press Enter again to end {} processes", item.data).into());
+        return Some(end_confirmation(item.data as usize));
     }
     // keysの先頭はexe名で, そのあとに窓のタイトルが続く.
-    (item.keys.len() == 1).then(|| "Press Enter again to end it".into())
+    (item.keys.len() == 1).then(|| end_confirmation(1))
+}
+
+pub fn end_confirmation(count: usize) -> Cow<'static, str> {
+    if count == 1 {
+        "Press Enter again to end it".into()
+    } else {
+        format!("Press Enter again to end {count} processes").into()
+    }
 }
 
 /// 複数のプロセスを終わらせる行の右端に, 数も出す.
@@ -458,6 +473,18 @@ mod tests {
         );
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].sub, "editor.exe · No window");
+    }
+
+    #[test]
+    fn extension_kill_confirms_only_distinct_listed_processes() {
+        let listed = [12, 17, 22];
+        let single = filter_requested_pids(&[8, 17, 17], listed).unwrap();
+        assert_eq!(single, [17]);
+        assert_eq!(end_confirmation(single.len()), "Press Enter again to end it");
+        let multiple = filter_requested_pids(&[22, 8, 12], listed).unwrap();
+        assert_eq!(multiple, [22, 12]);
+        assert_eq!(end_confirmation(multiple.len()), "Press Enter again to end 2 processes");
+        assert_eq!(filter_requested_pids(&[8, 9], listed), Err("No programs to end."));
     }
 
     #[test]

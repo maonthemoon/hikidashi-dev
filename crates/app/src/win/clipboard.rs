@@ -24,13 +24,19 @@ pub fn sequence() -> u32 {
 
 /// 開く. ほかのアプリが使っている間は失敗するので, 少し待って数回やり直す
 fn open(hwnd: HWND) -> bool {
+    open_with_retry(hwnd).is_ok()
+}
+
+pub(super) fn open_with_retry(hwnd: HWND) -> windows::core::Result<()> {
+    let mut result = Ok(());
     for _ in 0..10 {
-        if unsafe { OpenClipboard(Some(hwnd)) }.is_ok() {
-            return true;
+        result = unsafe { OpenClipboard(Some(hwnd)) };
+        if result.is_ok() {
+            break;
         }
         std::thread::sleep(std::time::Duration::from_millis(15));
     }
-    false
+    result
 }
 
 struct Formats {

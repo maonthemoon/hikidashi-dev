@@ -499,7 +499,7 @@ fn items_error(err: &str) -> ItemsResult {
 }
 
 fn action_error(err: &str) -> ActionResult {
-    ActionResult { result: Err(err.into()), http: vec![], elapsed: Duration::ZERO }
+    ActionResult { result: Err(err.into()), http: vec![], elapsed: Duration::ZERO, log_redactions: Default::default() }
 }
 
 fn detail_error(err: &str) -> DetailResult {

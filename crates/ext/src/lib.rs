@@ -198,13 +198,40 @@ pub struct ActionOutcome {
     pub message: String,
     pub refresh: bool,
     pub close: bool,
-    pub start: Option<RunCommand>,
+    pub effect: Option<ActionEffect>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ActionEffect {
+    ChatGpt(String),
+    Paste(String),
+    Kill(Vec<u32>),
+    Open(String),
+    System(SystemEffect),
+    CalendarOpen(String),
+    Start(RunCommand),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SystemEffect {
+    DisplayOff,
+    Lock,
+}
+
+impl SystemEffect {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::DisplayOff => "displayOff",
+            Self::Lock => "lock",
+        }
+    }
 }
 
 pub struct ActionResult {
     pub result: Result<ActionOutcome, String>,
     pub http: Vec<HttpLog>,
     pub elapsed: Duration,
+    pub log_redactions: LogRedactions,
 }
 
 pub struct DetailResult {
@@ -683,8 +710,13 @@ impl Runner<'_> {
     }
 
     fn action(&self, loaded: &Loaded, index: usize, row: ActionRow) -> ActionResult {
-        let (result, http, elapsed, _) = self.run_action(loaded, index, row);
-        ActionResult { result: result.map_err(|err| err.message), http, elapsed }
+        let (result, http, elapsed, mut log_redactions) = self.run_action(loaded, index, row);
+        let url = match &result {
+            Ok(ActionOutcome { effect: Some(ActionEffect::Open(url)), .. }) => Some(without_query(url)),
+            _ => None,
+        };
+        log_redactions.retain_for(url.into_iter());
+        ActionResult { result: result.map_err(|err| err.message), http, elapsed, log_redactions }
     }
 
     fn run_action(&self, loaded: &Loaded, index: usize, row: ActionRow) -> Invocation<ActionOutcome> {
@@ -777,13 +809,73 @@ fn action_outcome(value: &Value<'_>, meta: &ExtMeta, services: &ServiceCall) -> 
     }
     let obj = value.as_object().filter(|_| !value.is_array() && !value.is_function() && !value.is_promise())
         .ok_or_else(|| rquickjs::Error::new_from_js("action result", "text or object"))?;
-    let start = obj.get::<_, Option<Value>>("start")?.map(|start| services.prepare_start(meta, &start)).transpose()?;
+    let mut effect = None;
+    for key in ["chatgpt", "paste", "kill", "open", "system", "calendar", "start"] {
+        let value: Value = obj.get(key)?;
+        if !value.is_undefined() && effect.replace((key, value)).is_some() {
+            return Err(rquickjs::Exception::throw_message(obj.ctx(),
+                "Return only one of chatgpt, paste, kill, open, system, calendar, start."));
+        }
+    }
+    if let Some((key, value)) = effect {
+        let effect = read_action_effect(key, &value, meta, services)?;
+        return Ok(ActionOutcome { effect: Some(effect), ..ActionOutcome::default() });
+    }
     Ok(ActionOutcome {
         message: string_field(obj, "message")?.unwrap_or_default(),
         refresh: obj.get::<_, Option<bool>>("refresh")?.unwrap_or(false),
         close: obj.get::<_, Option<bool>>("close")?.unwrap_or(false),
-        start,
+        effect: None,
     })
+}
+
+fn read_action_effect(key: &str, value: &Value<'_>, meta: &ExtMeta, services: &ServiceCall) -> rquickjs::Result<ActionEffect> {
+    let fail = |message: &str| rquickjs::Exception::throw_message(value.ctx(), message);
+    if matches!(key, "chatgpt" | "kill" | "calendar") && !meta.uses.iter().any(|name| name == key) {
+        return Err(fail(&format!("Add \"{key}\" to meta.uses.")));
+    }
+    let text = || value.as_string().ok_or_else(|| fail(&format!("{key} must be a string.")))?.to_string();
+    Ok(match key {
+        "chatgpt" => ActionEffect::ChatGpt(text()?),
+        "paste" => ActionEffect::Paste(text()?),
+        "kill" => {
+            let invalid_pid = || fail("kill must be an array of process IDs.");
+            let array = value.as_array().ok_or_else(invalid_pid)?;
+            let mut pids = Vec::new();
+            for i in 0..array_len(array)? {
+                let pid: Value = array.get(i)?;
+                let pid = pid.as_number().filter(|n| n.fract() == 0.0 && (0.0..=f64::from(u32::MAX)).contains(n))
+                    .ok_or_else(invalid_pid)?;
+                pids.push(pid as u32);
+            }
+            ActionEffect::Kill(pids)
+        }
+        "open" => {
+            let url = text()?;
+            if !action_url_ok(&url) {
+                return Err(fail("open must start with https://, http:// or ms-settings:"));
+            }
+            ActionEffect::Open(url)
+        }
+        "system" => ActionEffect::System(match text()?.as_str() {
+            "displayOff" => SystemEffect::DisplayOff,
+            "lock" => SystemEffect::Lock,
+            _ => return Err(fail("system must be \"displayOff\" or \"lock\".")),
+        }),
+        "calendar" => {
+            let invalid = || fail("calendar must be an object with a string open ID.");
+            let obj = value.as_object().filter(|_| !value.is_array() && !value.is_function() && !value.is_promise())
+                .ok_or_else(invalid)?;
+            let id: Value = obj.get("open")?;
+            ActionEffect::CalendarOpen(id.as_string().ok_or_else(invalid)?.to_string()?)
+        }
+        "start" => ActionEffect::Start(services.prepare_start(meta, value)?),
+        _ => unreachable!("unknown action effect"),
+    })
+}
+
+pub fn action_url_ok(url: &str) -> bool {
+    ["https://", "http://", "ms-settings:"].iter().any(|prefix| url.starts_with(prefix))
 }
 
 fn read_item(item: &Object<'_>) -> rquickjs::Result<ExtItem> {

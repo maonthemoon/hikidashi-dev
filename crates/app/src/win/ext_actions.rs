@@ -1,12 +1,16 @@
 //! 拡張の操作を依頼し, UIのスレッドで結果を受け取る.
 
-use super::{ext, storage, App};
+use super::{actions, clipboard, ext, outlook, selection, storage, winlist, App};
+use hikidashi_core::{builtin::SysAction, kill::{self, ExplorerAction, EXPLORER_EXE}};
 use hikidashi_ext::presentation::action_status;
-use hikidashi_ext::{ActionResult, ActionRow, ExtMeta, LogRedactions};
+use hikidashi_ext::{ActionEffect, ActionResult, ActionRow, ExtMeta, LogRedactions, SystemEffect};
+use std::borrow::Cow;
+use std::collections::HashMap;
 use std::sync::mpsc::{Receiver, TryRecvError};
 use std::time::Instant;
+use windows::Win32::Foundation::HWND;
 use windows::Win32::Graphics::Gdi::InvalidateRect;
-use windows::Win32::UI::WindowsAndMessaging::{KillTimer, SetTimer};
+use windows::Win32::UI::WindowsAndMessaging::{IsWindow, KillTimer, SetTimer};
 
 pub(super) const TIMER: usize = 9;
 const FRAME_MS: u32 = 100;
@@ -19,13 +23,29 @@ struct Running {
     log_redactions: LogRedactions,
     started: Instant,
     display_id: u64,
+    kill_generation: u64,
+    previous_window: isize,
     reply: Receiver<ActionResult>,
+}
+
+struct KillConfirmation {
+    meta: ExtMeta,
+    row: ActionRow,
+    targets: Vec<(u32, String)>,
+}
+
+enum Status {
+    Message(String),
+    Error(String),
+    Kill(String),
 }
 
 #[derive(Default)]
 pub(super) struct State {
     running: Vec<Running>,
-    pub(super) result: Option<(String, bool)>,
+    result: Option<Status>,
+    kill: Option<KillConfirmation>,
+    kill_generation: u64,
     pub(super) display_id: u64,
 }
 
@@ -33,6 +53,24 @@ impl State {
     pub(super) fn running(&self) -> Option<(&str, u32)> {
         let last = self.running.last()?;
         Some((&last.title, spin_frame(last.started)))
+    }
+
+    pub(super) fn status(&self, updating_list: impl FnOnce() -> bool) -> Option<(&str, bool)> {
+        match self.result.as_ref()? {
+            Status::Message(text) if !updating_list() => Some((text, false)),
+            Status::Error(text) => Some((text, true)),
+            Status::Kill(text) => Some((text, false)),
+            Status::Message(_) => None,
+        }
+    }
+
+    pub(super) fn clear_result(&mut self) -> bool {
+        self.result.take().is_some()
+    }
+
+    pub(super) fn cancel_kill(&mut self) {
+        self.kill = None;
+        self.kill_generation = self.kill_generation.wrapping_add(1);
     }
 }
 
@@ -51,6 +89,23 @@ impl App {
         Some(spin_frame(job.started))
     }
 
+    fn is_selected_ext_row(&self, meta: &ExtMeta, row: &ActionRow) -> bool {
+        !self.nothing_selected() && self.ext_row(self.sel).is_some_and(|(selected_meta, selected_row)| {
+            selected_meta.name == meta.name && selected_row == row
+        })
+    }
+
+    pub(super) fn check_ext_kill_selection(&mut self) {
+        if self.ext_actions.kill.as_ref().is_some_and(|job| !self.is_selected_ext_row(&job.meta, &job.row)) {
+            self.ext_actions.cancel_kill();
+        }
+    }
+
+    pub(super) fn ext_kill_subtitle(&self) -> Option<Cow<'static, str>> {
+        let job = self.ext_actions.kill.as_ref()?;
+        self.is_selected_ext_row(&job.meta, &job.row).then(|| kill::end_confirmation(job.targets.len()))
+    }
+
     pub(super) fn run_ext_action(&mut self, row_index: usize, action_index: usize) {
         let Some((meta, row)) = self.ext_row(row_index) else { return };
         if self.ext_actions.running.iter().any(|job| job.meta.name == meta.name) {
@@ -65,69 +120,44 @@ impl App {
         if self.ext_actions.running.is_empty() && unsafe { SetTimer(Some(self.hwnd), TIMER, FRAME_MS, None) } == 0 {
             let reason = "could not start timer";
             storage::log(&format!("ext: action {:?} {:?} failed: {reason} 0ms", meta.name, log_title));
-            self.ext_actions.result = Some((action_status(&meta.title, Err(reason)), true));
+            self.ext_actions.result = Some(Status::Error(action_status(&meta.title, Err(reason))));
             self.layout();
             return;
         }
         storage::log(&format!("ext: action {:?} {:?}", meta.name, log_title));
         let reply = host.run_action(&meta.name, action_index, row.clone());
-        self.ext_actions.result = None;
-        self.ext_actions.running.push(Running { meta, row, title, log_title, log_redactions, started: Instant::now(), display_id: self.ext_actions.display_id, reply });
+        self.ext_actions.clear_result();
+        self.ext_actions.cancel_kill();
+        self.ext_actions.running.push(Running {
+            meta, row, title, log_title, log_redactions, started: Instant::now(), reply,
+            display_id: self.ext_actions.display_id, kill_generation: self.ext_actions.kill_generation,
+            previous_window: self.prev_fg,
+        });
         self.layout();
     }
 
     pub(super) fn on_ext_action_timer(&mut self) {
         let mut finished = Vec::new();
-        self.ext_actions.running.retain(|job| {
+        for job in std::mem::take(&mut self.ext_actions.running) {
             let result = match job.reply.try_recv() {
                 Ok(result) => result,
-                Err(TryRecvError::Empty) => return true,
+                Err(TryRecvError::Empty) => {
+                    self.ext_actions.running.push(job);
+                    continue;
+                }
                 Err(TryRecvError::Disconnected) => ActionResult {
                     result: Err("Extension host is unavailable".into()), http: vec![], elapsed: job.started.elapsed(),
+                    log_redactions: LogRedactions::default(),
                 },
             };
-            finished.push((job.meta.clone(), job.log_title.clone(), job.log_redactions.clone(), job.display_id, result));
-            false
-        });
+            finished.push((job, result));
+        }
         if self.ext_actions.running.is_empty() {
             unsafe { let _ = KillTimer(Some(self.hwnd), TIMER); }
         }
         let redraw_layout = !finished.is_empty();
-        for (meta, title, log_redactions, display_id, result) in finished {
-            ext::log_http(result.http);
-            let ms = result.elapsed.as_millis();
-            match result.result {
-                Ok(outcome) => {
-                    storage::log(&format!(
-                        "ext: action {:?} {title:?} ok {ms}ms close={} refresh={}", meta.name, outcome.close, outcome.refresh,
-                    ));
-                    if let Some(command) = outcome.start {
-                        if self.visible() && self.ext_actions.display_id == display_id {
-                            self.hide();
-                        }
-                        self.start_ext_program(meta.title.clone(), command);
-                    } else if outcome.close {
-                        if self.visible() && self.ext_actions.display_id == display_id {
-                            self.hide();
-                        }
-                        self.action_notice(meta.title.clone(), outcome.message, None);
-                    } else if self.visible() {
-                        let text = action_status(&meta.title, Ok(&outcome.message));
-                        self.ext_actions.result = Some((text, false));
-                    }
-                    if outcome.refresh && meta.items {
-                        self.refresh_ext_list(meta);
-                    }
-                }
-                Err(reason) => {
-                    let reason = log_redactions.redact(&reason).replace(['\r', '\n'], " ");
-                    storage::log(&format!("ext: action {:?} {title:?} failed: {reason} {ms}ms", meta.name));
-                    if self.visible() {
-                        let title = log_redactions.redact(&meta.title);
-                        self.ext_actions.result = Some((action_status(&title, Err(&reason)), true));
-                    }
-                }
-            }
+        for (job, result) in finished {
+            self.finish_ext_action(job, result);
         }
         if self.visible() {
             if redraw_layout {
@@ -136,5 +166,168 @@ impl App {
                 unsafe { let _ = InvalidateRect(Some(self.hwnd), None, false); }
             }
         }
+    }
+
+    fn finish_ext_action(&mut self, job: Running, result: ActionResult) {
+        ext::log_http(result.http);
+        let ms = result.elapsed.as_millis();
+        let (meta, title) = (&job.meta, &job.log_title);
+        let mut closed_for_effect = false;
+        let failure = match result.result {
+            Ok(outcome) => {
+                let log_ok = || storage::log(&format!(
+                    "ext: action {:?} {title:?} ok {ms}ms close={} refresh={}", meta.name, outcome.close, outcome.refresh,
+                ));
+                if let Some(effect) = outcome.effect {
+                    let was_visible = self.visible();
+                    match self.apply_ext_effect(&job, effect, &result.log_redactions) {
+                        Ok(()) => { log_ok(); return; }
+                        Err(reason) => {
+                            closed_for_effect = was_visible && !self.visible();
+                            reason
+                        }
+                    }
+                } else {
+                    log_ok();
+                    if outcome.close {
+                        self.hide_for_ext_action(&job);
+                        self.action_notice(meta.title.clone(), outcome.message, None);
+                    } else if self.visible() {
+                        self.ext_actions.result = Some(Status::Message(action_status(&meta.title, Ok(&outcome.message))));
+                    }
+                    if outcome.refresh && meta.items {
+                        self.refresh_ext_list(meta.clone());
+                    }
+                    return;
+                }
+            }
+            Err(reason) => reason,
+        };
+        let reason = job.log_redactions.redact(&failure).replace(['\r', '\n'], " ");
+        storage::log(&format!("ext: action {:?} {title:?} failed: {reason} {ms}ms", meta.name));
+        let title = job.log_redactions.redact(&meta.title);
+        if self.visible() {
+            self.ext_actions.result = Some(Status::Error(action_status(&title, Err(&reason))));
+        } else if closed_for_effect {
+            self.action_notice(title, reason, None);
+        }
+    }
+
+    fn hide_for_ext_action(&mut self, job: &Running) {
+        if self.visible() && self.ext_actions.display_id == job.display_id {
+            self.hide();
+        }
+    }
+
+    fn apply_ext_effect(&mut self, job: &Running, effect: ActionEffect, redactions: &LogRedactions) -> Result<(), String> {
+        let name = &job.meta.name;
+        if let ActionEffect::Kill(pids) = effect {
+            return self.ask_ext_kill(job, &pids);
+        }
+        let was_visible = self.visible() && self.ext_actions.display_id == job.display_id;
+        self.hide_for_ext_action(job);
+        match effect {
+            ActionEffect::ChatGpt(text) => {
+                storage::log(&format!("ext: chatgpt {name} {} chars", text.chars().count()));
+                self.chatgpt_preload.ask_chatgpt(self.hwnd, &text, &self.config)
+            }
+            ActionEffect::Paste(text) => {
+                let previous = HWND(job.previous_window as *mut _);
+                if !unsafe { IsWindow(Some(previous)) }.as_bool() {
+                    return Err("No previous window to paste into.".into());
+                }
+                clipboard::set_text(self.hwnd, &text)?;
+                let sequence = clipboard::sequence();
+                if was_visible {
+                    actions::set_foreground(previous);
+                }
+                selection::paste_when_back_to(self.hwnd.0 as isize, job.previous_window, sequence);
+                storage::log(&format!("ext: paste {name} {} chars", text.chars().count()));
+                Ok(())
+            }
+            ActionEffect::Open(url) => {
+                let diagnostic = url.split('?').next().unwrap_or_default();
+                let diagnostic = redactions.redact(&job.log_redactions.redact(diagnostic)).replace(['\r', '\n'], " ");
+                storage::log(&format!("ext: open {name} {diagnostic}"));
+                actions::open_url(&url, &self.config).map_err(|_| "Could not open URL.".into())
+            }
+            ActionEffect::System(action) => {
+                storage::log(&format!("ext: system {name} {}", action.name()));
+                let action = match action {
+                    SystemEffect::DisplayOff => SysAction::DisplayOff,
+                    SystemEffect::Lock => SysAction::Lock,
+                };
+                actions::system(action, self.hwnd)
+            }
+            ActionEffect::CalendarOpen(id) => {
+                storage::log(&format!("ext: calendar open {name}"));
+                outlook::open(&id);
+                Ok(())
+            }
+            ActionEffect::Start(command) => {
+                self.start_ext_program(job.meta.title.clone(), command);
+                Ok(())
+            }
+            ActionEffect::Kill(_) => unreachable!("kill needs confirmation"),
+        }
+    }
+
+    fn ask_ext_kill(&mut self, job: &Running, pids: &[u32]) -> Result<(), String> {
+        if !self.visible() || self.ext_actions.display_id != job.display_id
+            || self.ext_actions.kill_generation != job.kill_generation || !self.is_selected_ext_row(&job.meta, &job.row)
+        {
+            return Ok(());
+        }
+        let mut listed: HashMap<_, _> = winlist::killable_processes().into_iter().collect();
+        let targets: Vec<_> = kill::filter_requested_pids(pids, listed.keys().copied())?.into_iter()
+            .map(|pid| (pid, listed.remove(&pid).unwrap())).collect();
+        let count = targets.len();
+        let unit = if count == 1 { "process" } else { "processes" };
+        storage::log(&format!("ext: kill ask {} {count} {unit}", job.meta.name));
+        self.ext_actions.kill = Some(KillConfirmation { meta: job.meta.clone(), row: job.row.clone(), targets });
+        Ok(())
+    }
+
+    pub(super) fn on_ext_kill_enter(&mut self, repeat: bool, by_keyboard: bool) -> bool {
+        self.check_ext_kill_selection();
+        if self.ext_actions.kill.is_none() {
+            return false;
+        }
+        if repeat || !by_keyboard {
+            return true;
+        }
+        let job = self.ext_actions.kill.take().unwrap();
+        let listed: HashMap<_, _> = winlist::killable_processes().into_iter().collect();
+        let total = job.targets.len();
+        let mut pids = Vec::new();
+        let mut explorers = 0;
+        for (pid, exe) in job.targets {
+            if listed.get(&pid).is_some_and(|name| name.eq_ignore_ascii_case(&exe)) {
+                if exe.eq_ignore_ascii_case(EXPLORER_EXE) {
+                    explorers += 1;
+                } else {
+                    pids.push(pid);
+                }
+            }
+        }
+        self.processes_fresh = false;
+        let mut ended = actions::kill_counted(&pids);
+        // 拡張からの依頼では, Explorerのフォルダーを閉じるだけにする.
+        if explorers > 0 && actions::act_on_explorer(ExplorerAction::Close).is_ok() {
+            ended += explorers;
+        }
+        let failed = total - ended;
+        let unit = if ended == 1 { "process" } else { "processes" };
+        let mut status = format!("Ended {ended} {unit}");
+        if failed > 0 {
+            status.push_str(&format!(", {failed} failed"));
+        }
+        storage::log(&format!("ext: kill {} ended {ended} failed {failed}", job.meta.name));
+        self.ext_actions.result = Some(Status::Kill(status));
+        if job.meta.items {
+            self.refresh_ext_list(job.meta);
+        }
+        self.layout();
+        true
     }
 }

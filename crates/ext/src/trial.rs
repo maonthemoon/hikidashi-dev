@@ -1,5 +1,5 @@
 use super::{
-    array_len, exception_failure, load_module, read_meta, without_query, ActionRow, CancelToken,
+    array_len, exception_failure, load_module, read_meta, without_query, ActionEffect, ActionRow, CancelToken,
     ExtItem, ExtMeta, Failure, Guard, Http, HttpRequest, HttpResponse, Invocation, Loaded, LogRedactions,
     Redaction, RunResult, Runner, ServiceSource, Services, SettingKind, SettingValues, Settings,
 };
@@ -437,13 +437,25 @@ fn run_example(
             let row = rows.first().ok_or_else(not_found)?;
             let index = row.actions.iter().position(|a| &a.run == action).ok_or_else(not_found)?;
             let outcome = record(runner.run_action(loaded, index, row.clone()), redactions)?;
-            if let Some(start) = &outcome.start {
-                report.notes.push(format!("would start {}", quoted(&start.name)));
-            }
-            let matches = config.expect_message.as_ref().is_none_or(|expect| outcome.message.contains(expect));
-            report.message = Some(outcome.message);
-            if !matches {
-                return Err("action message did not contain expectMessage".into());
+            if let Some(effect) = outcome.effect {
+                report.notes.push(match effect {
+                    ActionEffect::ChatGpt(text) => format!("would ask ChatGPT ({} chars)", text.chars().count()),
+                    ActionEffect::Paste(text) => format!("would paste {} chars", text.chars().count()),
+                    ActionEffect::Kill(pids) => format!("would end {} processes", pids.len()),
+                    ActionEffect::Open(url) => format!("would open {}", without_query(&url)),
+                    ActionEffect::System(action) => format!("would run system {}", action.name()),
+                    ActionEffect::CalendarOpen(_) => "would open a calendar item".into(),
+                    ActionEffect::Start(command) => format!("would start {}", quoted(&command.name)),
+                });
+                if config.expect_message.is_some() {
+                    return Err("action message did not contain expectMessage".into());
+                }
+            } else {
+                let matches = config.expect_message.as_ref().is_none_or(|expect| outcome.message.contains(expect));
+                report.message = Some(outcome.message);
+                if !matches {
+                    return Err("action message did not contain expectMessage".into());
+                }
             }
         }
     }

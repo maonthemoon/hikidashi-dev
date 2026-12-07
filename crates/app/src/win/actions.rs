@@ -31,7 +31,7 @@ use windows::Win32::UI::Accessibility::{
     UIA_ControlTypePropertyId, UIA_DocumentControlTypeId, UIA_EditControlTypeId, UIA_TextPatternId, UIA_ValuePatternId,
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::{SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYBD_EVENT_FLAGS, KEYEVENTF_KEYUP, VIRTUAL_KEY, VK_CONTROL, VK_V};
-use windows::Win32::UI::Shell::{AssocQueryStringW, SHEmptyRecycleBinW, ShellExecuteW, ASSOCF_IS_PROTOCOL, ASSOCF_NOTRUNCATE, ASSOCSTR_EXECUTABLE, SHERB_NOCONFIRMATION, SHERB_NOSOUND};
+use windows::Win32::UI::Shell::{AssocQueryStringW, SHEmptyRecycleBinW, ShellExecuteExW, ShellExecuteW, ASSOCF_IS_PROTOCOL, ASSOCF_NOTRUNCATE, ASSOCSTR_EXECUTABLE, SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW, SHERB_NOCONFIRMATION, SHERB_NOSOUND};
 use windows::Win32::UI::WindowsAndMessaging::{
     EnumWindows, GetForegroundWindow, GetWindowRect, GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible, LockSetForegroundWindow,
     PeekMessageW, PostMessageW, SetForegroundWindow, ShowWindow, LSFW_LOCK, LSFW_UNLOCK, MSG, PM_REMOVE, SW_HIDE, SW_RESTORE, SW_SHOW, SW_SHOWNORMAL, WM_CLOSE,
@@ -176,8 +176,8 @@ pub fn reveal(path: &str) -> Result<(), String> {
 
 pub fn copy_text(hwnd: HWND, text: &str) -> Result<(), String> {
     let data = wide(text);
+    clipboard::open_with_retry(hwnd).map_err(|e| e.message())?;
     unsafe {
-        OpenClipboard(Some(hwnd)).map_err(|e| e.message())?;
         let _ = EmptyClipboard();
         let bytes = data.len() * 2;
         let h = match GlobalAlloc(GMEM_MOVEABLE, bytes) {
@@ -293,6 +293,9 @@ pub fn chosen_browser(cfg: &Config) -> Option<Browser> {
 
 /// URLを設定のブラウザーで開く(E1, E4). 新しい窓か新しいタブかは設定で選ぶ
 pub fn open_url(url: &str, cfg: &Config) -> Result<(), String> {
+    if url.get(.."ms-settings:".len()).is_some_and(|prefix| prefix.eq_ignore_ascii_case("ms-settings:")) {
+        return shell("open", url, "", "", false).map_err(|_| "Could not open Windows Settings".into());
+    }
     open_url_with(url, cfg, chosen_browser(cfg))
 }
 
@@ -322,7 +325,7 @@ fn open_chatgpt(hwnd: HWND, q: &str, cfg: &Config) -> Result<(), String> {
     let clipboard_mode = cfg.chatgpt.mode == "clipboard";
     if !clipboard_mode {
         if let Some(url) = question_url(&cfg.chatgpt.url, q) {
-            open_url(&url, cfg)?;
+            open_url(&url, cfg).map_err(|err| err.replace(&url, "ChatGPT"))?;
             log(&format!("chatgpt: opened with ?q= ({n} chars)"));
             return Ok(());
         }
@@ -987,11 +990,20 @@ fn restart_explorer(pids: &[u32]) -> Result<(), String> {
 
 /// プロセスを終了する(G2). 権限が足りなければUACを出してtaskkillで終了する(G3)
 pub fn kill(pids: &[u32]) -> Result<(), String> {
+    let (_, denied, failure) = request_process_end(pids);
+    if !denied.is_empty() {
+        shell("runas", "taskkill.exe", &taskkill_args(&denied), "", true)?;
+    }
+    failure.map_or(Ok(()), Err)
+}
+
+fn request_process_end(pids: &[u32]) -> (usize, Vec<u32>, Option<String>) {
     let mut denied = Vec::new();
     let mut failure = None;
+    let mut ended = 0;
     for &pid in pids {
         match terminate_pid(pid) {
-            Ok(true) => {}
+            Ok(true) => ended += 1,
             Ok(false) => denied.push(pid),
             Err(e) if e.code() == HRESULT::from_win32(ERROR_ACCESS_DENIED.0) || e.code() == HRESULT::from_win32(ERROR_PRIVILEGE_NOT_HELD.0) => denied.push(pid),
             Err(e) => {
@@ -999,11 +1011,40 @@ pub fn kill(pids: &[u32]) -> Result<(), String> {
             }
         }
     }
-    if !denied.is_empty() {
-        let args: Vec<String> = denied.iter().map(|p| format!("/PID {p}")).collect();
-        shell("runas", "taskkill.exe", &format!("/F {}", args.join(" ")), "", true)?;
+    (ended, denied, failure)
+}
+
+fn taskkill_args(pids: &[u32]) -> String {
+    let args: Vec<String> = pids.iter().map(|pid| format!("/PID {pid}")).collect();
+    format!("/F {}", args.join(" "))
+}
+
+pub(super) fn kill_counted(pids: &[u32]) -> usize {
+    let (ended, denied, _) = request_process_end(pids);
+    if denied.is_empty() {
+        return ended;
     }
-    failure.map_or(Ok(()), Err)
+    let args = WStr::new(&taskkill_args(&denied));
+    let mut taskkill = SHELLEXECUTEINFOW {
+        cbSize: std::mem::size_of::<SHELLEXECUTEINFOW>() as u32,
+        fMask: SEE_MASK_NOCLOSEPROCESS,
+        lpVerb: w!("runas"), lpFile: w!("taskkill.exe"), lpParameters: args.pcwstr(), nShow: SW_HIDE.0,
+        ..Default::default()
+    };
+    unsafe {
+        if ShellExecuteExW(&mut taskkill).is_err() || taskkill.hProcess.is_invalid() {
+            return ended;
+        }
+        let mut code = 0;
+        let all_ended = WaitForSingleObject(taskkill.hProcess, 3000) == WAIT_OBJECT_0
+            && GetExitCodeProcess(taskkill.hProcess, &mut code).is_ok() && code == 0;
+        let _ = CloseHandle(taskkill.hProcess);
+        if all_ended {
+            return ended + denied.len();
+        }
+    }
+    // 一部が失敗したときは, 終了を確認できたPIDだけを数える.
+    ended + denied.into_iter().filter(|&pid| process_has_exited(pid)).count()
 }
 
 // falseなら終了を確認できず, taskkillでの再試行が必要.

@@ -136,10 +136,21 @@ pub fn press_shift_insert() {
 
 /// 自分の窓(`own`)が前面でなくなる(前のアプリが前に戻る)のを待って, 貼る. 別のスレッドで行う
 pub fn paste_when_back(own: isize) {
+    paste_after_focus(own, None);
+}
+
+pub(super) fn paste_when_back_to(own: isize, previous: isize, sequence: u32) {
+    paste_after_focus(own, Some((previous, sequence)));
+}
+
+fn paste_after_focus(own: isize, previous: Option<(isize, u32)>) {
     let _ = std::thread::Builder::new().name("paste".into()).spawn(move || {
-        for _ in 0..100 {
+        let ready = || {
             let fg = unsafe { GetForegroundWindow() };
-            if !fg.is_invalid() && fg.0 as isize != own {
+            !fg.is_invalid() && fg.0 as isize != own && previous.is_none_or(|(prev, _)| fg.0 as isize == prev)
+        };
+        for _ in 0..100 {
+            if ready() {
                 break;
             }
             std::thread::sleep(std::time::Duration::from_millis(10));
@@ -153,6 +164,8 @@ pub fn paste_when_back(own: isize) {
             }
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
-        press_shift_insert();
+        if previous.is_none_or(|(_, sequence)| ready() && clipboard::sequence() == sequence) {
+            press_shift_insert();
+        }
     });
 }

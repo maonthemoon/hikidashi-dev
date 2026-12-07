@@ -203,6 +203,13 @@ struct ExplorerState {
     taskbar_hung: bool,
 }
 
+impl ExplorerState {
+    fn contains_pid(&self, pid: u32) -> bool {
+        self.folders.iter().any(|folder| folder.pid == pid)
+            || (self.taskbar_hung && self.taskbar_pid == Some(pid))
+    }
+}
+
 fn explorer_state(entries: &[(u32, String)]) -> ExplorerState {
     let folders = explorer_folder_windows(&explorer_pids(entries).unwrap_or_default()).into_iter().map(|(hwnd, pid)| ExplorerFolder {
         pid,
@@ -240,15 +247,7 @@ pub fn process_items(wins: &[Win], descriptions: &mut HashMap<String, Option<Str
 /// killの対象をPIDごとに返す. 窓の順序はkillの一覧に使う列挙順.
 pub fn extension_processes(own_window: isize, descriptions: &mut HashMap<String, Option<String>>) -> Vec<hikidashi_ext::Process> {
     let wins = windows(own_window);
-    let entries = process_entries().unwrap_or_default();
-    let explorer = explorer_state(&entries);
-    let own = std::process::id();
-    let entries = entries.into_iter().filter(|(pid, exe)| {
-        kill::listed_process(*pid, exe, own) || (exe.eq_ignore_ascii_case(EXPLORER_EXE)
-            && (explorer.folders.iter().any(|folder| folder.pid == *pid)
-                || (explorer.taskbar_hung && explorer.taskbar_pid == Some(*pid))))
-    });
-    let procs = process_paths(entries, &wins);
+    let procs = process_paths(killable_processes().into_iter(), &wins);
     let mut titles = HashMap::<u32, Vec<String>>::new();
     for win in wins {
         titles.entry(win.pid).or_default().push(win.title);
@@ -260,6 +259,17 @@ pub fn extension_processes(own_window: isize, descriptions: &mut HashMap<String,
             pid: proc.pid, name: proc.exe, path: proc.path,
             titles: titles.remove(&proc.pid).unwrap_or_default(), description,
         }
+    }).collect()
+}
+
+pub(super) fn killable_processes() -> Vec<(u32, String)> {
+    let entries = process_entries().unwrap_or_default();
+    let explorer = explorer_state(&entries);
+    let explorer_listed = kill::explorer_action(&explorer.folders, explorer.taskbar_pid, explorer.taskbar_hung).is_some();
+    let own = std::process::id();
+    entries.into_iter().filter(|(pid, exe)| {
+        kill::listed_process(*pid, exe, own)
+            || (explorer_listed && exe.eq_ignore_ascii_case(EXPLORER_EXE) && explorer.contains_pid(*pid))
     }).collect()
 }
 
