@@ -152,13 +152,14 @@ pub(super) struct ServiceCall {
     source: ServiceSource,
     deadline: Instant,
     cancel: Arc<AtomicBool>,
+    redact_run_values: bool,
     redactions: RefCell<LogRedactions>,
     timed_out: RefCell<Option<String>>,
 }
 
 impl ServiceCall {
-    pub fn new(source: ServiceSource, deadline: Instant, cancel: Arc<AtomicBool>) -> Rc<Self> {
-        Rc::new(Self { source, deadline, cancel, redactions: RefCell::default(), timed_out: RefCell::default() })
+    pub fn new(source: ServiceSource, deadline: Instant, cancel: Arc<AtomicBool>, redact_run_values: bool) -> Rc<Self> {
+        Rc::new(Self { source, deadline, cancel, redact_run_values, redactions: RefCell::default(), timed_out: RefCell::default() })
     }
 
     pub fn install<'js>(self: &Rc<Self>, object: &Object<'js>, meta: &ExtMeta, action: bool) -> rquickjs::Result<()> {
@@ -206,11 +207,13 @@ impl ServiceCall {
                     }
                     RunError::Failed(reason) => fail(&reason),
                 })?;
-                let mut redactions = call.redactions.borrow_mut();
-                for output in [&result.stdout, &result.stderr] {
-                    redactions.hide(output);
-                    for line in output.lines() {
-                        redactions.hide(line.trim());
+                if call.redact_run_values {
+                    let mut redactions = call.redactions.borrow_mut();
+                    for output in [&result.stdout, &result.stderr] {
+                        redactions.hide(output);
+                        for line in output.lines() {
+                            redactions.hide(line.trim());
+                        }
                     }
                 }
                 let response = Object::new(ctx.clone())?;
@@ -227,7 +230,9 @@ impl ServiceCall {
         // getterがctx.runを呼べるので, JSの値を読む間はRefCellを借りない.
         let mut redactions = LogRedactions::default();
         let result = prepare_command(ctx, extension, spec, values, &mut redactions);
-        self.redactions.borrow_mut().extend(redactions);
+        if self.redact_run_values {
+            self.redactions.borrow_mut().extend(redactions);
+        }
         result
     }
 

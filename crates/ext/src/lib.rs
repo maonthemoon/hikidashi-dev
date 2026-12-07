@@ -561,7 +561,7 @@ impl Runner<'_> {
         let deadline = self.guard.arm(timeout, self.cancel);
         let http = CallHttp::new(self.http.clone(), &self.meta.net, deadline, self.cancel.clone(),
             matches!(kind, CallKind::Action), &secrets, self.redaction);
-        let services = ServiceCall::new(self.services.clone(), deadline, self.cancel.clone());
+        let services = ServiceCall::new(self.services.clone(), deadline, self.cancel.clone(), !matches!(self.redaction, Redaction::Log));
         let mut result = loaded.ctx.with(|c| {
             let err = |e| exception_failure(&c, e, self.guard.diagnostics);
             let exports = loaded.exports.clone().restore(&c).map_err(err)?;

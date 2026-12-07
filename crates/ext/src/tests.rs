@@ -2267,6 +2267,9 @@ export function act(row, ctx) {
     let host = ExtHost::start(vec![path.parent().unwrap().to_owned()], None).with_services(services);
     let [meta] = host.list().try_into().unwrap();
     assert_eq!(meta.wait_ms, 100);
+    let search = host.search(&meta.keyword, "1e+21", None, next_gen()).recv().unwrap();
+    assert_eq!(search.rows[0].title, "Ready");
+    assert_eq!(search.log_redactions.redact("1e+21"), "1e+21");
     let outcome = host.run_action(&meta.name, 0, action_row("")).recv().unwrap().result.unwrap();
     let command = outcome.start.unwrap();
     assert_eq!(command.name, "selected");
