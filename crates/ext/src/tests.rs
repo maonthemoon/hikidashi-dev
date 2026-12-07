@@ -1,5 +1,8 @@
 use super::*;
 use std::fs;
+use std::path::PathBuf;
+use std::sync::mpsc::{channel, Sender, TryRecvError};
+use std::sync::Condvar;
 use std::time::Instant;
 
 fn tmpdir(tag: &str) -> PathBuf {
@@ -780,16 +783,34 @@ fn transport_url_preserves_query_and_selects_the_loopback_port() {
 #[derive(Default)]
 struct FakeHttp {
     calls: Mutex<Vec<(HttpRequest, Duration)>>,
+    called: Condvar,
+    delays: BTreeMap<&'static str, Duration>,
+    cancelled: Option<Sender<String>>,
+}
+
+impl FakeHttp {
+    fn wait_for(&self, url: &str) {
+        let calls = self.calls.lock().unwrap();
+        let (calls, _) = self.called.wait_timeout_while(calls, Duration::from_secs(1), |calls| {
+            !calls.iter().any(|(req, _)| req.url == url)
+        }).unwrap();
+        assert!(calls.iter().any(|(req, _)| req.url == url), "request did not start: {url}");
+    }
 }
 
 impl Http for FakeHttp {
-    fn send(&self, req: &HttpRequest, timeout: Duration) -> Result<HttpResponse, String> {
+    fn send(&self, req: &HttpRequest, timeout: Duration, cancel: &CancelToken) -> Result<HttpResponse, String> {
+        if let Some(cancelled) = self.cancelled.clone() {
+            let url = req.url.clone();
+            cancel.on_cancel(Box::new(move || { let _ = cancelled.send(url); }));
+        }
         self.calls.lock().unwrap().push((HttpRequest {
             method: req.method.clone(), url: req.url.clone(),
             headers: req.headers.clone(), body: req.body.clone(),
         }, timeout));
-        if req.url.ends_with("/slow") {
-            std::thread::sleep(timeout + Duration::from_millis(10));
+        self.called.notify_all();
+        if let Some(delay) = self.delays.get(req.url.as_str()) {
+            std::thread::sleep(*delay);
         }
         if req.url.ends_with("/large") {
             return Ok(HttpResponse { status: 200, body: vec![b'a'; 4 * 1024 * 1024 + 1] });
@@ -838,7 +859,7 @@ fn 設定と送り先の宣言を読み誤った項目だけを飛ばす() {
     ]);
     assert_eq!(metas[0].net, ["https://example.com/api/", "http://127.0.0.1:1234/", "http://localhost/"]);
     assert!(metas[1].net.is_empty());
-    assert_eq!(metas.iter().map(|m| m.wait_ms).collect::<Vec<_>>(), [300, 0, 0, 2000, 725]);
+    assert_eq!(metas.iter().map(|m| m.wait_ms).collect::<Vec<_>>(), [100, 0, 0, 2000, 725]);
     assert_eq!(h.errors(), [
         ("a".into(), "settings: bad key \"wrong-key\"".into()),
         ("a".into(), "settings: \"mixed\" cannot be both secret and choices".into()),
@@ -1073,7 +1094,10 @@ fn 詳しい内容は文字だけで4000文字まで返す() {
 
 #[test]
 fn 検索の制限時間は通信の可否で変わり送受信の間も進む() {
-    let fake = Arc::new(FakeHttp::default());
+    let fake = Arc::new(FakeHttp {
+        delays: [("https://example.com/api/slow", Duration::from_secs(5))].into(),
+        ..FakeHttp::default()
+    });
     let h = ext_host("slow-http", r#"
         export const meta = { keyword:"test", net:["https://example.com/api/"] };
         export function search(q, ctx) {
@@ -1081,8 +1105,9 @@ fn 検索の制限時間は通信の可否で変わり送受信の間も進む()
           return [{title:"Ready"}];
         }
     "#, Some(fake));
-    let result = h.search("test", "slow", None, next_gen()).recv_timeout(Duration::from_secs(6)).unwrap();
+    let result = h.search("test", "slow", None, next_gen()).recv_timeout(Duration::from_millis(3300)).unwrap();
     assert_eq!(result.rows[0].title, "test: 時間切れ(3000ms)");
+    assert_eq!(result.http[0].status_or_error, Err("timeout".into()));
     assert!(result.http[0].elapsed >= Duration::from_millis(2800));
     assert_eq!(run(&h, "test", "ready", None)[0].title, "Ready");
 }
@@ -1117,4 +1142,287 @@ fn 大きすぎる応答を断りエラーとログから通信の機密を除�
     assert_eq!(run(&h, "test", "raw", None)[0].title, "same error");
     assert_eq!(run(&h, "test", "echo", None)[0].title, "test: Server said: [redacted]");
     assert_eq!(run(&h, "test", "large", None)[0].title, "test: response too large");
+}
+
+fn action_row(id: &str) -> ActionRow {
+    ActionRow {
+        id: id.into(), title: "Row".into(), subtitle: String::new(), value: String::new(),
+        kind: ItemKind::Text, actions: vec![ExtAction { title: "Run".into(), run: "act".into() }],
+    }
+}
+
+fn host_with_other_search(tag: &str, source: &str, http: Arc<FakeHttp>) -> ExtHost {
+    let dir = tmpdir(tag);
+    fs::write(dir.join("a.js"), source).unwrap();
+    fs::write(dir.join("b.js"), r#"
+        export const meta = { keyword: "b", calc: true, calcBits: 16 };
+        export function search(q) { return [{title:q}]; }
+    "#).unwrap();
+    ExtHost::start(vec![dir], Some(http))
+}
+
+#[test]
+fn 操作の実行中も別の拡張は検索できる() {
+    let fake = Arc::new(FakeHttp::default());
+    let h = host_with_other_search("lane-action", r#"
+        export const meta = { keyword:"a", net:["https://example.com/api/"] };
+        export function search() { return []; }
+        export function act(row, ctx) {
+          ctx.http({url:"https://example.com/api/action"});
+          const until = Date.now() + 2000;
+          while (Date.now() < until) {}
+          return "Done";
+        }
+    "#, fake.clone());
+    let action = h.run_action("a", 0, action_row(""));
+    fake.wait_for("https://example.com/api/action");
+    let result = h.search("b", "Ready", None, next_gen()).recv_timeout(Duration::from_millis(200)).unwrap();
+    assert_eq!(result.rows[0].title, "Ready");
+    assert!(matches!(action.try_recv(), Err(TryRecvError::Empty)));
+    assert_eq!(action.recv().unwrap().result.unwrap().message, "Done");
+}
+
+#[test]
+fn itemsの読み直し中も別の拡張は検索できる() {
+    let fake = Arc::new(FakeHttp::default());
+    let h = host_with_other_search("lane-items", r#"
+        export const meta = { keyword:"a", net:["https://example.com/api/"] };
+        let calls = 0;
+        export function items(ctx) {
+          if (++calls === 2) {
+            ctx.http({url:"https://example.com/api/refresh"});
+            const until = Date.now() + 1500;
+            while (Date.now() < until) {}
+          }
+          return [{title:"Call " + calls}];
+        }
+    "#, fake.clone());
+    assert_eq!(h.items("a", None).recv().unwrap().rows.unwrap()[0].title, "Call 1");
+    let refresh = h.items("a", None);
+    fake.wait_for("https://example.com/api/refresh");
+    let result = h.search("b", "Ready", None, next_gen()).recv_timeout(Duration::from_millis(200)).unwrap();
+    assert_eq!(result.rows[0].title, "Ready");
+    assert!(matches!(refresh.try_recv(), Err(TryRecvError::Empty)));
+    assert_eq!(refresh.recv().unwrap().rows.unwrap()[0].title, "Call 2");
+}
+
+#[test]
+fn 詳細の通信中も同じ拡張を検索でき新しい詳細で打ち切れる() {
+    let fake = Arc::new(FakeHttp {
+        delays: [("https://example.com/api/detail", Duration::from_secs(2))].into(),
+        ..FakeHttp::default()
+    });
+    let h = ext_host("lane-detail", r#"
+        export const meta = { keyword:"test", net:["https://example.com/api/"] };
+        let calls = 0;
+        export function search() { return [{title:"Search " + ++calls}]; }
+        export function detail(row, ctx) {
+          const call = ++calls;
+          if (row.id === "slow") ctx.http({url:"https://example.com/api/detail"});
+          return "Detail " + call;
+        }
+    "#, Some(fake.clone()));
+    let detail = h.detail("test", action_row("slow"));
+    fake.wait_for("https://example.com/api/detail");
+    let search = h.search("test", "", None, next_gen()).recv_timeout(Duration::from_millis(200)).unwrap();
+    assert_eq!(search.rows[0].title, "Search 1");
+    assert!(matches!(detail.try_recv(), Err(TryRecvError::Empty)));
+
+    let next = h.detail("test", action_row("fast")).recv_timeout(Duration::from_millis(200)).unwrap();
+    assert_eq!(next.result.unwrap(), "Detail 2");
+    let cancelled = detail.recv().unwrap();
+    assert!(cancelled.cancelled);
+    assert_eq!(cancelled.http[0].status_or_error, Err("cancelled".into()));
+    assert_eq!(run(&h, "test", "", None)[0].title, "Search 2");
+}
+
+#[test]
+fn 検索の通信を打ち切り待機中の古い検索を捨てる() {
+    let (notify, cancelled) = channel();
+    let fake = Arc::new(FakeHttp {
+        delays: [
+            ("https://example.com/api/first", Duration::from_secs(2)),
+            ("https://example.com/api/middle", Duration::from_secs(2)),
+        ].into(),
+        cancelled: Some(notify),
+        ..FakeHttp::default()
+    });
+    let h = ext_host("lane-latest", r#"
+        export const meta = { keyword:"test", net:["https://example.com/api/"] };
+        export function search(q, ctx) {
+          if (q !== "last") ctx.http({url:"https://example.com/api/" + q});
+          return [{title:q}];
+        }
+    "#, Some(fake.clone()));
+    let first = h.search("test", "first", None, next_gen());
+    fake.wait_for("https://example.com/api/first");
+    let middle = h.search("test", "middle", None, next_gen());
+    let last = h.search("test", "last", None, next_gen());
+    let result = last.recv_timeout(Duration::from_millis(500)).unwrap();
+    assert_eq!(result.rows[0].title, "last");
+    let first = first.recv().unwrap();
+    assert!(first.cancelled && first.rows.is_empty());
+    assert_eq!(first.http[0].status_or_error, Err("cancelled".into()));
+    assert!(middle.recv().is_err());
+    assert_eq!(cancelled.recv_timeout(Duration::from_millis(200)).unwrap(), "https://example.com/api/first");
+    assert_eq!(fake.calls.lock().unwrap().len(), 1);
+}
+
+#[test]
+fn 検索の無限ループを次の検索で打ち切れる() {
+    let fake = Arc::new(FakeHttp::default());
+    let h = ext_host("lane-spin", r#"
+        export const meta = { keyword:"test", net:["https://example.com/api/"] };
+        export function search(q, ctx) {
+          if (q === "spin") {
+            ctx.http({url:"https://example.com/api/started"});
+            while (true) {}
+          }
+          return [{title:q}];
+        }
+    "#, Some(fake.clone()));
+    let spinning = h.search("test", "spin", None, next_gen());
+    fake.wait_for("https://example.com/api/started");
+    std::thread::sleep(Duration::from_millis(30));
+    let ready = h.search("test", "Ready", None, next_gen()).recv_timeout(Duration::from_millis(200)).unwrap();
+    assert_eq!(ready.rows[0].title, "Ready");
+    let spinning = spinning.recv().unwrap();
+    assert!(spinning.cancelled && spinning.rows.is_empty());
+    assert_eq!(spinning.http[0].status_or_error, Ok(404));
+}
+
+#[test]
+fn 同じ計算入力の検索を拡張ごとに実行する() {
+    let fake = Arc::new(FakeHttp {
+        delays: [("https://example.com/api/calc", Duration::from_millis(500))].into(),
+        ..FakeHttp::default()
+    });
+    let h = host_with_other_search("lane-calc", r#"
+        export const meta = { keyword:"a", calc:true, calcBits:16, net:["https://example.com/api/"] };
+        export function search(q, ctx) {
+          ctx.http({url:"https://example.com/api/calc"});
+          return [{title:q}];
+        }
+    "#, fake.clone());
+    let generation = next_gen();
+    let input = "1110111100000000";
+    let a = h.search("a", input, None, generation);
+    fake.wait_for("https://example.com/api/calc");
+    let b = h.search("b", input, None, generation).recv_timeout(Duration::from_millis(200)).unwrap();
+    assert_eq!(b.rows[0].title, input);
+    assert!(matches!(a.try_recv(), Err(TryRecvError::Empty)));
+    assert_eq!(a.recv().unwrap().rows[0].title, input);
+}
+
+#[test]
+fn ファイルの変更で動いているレーンを閉じ削除後は呼べない() {
+    let fake = Arc::new(FakeHttp {
+        delays: [
+            ("https://example.com/api/search", Duration::from_secs(2)),
+            ("https://example.com/api/detail", Duration::from_secs(2)),
+            ("https://example.com/api/action", Duration::from_secs(2)),
+        ].into(),
+        ..FakeHttp::default()
+    });
+    let dir = tmpdir("lane-reload");
+    let file = dir.join("a.js");
+    fs::write(&file, r#"
+        export const meta = { keyword:"a", net:["https://example.com/api/"] };
+        export function search(q, ctx) { ctx.http({url:"https://example.com/api/search"}); return []; }
+        export function detail(row, ctx) { ctx.http({url:"https://example.com/api/detail"}); return "old"; }
+        export function act(row, ctx) { ctx.http({url:"https://example.com/api/action"}); return "old"; }
+    "#).unwrap();
+    let h = ExtHost::start(vec![dir], Some(fake.clone()));
+    let search = h.search("a", "", None, next_gen());
+    let detail = h.detail("a", action_row(""));
+    let action = h.run_action("a", 0, action_row(""));
+    for url in ["https://example.com/api/search", "https://example.com/api/detail", "https://example.com/api/action"] {
+        fake.wait_for(url);
+    }
+
+    fs::write(&file, r#"
+        export const meta = { keyword:"a" };
+        export function search() { return [{title:"new search"}]; }
+        export function detail() { return "new detail"; }
+        export function act() { return "new action"; }
+    "#).unwrap();
+    h.reload_async().recv_timeout(Duration::from_millis(500)).unwrap();
+    assert!(search.recv().unwrap().cancelled);
+    assert!(detail.recv().unwrap().cancelled);
+    let action = action.recv().unwrap();
+    assert_eq!(action.result, Err("cancelled".into()));
+    assert_eq!(action.http[0].status_or_error, Err("cancelled".into()));
+    assert_eq!(run(&h, "a", "", None)[0].title, "new search");
+    assert_eq!(h.detail("a", action_row("")).recv().unwrap().result.unwrap(), "new detail");
+    assert_eq!(h.run_action("a", 0, action_row("")).recv().unwrap().result.unwrap().message, "new action");
+
+    fs::remove_file(&file).unwrap();
+    h.reload_wait();
+    assert!(run(&h, "a", "", None).is_empty());
+    assert!(h.detail("a", action_row("")).recv().unwrap().result.is_err());
+    assert!(h.run_action("a", 0, action_row("")).recv().unwrap().result.is_err());
+}
+
+#[test]
+fn 書き換え中に送った検索は読み直し後の新しい内容で実行する() {
+    let dir = tmpdir("lane-reload-search");
+    let file = dir.join("a.js");
+    fs::write(&file, r#"
+        export const meta = { keyword:"a" };
+        export function search() { return [{title:"old"}]; }
+    "#).unwrap();
+    let h = ExtHost::start(vec![dir], None);
+    assert_eq!(run(&h, "a", "", None)[0].title, "old");
+
+    fs::write(&file, r#"
+        export const meta = { keyword:"a" };
+        export function search() { return [{title:"new"}]; }
+    "#).unwrap();
+    let reload = h.reload_async();
+    assert!(reload.recv_timeout(Duration::from_secs(1)).unwrap());
+    assert!(!h.reload_async().recv_timeout(Duration::from_secs(1)).unwrap());
+    let result = h.search("a", "", None, next_gen()).recv_timeout(Duration::from_secs(1)).unwrap();
+    assert_eq!(result.rows[0].title, "new");
+}
+
+#[test]
+fn 一覧と操作は順に実行されモジュールの変数を共有する() {
+    let h = ext_host("lane-job", r#"
+        export const meta = { keyword:"test" };
+        let count = 0;
+        export function items() { return [{title:"Items " + ++count}]; }
+        export function act() { return "Action " + ++count; }
+        export function detail() { return "Detail " + ++count; }
+    "#, None);
+    let first = h.items("test", None);
+    let action = h.run_action("test", 0, action_row(""));
+    let last = h.items("test", None);
+    assert_eq!(first.recv().unwrap().rows.unwrap()[0].title, "Items 1");
+    assert_eq!(action.recv().unwrap().result.unwrap().message, "Action 2");
+    assert_eq!(last.recv().unwrap().rows.unwrap()[0].title, "Items 3");
+    assert_eq!(h.detail("test", action_row("")).recv().unwrap().result.unwrap(), "Detail 1");
+}
+
+#[test]
+fn ホストを落とすと通信中のジョブを打ち切って戻る() {
+    let fake = Arc::new(FakeHttp {
+        delays: [("https://example.com/api/action", Duration::from_secs(2))].into(),
+        ..FakeHttp::default()
+    });
+    let h = ext_host("lane-drop", r#"
+        export const meta = { keyword:"test", net:["https://example.com/api/"] };
+        export function search() { return []; }
+        export function act(row, ctx) {
+          ctx.http({url:"https://example.com/api/action"});
+          return "Done";
+        }
+    "#, Some(fake.clone()));
+    let active = h.run_action("test", 0, action_row(""));
+    fake.wait_for("https://example.com/api/action");
+    let queued = h.run_action("test", 0, action_row(""));
+    let start = Instant::now();
+    drop(h);
+    assert!(start.elapsed() < Duration::from_millis(500));
+    assert_eq!(active.recv().unwrap().result, Err("cancelled".into()));
+    assert!(queued.recv().is_err());
 }

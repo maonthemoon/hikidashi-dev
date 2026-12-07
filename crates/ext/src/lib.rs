@@ -11,21 +11,22 @@
 //! ```
 //! `copies`(メニューのコピー項目), `hint`(Enterの説明), `guide`(題名の位置に描く案内)は省ける.
 //! `ctx`には入力, 設定, 許可した送り先に通信するための関数を渡す.
-//! `rquickjs`の`Runtime`はスレッドをまたげないので, 専用のスレッドを1本立ててその中で全部行う.
-//! 呼ぶ側は`ExtHost`にメッセージを送り, 結果を`Receiver`で受ける.
+//! 拡張ごとに検索, 詳細, 一覧と操作を別のスレッドで動かす. 各スレッドが独自の`Runtime`を持つ.
+//! 呼ぶ側は`ExtHost`から結果を`Receiver`で受ける.
 
 use rquickjs::{Context, Ctx, Function, Module, Object, Persistent, Runtime, Value};
-use std::collections::{BTreeMap, HashMap};
-use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::mpsc::{channel, Receiver, Sender};
+use std::cell::RefCell;
+use std::collections::BTreeMap;
+use std::rc::Rc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::thread::JoinHandle;
-use std::time::{Duration, Instant, SystemTime};
+use std::time::{Duration, Instant};
 
+mod host;
+pub use host::ExtHost;
 mod http;
 use http::{without_query, CallHttp};
-pub use http::{Http, HttpLog, HttpRequest, HttpResponse, LogRedactions, RequestUrl, MAX_HTTP_RESPONSE_BYTES};
+pub use http::{CancelToken, Http, HttpLog, HttpRequest, HttpResponse, LogRedactions, RequestUrl, MAX_HTTP_RESPONSE_BYTES};
 pub mod presentation;
 pub mod secrets;
 
@@ -194,6 +195,7 @@ pub struct ActionResult {
 }
 
 pub struct DetailResult {
+    pub cancelled: bool,
     pub result: Result<String, String>,
     pub http: Vec<HttpLog>,
     pub elapsed: Duration,
@@ -236,6 +238,7 @@ impl ExtRow {
 /// `search`の結果. `generation`は呼んだときに渡した値
 #[derive(Clone, Debug)]
 pub struct SearchResult {
+    pub cancelled: bool,
     pub generation: u64,
     pub rows: Vec<ExtRow>,
     pub failed: bool,
@@ -243,315 +246,64 @@ pub struct SearchResult {
     pub log_redactions: LogRedactions,
 }
 
-enum Cmd {
-    Reload(Option<Sender<()>>),
-    Search { keyword: String, query: String, clipboard: Option<String>, generation: u64, reply: Sender<SearchResult> },
-    Items { name: String, clipboard: Option<String>, reply: Sender<ItemsResult> },
-    Action { name: String, index: usize, row: ActionRow, reply: Sender<ActionResult> },
-    Detail { name: String, row: ActionRow, reply: Sender<DetailResult> },
-    Quit,
-}
+pub type SettingValues = BTreeMap<String, String>;
+pub type Options = BTreeMap<String, SettingValues>;
 
 #[derive(Default)]
-struct Shared {
-    metas: Vec<ExtMeta>,
-    /// (ファイル名, 理由)
-    errors: Vec<(String, String)>,
-    /// 拡張ごとの設定(設定ファイルの`[ext.<名前>]`)
+struct Settings {
     options: Options,
     secrets: Options,
 }
 
-pub type SettingValues = BTreeMap<String, String>;
-pub type Options = BTreeMap<String, SettingValues>;
-
-pub struct ExtHost {
-    tx: Sender<Cmd>,
-    shared: Arc<Mutex<Shared>>,
-    latest: Arc<AtomicU64>,
-    join: Option<JoinHandle<()>>,
-}
-
-impl ExtHost {
-    /// 専用のスレッドを立て, フォルダーの`*.js`を読む(読み終わるまで待つ).
-    /// フォルダーは先のものほど優先(同じファイル名は先のものを使う). フォルダーがなくてもよい(拡張が0個になる).
-    pub fn start(dirs: Vec<PathBuf>, http: Option<Arc<dyn Http>>) -> ExtHost {
-        let (tx, rx) = channel();
-        let shared = Arc::new(Mutex::new(Shared::default()));
-        let latest = Arc::new(AtomicU64::new(0));
-        let (ready_tx, ready_rx) = channel();
-        let (s, l) = (shared.clone(), latest.clone());
-        let join = std::thread::Builder::new()
-            .name("hikidashi-ext".into())
-            .spawn(move || worker(dirs, rx, s, l, ready_tx, http))
-            .expect("拡張のスレッドを立てられない");
-        let _ = ready_rx.recv();
-        ExtHost { tx, shared, latest, join: Some(join) }
-    }
-
-    /// 読み込めた拡張の一覧(ファイル名順)
-    pub fn list(&self) -> Vec<ExtMeta> {
-        self.shared.lock().unwrap().metas.clone()
-    }
-
-    /// 拡張ごとの設定を渡す
-    pub fn set_options(&self, o: Options) {
-        self.shared.lock().unwrap().options = o;
-    }
-
-    pub fn set_secrets(&self, secrets: Options) {
-        self.shared.lock().unwrap().secrets = secrets;
-    }
-
-    /// 読めなかったファイルと理由
-    pub fn errors(&self) -> Vec<(String, String)> {
-        self.shared.lock().unwrap().errors.clone()
-    }
-
-    /// ファイルの更新日時が変わったものを読み直す(待たない. 更新がなければ`read_dir`と`metadata`だけ).
-    /// 直後の`list()`にはまだ反映されていないことがある. 終わるまで待つなら`reload_wait`.
-    pub fn reload(&self) {
-        let _ = self.tx.send(Cmd::Reload(None));
-    }
-
-    /// `reload`して, 終わるまで待つ
-    pub fn reload_wait(&self) {
-        let _ = self.reload_async().recv();
-    }
-
-    /// 読み直しを頼み, 終了の通知を別のスレッドでも待てるようにする
-    pub fn reload_async(&self) -> Receiver<()> {
-        let (reply, rx) = channel();
-        let _ = self.tx.send(Cmd::Reload(Some(reply)));
-        rx
-    }
-
-    /// 非同期に`search`する. 結果は返り値の`Receiver`に1回だけ届く.
-    /// 新しい`generation`の要求が来て実行されなかった古い要求は, `Receiver`が切れる(`recv`が`Err`).
-    /// keywordに合う拡張がなければ空の行が届く.
-    pub fn search(&self, keyword: &str, query: &str, clipboard: Option<String>, generation: u64) -> Receiver<SearchResult> {
-        let (reply, rx) = channel();
-        self.latest.fetch_max(generation, Ordering::SeqCst);
-        let _ = self.tx.send(Cmd::Search {
-            keyword: keyword.to_string(),
-            query: query.to_string(),
-            clipboard,
-            generation,
-            reply,
-        });
-        rx
-    }
-
-    /// ファイル名で指定した拡張の一覧を読む. 入力が変わっても実行する.
-    pub fn items(&self, name: &str, clipboard: Option<String>) -> Receiver<ItemsResult> {
-        let (reply, rx) = channel();
-        let _ = self.tx.send(Cmd::Items { name: name.to_string(), clipboard, reply });
-        rx
-    }
-
-    pub fn run_action(&self, name: &str, action_index: usize, row: impl Into<ActionRow>) -> Receiver<ActionResult> {
-        let (reply, rx) = channel();
-        let _ = self.tx.send(Cmd::Action { name: name.into(), index: action_index, row: row.into(), reply });
-        rx
-    }
-
-    pub fn detail(&self, name: &str, row: impl Into<ActionRow>) -> Receiver<DetailResult> {
-        let (reply, rx) = channel();
-        let _ = self.tx.send(Cmd::Detail { name: name.into(), row: row.into(), reply });
-        rx
-    }
-}
-
-impl Drop for ExtHost {
-    fn drop(&mut self) {
-        let _ = self.tx.send(Cmd::Quit);
-        if let Some(j) = self.join.take() {
-            let _ = j.join();
-        }
-    }
-}
-
-/// 制限時間の見張り. 割り込みの関数(`set_interrupt_handler`)から読まれる
+/// 実行中の読み込みや呼び出しの締め切りと打ち切りの印.
+#[derive(Default)]
 struct Guard {
-    base: Instant,
-    /// 期限(`base`からのナノ秒). 0は期限なし
-    deadline: AtomicU64,
-    fired: AtomicBool,
+    active: RefCell<Option<(Instant, Arc<AtomicBool>)>>,
 }
 
 impl Guard {
-    fn arm(&self, d: Duration) -> Instant {
-        self.fired.store(false, Ordering::SeqCst);
-        let deadline = Instant::now() + d;
-        let t = deadline.duration_since(self.base).as_nanos() as u64;
-        self.deadline.store(t.max(1), Ordering::SeqCst);
+    fn runtime() -> Result<(Runtime, Rc<Self>), String> {
+        let rt = Runtime::new().map_err(|e| e.to_string())?;
+        rt.set_memory_limit(MEMORY_LIMIT);
+        let guard = Rc::new(Self::default());
+        let interrupt = guard.clone();
+        rt.set_interrupt_handler(Some(Box::new(move || interrupt.check())));
+        Ok((rt, guard))
+    }
+
+    fn arm(&self, timeout: Duration, cancel: &Arc<AtomicBool>) -> Instant {
+        let deadline = Instant::now() + timeout;
+        *self.active.borrow_mut() = Some((deadline, cancel.clone()));
         deadline
     }
+
     fn disarm(&self) {
-        self.deadline.store(0, Ordering::SeqCst);
+        self.active.borrow_mut().take();
     }
+
     fn check(&self) -> bool {
-        let d = self.deadline.load(Ordering::Relaxed);
-        if d != 0 && self.base.elapsed().as_nanos() as u64 >= d {
-            self.fired.store(true, Ordering::SeqCst);
-            true
-        } else {
-            false
-        }
+        self.active.borrow().as_ref().is_some_and(|(deadline, cancel)| {
+            cancel.load(Ordering::Acquire) || Instant::now() >= *deadline
+        })
+    }
+
+    fn load<T>(&self, cancel: &Arc<AtomicBool>, load: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
+        self.arm(LOAD_TIMEOUT, cancel);
+        let result = load();
+        let interrupted = self.check();
+        self.disarm();
+        if interrupted { Err(timeout_error(LOAD_TIMEOUT)) } else { result }
     }
 }
 
-type Stamp = (SystemTime, u64);
-
 struct Loaded {
-    meta: ExtMeta,
-    stamp: Stamp,
-    warnings: Vec<String>,
     exports: Persistent<Object<'static>>,
     ctx: Context,
 }
 
-/// スレッドの中の状態
-#[derive(Default)]
-struct State {
-    exts: HashMap<String, Loaded>,
-    /// 読み込みに失敗したファイル(変わるまで読み直さない)
-    failed: HashMap<String, (Stamp, String)>,
-}
-
-fn worker(dirs: Vec<PathBuf>, rx: Receiver<Cmd>, shared: Arc<Mutex<Shared>>, latest: Arc<AtomicU64>, ready: Sender<()>, http: Option<Arc<dyn Http>>) {
-    let guard = Arc::new(Guard { base: Instant::now(), deadline: AtomicU64::new(0), fired: AtomicBool::new(false) });
-    let rt = Runtime::new().expect("QuickJSを初期化できない");
-    rt.set_memory_limit(MEMORY_LIMIT);
-    let g = guard.clone();
-    rt.set_interrupt_handler(Some(Box::new(move || g.check())));
-    let runner = Runner { guard: &guard, shared: &shared, http };
-    // stateはrtより後に作る(= 先に捨てる)
-    let mut st = State::default();
-
-    reload_all(&rt, &guard, &dirs, &mut st, &shared);
-    let _ = ready.send(());
-
-    loop {
-        let Ok(first) = rx.recv() else { break };
-        let mut cmds = vec![first];
-        while let Ok(c) = rx.try_recv() {
-            cmds.push(c);
-        }
-        // 読み直しを先に済ませ, 検索は最新の1件だけ実行する
-        let mut last_search = None;
-        let mut calls = Vec::new();
-        let mut quit = false;
-        let mut acks = Vec::new();
-        let mut want_reload = false;
-        for c in cmds {
-            match c {
-                Cmd::Quit => quit = true,
-                Cmd::Reload(a) => {
-                    want_reload = true;
-                    acks.extend(a);
-                }
-                s @ Cmd::Search { .. } => last_search = Some(s),
-                call => calls.push(call),
-            }
-        }
-        if quit {
-            break;
-        }
-        if want_reload {
-            reload_all(&rt, &guard, &dirs, &mut st, &shared);
-        }
-        for a in acks {
-            let _ = a.send(());
-        }
-        if let Some(Cmd::Search { keyword, query, clipboard, generation, reply }) = last_search {
-            if generation >= latest.load(Ordering::SeqCst) {
-                let _ = reply.send(runner.search(&st.exts, &keyword, &query, clipboard, generation));
-            }
-        }
-        for call in calls {
-            match call {
-                Cmd::Items { name, clipboard, reply } => {
-                    let _ = reply.send(runner.items(st.exts.get(&name), clipboard));
-                }
-                Cmd::Action { name, index, row, reply } => {
-                    let _ = reply.send(runner.action(st.exts.get(&name), index, row));
-                }
-                Cmd::Detail { name, row, reply } => {
-                    let _ = reply.send(runner.detail(st.exts.get(&name), row));
-                }
-                _ => unreachable!(),
-            }
-        }
-    }
-    st.exts.clear();
-}
-
-fn reload_all(rt: &Runtime, guard: &Guard, dirs: &[PathBuf], st: &mut State, shared: &Mutex<Shared>) {
-    let mut files: Vec<(String, PathBuf)> = Vec::new();
-    // 先のフォルダーから順に見て, 同じ名前は最初に見つけたものだけ使う
-    for dir in dirs {
-        let mut found: Vec<(String, PathBuf)> = Vec::new();
-        if let Ok(rd) = std::fs::read_dir(dir) {
-            for e in rd.flatten() {
-                let p = e.path();
-                let is_js = p.extension().and_then(|x| x.to_str()).map(|x| x.eq_ignore_ascii_case("js")) == Some(true);
-                if let (true, Some(stem)) = (is_js, p.file_stem().and_then(|s| s.to_str())) {
-                    found.push((stem.to_string(), p.clone()));
-                }
-            }
-        }
-        found.sort();
-        for (n, p) in found {
-            if !files.iter().any(|(m, _)| *m == n) {
-                files.push((n, p));
-            }
-        }
-    }
-    files.sort();
-    let names: Vec<&String> = files.iter().map(|(n, _)| n).collect();
-    st.exts.retain(|k, _| names.contains(&k));
-    st.failed.retain(|k, _| names.contains(&k));
-    for (name, path) in &files {
-        let stamp = match std::fs::metadata(path).and_then(|m| Ok((m.modified()?, m.len()))) {
-            Ok(s) => s,
-            Err(e) => {
-                st.exts.remove(name);
-                st.failed.insert(name.clone(), ((SystemTime::UNIX_EPOCH, 0), format!("読めない: {}", e)));
-                continue;
-            }
-        };
-        let unchanged = st.exts.get(name).map(|l| l.stamp == stamp).unwrap_or(false)
-            || st.failed.get(name).map(|f| f.0 == stamp).unwrap_or(false);
-        if unchanged {
-            continue;
-        }
-        st.exts.remove(name);
-        st.failed.remove(name);
-        match load_file(rt, guard, name, path, stamp) {
-            Ok(l) => {
-                st.exts.insert(name.clone(), l);
-            }
-            Err(e) => {
-                st.failed.insert(name.clone(), (stamp, e));
-            }
-        }
-    }
-    let mut metas: Vec<ExtMeta> = st.exts.values().map(|l| l.meta.clone()).collect();
-    metas.sort_by(|a, b| a.name.cmp(&b.name));
-    let mut errors: Vec<(String, String)> = st.failed.iter().map(|(n, (_, r))| (n.clone(), r.clone())).collect();
-    errors.extend(st.exts.iter().flat_map(|(name, loaded)| {
-        loaded.warnings.iter().map(move |warning| (name.clone(), warning.clone()))
-    }));
-    errors.sort_by(|a, b| a.0.cmp(&b.0));
-    let mut sh = shared.lock().unwrap();
-    sh.metas = metas;
-    sh.errors = errors;
-}
-
 /// エラーを1行の短い文にする
 fn describe(ctx: &Ctx<'_>, guard: &Guard, e: rquickjs::Error, timeout: Duration) -> String {
-    if guard.fired.load(Ordering::SeqCst) {
+    if guard.check() {
         let _ = ctx.catch();
         return timeout_error(timeout);
     }
@@ -587,16 +339,22 @@ fn short_error(msg: &str) -> String {
     out
 }
 
-fn load_file(rt: &Runtime, guard: &Guard, name: &str, path: &Path, stamp: Stamp) -> Result<Loaded, String> {
-    let src = std::fs::read(path).map_err(|e| format!("読めない: {}", e))?;
-    let src = String::from_utf8(src).map_err(|_| "UTF-8ではない".to_string())?;
+fn load_module(rt: &Runtime, guard: &Guard, name: &str, source: &str) -> Result<Loaded, String> {
     let ctx = Context::full(rt).map_err(|e| e.to_string())?;
-    guard.arm(LOAD_TIMEOUT);
-    let r = ctx.with(|c| -> Result<_, String> {
+    let exports = ctx.with(|c| {
         let d = |e| describe(&c, guard, e, LOAD_TIMEOUT);
-        let m = Module::declare(c.clone(), format!("{}.js", name), src).map_err(d)?;
-        let (m, p) = m.eval().map_err(d)?;
-        p.finish::<()>().map_err(d)?;
+        let module = Module::declare(c.clone(), format!("{name}.js"), source).map_err(d)?;
+        let (module, ready) = module.eval().map_err(d)?;
+        ready.finish::<()>().map_err(d)?;
+        Ok::<_, String>(Persistent::save(&c, module.namespace().map_err(d)?))
+    })?;
+    Ok(Loaded { exports, ctx })
+}
+
+fn read_meta(loaded: &Loaded, guard: &Guard, name: &str) -> Result<(ExtMeta, Vec<String>), String> {
+    loaded.ctx.with(|c| {
+        let d = |e| describe(&c, guard, e, LOAD_TIMEOUT);
+        let m = loaded.exports.clone().restore(&c).map_err(d)?;
         let meta: Value = m.get("meta").map_err(|_| "metaがexportされていない".to_string())?;
         if meta.is_undefined() {
             return Err("metaがexportされていない".into());
@@ -628,16 +386,12 @@ fn load_file(rt: &Runtime, guard: &Guard, name: &str, path: &Path, stamp: Stamp)
         let settings = read_settings(&v, &mut warnings);
         let net = read_net(&v, &mut warnings);
         let wait_ms = v.get("wait_ms").and_then(|x| x.as_f64())
-            .map_or(if net.is_empty() { 0 } else { 300 }, |ms| ms.clamp(0.0, 2000.0) as u64);
+            .map_or(if net.is_empty() { 0 } else { 100 }, |ms| ms.clamp(0.0, 2000.0) as u64);
         let meta = ExtMeta { name: name.to_string(), keyword, title, clipboard, calc, calc_bits,
             items: has_items, ignores_search, refresh_secs, refresh_after_action,
             settings, net, wait_ms, detail: detail.is_function() };
-        let exports = Persistent::save(&c, m.namespace().map_err(d)?);
-        Ok((meta, warnings, exports))
-    });
-    guard.disarm();
-    let (meta, warnings, exports) = r?;
-    Ok(Loaded { meta, stamp, warnings, exports, ctx })
+        Ok((meta, warnings))
+    })
 }
 
 fn read_settings(meta: &serde_json::Value, warnings: &mut Vec<String>) -> Vec<SettingSpec> {
@@ -689,7 +443,9 @@ fn read_net(meta: &serde_json::Value, warnings: &mut Vec<String>) -> Vec<String>
 
 struct Runner<'a> {
     guard: &'a Guard,
-    shared: &'a Mutex<Shared>,
+    settings: &'a Mutex<Settings>,
+    meta: &'a ExtMeta,
+    cancel: &'a Arc<AtomicBool>,
     http: Option<Arc<dyn Http>>,
 }
 
@@ -720,14 +476,15 @@ impl Runner<'_> {
     ) -> (Result<T, String>, Vec<HttpLog>, Duration, LogRedactions) {
         let start = Instant::now();
         let (options, secrets) = {
-            let shared = self.shared.lock().unwrap();
-            let name = &loaded.meta.name;
-            (shared.options.get(name).cloned().unwrap_or_default(),
-             shared.secrets.get(name).cloned().unwrap_or_default())
+            let settings = self.settings.lock().unwrap();
+            let name = &self.meta.name;
+            (settings.options.get(name).cloned().unwrap_or_default(),
+             settings.secrets.get(name).cloned().unwrap_or_default())
         };
-        let timeout = kind.timeout(&loaded.meta);
-        let deadline = self.guard.arm(timeout);
-        let http = CallHttp::new(self.http.clone(), &loaded.meta.net, deadline, matches!(kind, CallKind::Action), &secrets);
+        let timeout = kind.timeout(self.meta);
+        let deadline = self.guard.arm(timeout, self.cancel);
+        let http = CallHttp::new(self.http.clone(), &self.meta.net, deadline, self.cancel.clone(),
+            matches!(kind, CallKind::Action), &secrets);
         let mut result = loaded.ctx.with(|c| {
             let err = |e| exception_message(&c, e);
             let exports = loaded.exports.clone().restore(&c).map_err(err)?;
@@ -735,9 +492,11 @@ impl Runner<'_> {
             call(&c, &exports, ctx, &http)
         });
         // 通信が期限を過ぎて戻り, JSがそのままreturnした場合も時間切れにする.
-        let expired = self.guard.check() || self.guard.fired.load(Ordering::SeqCst);
+        let interrupted = self.guard.check();
         self.guard.disarm();
-        if expired {
+        if self.cancel.load(Ordering::Acquire) {
+            result = Err("cancelled".into());
+        } else if interrupted {
             result = Err(timeout_error(timeout));
         } else if let Err(err) = &mut result {
             *err = http.redact(err);
@@ -746,18 +505,9 @@ impl Runner<'_> {
         (result, logs, start.elapsed(), log_redactions)
     }
 
-    fn search(
-        &self, exts: &HashMap<String, Loaded>, keyword: &str, query: &str,
-        clipboard: Option<String>, generation: u64,
-    ) -> SearchResult {
-        let kw = keyword.to_lowercase();
-        let loaded = exts.values().filter(|l| l.meta.keyword.to_lowercase() == kw)
-            .min_by(|a, b| a.meta.name.cmp(&b.meta.name));
-        let Some(l) = loaded.filter(|l| !l.meta.items) else {
-            return SearchResult { generation, rows: vec![], failed: false, http: vec![], log_redactions: LogRedactions::default() };
-        };
-        let cb = if l.meta.clipboard { clipboard.unwrap_or_default() } else { String::new() };
-        let (rows, http, _, mut log_redactions) = self.invoke(l, CallKind::Search, query, Some(&cb), |c, exports, ctx, _| {
+    fn search(&self, loaded: &Loaded, query: &str, clipboard: Option<String>, generation: u64) -> SearchResult {
+        let cb = if self.meta.clipboard { clipboard.unwrap_or_default() } else { String::new() };
+        let (rows, http, _, mut log_redactions) = self.invoke(loaded, CallKind::Search, query, Some(&cb), |c, exports, ctx, _| {
             let err = |e| exception_message(c, e);
             let f: Function = exports.get("search").map_err(err)?;
             let v: Value = f.call((query.trim(), ctx)).map_err(err)?;
@@ -770,29 +520,19 @@ impl Runner<'_> {
             Ok(rows_from_json(&v, exports))
         });
         let failed = rows.is_err();
-        let rows = rows.unwrap_or_else(|err| {
-            let label = if l.meta.title.is_empty() { &l.meta.name } else { &l.meta.title };
-            vec![ExtRow::error(label, &short_error(&err))]
-        });
+        let rows = rows.unwrap_or_else(|err| vec![search_error(self.meta, &err)]);
         log_redactions.retain_for(std::iter::once(query).chain(rows.iter().flat_map(|row| {
-            [&*l.meta.title, &row.id, &row.title, &row.subtitle, &row.copy].into_iter()
+            [&*self.meta.title, &row.id, &row.title, &row.subtitle, &row.copy].into_iter()
                 .chain(row.actions.iter().map(|a| a.title.as_str()))
                 .chain(row.copies.iter().map(|c| c.label.as_str()))
         })));
-        SearchResult { generation, rows, failed, http, log_redactions }
+        SearchResult { cancelled: false, generation, rows, failed, http, log_redactions }
     }
 
-    fn items(&self, loaded: Option<&Loaded>, clipboard: Option<String>) -> ItemsResult {
-        let start = Instant::now();
+    fn items(&self, loaded: &Loaded, clipboard: Option<String>) -> ItemsResult {
         let mut skipped = Vec::new();
-        let Some(l) = loaded.filter(|l| l.meta.items) else {
-            return ItemsResult {
-                rows: Err("itemsがexportされていない".into()), skipped, http: vec![], elapsed: start.elapsed(),
-                log_redactions: LogRedactions::default(),
-            };
-        };
-        let clip = l.meta.clipboard.then(|| clipboard.as_deref().unwrap_or_default());
-        let (rows, http, elapsed, mut log_redactions) = self.invoke(l, CallKind::Items, "", clip, |c, exports, ctx, _| {
+        let clip = self.meta.clipboard.then(|| clipboard.as_deref().unwrap_or_default());
+        let (rows, http, elapsed, mut log_redactions) = self.invoke(loaded, CallKind::Items, "", clip, |c, exports, ctx, _| {
             let err = |e| exception_message(c, e);
             let f: Function = exports.get("items").map_err(err)?;
             let value: Value = f.call((ctx,)).map_err(err)?;
@@ -815,7 +555,7 @@ impl Runner<'_> {
                 });
                 match item {
                     Ok(item) => rows.push(item),
-                    Err(e) if self.guard.fired.load(Ordering::SeqCst) => return Err(err(e)),
+                    Err(e) if self.guard.check() => return Err(err(e)),
                     Err(e) => record_skip(&err(e)),
                 }
                 if rows.len() == MAX_LIST_ENTRIES {
@@ -828,40 +568,38 @@ impl Runner<'_> {
             *reason = short_error(&log_redactions.redact(reason));
         }
         log_redactions.retain_for(rows.iter().flatten().flat_map(|row| {
-            [&*l.meta.title, &row.id, &row.title, &row.subtitle, &row.value].into_iter()
+            [&*self.meta.title, &row.id, &row.title, &row.subtitle, &row.value].into_iter()
                 .chain(row.actions.iter().map(|a| a.title.as_str()))
         }));
         ItemsResult { rows: rows.map_err(|err| short_error(&err)), skipped, http, elapsed, log_redactions }
     }
 
-    fn action(&self, loaded: Option<&Loaded>, index: usize, row: ActionRow) -> ActionResult {
-        let start = Instant::now();
-        let (result, http, elapsed, _) = match (loaded, row.actions.get(index)) {
-            (Some(l), Some(action)) => self.invoke(l, CallKind::Action, "", None, |c, exports, ctx, _| {
-                let err = |e| exception_message(c, e);
-                let f: Function = exports.get(action.run.as_str()).map_err(err)?;
-                let value: Value = f.call((row_object(c, &row).map_err(err)?, ctx)).map_err(err)?;
-                action_outcome(&value).map_err(err)
-            }),
-            _ => (Err("action not found".into()), vec![], start.elapsed(), LogRedactions::default()),
-        };
+    fn action(&self, loaded: &Loaded, index: usize, row: ActionRow) -> ActionResult {
+        let action = &row.actions[index];
+        let (result, http, elapsed, _) = self.invoke(loaded, CallKind::Action, "", None, |c, exports, ctx, _| {
+            let err = |e| exception_message(c, e);
+            let f: Function = exports.get(action.run.as_str()).map_err(err)?;
+            let value: Value = f.call((row_object(c, &row).map_err(err)?, ctx)).map_err(err)?;
+            action_outcome(&value).map_err(err)
+        });
         ActionResult { result, http, elapsed }
     }
 
-    fn detail(&self, loaded: Option<&Loaded>, row: ActionRow) -> DetailResult {
-        let start = Instant::now();
-        let (result, http, elapsed, _) = match loaded.filter(|l| l.meta.detail) {
-            Some(l) => self.invoke(l, CallKind::Detail, "", None, |c, exports, ctx, _| {
-                let err = |e| exception_message(c, e);
-                let f: Function = exports.get("detail").map_err(err)?;
-                let value: Value = f.call((row_object(c, &row).map_err(err)?, ctx)).map_err(err)?;
-                let text = value.as_string().ok_or("detail must return text")?;
-                Ok(text.to_string().map_err(err)?.chars().take(4000).collect())
-            }),
-            None => (Err("detail not found".into()), vec![], start.elapsed(), LogRedactions::default()),
-        };
-        DetailResult { result, http, elapsed }
+    fn detail(&self, loaded: &Loaded, row: ActionRow) -> DetailResult {
+        let (result, http, elapsed, _) = self.invoke(loaded, CallKind::Detail, "", None, |c, exports, ctx, _| {
+            let err = |e| exception_message(c, e);
+            let f: Function = exports.get("detail").map_err(err)?;
+            let value: Value = f.call((row_object(c, &row).map_err(err)?, ctx)).map_err(err)?;
+            let text = value.as_string().ok_or("detail must return text")?;
+            Ok(text.to_string().map_err(err)?.chars().take(4000).collect())
+        });
+        DetailResult { cancelled: false, result, http, elapsed }
     }
+}
+
+fn search_error(meta: &ExtMeta, err: &str) -> ExtRow {
+    let label = if meta.title.is_empty() { &meta.name } else { &meta.title };
+    ExtRow::error(label, &short_error(err))
 }
 
 fn call_context<'js>(

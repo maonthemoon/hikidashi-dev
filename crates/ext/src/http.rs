@@ -4,15 +4,55 @@ use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::rc::Rc;
-use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{channel, RecvTimeoutError};
+use std::sync::{Arc, Mutex};
+use std::thread;
 use std::time::{Duration, Instant};
 
 const MAX_REQUESTS: usize = 20;
 pub const MAX_HTTP_RESPONSE_BYTES: usize = 4 * 1024 * 1024;
 
 pub trait Http: Send + Sync {
-    /// 送信に使える残り時間を渡す. エラー文にはヘッダや本文を含めない.
-    fn send(&self, req: &HttpRequest, timeout: Duration) -> Result<HttpResponse, String>;
+    /// 送信に使える残り時間と打ち切りの通知を渡す. エラー文にはヘッダや本文を含めない.
+    fn send(&self, req: &HttpRequest, timeout: Duration, cancel: &CancelToken) -> Result<HttpResponse, String>;
+}
+
+type CancelHandler = Box<dyn FnOnce() + Send>;
+
+/// 1回の通信の打ち切り通知. 拡張の呼び出しが打ち切られたときや締め切りを迎えたときに通知する.
+#[derive(Default)]
+pub struct CancelToken {
+    cancelled: AtomicBool,
+    handler: Mutex<Option<CancelHandler>>,
+}
+
+impl CancelToken {
+    pub fn is_cancelled(&self) -> bool {
+        self.cancelled.load(Ordering::Acquire)
+    }
+
+    /// 打ち切り時に呼ぶ処理を1つ登録する. すでに打ち切られていれば直ちに呼ぶ.
+    pub fn on_cancel(&self, handler: Box<dyn FnOnce() + Send>) {
+        let mut slot = self.handler.lock().unwrap();
+        if self.is_cancelled() {
+            drop(slot);
+            handler();
+        } else {
+            *slot = Some(handler);
+        }
+    }
+
+    fn cancel(&self) {
+        let mut slot = self.handler.lock().unwrap();
+        self.cancelled.store(true, Ordering::Release);
+        let handler = slot.take();
+        drop(slot);
+        if let Some(handler) = handler {
+            // 通信の終了処理を待たずに, レーンは次の呼び出しを始められる.
+            let _ = thread::Builder::new().name("ext-http-cancel".into()).spawn(handler);
+        }
+    }
 }
 
 pub struct HttpRequest {
@@ -106,6 +146,7 @@ pub(super) struct CallHttp<'a> {
     transport: Option<Arc<dyn Http>>,
     net: &'a [String],
     deadline: Instant,
+    cancel: Arc<AtomicBool>,
     allow_write: bool,
     state: Rc<RefCell<State>>,
 }
@@ -113,7 +154,58 @@ pub(super) struct CallHttp<'a> {
 #[derive(Default)]
 struct State {
     redactions: LogRedactions,
-    logs: Vec<HttpLog>,
+    logs: Vec<(HttpLog, bool)>,
+}
+
+enum WaitError {
+    Cancelled,
+    Timeout,
+    Transport(String),
+}
+
+fn wait_http(
+    transport: Arc<dyn Http>, req: HttpRequest, deadline: Instant, cancel: &Arc<AtomicBool>,
+) -> Result<HttpResponse, WaitError> {
+    let interrupted = || {
+        if cancel.load(Ordering::Acquire) {
+            Some(WaitError::Cancelled)
+        } else if Instant::now() >= deadline {
+            Some(WaitError::Timeout)
+        } else {
+            None
+        }
+    };
+    if let Some(err) = interrupted() {
+        return Err(err);
+    }
+    let (reply, rx) = channel();
+    let token = Arc::new(CancelToken::default());
+    let worker_token = token.clone();
+    let worker_cancel = cancel.clone();
+    thread::Builder::new().name("ext-http".into()).spawn(move || {
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if !worker_cancel.load(Ordering::Acquire) && !worker_token.is_cancelled() && !remaining.is_zero() {
+            let _ = reply.send(transport.send(&req, remaining, &worker_token));
+        }
+    }).map_err(|err| WaitError::Transport(format!("could not start request: {err}")))?;
+
+    loop {
+        if let Some(err) = interrupted() {
+            token.cancel();
+            return Err(err);
+        }
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        let reply = rx.recv_timeout(remaining.min(Duration::from_millis(10)));
+        if let Some(err) = interrupted() {
+            token.cancel();
+            return Err(err);
+        }
+        match reply {
+            Ok(result) => return result.map_err(WaitError::Transport),
+            Err(RecvTimeoutError::Disconnected) => return Err(WaitError::Transport("request ended without a response".into())),
+            Err(RecvTimeoutError::Timeout) => (),
+        }
+    }
 }
 
 /// 通信や設定から得た値を, 画面に出す結果とは別にログから隠す.
@@ -190,13 +282,13 @@ fn strip_url_queries(text: &str) -> String {
 impl<'a> CallHttp<'a> {
     pub(super) fn new(
         transport: Option<Arc<dyn Http>>, net: &'a [String], deadline: Instant,
-        allow_write: bool, secrets: &BTreeMap<String, String>,
+        cancel: Arc<AtomicBool>, allow_write: bool, secrets: &BTreeMap<String, String>,
     ) -> Self {
         let mut state = State::default();
         for value in secrets.values() {
             state.redactions.hide(value);
         }
-        Self { transport, net, deadline, allow_write, state: Rc::new(RefCell::new(state)) }
+        Self { transport, net, deadline, cancel, allow_write, state: Rc::new(RefCell::new(state)) }
     }
 
     pub(super) fn function<'js>(&self, c: &Ctx<'js>) -> rquickjs::Result<Function<'js>> {
@@ -205,6 +297,7 @@ impl<'a> CallHttp<'a> {
         let transport = self.transport.clone();
         let net = self.net.to_vec();
         let deadline = self.deadline;
+        let cancel = self.cancel.clone();
         let allow_write = self.allow_write;
         Function::new(c.clone(), move |ctx: Ctx<'js>, value: Value<'js>| -> rquickjs::Result<Object<'js>> {
             let fail = |message: &str| Exception::throw_message(&ctx, message);
@@ -230,12 +323,11 @@ impl<'a> CallHttp<'a> {
                 return Err(fail("too many requests"));
             }
             let start = Instant::now();
-            let remaining = deadline.saturating_duration_since(start);
-            if remaining.is_zero() {
-                return Err(fail("request timed out"));
-            }
-            let response = transport.send(&req, remaining);
+            let method = req.method.clone();
+            let url_without_query = url.to_owned();
+            let response = wait_http(transport.clone(), req, deadline, &cancel);
             let elapsed = start.elapsed();
+            let redact_error = !matches!(response, Err(WaitError::Cancelled | WaitError::Timeout));
             let response = match response {
                 Ok(response) if response.body.len() > MAX_HTTP_RESPONSE_BYTES => Err("response too large".into()),
                 Ok(response) => {
@@ -243,15 +335,17 @@ impl<'a> CallHttp<'a> {
                     state.redactions.hide(&text);
                     Ok((response.status, text))
                 }
-                Err(err) => Err(err),
+                Err(WaitError::Cancelled) => Err("cancelled".into()),
+                Err(WaitError::Timeout) => Err("timeout".into()),
+                Err(WaitError::Transport(err)) => Err(err),
             };
             let log = HttpLog {
-                method: req.method,
-                url_without_query: url.to_owned(),
+                method,
+                url_without_query,
                 status_or_error: response.as_ref().map(|(status, _)| *status).map_err(|err| err.clone()),
                 elapsed,
             };
-            state.logs.push(log);
+            state.logs.push((log, redact_error));
             drop(state);
             let (status, text) = response.map_err(|err| fail(&err))?;
             let obj = Object::new(ctx)?;
@@ -266,14 +360,15 @@ impl<'a> CallHttp<'a> {
     }
 
     pub(super) fn finish(self) -> (Vec<HttpLog>, LogRedactions) {
-        let State { redactions, mut logs } = std::mem::take(&mut *self.state.borrow_mut());
-        for log in &mut logs {
+        let State { redactions, logs } = std::mem::take(&mut *self.state.borrow_mut());
+        let logs = logs.into_iter().map(|(mut log, redact_error)| {
             log.method = redactions.redact(&log.method);
             log.url_without_query = redactions.redact(&log.url_without_query);
-            if let Err(error) = &mut log.status_or_error {
+            if let (true, Err(error)) = (redact_error, &mut log.status_or_error) {
                 *error = redactions.redact(error);
             }
-        }
+            log
+        }).collect();
         (logs, redactions)
     }
 }

@@ -14,7 +14,7 @@ pub(super) const WM_APP_EXT_DETAIL: u32 = 0x8000 + 48;
 const WAIT_MS: u32 = 150;
 
 type Content = Result<String, String>;
-type Replies = Arc<Mutex<Vec<(u64, DetailKey, Content)>>>;
+type Replies = Arc<Mutex<Vec<(u64, DetailKey, Option<Content>)>>>;
 
 struct Selection {
     key: DetailKey,
@@ -104,8 +104,9 @@ impl App {
         let started = Instant::now();
         let reply = host.detail(&name, row);
         std::thread::spawn(move || {
-            let DetailResult { result, http, elapsed } = reply.recv().unwrap_or_else(|_| DetailResult {
-                result: Err("Extension host is unavailable".into()), http: vec![], elapsed: started.elapsed(),
+            let DetailResult { cancelled, result, http, elapsed } = reply.recv().unwrap_or_else(|_| DetailResult {
+                cancelled: false, result: Err("Extension host is unavailable".into()),
+                http: vec![], elapsed: started.elapsed(),
             });
             ext::log_http(http);
             let ms = elapsed.as_millis();
@@ -114,7 +115,7 @@ impl App {
                 Ok(text) => storage::log(&format!("ext: detail \"{name}\" {ms}ms {} chars", text.chars().count())),
                 Err(reason) => storage::log(&format!("ext: detail \"{name}\" failed: {reason} {ms}ms")),
             }
-            replies.lock().unwrap().push((session, key, result));
+            replies.lock().unwrap().push((session, key, (!cancelled).then_some(result)));
             unsafe { let _ = PostMessageW(Some(HWND(hwnd as *mut _)), WM_APP_EXT_DETAIL, WPARAM(0), LPARAM(0)); }
         });
     }
@@ -122,12 +123,21 @@ impl App {
     pub(super) fn on_ext_detail(&mut self) {
         let replies = std::mem::take(&mut *self.ext_detail.replies.lock().unwrap());
         let mut selected_changed = false;
+        let mut retry_selected = false;
         for (session, key, result) in replies {
             if session == self.ext_detail.session {
                 self.ext_detail.running.remove(&key);
-                selected_changed |= self.ext_detail.selected.as_ref().is_some_and(|s| s.key == key);
-                self.ext_detail.cache.insert(key, result);
+                let selected = self.ext_detail.selected.as_ref().is_some_and(|s| s.key == key);
+                if let Some(result) = result {
+                    selected_changed |= selected;
+                    self.ext_detail.cache.insert(key, result);
+                } else {
+                    retry_selected |= selected;
+                }
             }
+        }
+        if retry_selected && self.visible() {
+            self.on_ext_detail_timer();
         }
         if selected_changed && self.visible() {
             self.layout();

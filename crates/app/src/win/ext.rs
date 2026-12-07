@@ -17,6 +17,7 @@ use windows::Win32::UI::WindowsAndMessaging::{KillTimer, PostMessageW, SetTimer}
 
 /// 拡張の結果が届いた
 pub const WM_APP_EXT: u32 = 0x8000 + 43;
+pub const WM_APP_EXT_RELOAD: u32 = 0x8000 + 52;
 pub(super) const TIMER_SEARCH: usize = 10;
 
 /// exeに埋め込んで配る拡張(ファイル名, 中身)
@@ -49,7 +50,7 @@ fn write_bundled() {
 }
 
 type Slot = Arc<Mutex<Option<Arc<ExtHost>>>>;
-type SearchSlot = Arc<Mutex<Option<(ExtMeta, SearchResult)>>>;
+type SearchSlot = Arc<Mutex<Option<(u64, ExtMeta, Option<SearchResult>)>>>;
 
 struct DelayedSearch {
     meta: ExtMeta,
@@ -87,6 +88,8 @@ pub struct Ext {
     delayed: Option<DelayedSearch>,
     /// 結果を待っている世代
     pending: Option<u64>,
+    /// 同じ世代を再検索したときも, 最後に送った要求の通知だけを使う.
+    request_id: u64,
     /// ログに書いた内容(同じものは1回だけ)
     logged: Arc<Mutex<HashSet<String>>>,
 }
@@ -190,6 +193,7 @@ impl Ext {
             input_changed_at: Instant::now(),
             delayed: None,
             pending: None,
+            request_id: 0,
             logged: Arc::new(Mutex::new(HashSet::new())),
         }
     }
@@ -301,7 +305,7 @@ impl Ext {
     }
 
     /// 窓を出すたびに読み直し(変わったものだけ), 読めないものと名前の重なりをログに書く
-    pub fn reload(&self, taken: &[String]) {
+    pub fn reload(&self, taken: &[String], hwnd: HWND) {
         let Some(h) = self.host() else { return };
         log_load_messages(&h, &self.logged);
         for m in h.list() {
@@ -312,9 +316,11 @@ impl Ext {
         }
         let done = h.reload_async();
         let logged = self.logged.clone();
+        let window = hwnd.0 as isize;
         std::thread::spawn(move || {
-            if done.recv().is_ok() {
+            if done.recv().is_ok_and(|changed| changed) {
                 log_load_messages(&h, &logged);
+                unsafe { let _ = PostMessageW(Some(HWND(window as *mut _)), WM_APP_EXT_RELOAD, WPARAM(0), LPARAM(0)); }
             }
         });
     }
@@ -442,19 +448,21 @@ impl Ext {
         let clip = if meta.clipboard { self.active.as_ref().and_then(|a| a.1.clone()) } else { None };
         let rx = host.search(&meta.keyword, rest, clip, gen);
         self.pending = Some(gen);
+        self.request_id += 1;
+        let request_id = self.request_id;
         let (slot, h) = (self.result.clone(), hwnd.0 as isize);
         let _ = std::thread::Builder::new().name("ext-wait".into()).spawn(move || {
-            // 新しい要求で捨てられたときは受け取れずに終わる
-            if let Ok(mut r) = rx.recv() {
-                log_http(std::mem::take(&mut r.http));
-                let mut slot = slot.lock().unwrap();
-                if slot.as_ref().is_some_and(|(_, ready)| ready.generation > r.generation) {
-                    return;
-                }
-                *slot = Some((meta, r));
-                unsafe {
-                    let _ = PostMessageW(Some(HWND(h as *mut _)), WM_APP_EXT, WPARAM(0), LPARAM(0));
-                }
+            let result = rx.recv().ok().and_then(|mut result| {
+                log_http(std::mem::take(&mut result.http));
+                (!result.cancelled).then_some(result)
+            });
+            let mut slot = slot.lock().unwrap();
+            if slot.as_ref().is_some_and(|(ready, _, _)| *ready > request_id) {
+                return;
+            }
+            *slot = Some((request_id, meta, result));
+            unsafe {
+                let _ = PostMessageW(Some(HWND(h as *mut _)), WM_APP_EXT, WPARAM(0), LPARAM(0));
             }
         });
     }
@@ -462,10 +470,17 @@ impl Ext {
     /// 今の世代の結果が届いていれば, 行にして返す(古い世代のものは捨てる)
     pub fn take(&mut self, gen: u64) -> Option<Vec<Row>> {
         let mut g = self.result.lock().unwrap();
-        let (meta, result) = g.take()?;
-        if !self.view || self.pending != Some(result.generation)
-            || self.delayed.is_none() && result.generation != gen
-        {
+        let (request_id, meta, result) = g.take()?;
+        if request_id != self.request_id || !self.view {
+            return None;
+        }
+        let Some(result) = result else {
+            if self.delayed.as_ref().is_none_or(|search| search.sent) {
+                self.pending = None;
+            }
+            return None;
+        };
+        if self.pending != Some(result.generation) || self.delayed.is_none() && result.generation != gen {
             return None;
         }
         drop(g);
@@ -498,7 +513,7 @@ impl Ext {
     pub fn wait(&mut self, gen: u64) -> Option<Vec<Row>> {
         let until = Instant::now() + Duration::from_millis(300);
         loop {
-            let ready = self.result.lock().unwrap().as_ref().is_some_and(|(_, r)| r.generation == gen);
+            let ready = self.result.lock().unwrap().as_ref().is_some_and(|(id, _, _)| *id == self.request_id);
             if ready {
                 return self.take(gen);
             }

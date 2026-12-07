@@ -4397,7 +4397,7 @@ impl App {
     /// 窓を出すたびに拡張を読み直す
     fn reload_ext(&mut self) {
         let taken = self.ext_taken();
-        self.ext.reload(&taken);
+        self.ext.reload(&taken, self.hwnd);
         self.user_dict.reload();
     }
 
@@ -4450,9 +4450,13 @@ impl App {
         if !self.visible() || self.composing() || self.entering_action() || !matches!(self.mode, Mode::All | Mode::Calc) {
             return;
         }
+        let was_pending = self.ext.pending().is_some();
         if let Some(rows) = self.ext.take(self.gen) {
             unsafe { let _ = KillTimer(Some(self.hwnd), ext::TIMER_SEARCH); }
             self.set_rows(rows, vec![]);
+        } else if was_pending && self.ext.pending().is_none() {
+            unsafe { let _ = KillTimer(Some(self.hwnd), ext::TIMER_SEARCH); }
+            self.layout();
         }
     }
 
@@ -4592,6 +4596,12 @@ fn wndproc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESUL
             }
             ext::WM_APP_EXT => {
                 app.on_ext();
+                Some(LRESULT(0))
+            }
+            ext::WM_APP_EXT_RELOAD => {
+                if app.visible() && !app.composing() && !app.entering_action() && matches!(app.mode, Mode::All | Mode::Calc) {
+                    app.refresh();
+                }
                 Some(LRESULT(0))
             }
             ext_detail::WM_APP_EXT_DETAIL => {

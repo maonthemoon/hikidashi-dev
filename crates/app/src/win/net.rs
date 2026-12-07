@@ -2,7 +2,7 @@
 //! プロキシはWindowsの設定に従う. 会社のプロキシが認証を求めたら, ログインしている人の資格情報で一度だけ答える.
 
 use super::util::wide;
-use hikidashi_ext::{Http, HttpRequest, HttpResponse, RequestUrl};
+use hikidashi_ext::{CancelToken, Http, HttpRequest, HttpResponse, RequestUrl};
 use std::collections::BTreeMap;
 use std::ffi::c_void;
 use std::time::{Duration, Instant};
@@ -86,7 +86,7 @@ pub fn get(host: &str, path: &str) -> Result<Vec<u8>, String> {
 pub(super) struct Transport;
 
 impl Http for Transport {
-    fn send(&self, req: &HttpRequest, timeout: Duration) -> Result<HttpResponse, String> {
+    fn send(&self, req: &HttpRequest, timeout: Duration, _cancel: &CancelToken) -> Result<HttpResponse, String> {
         let (status, body) = request(&req.method, &req.url, &req.headers, req.body.as_deref().map(str::as_bytes), timeout)?;
         Ok(HttpResponse { status, body })
     }
