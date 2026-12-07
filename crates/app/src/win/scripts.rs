@@ -111,7 +111,7 @@ pub fn load() -> Vec<Script> {
 }
 
 /// システムのコードページ(ANSI)で読む
-fn system_cp(bytes: &[u8]) -> String {
+pub(super) fn system_cp(bytes: &[u8]) -> String {
     unsafe {
         let n = MultiByteToWideChar(CP_ACP, MULTI_BYTE_TO_WIDE_CHAR_FLAGS(0), bytes, None);
         if n <= 0 {

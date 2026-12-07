@@ -101,7 +101,12 @@ impl App {
                     storage::log(&format!(
                         "ext: action {:?} {title:?} ok {ms}ms close={} refresh={}", meta.name, outcome.close, outcome.refresh,
                     ));
-                    if outcome.close {
+                    if let Some(command) = outcome.start {
+                        if self.visible() && self.ext_actions.display_id == display_id {
+                            self.hide();
+                        }
+                        self.start_ext_program(meta.title.clone(), command);
+                    } else if outcome.close {
                         if self.visible() && self.ext_actions.display_id == display_id {
                             self.hide();
                         }

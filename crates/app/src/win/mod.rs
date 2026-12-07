@@ -12,6 +12,7 @@ mod ext;
 mod ext_actions;
 mod ext_detail;
 mod ext_permission;
+mod ext_run;
 mod ext_services;
 mod ext_test;
 mod icons;

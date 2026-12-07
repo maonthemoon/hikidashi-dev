@@ -405,6 +405,10 @@ impl<'a> CallHttp<'a> {
         self.state.borrow().redactions.redact(text)
     }
 
+    pub(super) fn extend_redactions(&self, redactions: LogRedactions) {
+        self.state.borrow_mut().redactions.extend(redactions);
+    }
+
     pub(super) fn finish(self) -> (Vec<HttpLog>, LogRedactions) {
         let State { redactions, logs } = std::mem::take(&mut *self.state.borrow_mut());
         let logs = logs.into_iter().map(|(mut log, redact_error)| {

@@ -1033,7 +1033,9 @@ fn 一覧と操作で通信し行の無効な操作だけを落とす() {
     let rows = list.rows.unwrap();
     assert_eq!(rows[0].actions, [ExtAction { title: "Complete task".into(), run: "complete".into() }]);
     let done = h.run_action("test", 0, &rows[0]).recv().unwrap();
-    assert_eq!(done.result.unwrap(), ActionOutcome { message: "Completed: Task".into(), refresh: true, close: true });
+    assert_eq!(done.result.unwrap(), ActionOutcome {
+        message: "Completed: Task".into(), refresh: true, close: true, ..Default::default()
+    });
     assert_eq!(done.http[0].url_without_query, "https://example.com/api/tasks/42");
     let calls = fake.calls.lock().unwrap();
     let (put, timeout) = &calls[1];
@@ -1610,7 +1612,7 @@ fn general_purpose_programs_fail_the_load_and_ext_test() {
     for (program, filename) in [
         ("cmd", "cmd"), ("PoWeRsHeLl.ExE", "PoWeRsHeLl.ExE"),
         (r"C:\Windows\System32\wscript.COM", "wscript.COM"), ("C:/tools/Node.exe", "Node.exe"),
-        (r"%LOCALAPPDATA%\tools\custom.BAT", "custom.BAT"), ("relative/custom.Ps1", "custom.Ps1"),
+        (r"%LOCALAPPDATA%\tools\custom.BAT", "custom.BAT"),
     ] {
         let program = serde_json::json!(program);
         fs::write(&path, format!(
@@ -1957,6 +1959,10 @@ export function search(q) { if (q === "loop") while (true) {} return []; }
 struct ReadingServices;
 
 impl Services for ReadingServices {
+    fn run(&self, command: &RunCommand, _: Instant, _: &AtomicBool) -> Result<RunResult, RunError> {
+        Ok(RunResult { stdout: command.args.join("\r\n"), ..Default::default() })
+    }
+
     fn local_now(&self) -> i64 {
         2 * 86_400 + 310
     }
@@ -2136,4 +2142,134 @@ export function search(q, ctx) {
         local_today: Some(1), ..TestOptions::default()
     });
     assert!(report.ok, "{report}");
+}
+
+#[test]
+fn run_program_paths_ignore_only_relative_entries() {
+    let path = trial_source("run-paths", r#"
+export const meta = {api: 1, keyword: "paths", run: {
+  relative: {program: "tools\\helper.exe", typing: true},
+  cmd: {program: "tools\\helper.cmd"},
+  dot: {program: ".\\x.exe"},
+  slash: {program: "sub/x.exe"},
+  filename: {program: "where.exe"},
+  absolute: {program: "C:\\x\\y.exe"},
+  env: {program: "%LOCALAPPDATA%\\x\\y.exe"},
+}};
+export function search() { return []; }
+"#);
+    let host = ExtHost::start(vec![path.parent().unwrap().to_owned()], None);
+    let [meta] = host.list().try_into().unwrap();
+    assert_eq!(meta.run.iter().map(|spec| spec.program.as_str()).collect::<Vec<_>>(),
+        [r"C:\x\y.exe", r"%LOCALAPPDATA%\x\y.exe", "where.exe"]);
+    let warnings = load_warnings(&host);
+    assert_eq!(warnings.iter().map(|(_, warning)| warning.as_str()).collect::<Vec<_>>(), [
+        "run.cmd: program must be a file name or an absolute path",
+        "run.dot: program must be a file name or an absolute path",
+        "run.relative: program must be a file name or an absolute path",
+        "run.slash: program must be a file name or an absolute path",
+    ]);
+    assert_eq!(meta.wait_ms, 0);
+}
+
+#[test]
+fn run_checks_declarations_typing_and_values_before_using_a_reply() {
+    let path = trial_source("run-errors", r#"
+export const meta = {api: 1, keyword: "errors", run: {
+  find: {program: "where.exe", typing: true, args: ["{name}"]},
+  selected: {program: "where.exe"},
+}, examples: ["missing", "nul", "unknown", "typing", "missing reply", "caught missing reply"]};
+export function search(q, ctx) {
+  if (q === "missing") ctx.run("find", {});
+  if (q === "nul") ctx.run("find", {name: "notepad\0.exe"});
+  if (q === "unknown") ctx.run("unknown");
+  if (q === "typing") ctx.run("selected");
+  if (q === "missing reply") ctx.run("find", {name: "notepad.exe"});
+  if (q === "caught missing reply") {
+    try { ctx.run("find", {name: "notepad.exe"}); } catch {}
+  }
+  return [];
+}
+"#);
+    let report = test_extension(&path, &TestOptions::default());
+    let errors = report.examples.iter().map(|example| example.error.as_ref().unwrap().message.as_str())
+        .collect::<Vec<_>>();
+    assert_eq!(errors, [
+        r#"Error: run "find" needs {name}"#,
+        r#"Error: run "find": values can't contain NUL"#,
+        r#"Error: Add "unknown" to meta.run."#,
+        r#"Error: run "selected" can't run while typing. Add typing: true to meta.run.selected."#,
+        r#"no reply for run "find" in example 5. Add it to examples[4].services.run."#,
+        r#"no reply for run "find" in example 6. Add it to examples[5].services.run."#,
+    ]);
+}
+
+#[test]
+fn run_example_replies_and_background_start_are_used_without_running_programs() {
+    let path = trial_source("run-fixtures", r#"
+export const meta = {api: 1, keyword: "fixtures", run: {
+  find: {program: "where.exe", typing: true, args: ["{name}"]},
+  selected: {program: "where.exe", args: ["{name}"]},
+}, examples: [
+  {input: "check", expect: ["Tool found"], action: "act", expectMessage: "Done",
+   services: {run: {find: {code: 17, stdout: "First output line\r\nSecond output line", stderr: "Private stderr line"}, selected: {}}}},
+  {input: "background-argument", expect: ["Background"], action: "background"},
+]};
+export function search(q, ctx) {
+  if (q === "background-argument") return [{title: "Background", actions: [{title: "Background", run: "background"}]}];
+  const result = ctx.run("find", {name: "private-argument"});
+  if (result.code !== 17 || result.stdout !== "First output line\r\nSecond output line" ||
+      result.stderr !== "Private stderr line") throw Error("Wrong fixture");
+  return [{title: "Tool found", subtitle: result.stdout.split("\r\n")[0], actions: [{title: "Run", run: "act"}]}];
+}
+export function act(row, ctx) {
+  const result = ctx.run("selected", {name: row.value});
+  if (result.code !== 0 || result.stdout !== "" || result.stderr !== "") throw Error("Wrong default");
+  return "Done";
+}
+export function background(row, ctx) {
+  return {start: {run: "selected", values: {name: "a"}}};
+}
+"#);
+    let report = test_extension(&path, &TestOptions::default());
+    assert!(report.ok, "{report}");
+    assert_eq!(report.examples[1].notes, [r#"would start "selected""#]);
+    assert!(report.to_string().contains("example 2 \"background-argument\": OK"));
+    for rendered in [report.to_string(), report.to_json().to_string()] {
+        for hidden in ["First output line", "Second output line", "Private stderr line", "private-argument"] {
+            assert!(!rendered.contains(hidden), "{rendered}");
+        }
+    }
+}
+
+#[test]
+fn online_run_uses_the_host_and_background_action_prepares_its_arguments() {
+    let path = trial_source("run-online", r#"
+export const meta = {api: 1, keyword: "test", run: {
+  find: {program: "where.exe", typing: true, args: ["{name}"]},
+  selected: {program: "where.exe", args: ["{n}/{n}", "prefix {name}", "keep {not-a-key}"]},
+}, examples: [{input: "", services: {run: {find: {stdout: "Offline reply"}}}, action: "act"}]};
+export function search(q, ctx) {
+  if (ctx.run("find", {name: 1e21}).stdout !== String(1e21)) throw Error("Wrong reply or number conversion");
+  return [{title: "Ready"}];
+}
+export function act(row, ctx) {
+  return {start: {run: "selected", values: {n: 1e21, name: 'some "name"'}}};
+}
+"#);
+    let services = Arc::new(ReadingServices);
+    let report = test_extension(&path, &TestOptions {
+        online: true, services: Some(services.clone()), ..Default::default()
+    });
+    assert!(report.ok, "{report}");
+    assert_eq!(report.examples[0].notes, ["not checked online", r#"skipped action "act" (online)"#]);
+
+    let host = ExtHost::start(vec![path.parent().unwrap().to_owned()], None).with_services(services);
+    let [meta] = host.list().try_into().unwrap();
+    assert_eq!(meta.wait_ms, 100);
+    let outcome = host.run_action(&meta.name, 0, action_row("")).recv().unwrap().result.unwrap();
+    let command = outcome.start.unwrap();
+    assert_eq!(command.name, "selected");
+    assert_eq!(command.program, "where.exe");
+    assert_eq!(command.args, ["1e+21/1e+21", r#"prefix some "name""#, "keep {not-a-key}"]);
 }

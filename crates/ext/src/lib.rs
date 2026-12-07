@@ -23,13 +23,15 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 mod declarations;
-pub use declarations::RunSpec;
+pub use declarations::{blocked_program, is_absolute_program_path, RunSpec};
 mod host;
 pub use host::{Access, ExtHost, ExtensionFile, PermissionChanges};
 mod http;
 use http::{without_query, CallHttp, Redaction};
 pub use http::{CancelToken, Http, HttpLog, HttpRequest, HttpResponse, LogRedactions, RequestUrl, MAX_HTTP_RESPONSE_BYTES};
 pub mod presentation;
+mod run;
+pub use run::{windows_command_line, RunCommand, RunError, RunResult};
 pub mod secrets;
 mod services;
 use services::{ServiceCall, ServiceSource};
@@ -196,6 +198,7 @@ pub struct ActionOutcome {
     pub message: String,
     pub refresh: bool,
     pub close: bool,
+    pub start: Option<RunCommand>,
 }
 
 pub struct ActionResult {
@@ -454,11 +457,11 @@ fn read_meta(loaded: &Loaded, guard: &Guard, name: &str) -> Result<(ExtMeta, Vec
         let net = read_net(&v, &mut warnings);
         let uses = declarations::read_uses(&v, &mut warnings);
         let run = declarations::read_run(&v, &mut warnings)?;
-        let wait_ms = v.get("wait_ms").and_then(|x| x.as_f64())
-            .map_or(if net.is_empty() { 0 } else { 100 }, |ms| ms.clamp(0.0, 2000.0) as u64);
-        let meta = ExtMeta { name: name.to_string(), api, keyword, title, clipboard, calc, calc_bits,
+        let mut meta = ExtMeta { name: name.to_string(), api, keyword, title, clipboard, calc, calc_bits,
             items: has_items, ignores_search, refresh_secs, refresh_after_action,
-            settings, net, uses, run, wait_ms, detail: detail.is_function() };
+            settings, net, uses, run, wait_ms: 0, detail: detail.is_function() };
+        meta.wait_ms = v.get("wait_ms").and_then(|x| x.as_f64())
+            .map_or(if meta.slow_search() { 100 } else { 0 }, |ms| ms.clamp(0.0, 2000.0) as u64);
         Ok((meta, warnings))
     })
 }
@@ -533,7 +536,7 @@ enum CallKind {
 impl CallKind {
     fn timeout(self, meta: &ExtMeta) -> Duration {
         match self {
-            Self::Search if meta.net.is_empty() => SEARCH_TIMEOUT,
+            Self::Search if !meta.slow_search() => SEARCH_TIMEOUT,
             Self::Search => NET_SEARCH_TIMEOUT,
             Self::Items => ITEMS_TIMEOUT,
             Self::Action => ACTION_TIMEOUT,
@@ -545,7 +548,7 @@ impl CallKind {
 impl Runner<'_> {
     fn invoke<T>(
         &self, loaded: &Loaded, kind: CallKind, raw: &str, clipboard: Option<&str>,
-        call: impl for<'js> FnOnce(&Ctx<'js>, &Object<'js>, Object<'js>) -> Result<T, Failure>,
+        call: impl for<'js> FnOnce(&Ctx<'js>, &Object<'js>, Object<'js>, &ServiceCall) -> Result<T, Failure>,
     ) -> Invocation<T> {
         let start = Instant::now();
         let (options, secrets) = {
@@ -563,17 +566,24 @@ impl Runner<'_> {
             let err = |e| exception_failure(&c, e, self.guard.diagnostics);
             let exports = loaded.exports.clone().restore(&c).map_err(err)?;
             let ctx = call_context(&c, raw, clipboard, &options, &secrets, &http).map_err(err)?;
-            services.install(&ctx, &self.meta.uses).map_err(err)?;
-            call(&c, &exports, ctx)
+            services.install(&ctx, self.meta, matches!(kind, CallKind::Action)).map_err(err)?;
+            call(&c, &exports, ctx, &services)
         });
-        drop(services);
+        let run_timeout = services.take_timeout();
+        http.extend_redactions(services.take_redactions());
         // 通信が期限を過ぎて戻り, JSがそのままreturnした場合も時間切れにする.
         let interrupted = self.guard.check();
         self.guard.disarm();
         if self.cancel.load(Ordering::Acquire) {
             result = Err("cancelled".into());
         } else if interrupted {
-            result = Err(timeout_error(timeout).into());
+            if let Some(message) = run_timeout {
+                if !matches!(&result, Err(err) if err.message == message) {
+                    result = Err(Failure { message, exception: Some(("Error".into(), String::new())) });
+                }
+            } else {
+                result = Err(timeout_error(timeout).into());
+            }
         } else if !self.guard.diagnostics {
             // 試しの報告は操作と詳細にも渡った値をまとめて伏せる.
             if let Err(err) = &mut result {
@@ -598,7 +608,7 @@ impl Runner<'_> {
 
     fn search_rows(&self, loaded: &Loaded, query: &str, clipboard: Option<&str>) -> Invocation<Vec<ExtRow>> {
         let cb = if self.meta.clipboard { clipboard.unwrap_or_default() } else { "" };
-        self.invoke(loaded, CallKind::Search, query, Some(cb), |c, exports, ctx| {
+        self.invoke(loaded, CallKind::Search, query, Some(cb), |c, exports, ctx, _| {
             let err = |e| exception_failure(c, e, self.guard.diagnostics);
             let f: Function = exports.get("search").map_err(err)?;
             let v: Value = f.call((query.trim(), ctx)).map_err(err)?;
@@ -632,7 +642,7 @@ impl Runner<'_> {
 
     fn items_rows(&self, loaded: &Loaded, clipboard: Option<&str>, skipped: &mut Vec<(usize, String)>) -> Invocation<Vec<ExtItem>> {
         let clip = self.meta.clipboard.then(|| clipboard.unwrap_or_default());
-        self.invoke(loaded, CallKind::Items, "", clip, |c, exports, ctx| {
+        self.invoke(loaded, CallKind::Items, "", clip, |c, exports, ctx, _| {
             let err = |e| exception_failure(c, e, self.guard.diagnostics);
             let f: Function = exports.get("items").map_err(err)?;
             let value: Value = f.call((ctx,)).map_err(err)?;
@@ -679,11 +689,11 @@ impl Runner<'_> {
 
     fn run_action(&self, loaded: &Loaded, index: usize, row: ActionRow) -> Invocation<ActionOutcome> {
         let action = &row.actions[index];
-        self.invoke(loaded, CallKind::Action, "", None, |c, exports, ctx| {
+        self.invoke(loaded, CallKind::Action, "", None, |c, exports, ctx, services| {
             let err = |e| exception_failure(c, e, self.guard.diagnostics);
             let f: Function = exports.get(action.run.as_str()).map_err(err)?;
             let value: Value = f.call((row_object(c, &row).map_err(err)?, ctx)).map_err(err)?;
-            action_outcome(&value).map_err(err)
+            action_outcome(&value, self.meta, services).map_err(err)
         })
     }
 
@@ -693,7 +703,7 @@ impl Runner<'_> {
     }
 
     fn run_detail(&self, loaded: &Loaded, row: ActionRow) -> Invocation<String> {
-        self.invoke(loaded, CallKind::Detail, "", None, |c, exports, ctx| {
+        self.invoke(loaded, CallKind::Detail, "", None, |c, exports, ctx, _| {
             let err = |e| exception_failure(c, e, self.guard.diagnostics);
             let f: Function = exports.get("detail").map_err(err)?;
             let value: Value = f.call((row_object(c, &row).map_err(err)?, ctx)).map_err(err)?;
@@ -758,7 +768,7 @@ fn string_field(obj: &Object<'_>, key: &'static str) -> rquickjs::Result<Option<
     Ok(Some(s.to_string()?))
 }
 
-fn action_outcome(value: &Value<'_>) -> rquickjs::Result<ActionOutcome> {
+fn action_outcome(value: &Value<'_>, meta: &ExtMeta, services: &ServiceCall) -> rquickjs::Result<ActionOutcome> {
     if value.is_undefined() || value.is_null() {
         return Ok(ActionOutcome::default());
     }
@@ -767,10 +777,12 @@ fn action_outcome(value: &Value<'_>) -> rquickjs::Result<ActionOutcome> {
     }
     let obj = value.as_object().filter(|_| !value.is_array() && !value.is_function() && !value.is_promise())
         .ok_or_else(|| rquickjs::Error::new_from_js("action result", "text or object"))?;
+    let start = obj.get::<_, Option<Value>>("start")?.map(|start| services.prepare_start(meta, &start)).transpose()?;
     Ok(ActionOutcome {
         message: string_field(obj, "message")?.unwrap_or_default(),
         refresh: obj.get::<_, Option<bool>>("refresh")?.unwrap_or(false),
         close: obj.get::<_, Option<bool>>("close")?.unwrap_or(false),
+        start,
     })
 }
 

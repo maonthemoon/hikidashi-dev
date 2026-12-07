@@ -125,6 +125,7 @@ impl TestError {
     }
 
     pub(super) fn new(file: &str, source: &str, error: Failure, example: Option<usize>) -> Self {
+        let missing_run = error.message.starts_with("no reply for run ");
         let hint = match error.message.as_str() {
             "metaがexportされていない" => Some(r#"Export const meta = { api: 1, keyword: "..." }."#.into()),
             "meta.keywordがない" => Some("Add keyword to meta.".into()),
@@ -134,7 +135,7 @@ impl TestError {
             message if message.ends_with(crate::declarations::RUN_PROGRAM_ERROR_SUFFIX) => {
                 Some("Move this command to a script in the scripts folder (it is asked before it runs).".into())
             }
-            message if message.starts_with("no reply for ") => {
+            message if message.starts_with("no reply for ") && !missing_run => {
                 example.map(|n| format!("Add it to examples[{}].http.", n - 1))
             }
             message if message.starts_with("時間切れ(") => {
@@ -151,7 +152,7 @@ impl TestError {
         });
         let message = match error.exception {
             // ホストが返した通信エラーは, 修正に使う文をそのまま表示する.
-            Some((name, _)) if hint.is_none() => format!("{name}: {}", error.message),
+            Some((name, _)) if hint.is_none() && !missing_run => format!("{name}: {}", error.message),
             _ => error.message,
         };
         Self { file: file.into(), line, column, message, hint, example, source }

@@ -1,10 +1,14 @@
 //! 拡張から読める本体のサービスと, 試しで使う作り物.
 
+use crate::run::prepare_command;
+use crate::{ExtMeta, LogRedactions, RunCommand, RunError, RunResult, RunSpec};
 use rquickjs::{function::Opt, Ctx, Exception, Function, Object, Value};
 use serde_json::{json, Value as Json};
+use std::cell::RefCell;
+use std::collections::BTreeMap;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 const DAY: i64 = 86_400;
@@ -51,6 +55,7 @@ pub trait Services: Send + Sync {
     fn calendar_events(&self, range: CalendarRange) -> Vec<CalendarEvent>;
     fn calendar_status(&self) -> CalendarStatus;
     fn processes(&self) -> Vec<Process>;
+    fn run(&self, command: &RunCommand, deadline: Instant, cancel: &AtomicBool) -> Result<RunResult, RunError>;
 
     /// 現地時間をUTCとみなした今のUNIX秒.
     fn local_now(&self) -> i64;
@@ -63,6 +68,9 @@ pub(super) struct ExampleServices {
     pub calendar_status: Option<Json>,
     pub processes: Vec<Json>,
     pub local_today: Option<i64>,
+    pub number: usize,
+    pub run: BTreeMap<String, RunResult>,
+    pub missing_run: Mutex<Option<String>>,
 }
 
 #[derive(Clone)]
@@ -72,6 +80,20 @@ pub(super) enum ServiceSource {
 }
 
 impl ServiceSource {
+    fn run(&self, command: &RunCommand, deadline: Instant, cancel: &AtomicBool) -> Result<RunResult, RunError> {
+        match self {
+            Self::Host(Some(host)) => host.run(command, deadline, cancel),
+            Self::Host(None) => Err(RunError::Failed("run is not available".into())),
+            Self::Example(example) => example.run.get(&command.name).cloned().ok_or_else(|| {
+                let number = example.number;
+                let missing = format!("no reply for run {:?} in example {number}. Add it to examples[{}].services.run.",
+                    command.name, number - 1);
+                example.missing_run.lock().unwrap().get_or_insert_with(|| missing.clone());
+                RunError::Failed(missing)
+            }),
+        }
+    }
+
     fn clipboard_history(&self, limit: usize) -> Json {
         match self {
             Self::Host(host) => Json::Array(host.iter().flat_map(|host| host.clipboard_history(limit))
@@ -130,14 +152,18 @@ pub(super) struct ServiceCall {
     source: ServiceSource,
     deadline: Instant,
     cancel: Arc<AtomicBool>,
+    redactions: RefCell<LogRedactions>,
+    timed_out: RefCell<Option<String>>,
 }
 
 impl ServiceCall {
     pub fn new(source: ServiceSource, deadline: Instant, cancel: Arc<AtomicBool>) -> Rc<Self> {
-        Rc::new(Self { source, deadline, cancel })
+        Rc::new(Self { source, deadline, cancel, redactions: RefCell::default(), timed_out: RefCell::default() })
     }
 
-    pub fn install<'js>(self: &Rc<Self>, object: &Object<'js>, uses: &[String]) -> rquickjs::Result<()> {
+    pub fn install<'js>(self: &Rc<Self>, object: &Object<'js>, meta: &ExtMeta, action: bool) -> rquickjs::Result<()> {
+        self.bind_run(object, meta, action)?;
+        let uses = &meta.uses;
         self.bind(object, uses, "clipboardHistory", "clipboard-history", |source, opts| {
             Ok(source.clipboard_history(clip_limit(opts)?))
         })?;
@@ -146,6 +172,81 @@ impl ServiceCall {
         })?;
         self.bind(object, uses, "calendarStatus", "calendar", |source, _| Ok(source.calendar_status()))?;
         self.bind(object, uses, "processes", "processes", |source, _| Ok(source.processes()))
+    }
+
+    fn bind_run<'js>(self: &Rc<Self>, object: &Object<'js>, meta: &ExtMeta, action: bool) -> rquickjs::Result<()> {
+        let extension = meta.name.clone();
+        let specs = meta.run.clone();
+        let call = Rc::downgrade(self);
+        object.set("run", Function::new(object.ctx().clone(),
+            move |ctx: Ctx<'js>, name: String, Opt(values): Opt<Value<'js>>| -> rquickjs::Result<Object<'js>> {
+                let fail = |message: &str| Exception::throw_message(&ctx, message);
+                let spec = run_spec(&ctx, &specs, &name)?;
+                if !action && !spec.typing {
+                    return Err(fail(&format!("run {name:?} can't run while typing. Add typing: true to meta.run.{name}.")));
+                }
+                let call = call.upgrade().ok_or_else(|| fail("run is not available"))?;
+                let command = match call.prepare(&ctx, &extension, spec, values.as_ref()) {
+                    Ok(command) => command,
+                    Err(error) => return Err(error),
+                };
+                let result = if call.cancel.load(Ordering::Acquire) {
+                    Err(RunError::Cancelled)
+                } else if Instant::now() >= call.deadline {
+                    Err(RunError::TimedOut)
+                } else {
+                    call.source.run(&command, call.deadline, &call.cancel)
+                };
+                let result = result.map_err(|error| match error {
+                    RunError::Cancelled => fail("cancelled"),
+                    RunError::TimedOut => {
+                        let message = format!("run {name:?} timed out");
+                        *call.timed_out.borrow_mut() = Some(message.clone());
+                        fail(&message)
+                    }
+                    RunError::Failed(reason) => fail(&reason),
+                })?;
+                let mut redactions = call.redactions.borrow_mut();
+                for output in [&result.stdout, &result.stderr] {
+                    redactions.hide(output);
+                    for line in output.lines() {
+                        redactions.hide(line.trim());
+                    }
+                }
+                let response = Object::new(ctx.clone())?;
+                response.set("code", result.code)?;
+                response.set("stdout", result.stdout)?;
+                response.set("stderr", result.stderr)?;
+                Ok(response)
+            })?)
+    }
+
+    fn prepare(
+        &self, ctx: &Ctx<'_>, extension: &str, spec: &RunSpec, values: Option<&Value<'_>>,
+    ) -> rquickjs::Result<RunCommand> {
+        // getterがctx.runを呼べるので, JSの値を読む間はRefCellを借りない.
+        let mut redactions = LogRedactions::default();
+        let result = prepare_command(ctx, extension, spec, values, &mut redactions);
+        self.redactions.borrow_mut().extend(redactions);
+        result
+    }
+
+    pub fn prepare_start(&self, meta: &ExtMeta, start: &Value<'_>) -> rquickjs::Result<RunCommand> {
+        let ctx = start.ctx();
+        let object = start.as_object().filter(|_| !start.is_array() && !start.is_function() && !start.is_promise())
+            .ok_or_else(|| Exception::throw_message(ctx, "start must be an object with run and values"))?;
+        let name: String = object.get("run")?;
+        let spec = run_spec(ctx, &meta.run, &name)?;
+        let values: Value = object.get("values")?;
+        self.prepare(ctx, &meta.name, spec, Some(&values))
+    }
+
+    pub fn take_redactions(&self) -> LogRedactions {
+        std::mem::take(&mut *self.redactions.borrow_mut())
+    }
+
+    pub fn take_timeout(&self) -> Option<String> {
+        self.timed_out.borrow_mut().take()
     }
 
     fn bind<'js>(
@@ -166,6 +267,11 @@ impl ServiceCall {
             ctx.json_parse(result.to_string())
         })?)
     }
+}
+
+fn run_spec<'a>(ctx: &Ctx<'_>, specs: &'a [RunSpec], name: &str) -> rquickjs::Result<&'a RunSpec> {
+    specs.iter().find(|spec| spec.name == name)
+        .ok_or_else(|| Exception::throw_message(ctx, &format!("Add {name:?} to meta.run.")))
 }
 
 fn option<'js>(opts: Option<&Value<'js>>, name: &str) -> rquickjs::Result<Option<Value<'js>>> {

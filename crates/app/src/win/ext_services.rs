@@ -1,10 +1,12 @@
-//! 拡張のレーンから, ランチャーと同じ履歴・予定・プロセスを読む.
+//! 拡張のレーンから本体の機能を使う.
 
-use super::{outlook, storage, util, winlist};
+use super::{ext_run, outlook, storage, util, winlist};
 use hikidashi_core::{calendar, clip::{ClipEntry, ClipHistory, ClipKind}};
-use hikidashi_ext::{CalendarEvent, CalendarRange, CalendarStatus, ClipboardEntry, Process, Services};
+use hikidashi_ext::{CalendarEvent, CalendarRange, CalendarStatus, ClipboardEntry, Process, RunCommand, RunError, RunResult, Services};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
+use std::sync::atomic::AtomicBool;
+use std::time::Instant;
 use windows::Win32::Foundation::HWND;
 
 struct Launcher {
@@ -88,6 +90,11 @@ impl Services for WindowsServices {
         let hwnd = self.launcher.as_ref().map_or(0, |launcher| launcher.hwnd);
         winlist::extension_processes(hwnd, &mut self.descriptions.lock().unwrap())
     }
+
+    fn run(&self, command: &RunCommand, deadline: Instant, cancel: &AtomicBool) -> Result<RunResult, RunError> {
+        ext_run::run(command, Some(deadline), cancel)
+    }
+
 
     fn local_now(&self) -> i64 {
         calendar::local_now(util::now_secs(), util::tz_offset_secs())

@@ -1,6 +1,7 @@
 //! 拡張が使う本体のサービスとプログラムの宣言.
 
 use serde_json::Value;
+use std::ops::Range;
 
 const PERMISSION_SERVICES: &[&str] = &["clipboard-history", "calendar", "processes", "kill"];
 
@@ -31,15 +32,45 @@ impl RunSpec {
     }
 
     pub(crate) fn has_placeholder(&self) -> bool {
-        self.args.iter().any(|arg| arg.split('{').skip(1).any(|part| {
-            part.split_once('}').is_some_and(|(name, _)| {
-                !name.is_empty() && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
-            })
-        }))
+        self.args.iter().any(|arg| placeholders(arg).next().is_some())
     }
 }
 
+pub(super) fn placeholders(arg: &str) -> impl Iterator<Item = (Range<usize>, &str)> {
+    arg.split_inclusive('}').scan(0, |offset, part| {
+        let start = *offset;
+        *offset += part.len();
+        Some((start, part))
+    }).filter_map(|(offset, part)| {
+        let end = part.strip_suffix('}')?;
+        let (before, name) = end.rsplit_once('{')?;
+        (!name.is_empty() && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_'))
+            .then_some((offset + before.len()..offset + part.len(), name))
+    })
+}
+
+pub fn is_absolute_program_path(program: &str) -> bool {
+    let sep = |b| matches!(b, b'\\' | b'/');
+    match program.as_bytes() {
+        [first, second, ..] if sep(*first) && sep(*second) => true,
+        [drive, b':', third, ..] => drive.is_ascii_alphabetic() && sep(*third),
+        _ => false,
+    }
+}
+
+fn valid_program_location(program: &str) -> bool {
+    if !program.contains(['\\', '/', ':']) || is_absolute_program_path(program) {
+        return true;
+    }
+    program.strip_prefix('%').and_then(|rest| rest.split_once('%'))
+        .is_some_and(|(var, _)| !var.is_empty() && !var.contains(['\\', '/', ':']))
+}
+
 impl crate::ExtMeta {
+    pub(super) fn slow_search(&self) -> bool {
+        !self.net.is_empty() || self.run.iter().any(|run| run.typing)
+    }
+
     pub fn permission_uses(&self) -> impl Iterator<Item = &String> {
         self.uses.iter().filter(|name| PERMISSION_SERVICES.contains(&name.as_str()))
     }
@@ -88,6 +119,10 @@ pub(super) fn read_run(meta: &Value, warnings: &mut Vec<String>) -> Result<Vec<R
             warnings.push(format!("run.{name}: program is missing"));
             continue;
         }
+        if !valid_program_location(program) {
+            warnings.push(format!("run.{name}: program must be a file name or an absolute path"));
+            continue;
+        }
         if let Some(file) = blocked_program(program) {
             return Err(format!("{file}{RUN_PROGRAM_ERROR_SUFFIX}"));
         }
@@ -107,7 +142,7 @@ pub(super) fn read_run(meta: &Value, warnings: &mut Vec<String>) -> Result<Vec<R
     Ok(run)
 }
 
-fn blocked_program(program: &str) -> Option<&str> {
+pub fn blocked_program(program: &str) -> Option<&str> {
     // ホストOSに関係なくWindowsの区切りを使う.
     let file = program.rsplit(['\\', '/']).next().unwrap_or(program);
     let lower = file.trim_end_matches([' ', '.']).to_ascii_lowercase();

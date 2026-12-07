@@ -1,10 +1,11 @@
 use super::{
     array_len, exception_failure, load_module, read_meta, without_query, ActionRow, CancelToken,
     ExtItem, ExtMeta, Failure, Guard, Http, HttpRequest, HttpResponse, Invocation, Loaded, LogRedactions,
-    Redaction, Runner, ServiceSource, Services, SettingKind, SettingValues, Settings,
+    Redaction, RunResult, Runner, ServiceSource, Services, SettingKind, SettingValues, Settings,
 };
 use super::services::ExampleServices;
 use rquickjs::{Array, FromJs, Object, Value};
+use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::{atomic::AtomicBool, Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -120,7 +121,8 @@ fn read_example(value: Value<'_>, index: usize, online: bool, guard: &Guard) -> 
                             fixture_json(value, &key)
                         }).transpose()?,
                     processes: service_array(services, "processes", &path)?,
-                    local_today: None,
+                    run: run_replies(services, &path, guard)?,
+                    ..ExampleServices::default()
                 };
             }
             if let Some(settings) = field::<Value>(obj, "settings", &path, "an object")? {
@@ -151,6 +153,31 @@ fn service_array(obj: &Object<'_>, key: &str, path: &str) -> Result<Vec<serde_js
         serde_json::Value::Array(values) => Ok(values),
         _ => Err(format!("{path} must be an array").into()),
     }
+}
+
+fn run_replies(obj: &Object<'_>, path: &str, guard: &Guard) -> Result<BTreeMap<String, RunResult>, Failure> {
+    let Some(value) = field::<Value>(obj, "run", path, "an object")? else { return Ok(BTreeMap::new()) };
+    let path = format!("{path}.run");
+    let obj = as_record(&value).ok_or_else(|| format!("{path} must be an object"))?;
+    let mut replies = BTreeMap::new();
+    for entry in obj.props::<String, Value>() {
+        if guard.check() {
+            break;
+        }
+        let (name, value) = entry.map_err(|err| field_error(obj, err, format!("{path} must be an object")))?;
+        let path = format!("{path}.{name}");
+        let reply = as_record(&value).ok_or_else(|| format!("{path} must be an object"))?;
+        let code = field::<f64>(reply, "code", &path, "a 32-bit integer")?.unwrap_or_default();
+        if code.fract() != 0.0 || !(f64::from(i32::MIN)..=f64::from(i32::MAX)).contains(&code) {
+            return Err(format!("{path}.code must be a 32-bit integer").into());
+        }
+        replies.insert(name, RunResult {
+            code: code as i32,
+            stdout: field(reply, "stdout", &path, "a string")?.unwrap_or_default(),
+            stderr: field(reply, "stderr", &path, "a string")?.unwrap_or_default(),
+        });
+    }
+    Ok(replies)
 }
 
 fn fixture_json(value: Value<'_>, path: &str) -> Result<serde_json::Value, Failure> {
@@ -295,11 +322,16 @@ pub fn test_extension(path: &Path, opts: &TestOptions<'_>) -> TestReport {
             } else {
                 let mut example = std::mem::take(&mut config.services);
                 example.local_today = opts.local_today;
+                example.number = number;
                 ServiceSource::Example(Arc::new(example))
             };
             let runner = Runner { guard: &guard, settings: &settings, meta: &meta, cancel: &cancel, http, redaction, services };
             let outcome = run_example(&runner, &loaded, &config, opts, &mut result, &mut redactions);
-            if let Some(missing) = fixture.and_then(|f| f.missing.lock().unwrap().take()) {
+            let missing_run = match &runner.services {
+                ServiceSource::Example(fixture) => fixture.missing_run.lock().unwrap().take(),
+                _ => None,
+            };
+            if let Some(missing) = missing_run.or_else(|| fixture.and_then(|f| f.missing.lock().unwrap().take())) {
                 // JSでcatchしていても, 足りない作り物の応答を報告する.
                 return match outcome {
                     Err(ref err) if err.message == missing => outcome,
@@ -405,6 +437,9 @@ fn run_example(
             let row = rows.first().ok_or_else(not_found)?;
             let index = row.actions.iter().position(|a| &a.run == action).ok_or_else(not_found)?;
             let outcome = record(runner.run_action(loaded, index, row.clone()), redactions)?;
+            if let Some(start) = &outcome.start {
+                report.notes.push(format!("would start {}", quoted(&start.name)));
+            }
             let matches = config.expect_message.as_ref().is_none_or(|expect| outcome.message.contains(expect));
             report.message = Some(outcome.message);
             if !matches {

@@ -1,6 +1,6 @@
 //! 行の操作の確認と実行, 実行結果の通知.
 
-use super::{actions, argrows, i18n, lists, scripts, set_cue, storage, system, App, Menu, HWND, LPARAM, WPARAM};
+use super::{actions, argrows, ext_run, i18n, lists, scripts, set_cue, storage, system, App, Menu, HWND, LPARAM, WPARAM};
 use hikidashi_core::argflow::{self, Advance, ArgFlow, ChoiceInput, SplitArgument};
 use hikidashi_core::argrows::{Selection, Selections};
 use hikidashi_core::argmemo::{ArgMemo, ArgumentValue};
@@ -9,10 +9,12 @@ use hikidashi_core::kind_actions::{self, KindActionType};
 use hikidashi_core::router::{self, Row};
 use hikidashi_core::scripts::{self as cscripts, ActionArgument, ArgumentKind, ArgumentPlace, RunOutcome, Script, ScriptMode, ScriptWait};
 use hikidashi_core::trust::Confirmation as TrustDecision;
+use hikidashi_ext::{RunCommand, RunError};
 use std::collections::VecDeque;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
+use std::sync::atomic::AtomicBool;
 use std::time::{Duration, Instant};
 use windows::Win32::Graphics::Gdi::InvalidateRect;
 use windows::Win32::System::SystemInformation::GetLocalTime;
@@ -863,6 +865,38 @@ impl App {
             unsafe { let _ = PostMessageW(Some(HWND(hwnd as *mut _)), WM_APP_ACTION, WPARAM(0), LPARAM(0)); }
         });
         Ok(())
+    }
+
+    pub(super) fn start_ext_program(&mut self, title: String, command: RunCommand) {
+        let (finished, hwnd) = (self.kind_actions.finished.clone(), self.hwnd.0 as isize);
+        let command = Arc::new(command);
+        let worker_command = command.clone();
+        let worker_title = title.clone();
+        let start = Instant::now();
+        let worker = std::thread::Builder::new().name("ext-run".into()).spawn(move || {
+            let result = ext_run::run(&worker_command, None, &AtomicBool::new(false));
+            let (exit, text, target) = match result {
+                Ok(result) => {
+                    let outcome = RunOutcome {
+                        exit_code: Some(result.code), stdout: result.stdout, stderr: result.stderr, ..Default::default()
+                    };
+                    let home = storage::env("USERPROFILE");
+                    let (text, path) = kind_actions::notification_body(&outcome, Path::new(&home));
+                    (result.code, text, path.map(NoticeTarget::Path))
+                }
+                Err(RunError::Failed(reason)) => (-1, reason, None),
+                Err(_) => (-1, String::new(), None),
+            };
+            let title = kind_actions::notification_title(&worker_title, exit, start.elapsed());
+            finished.lock().unwrap().push_back(Completion::Notify(Notification { title, text, target }));
+            unsafe { let _ = PostMessageW(Some(HWND(hwnd as *mut _)), WM_APP_ACTION, WPARAM(0), LPARAM(0)); }
+        });
+        if let Err(error) = worker {
+            let elapsed = start.elapsed();
+            let reason = format!("could not start worker: {error}");
+            ext_run::log_result(&command, &Err(RunError::Failed(reason.clone())), elapsed);
+            self.action_notice(kind_actions::notification_title(&title, -1, elapsed), reason, None);
+        }
     }
 
     fn show_action_started(&mut self, menu: Menu, title: &str) {
