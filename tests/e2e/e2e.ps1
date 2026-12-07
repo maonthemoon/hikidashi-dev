@@ -2484,6 +2484,11 @@ export function search(q) { return [{ title: "Plain row " + q }]; }
             Check "v43b ext-allowed.json に書く" ((Test-Path $allowFile) -and ((Get-Content $allowFile -Raw) -match '"e2eperm"'))
             Start-Sleep -Milliseconds 500
             Save-Screen "v43b 結果の行と下の帯 Allowed E2E perm" | Out-Null
+            # 許可のあと拡張の行が出る. 1行目は Result abc で, Enterでそのtitleがクリップボードに入る
+            Set-Clipboard -Value "before"
+            [E2E]::Press($VK.Enter)
+            $clip = { $c = Get-Clipboard -Raw; if ($c) { $c.TrimEnd() } else { "" } }
+            Check "v43b 許可のあと拡張の行が出る(Enterでコピー)" (Wait-Until { (& $clip) -eq "Result abc" } 3000)
         } else { Check "v43a 窓が開く" $false }
         Close-Launcher
         # 送り先を1つ足した版(許可のファイルはそのまま)
@@ -2517,8 +2522,12 @@ export function search(q) { return [{ title: "Plain row " + q }]; }
         Check "v43e オフのログ" (Wait-Until { (Get-LogSince $n) -match 'ext: off e2eplain' } 8000)
         if (Open-Launcher) {
             Clear-Input
+            $n = (Get-Log).Length
             [E2E]::Type("e2eplain x")
             Start-Sleep -Milliseconds 1500
+            $l = Get-LogSince $n
+            Check "v43e オフの拡張のキーワードはふつうの検索(検索のログ)" ($l -match 'search: "e2eplain x" mode ')
+            Check "v43e オフの拡張の行は出ない" ($l -notmatch 'top "Plain row x"')
             Save-Screen "v43e オフの拡張のキーワードはふつうの検索" | Out-Null
         } else { Check "v43e 窓が開く" $false }
         Close-Launcher
