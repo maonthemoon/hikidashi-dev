@@ -1379,11 +1379,13 @@ try {
         $got = Wait-Until { $l = Get-LogSince $n; ($l -match $ep) -and ($l -match $em) } 15000
         Write-Host ("  " + [int]((Get-Date) - $t0).TotalMilliseconds + " ms: " + (((Get-LogSince $n) -split "`r?`n" | Where-Object { $_ -match "user index|stuck|done after" }) -join " / "))
         Check "25a ある根の索引ができ, ない根はnot found" $got
+        # 設定の[files]が変わったときだけ作り直すので, 根の並びを変えて保存する
+        $withRoots = { param($r) [regex]::Replace($text, '(?m)^\s*roots\s*=.*$', ("roots = [" + (($r | ForEach-Object { "'$_'" }) -join ", ") + "]").Replace('$', '$$')) }
         # 25b 見つからなかった根を作って設定を保存し直すと, 索引ができる
         New-Item -ItemType Directory -Force -Path $missing | Out-Null
         "x" | Set-Content (Join-Path $missing "k114-later.txt")
         $n = (Get-Log).Length
-        ($text.TrimEnd() + "`n# k114`n") | Set-Content -Encoding utf8NoBOM -NoNewline $cfg
+        (& $withRoots @('%USERPROFILE%', $unc, $present, $missing)) | Set-Content -Encoding utf8NoBOM -NoNewline $cfg
         $got = Wait-Until { (Get-LogSince $n) -match ([regex]::Escape("user index: ${missing}:") + " \d+ entries") } 15000
         Check "25b あとで作った根の索引ができる" $got
         $opened = Open-Launcher
@@ -1406,7 +1408,7 @@ try {
             "" | Set-Content (Join-Path $boxData "sync.db")
             (Join-Path $base "nobox") | Set-Content (Join-Path $boxData "sync_root_folder.txt")
             $n = (Get-Log).Length
-            ($text.TrimEnd() + "`n# k114 box`n") | Set-Content -Encoding utf8NoBOM -NoNewline $cfg
+            (& $withRoots @('%USERPROFILE%', $present, $missing, $unc)) | Set-Content -Encoding utf8NoBOM -NoNewline $cfg
             $got = Wait-Until { (Get-LogSince $n) -match "box drive: Box folder not found" } 15000
             Check "25c Boxのフォルダーがないとログに書く" $got
             $opened = Open-Launcher
