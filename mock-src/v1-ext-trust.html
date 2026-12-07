@@ -1,0 +1,391 @@
+<title>拡張の許可と一覧, AIで作る流れのモック(v1の11章の7)</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700&family=Noto+Serif+JP:wght@700&display=swap">
+<link rel="stylesheet" href="mock-kit.css">
+<style>
+  /* 画面の中: 架空のデスクトップとHikidashiのウィンドウ(大きさはtheme.rsの値: 幅680, 入力欄60, 行52, 上下の余白6, 下の行30, スクリプトの中身の行19, 余白8) */
+  .mk-layer--over { z-index: 10; }
+  .desk { position: absolute; inset: 0; background: var(--sc-wall); }
+  .bar { position: absolute; left: 0; right: 0; bottom: 0; height: 40px; background: #f3efe7; border-top: 1px solid #dcd8ce; }
+  .hk { position: absolute; left: 160px; top: 20px; width: 680px; background: var(--app-bg); border: 1px solid var(--app-border); border-radius: 10px; overflow: hidden; color: var(--app-text); box-shadow: 0 12px 32px rgba(20,20,19,.22); }
+  .hk__input { height: 60px; display: flex; align-items: center; padding: 0 20px; gap: 10px; font-size: 20px; border-bottom: 1px solid var(--app-border-faint); }
+  .caret { display: inline-block; width: 1.5px; height: 24px; background: var(--app-text); vertical-align: -5px; margin-left: 1px; }
+  .chip { height: 26px; padding: 0 8px; border-radius: 6px; font-size: 13px; display: inline-flex; align-items: center; gap: 6px; flex: none; white-space: nowrap; border: 1px solid #b8b4aa; color: var(--app-text2); }
+  .chip i { font-style: normal; color: var(--app-text3); }
+  .list { padding: 6px 0; }
+  .row { height: 52px; display: flex; align-items: center; padding: 0 20px; gap: 12px; position: relative; }
+  .row.is-sel { background: #e8e6dc; }
+  .row.is-sel::before { content: ""; position: absolute; left: 6px; top: 10px; bottom: 10px; width: 3px; border-radius: 2px; background: var(--app-accent); }
+  .row.ask .nm b, .row.ask .nm small { color: var(--app-accent-text, #c96442); }
+  .ico { width: 28px; height: 28px; border-radius: 6px; display: grid; place-items: center; font-size: 13px; color: #5e5d59; flex: none; }
+  .ico svg { width: 20px; height: 20px; fill: none; stroke: #5e5d59; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
+  .ico.err { background: #f6e1dc; color: #b53333; font-weight: 700; }
+  .ico.ok { background: #e3eedf; color: #3f7a3f; font-weight: 700; }
+  .ico.spin { border: 2px solid #d8d4ca; border-top-color: var(--app-accent); border-radius: 50%; width: 18px; height: 18px; margin: 5px; }
+  .nm { flex: 1; min-width: 0; }
+  .nm b { display: block; font-size: 15px; font-weight: 400; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .nm b .m { font-weight: 700; }
+  .nm small { display: block; font-size: 13px; color: var(--app-text3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .kind { font-size: 13px; color: var(--app-text3); white-space: nowrap; }
+  .status { height: 30px; background: var(--app-subtle); display: flex; align-items: center; padding: 0 20px; font-size: 13px; color: var(--app-text3); white-space: nowrap; overflow: hidden; gap: 14px; }
+  .status .k { color: var(--app-text2); }
+  .status .ok { color: #3f7a3f; }
+  .status .ng { color: #b53333; }
+  /* 許可とスクリプトの中身の箱(paint.rsのdraw_script_previewと同じ形) */
+  .pv { padding: 8px 20px 12px; }
+  .pv__path { font-family: Consolas, "Cascadia Mono", monospace; font-size: 13px; color: #c96442; height: 19px; line-height: 19px; margin-bottom: 8px; }
+  .pv__box { background: var(--app-subtle); border-radius: 6px; padding: 8px; font-size: 13.5px; line-height: 19px; }
+  .pv__box.mono { font-family: Consolas, "Cascadia Mono", monospace; font-size: 13px; white-space: pre; overflow: hidden; }
+  .pv__box div { min-height: 19px; }
+  .pv__box .new { background: #f7e3d5; border-radius: 3px; }
+  .pv__box .new::after { content: " New"; color: #c96442; font-size: 12px; font-weight: 700; }
+  .pv__box code { font-family: Consolas, "Cascadia Mono", monospace; font-size: 12.5px; }
+  .pv__box .dim { color: var(--app-text3); }
+  /* 通知の吹き出し(X24と同じ) */
+  .toast { position: absolute; right: 12px; bottom: 52px; width: 364px; background: #f9f9f9; border: 1px solid #d9d9d9; border-radius: 8px; box-shadow: 0 8px 24px rgba(0,0,0,.18); padding: 12px 14px; color: #1b1b1b; font-size: 13px; }
+  .toast header { display: flex; gap: 8px; align-items: center; font-size: 12px; color: #5c5c5c; margin-bottom: 8px; }
+  .toast header i { width: 16px; height: 16px; border-radius: 4px; background: #cc785c; color: #fff; font-style: normal; font-size: 10px; display: grid; place-items: center; }
+  .toast b { display: block; font-size: 14px; margin-bottom: 3px; }
+  .toast p { margin: 0; color: #3b3b3b; }
+  .toast.inweb { right: auto; bottom: auto; left: 340px; top: 350px; width: 340px; }
+  .term [data-x="ex"] { display: inline-block; }
+  /* ブラウザー(AIの答え) */
+  .web { position: absolute; left: 40px; top: 16px; width: 700px; height: 470px; background: #fff; border: 1px solid #d6d3cb; border-radius: 8px; box-shadow: 0 8px 24px rgba(0,0,0,.12); overflow: hidden; font-size: 13px; color: #2b2b2b; }
+  .web__bar { height: 30px; background: #efeee9; border-bottom: 1px solid #ddd; display: flex; align-items: center; padding: 0 12px; color: #777; font-size: 12px; }
+  .web__body { padding: 14px 18px; }
+  .web pre { background: #f4f3ef; border-radius: 6px; padding: 10px 12px; font-size: 12px; line-height: 1.5; margin: 8px 0; position: relative; }
+  .web pre .cp { position: absolute; right: 8px; top: 6px; font-family: inherit; font-size: 11.5px; border: 1px solid #ccc; border-radius: 4px; padding: 1px 6px; background: #fff; }
+  .web pre .cp.hit { border-color: var(--app-accent); color: #c96442; }
+  /* 設定画面 */
+  .set { position: absolute; left: 70px; top: 14px; width: 860px; height: 510px; background: var(--app-bg); border: 1px solid var(--app-border); border-radius: 10px; overflow: hidden; color: var(--app-text); box-shadow: 0 12px 32px rgba(20,20,19,.22); display: flex; flex-direction: column; }
+  .set__title { height: 34px; display: flex; align-items: center; padding: 0 16px; font-size: 13px; color: var(--app-text3); border-bottom: 1px solid var(--app-border-faint); }
+  .set__main { flex: 1; display: flex; min-height: 0; }
+  .set__nav { width: 150px; border-right: 1px solid var(--app-border-faint); padding: 8px 0; font-size: 14px; }
+  .set__nav div { height: 32px; display: flex; align-items: center; padding: 0 18px; color: var(--app-text2); }
+  .set__nav div.on { background: #e8e6dc; color: var(--app-text); font-weight: 700; }
+  .set__pane { flex: 1; padding: 14px 24px; overflow: hidden; font-size: 14px; position: relative; }
+  .set__pane h3 { margin: 0 0 2px; font-size: 18px; font-family: "Noto Serif JP", serif; }
+  .set__pane h5 { margin: 14px 0 6px; font-size: 14px; display: flex; gap: 10px; align-items: center; }
+  .set__pane h5 small { font-weight: 400; color: var(--app-text3); font-size: 12.5px; }
+  .fld { display: grid; grid-template-columns: 170px 1fr; align-items: center; gap: 10px; margin: 6px 0; }
+  .fld label { color: var(--app-text2); font-size: 13.5px; }
+  .box { height: 28px; border: 1px solid var(--app-border); background: #fff; border-radius: 4px; display: flex; align-items: center; padding: 0 8px; font-size: 13.5px; gap: 8px; }
+  .btn { height: 26px; padding: 0 12px; border: 1px solid var(--app-border); border-radius: 4px; background: #fff; font-size: 13px; display: inline-flex; align-items: center; white-space: nowrap; }
+  .btn.pri { background: var(--app-accent); border-color: var(--app-accent); color: #fff; }
+  .inline { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .chk { display: inline-flex; align-items: center; gap: 6px; font-size: 13.5px; font-weight: 400; }
+  .chk i { width: 14px; height: 14px; border: 1px solid #8f8c84; border-radius: 3px; background: #fff; display: inline-grid; place-items: center; font-style: normal; font-size: 11px; line-height: 1; color: #fff; }
+  .chk i.on { background: var(--app-accent); border-color: var(--app-accent); }
+  .extlist { border: 1px solid var(--app-border-faint); border-radius: 6px; margin: 8px 0 4px; background: #fff; }
+  .extlist > div { height: 32px; display: flex; align-items: center; padding: 0 12px; gap: 10px; font-size: 13.5px; border-bottom: 1px solid var(--app-border-faint); }
+  .extlist > div:last-child { border-bottom: 0; }
+  .extlist > div.on { background: #e8e6dc; }
+  .extlist .t { width: 150px; }
+  .extlist .kw { color: var(--app-text3); font-size: 12.5px; width: 50px; }
+  .extlist .st { margin-left: auto; color: var(--app-text3); font-size: 12.5px; }
+  .extlist .st.ng { color: #b53333; }
+  .extlist .st.ask { color: #c96442; }
+  .extlist .off { color: var(--app-text3); }
+  .perm { font-size: 13px; color: var(--app-text2); line-height: 1.7; }
+  .perm code { font-size: 12.5px; }
+  .errbox { background: #fbeeea; border: 1px solid #efcfc6; border-radius: 6px; padding: 8px 10px; font-family: Consolas, "Cascadia Mono", monospace; font-size: 12.5px; color: #8f2a2a; line-height: 1.6; white-space: pre-wrap; margin: 6px 0 8px; }
+  .note { color: var(--app-text3); font-size: 12.5px; margin: 2px 0 0; }
+  .ok { color: #3f7a3f; }
+  .foot { position: absolute; left: 24px; right: 24px; bottom: 12px; display: flex; gap: 8px; align-items: center; }
+  .foot .msg { color: #3f7a3f; font-size: 12.5px; margin-left: 4px; }
+  /* ダイアログ */
+  .dlg { position: absolute; left: 240px; top: 110px; width: 520px; background: var(--app-bg); border: 1px solid var(--app-border); border-radius: 8px; box-shadow: 0 16px 40px rgba(20,20,19,.3); padding: 16px 20px; font-size: 13.5px; color: var(--app-text); }
+  .dlg h4 { margin: 0 0 8px; font-size: 15px; }
+  .dlg .area { height: 74px; border: 1px solid var(--app-accent); box-shadow: 0 0 0 2px rgba(217,119,87,.18); border-radius: 4px; background: #fff; padding: 6px 8px; line-height: 1.6; }
+  .dlg .btns { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
+  .dlg p { margin: 6px 0; color: var(--app-text2); font-size: 12.5px; }
+  /* ターミナル */
+  .term { position: absolute; left: 70px; top: 20px; width: 860px; height: 500px; background: #1e1e1e; border-radius: 8px; overflow: hidden; box-shadow: 0 12px 32px rgba(0,0,0,.3); color: #d4d4d4; font-family: Consolas, "Cascadia Mono", monospace; font-size: 13px; line-height: 1.55; }
+  .term__bar { height: 28px; background: #2d2d2d; color: #aaa; font-family: "Noto Sans JP", sans-serif; font-size: 12px; display: flex; align-items: center; padding: 0 12px; }
+  .term pre { margin: 0; padding: 10px 14px; white-space: pre; }
+  .term .p { color: #6a9955; } .term .g { color: #4ec9b0; } .term .r { color: #f48771; } .term .d { color: #858585; } .term .y { color: #dcdcaa; }
+  .fixed { margin: 0; padding-left: 1.2em; color: var(--pg-text2); }
+  .fixed li { margin: 4px 0; }
+  section.box2 { background: var(--pg-surface); border: 1px solid var(--pg-line); border-radius: 10px; padding: 14px 18px; min-width: 0; overflow: hidden; }
+  section.box2 h2 { margin: 0 0 6px; font-size: 16px; }
+  section.box2 pre { margin: 6px 0; font-size: 12.5px; overflow-x: auto; max-width: 100%; white-space: pre; }
+</style>
+
+<main class="mk-page">
+  <header class="mk-head">
+    <h1>拡張の許可と一覧, AIで作る流れのモック(v1の11章の7)</h1>
+    <p>人からもらった拡張が初めて動く前に, 何をするか(打った文字をどこへ送るか, クリップボードを読むか)を見せて許可を聞きます. 設定画面の拡張の一覧でオン/オフとエラーを見られるようにし, AIに拡張を書いてもらって試すまでの流れと, <code>Hikidashi.exe --ext-test</code>の出力を決めます. 画面の中の拡張, 送り先, 人は架空です. 軸の欄で A/B/C を押すと, その軸に関係する場面の画面がその場で切り替わります. 場面の番号を押すと, 下の「通しで見る」でその場面から流れを追えます. 選んだら, 一番下の「回答をコピー」で貼ってください.</p>
+  </header>
+  <div id="mock"></div>
+  <section class="box2">
+    <h2>決まっていること(このモックの前提)</h2>
+    <ul class="fixed">
+      <li>同梱の拡張(今は<code>mipi.js</code>)と辞書のデータは, 許可を聞かない(9章).</li>
+      <li>許可するまで, 拡張の関数(<code>search</code>, <code>items</code>, <code>detail</code>, 操作)を1つも呼ばない. 一覧の定期の読み直しもしない. <code>meta</code>を読むためにファイルの読み込みだけはする(読み込みの中では通信できない).</li>
+      <li>許可は<code>%APPDATA%\Hikidashi</code>のファイルに, 拡張のファイルの場所ごとに覚える(スクリプトの<code>trusted.tsv</code>と同じ考え). 許可を取り消すと, 次に使うときにまた聞く.</li>
+      <li>必要な設定がまだないとき(<code>Set up …</code>の行. X30)は, 許可のあとに出す.</li>
+      <li>オフにした拡張は, キーワードを打ってもふつうの検索になり, <code>?</code>の一覧と計算のモードにも出ない. 一覧の読み直しもしない.</li>
+      <li>拡張に版を書く: <code>meta.api = 1</code>. 書かなければ1とみなし, <code>--ext-test</code>は「書いてください」と注意を出す. 本体を更新しても, 古い版の拡張を読めるようにするため(9章).</li>
+      <li><code>--ext-test</code>は, この PC の設定と秘密を使い, 本当に通信する(許可は聞かない. 自分で動かしたものなので). 終了コードは, 全部通れば0, 1つでも失敗すれば1. Copilot CLIのようなAIが自分で試して直せるようにするため.</li>
+      <li>AIに渡す仕様書(英語. 今の<code>aiprompt.rs</code>の拡張の仕様)は, どのAIにも貼れる1つの文にする(X7). ChatGPTへの渡し方は, 操作のスクリプト(X20)と同じく<code>?q=</code>で開くだけ.</li>
+      <li>スクリプトのフォルダーのキーワードのスクリプト(<code>run</code>と<code>list</code>)にも, 操作のスクリプト(X21)と同じ初回の確認を付ける(場面12). 見た目は今の操作のスクリプトの確認と同じ. <code>@hikidashi.python</code>(使うPython)も, 今は操作のスクリプトだけで効くので, キーワードのスクリプトでも効くようにする.</li>
+    </ul>
+    <details><summary>拡張の書き方(このモックで使う所)</summary>
+    <pre>export const meta = {
+  api: 1, title: "Confluence", keyword: "cf",
+  net: ["https://wiki.example.atlassian.net/"],     // 許可で「打った文字をここへ送る」と見せる
+  clipboard: false,                                 // true なら「クリップボードを読む」と見せる
+  settings: [{ key: "email", label: "Email", required: true },
+             { key: "token", label: "API token", secret: true, required: true }],
+  examples: ["測定", "校正 手順"],                    // 8. のAなら --ext-test と保存したあとの試しで使う
+};
+export function search(query, ctx) { … }</pre></details>
+  </section>
+</main>
+
+<script src="mock-kit.js"></script>
+<script>
+(() => {
+  const { parts, esc } = Mock;
+  const groups = [
+    { key: "where", title: "1. 許可を聞く場所", scenes: [0, 1], mark: "perm", code: "export const meta = { title: \"Confluence\", keyword: \"cf\",\n  <b>net: [\"https://wiki.example.atlassian.net/\"]</b>,   // 送り先\n  settings: [ … <b>{ key: \"token\", label: \"API token\", secret: true }</b> ] };\n// 許可の中身(送り先, 秘密の項目)は引き出しが meta から作る", options: [
+      { value: "here", label: "A その場で聞く. キーワードを打つと一覧の代わりに Allow Confluence? の行と中身. Enter で許可", note: "使いたいときにその場で済む. 中身を読まずに Enter を押しやすい." },
+      { value: "settings", label: "B 設定画面だけで聞く. 打つと「設定画面で許可してください」の1行. Enter で設定画面の Allow", note: "許可する所が1か所で, 落ち着いて読める. 初めて使うときに設定画面を通るので1手多い." },
+    ] },
+    { key: "who", title: "2. 許可を聞く拡張", scenes: [3], mark: "rows", code: "export const meta = { title: \"Smith chart\", keyword: \"smith\", calc: true };\n// <b>net も clipboard も書いていない</b>: 通信もクリップボードもできない拡張", options: [
+      { value: "risky", label: "A 送り先かクリップボードを書いた拡張だけ聞く", note: "計算だけの拡張は置けばすぐ使える. 何も外へ出せない拡張に聞いても, 読む中身がない(「何もしません」だけ)." },
+      { value: "all", label: "B 自分で入れた拡張は全部聞く", note: "決まりが単純. 計算だけの拡張でも, 初めの1回は Enter が1回増える." },
+    ] },
+    { key: "change", title: "3. 拡張のファイルが変わったとき(同僚から新しい版をもらった)", scenes: [4, 5], mark: "perm", code: "// 新しい版: 中身を直し, 送り先を1つ足した\n  net: [\"https://wiki.example.atlassian.net/\", <b>\"https://files.example.net/\"</b>],", options: [
+      { value: "wider", label: "A 宣言が増えたときだけ聞き直す(増えた行に New)", note: "直しのたびに聞かれない. 拡張は宣言の外に触れないので, 宣言が同じなら新しくできることはない." },
+      { value: "any", label: "B 中身が少しでも変わったら聞き直す", note: "スクリプトの初回の確認と同じ決まり. 送り先が同じでも, 送る中身(何を送るか)が変わったことに気づける. 直しのたびに Enter が増える." },
+    ] },
+    { key: "toggle", title: "4. 設定画面でのオン/オフの置き場", scenes: [6], mark: "", options: [
+      { value: "list", label: "A 一覧の行の頭にチェック", note: "全部の拡張のオン/オフが一目で分かり, 選ばずに切り替えられる." },
+      { value: "detail", label: "B 選んだ拡張の見出しの横に On のチェック", note: "一覧は今と同じ(名前, キーワード, 状態). オフは状態の欄に Off と出る. 切り替えるには選ぶ1手が要る." },
+    ] },
+    { key: "error", title: "5. 読み込めない拡張(エラー)を選んだとき", scenes: [7], mark: "", options: [
+      { value: "copy", label: "A エラーの全文と Open file, Copy error", note: "AIに直させるときは, Copy error を自分でAIの会話に貼る(作ったときの会話の続きで直せる)." },
+      { value: "fix", label: "B エラーの全文と Open file, Fix with AI…", note: "拡張の中身とエラーと仕様書をまとめて ChatGPT に渡す(新しい会話). 答えの受け取りは 7. と同じ." },
+    ] },
+    { key: "ask", title: "6. AIに頼む入口(設定画面の Extensions)", scenes: [8], mark: "", options: [
+      { value: "dialog", label: "A 操作と同じ Create with AI…. やりたいことを書き, Ask ChatGPT か Copy prompt", note: "操作のスクリプト(X20)と同じ形. 頼む文(仕様書とやりたいこと)を引き出しが作る. ChatGPT以外のAIには Copy prompt で貼る." },
+      { value: "copy", label: "B Copy guide for AI だけ. 仕様書をコピーし, やりたいことは自分のAIで続けて書く", note: "ボタン1つで短い. どのAIでも同じ手順. ChatGPTを開くのも自分." },
+    ] },
+    { key: "take", title: "7. AIの答え(拡張のコード)を受け取って試す", scenes: [9, 10], mark: "", options: [
+      { value: "watch", label: "A 操作と同じく, コードのコピーに気づいて「拡張として保存しますか」と通知. 保存したらその場で試した結果を出す", note: "ファイルを作る手間がない. 頼んでから30分の間だけクリップボードを見る(X20と同じ). 自分で保存したので, 許可は済んだものとする(送り先は結果の下に見せる)." },
+      { value: "file", label: "B 自分で extensions のフォルダーにファイルを作り, 設定画面の Test で試す", note: "クリップボードを見ない. メモ帳で名前を付けて保存する手間がある(文字コードと拡張子 .js に気をつける)." },
+    ] },
+    { key: "examples", title: "8. --ext-test で試す入力", scenes: [11], mark: "ex", codeTitle: "拡張のファイルに書くこと / 打つコマンド", code: "export const meta = { api: 1, title: \"Smith chart\", keyword: \"smith\", calc: true,\n  <b>examples: [\"vswr 1.5\", \"z 50+j25\"]</b> };       // Aのとき. AIに書かせる\n\n&gt; Hikidashi.exe --ext-test smith.js <b>\"vswr 1.5\" \"z 50+j25\"</b>   // Bのとき", options: [
+      { value: "meta", label: "A 拡張に meta.examples を書く(コマンドに書けばそれも試す)", note: "AIが拡張と一緒に例を書くので, 打つのはファイル名だけ. 7. の保存したあとの試しにも同じ例を使える." },
+      { value: "args", label: "B コマンドの引数に書く", note: "拡張のファイルに試しのための行が増えない. 試すたびに入力を打つ. 7. の保存したあとの試しは, 読み込めるかだけになる." },
+    ] },
+  ];
+
+  const SHIELD = '<svg viewBox="0 0 20 20"><path d="M10 2.8l5.5 2v4.4c0 3.6-2.4 6.1-5.5 7.3-3.1-1.2-5.5-3.7-5.5-7.3V4.8z"/><path d="M7.6 10l1.7 1.7 3.2-3.4"/></svg>';
+  const LINK = '<svg viewBox="0 0 20 20"><path d="M8.5 11.5l3-3"/><path d="M9 6.5l1.2-1.2a3 3 0 0 1 4.3 4.3L13.3 11"/><path d="M11 13.5l-1.2 1.2a3 3 0 0 1-4.3-4.3L6.7 9"/></svg>';
+  const CALC = '<svg viewBox="0 0 20 20"><rect x="4.5" y="3" width="11" height="14" rx="1.5"/><path d="M7 6.5h6M7.5 10h1M11.5 10h1M7.5 13.5h1M11.5 13.5h1"/></svg>';
+  const SCRIPT = '<svg viewBox="0 0 20 20"><path d="M5.5 3h6l3 3v11h-9z"/><path d="M8 10l-1.5 1.5L8 13M12 10l1.5 1.5L12 13"/></svg>';
+  const PAGES = [["測定手順(VSWR)", "Confluence · RF › 手順"], ["測定器の校正の手順", "Confluence · RF › 手順"], ["測定データの置き場", "Confluence · RF › 共有"]];
+
+  const initial = () => ({ part: "launch", mode: "cf", text: "測定", key: "", cf: "", calc: "", ver: 1, sel: "conf", web: "", dlg: false, saved: false, term: false });
+  const steps = [
+    { caption: "<strong>同僚にもらった <code>confluence.js</code> を extensions のフォルダーに置き, <code>cf 測定</code> と打つ.</strong> 初めて使う拡張なので, まだ何も送らずに許可を聞く(1.).",
+      apply(S) { S.cf = "ask"; } },
+    { caption: "<strong><code>Enter</code>.</strong> Aは許可して検索する. Bは設定画面の Extensions でその拡張が選ばれ, Allow を押すところ.",
+      apply(S) { S.key = "Enter"; S.cf = "allowing"; } },
+    { caption: "<strong>許可したあと.</strong> 打った文字が送られ, 記事が出る. 次からは聞かない.",
+      apply(S) { S.key = ""; S.cf = "show"; S.part = "launch"; } },
+    { caption: "<strong>自分で書いた計算の拡張 <code>smith.js</code>(通信なし)を初めて使う: <code>= vswr 1.5</code>.</strong> 聞くかどうか(2.).",
+      apply(S) { S.mode = "calc"; S.text = "vswr 1.5"; S.cf = ""; S.calc = "first"; } },
+    { caption: "<strong>同僚から <code>confluence.js</code> の新しい版をもらい, 上書きした. 送り先は同じ.</strong> <code>cf 測定</code> と打つ(3.).",
+      apply(S) { S.mode = "cf"; S.text = "測定"; S.calc = ""; S.ver = 2; S.cf = "changed"; } },
+    { caption: "<strong>さらに新しい版. 送り先が1つ増えた.</strong> AでもBでも聞き直す(3.).",
+      apply(S) { S.ver = 3; S.cf = "wider"; } },
+    { caption: "<strong>設定画面の Extensions.</strong> 一覧の状態は OK, Needs setup, Not allowed, Error, Off. 選んだ拡張の下に, 許可した中身と設定の項目. オン/オフの置き場(4.).",
+      apply(S) { S.part = "settings"; S.sel = "conf"; S.cf = ""; } },
+    { caption: "<strong>読み込めない拡張(<code>teams-memo.js</code>)を選ぶ.</strong> ファイル名と行番号つきのエラー(5.).",
+      apply(S) { S.sel = "teams"; } },
+    { caption: "<strong>AIに新しい拡張を頼む.</strong> 例: Asanaの自分のタスクを一覧にして完了にしたい(6.).",
+      apply(S) { S.sel = "conf"; S.dlg = true; } },
+    { caption: "<strong>ChatGPTの答えのコードを, コードの欄の Copy でコピーした.</strong> 引き出しはどう受け取るか(7.).",
+      apply(S) { S.dlg = false; S.part = "web"; S.web = "copied"; } },
+    { caption: "<strong>保存して試した.</strong> 読み込めるか, 例の入力で動くか(7.). トークンがまだなので, 例は設定のあとに試す.",
+      apply(S) { S.part = "saved"; } },
+    { caption: "<strong>ターミナルで <code>Hikidashi.exe --ext-test smith.js</code>.</strong> 書式と例の入力の結果(8.). Copilot CLIのようなAIも同じコマンドで試せる.",
+      apply(S) { S.part = "term"; } },
+    { caption: "<strong>同僚にもらったスクリプト <code>議事録.py</code>(キーワード <code>gijiroku</code>)を初めて動かす.</strong> 操作のスクリプトと同じ確認(決まっていること).",
+      apply(S) { S.part = "launch"; S.mode = "script"; S.text = ""; } },
+  ];
+
+  const row = (ico, name, sub, kind, o = {}) =>
+    `<div class="row${o.sel ? " is-sel" : ""}${o.ask ? " ask" : ""}"${o.x ? ` data-x="${o.x}"` : ""}><span class="ico ${o.cls || ""}">${ico}</span><span class="nm"><b>${name}</b><small>${esc(sub)}</small></span><span class="kind">${esc(kind)}</span></div>`;
+  function band(items) {
+    return `<div class="status">${items.map((x) => {
+      if (typeof x === "object") return `<span class="${x.cls}">${esc(x.t)}</span>`;
+      const i = x.indexOf(" ");
+      return `<span><span class="k">${esc(x.slice(0, i))}</span> ${esc(x.slice(i + 1))}</span>`;
+    }).join("")}</div>`;
+  }
+  function frame(chip, text, body, bandHtml) {
+    return `<div class="hk"><div class="hk__input">${chip}<span>${esc(text)}<span class="caret"></span></span></div>${body}${bandHtml}</div>`;
+  }
+  const NET1 = "https://wiki.example.atlassian.net/", NET2 = "https://files.example.net/";
+  function permLines(ver) {
+    const l = [`<div>Sends what you type to <code>${NET1}</code></div>`];
+    if (ver >= 3) l.push(`<div class="new">Sends what you type to <code>${NET2}</code></div>`);
+    l.push(`<div>Asks for Email and API token <span class="dim">(the token is encrypted on this PC)</span></div>`);
+    l.push(`<div class="dim">Can't read files or the clipboard, or run programs.</div>`);
+    return l.join("");
+  }
+  const permBox = (path, ver) => `<div class="pv" data-x="perm"><div class="pv__path">${esc(path)}</div><div class="pv__box">${permLines(ver)}</div></div>`;
+  const CONF = String.raw`%APPDATA%\Hikidashi\extensions\confluence.js`;
+  const results = (sel) => PAGES.map((p, i) => row(LINK, esc(p[0]).replace("測定", '<span class="m">測定</span>'), p[1], "page", { sel: i === 0 })).join("");
+
+  function confluence(S, c) {
+    const chip = `<span class="chip">Confluence <i>cf</i></span>`;
+    const askRow = (name, sub) => frame(chip, S.text,
+      `<div class="list">${row(SHIELD, name, sub, "", { sel: true, ask: true })}</div>${permBox(CONF, S.ver)}`, band(["Enter Allow", "Esc Cancel"]));
+    if (S.cf === "ask") {
+      if (c.where === "here") return askRow("Allow Confluence?", "Press Enter to allow. Nothing is sent until you do.");
+      return frame(chip, S.text, `<div class="list">${row(SHIELD, "Confluence is not allowed yet", "Enter: allow it in Settings › Extensions", "", { sel: true, ask: true, x: "perm" })}</div>`, band(["Enter Open settings"]));
+    }
+    if (S.cf === "changed") {
+      if (c.change === "wider") return frame(chip, S.text, `<div class="list">${results()}</div>`, band(["Enter Open", "→ Actions"]));
+      if (c.where === "here") return askRow("confluence.js changed. Allow it again?", "Same permissions as before. Press Enter to allow.");
+      return frame(chip, S.text, `<div class="list">${row(SHIELD, "confluence.js changed", "Enter: allow it again in Settings › Extensions", "", { sel: true, ask: true, x: "perm" })}</div>`, band(["Enter Open settings"]));
+    }
+    if (S.cf === "wider") {
+      if (c.where === "here") return askRow("confluence.js wants to send to a new place", "Press Enter to allow the new permission.");
+      return frame(chip, S.text, `<div class="list">${row(SHIELD, "confluence.js wants to send to a new place", "Enter: allow it in Settings › Extensions", "", { sel: true, ask: true, x: "perm" })}</div>`, band(["Enter Open settings"]));
+    }
+    if (S.cf === "allowing" && c.where === "here") return frame(chip, S.text, `<div class="list">${results()}</div>`, band([{ cls: "ok", t: "Allowed Confluence" }]));
+    return frame(chip, S.text, `<div class="list">${results()}</div>`, band(["Enter Open", "→ Actions"]));
+  }
+
+  function calc(S, c) {
+    const chip = `<span class="chip">Calc <i>=</i></span>`;
+    if (c.who === "all") {
+      return frame(chip, S.text, `<div class="list" data-x="rows">${row(SHIELD, "Allow Smith chart?", "Press Enter to allow. smith.js runs only on this PC.", "", { sel: true, ask: true })}</div>
+        <div class="pv"><div class="pv__path">%APPDATA%\\Hikidashi\\extensions\\smith.js</div><div class="pv__box"><div class="dim">Doesn't send anything, read files or the clipboard, or run programs.</div></div></div>`, band(["Enter Allow", "Esc Cancel"]));
+    }
+    const r = [["Return loss  13.98 dB", "smith · vswr 1.5"], ["|Γ|  0.2", "smith · vswr 1.5"], ["Mismatch loss  0.177 dB", "smith · vswr 1.5"]];
+    return frame(chip, S.text, `<div class="list" data-x="rows">${r.map((x, i) => row(CALC, x[0], x[1], "calc", { sel: i === 0 })).join("")}</div>`, band(["Enter Copy", "Ctrl+S Save"]));
+  }
+
+  function script() {
+    const chip = `<span class="chip">議事録を作る <i>gijiroku</i></span>`;
+    const lines = ["# @hikidashi.title 議事録を作る", "# @hikidashi.keyword gijiroku", "# @hikidashi.argument file 録音 .m4a .wav", "# @hikidashi.wait none", "# @hikidashi.python %USERPROFILE%\\venv\\minutes\\Scripts\\python.exe", "import subprocess, sys", "from pathlib import Path", "", "audio = Path(sys.argv[1])", "out = audio.with_suffix(\".md\")", "subprocess.run([\"wsl\", \"copilot\", \"-p\", f\"議事録: {audio}\"], check=True)", "print(f\"作成: {out}\")"];
+    return frame(chip, "", `<div class="list">${row(SCRIPT, "議事録を作る", "Press Enter again to run it. This is the first time it runs.", "script", { sel: true, ask: true })}</div>
+      <div class="pv"><div class="pv__path">%APPDATA%\\Hikidashi\\scripts\\議事録.py</div><div class="pv__box mono">${lines.map((l) => `<div>${esc(l)}</div>`).join("")}</div></div>`, band(["Enter Run", "Esc Cancel"]));
+  }
+
+  // 設定画面
+  const EXTS = [
+    { id: "conf", t: "Confluence", kw: "cf", st: "OK", on: true },
+    { id: "asana", t: "Asana tasks", kw: "as", st: "Needs setup", on: true },
+    { id: "smith", t: "Smith chart", kw: "smith", st: "OK", on: true },
+    { id: "teams", t: "teams-memo.js", kw: "", st: "Error", on: true },
+    { id: "wiki", t: "Team wiki", kw: "wk", st: "Not allowed", on: true },
+    { id: "mipi", t: "MIPI RFFE", kw: "mipi", st: "Off", on: false },
+  ];
+  function settings(S, c, extra = "") {
+    const nav = ["General", "Hotkeys", "Keywords", "Search", "Apps", "Actions", "Web", "Aliases", "Extensions"].map((n) => `<div class="${n === "Extensions" ? "on" : ""}">${n}</div>`).join("");
+    const chk = (on) => `<span class="chk"><i class="${on ? "on" : ""}">${on ? "✓" : ""}</i></span>`;
+    const allowB = c.where === "settings" && S.cf === "allowing";
+    const list = EXTS.map((e) => {
+      let st = e.st, cls = st === "Error" ? "ng" : st === "Not allowed" ? "ask" : "";
+      if (e.id === "conf" && allowB) { st = "Not allowed"; cls = "ask"; }
+      if (c.toggle === "list" && st === "Off") st = "";
+      return `<div class="${e.id === S.sel ? "on" : ""}"${c.toggle === "list" ? ' data-x="tog"' : ""}>${c.toggle === "list" ? chk(e.on) : ""}<span class="t${e.on ? "" : " off"}">${esc(e.t)}</span><span class="kw">${esc(e.kw)}</span><span class="st ${cls}">${esc(st)}</span></div>`;
+    }).join("");
+    const head = (title, file) => `<h5>${esc(title)} <small>${esc(file)}</small>${c.toggle === "detail" ? `<span style="margin-left:auto">${`<span class="chk"><i class="on">✓</i>On</span>`}</span>` : ""}</h5>`;
+    let detail;
+    if (S.sel === "teams") {
+      const btn = c.error === "fix" ? `<span class="btn">Fix with AI…</span>` : `<span class="btn">Copy error</span>`;
+      detail = `${head("teams-memo.js", "Couldn't load")}<div class="errbox">teams-memo.js:12:5  SyntaxError: unexpected token ')'
+  11 |   return ctx.http({ method: "POST", url: ctx.settings.webhook,
+  12 |     body: JSON.stringify({ text: query }) }));</div><div class="inline"><span class="btn">Open file</span>${btn}</div>`;
+    } else if (allowB) {
+      detail = `${head("Confluence", "confluence.js")}<div class="pv__box perm" data-x="perm" style="margin-bottom:8px">${permLines(1)}</div><div class="inline"><span class="btn pri">Allow</span><span class="note">Nothing is sent until you allow it.</span></div>`;
+    } else {
+      detail = `${head("Confluence", "confluence.js")}<div class="perm">Allowed 12/7: sends what you type to <code>${NET1}</code> <span class="btn" style="height:22px;margin-left:6px">Revoke</span></div>
+        <div class="fld"><label>Email</label><div class="box">me@example.com</div></div>
+        <div class="fld"><label>API token</label><div class="inline"><div class="box" style="flex:1;min-width:220px">●●●●●●●●●●●●●●</div><span class="btn">Show</span></div></div>`;
+    }
+    const foot = c.ask === "dialog"
+      ? `<span class="btn">Open folder</span><span class="btn">Create with AI…</span>${S.part === "fileTest" ? "" : ""}`
+      : `<span class="btn">Open folder</span><span class="btn">Copy guide for AI</span>${S.dlg ? `<span class="msg">Copied the guide (3,900 characters). Paste it into your AI and add what you want.</span>` : ""}`;
+    const testBtn = c.take === "file" ? `<span class="btn">Test</span>` : "";
+    return `<div class="set"><div class="set__title">Hikidashi Settings</div><div class="set__main"><div class="set__nav">${nav}</div><div class="set__pane"><h3>Extensions</h3><p class="note">Extensions in %APPDATA%\\Hikidashi\\extensions. Ones you added run only after you allow them.</p>
+      <div class="extlist">${list}</div>${detail}${extra}<div class="foot">${foot}${testBtn}</div></div></div></div>`;
+  }
+  function dialog() {
+    return `<div class="dlg"><h4>Create an extension with AI</h4><p>What should it do?</p><div class="area">Asanaの自分のタスクを期限の順に一覧にして, 選んだタスクを完了にしたい<span class="caret" style="height:16px;vertical-align:-3px"></span></div>
+      <p>Hikidashi adds the extension guide (3,900 characters) to your request.</p><div class="btns"><span class="btn">Cancel</span><span class="btn">Copy prompt</span><span class="btn pri">Ask ChatGPT</span></div></div>`;
+  }
+  function web(c) {
+    const code = `export const meta = {
+  api: 1, title: "Asana tasks", keyword: "as",
+  net: ["https://app.asana.com/api/1.0/"],
+  settings: [{ key: "token", label: "Personal access token",
+               secret: true, required: true }],
+  examples: ["評価", ""],
+};
+export function items(ctx) { … }
+export function complete(row, ctx) { … }`;
+    return `<div class="web"><div class="web__bar">chatgpt.example</div><div class="web__body">Asanaのタスクを一覧にする拡張です. Personal access token を設定画面で入れてください.<pre><span class="cp hit">Copied</span>${esc(code)}</pre>保存先: <code>%APPDATA%\\Hikidashi\\extensions\\asana-tasks.js</code></div></div>`;
+  }
+  function toast(t, p) {
+    return `<div class="toast inweb"><header><i>H</i>Hikidashi</header><b>${esc(t)}</b><p>${esc(p)}</p></div>`;
+  }
+  function savedView(c) {
+    if (c.take === "file") {
+      const extra = `<div class="errbox" style="background:#eef4ec;border-color:#cfe0ca;color:#2f5f2f">asana-tasks.js  OK  api 1 · keyword as · items
+${c.examples === "meta" ? "2 examples skipped: set Personal access token first." : "Loaded. Run --ext-test with inputs to try it."}</div>`;
+      return settings({ sel: "asana", part: "fileTest" }, c, "").replace(/<h5>[\s\S]*?<div class="foot">/, `<h5>Asana tasks <small>asana-tasks.js</small></h5>${extra}<div class="foot">`);
+    }
+    const chip = `<span class="chip">Asana tasks <i>as</i></span>`;
+    const second = c.examples === "meta" ? "2 examples will run after you set it up." : "Loaded. Type as to try it.";
+    return frame(chip, "", `<div class="list">${row("✓", "Saved asana-tasks.js", "Format OK · api 1 · keyword as · " + second, "ext", { cls: "ok" })}${row("!", "Set up Asana tasks", "Needs a Personal access token. Enter: open Settings › Extensions", "", { cls: "err", sel: true })}</div>${permBox(String.raw`%APPDATA%\Hikidashi\extensions\asana-tasks.js`, 0).replace(permLines(0), `<div>Sends what you type to <code>https://app.asana.com/api/1.0/</code></div><div class="dim">Allowed because you saved it from the AI's answer.</div>`)}`, band(["Enter Open settings"]));
+  }
+  function term(c) {
+    const cmd = c.examples === "meta" ? "Hikidashi.exe --ext-test smith.js" : 'Hikidashi.exe --ext-test smith.js "vswr 1.5" "z 50+j25"';
+    const out = `<span class="p">PS C:\\Users\\me\\AppData\\Roaming\\Hikidashi\\extensions&gt;</span> ${esc(cmd)}
+<span class="g">smith.js  OK</span>  api 1 · keyword smith · calc
+<span data-x="ex"><span class="y">example "vswr 1.5"</span>  <span class="d">3 rows · 4 ms</span>
+  Return loss       13.98 dB
+  |Γ|               0.2
+  Mismatch loss     0.177 dB
+<span class="y">example "z 50+j25"</span>  <span class="d">2 rows · 3 ms</span>
+  Γ                 0.2425∠76.0°
+  VSWR              1.64</span>
+<span class="g">2 examples · 0 errors</span>
+
+<span class="p">PS …\\extensions&gt;</span> Hikidashi.exe --ext-test teams-memo.js
+<span class="r">teams-memo.js:12:5  SyntaxError: unexpected token ')'</span>
+<span class="r">1 error</span>   <span class="d">(exit code 1)</span>`;
+    return `<div class="term"><div class="term__bar">Windows PowerShell</div><pre>${out}</pre></div>`;
+  }
+
+  Mock.page({
+    id: "hikidashi-v1-ext-trust", title: "拡張の許可と一覧のモック", root: document.getElementById("mock"), W: 1000, H: 580, groups, steps, initial,
+    focus: (S, c, stage) => stage.querySelector(".dlg, .set, .term, .web, .hk"),
+    render(S, c, ctx) {
+      let app = `<div class="desk"></div><div class="bar"></div>`;
+      const allowB = c.where === "settings" && S.cf === "allowing";
+      if (S.part === "settings" || allowB) app += settings(S, c) + (S.dlg && c.ask === "dialog" ? dialog() : "");
+      else if (S.part === "web") app += web(c).replace(/<\/div><\/div>$/, "") + (c.take === "watch" ? toast("Save as an extension? · Asana tasks", "asana-tasks.js · keyword as · sends to app.asana.com") : "") + "</div></div>";
+      else if (S.part === "saved") app += savedView(c);
+      else if (S.part === "term") app += term(c);
+      else if (S.mode === "cf") app += confluence(S, c);
+      else if (S.mode === "calc") app += calc(S, c);
+      else if (S.mode === "script") app += script();
+      ctx.layer("app").innerHTML = app;
+      ctx.layer("over").innerHTML = parts.keycap(S.key);
+    },
+  });
+})();
+</script>
