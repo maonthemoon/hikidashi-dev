@@ -2321,9 +2321,19 @@ export function search(q, ctx) {
                 Write-Host ("  打ち切りのログまで: " + $sw.ElapsedMilliseconds + "ms")
                 Check "v41b 1秒以内に打ち切る(検索と通信)" ($cut -and $sw.ElapsedMilliseconds -le 1000)
                 Check "v41c 打ち直した入力の問い合わせが届く" (Wait-Until { (Get-NetLog $slowLog) -contains "GET /slow?q=ab" } 6000)
+                # サーバーは1つずつしか受けないので, aの接続が閉じた(打ち切った)あとにabが届く
+                $sl = @(Get-NetLog $slowLog)
+                Write-Host ("  サーバーのログ: " + ($sl -join " / "))
+                $closedAt = [array]::IndexOf($sl, "CLOSED /slow?q=a"); $abAt = [array]::IndexOf($sl, "GET /slow?q=ab")
+                Check "v41c aの接続が閉じてからabが届く" (($closedAt -ge 0) -and ($abAt -gt $closedAt))
                 Check "v41c その結果が返る" (Wait-Until { (Get-LogSince $n) -match 'ext: http GET http://127\.0\.0\.1:18766/slow 200 \d+ms' } 5000)
                 Start-Sleep -Milliseconds 300
                 Save-Screen "v41c Result ab の行" | Out-Null
+                # 1行目は Result ab(copy: そのtitle). Enterでクリップボードに入る
+                Set-Clipboard -Value "before"
+                [E2E]::Press($VK.Enter)
+                $clip = { $c = Get-Clipboard -Raw; if ($c) { $c.TrimEnd() } else { "" } }
+                Check "v41c 1行目が Result ab" (Wait-Until { (& $clip) -eq "Result ab" } 3000)
             }
         } else { Check "v41a 窓が開く" $false }
         Close-Launcher
