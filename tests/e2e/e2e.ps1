@@ -1218,6 +1218,18 @@ try {
         Start-Sleep -Milliseconds 800
         return $orig
     }
+    # [extensions] の off を書く. 表がもうあれば(設定画面で保存すると書かれる)中の off を差し替える. 同じ表を2つ書くと設定を読めない
+    function Set-V1ExtOff([string[]]$Names) {
+        $cfg = Join-Path $cfgDir "config.toml"
+        $text = if (Test-Path $cfg) { Get-Content $cfg -Raw } else { "" }
+        $off = "off = [" + (($Names | ForEach-Object { '"' + $_ + '"' }) -join ", ") + "]"
+        $m = [regex]::Match($text, '(?ms)^\[extensions\][ \t]*\r?\n(.*?)(?=^\[|\z)')
+        if ($m.Success) {
+            $body = [regex]::Replace($m.Groups[1].Value, '(?m)^[ \t]*off[ \t]*=[^\n]*(\n|\z)', '')
+            $text = $text.Substring(0, $m.Index) + "[extensions]`n$off`n" + $body + $text.Substring($m.Index + $m.Length)
+        } else { $text = $text.TrimEnd() + "`n[extensions]`n$off`n" }
+        $text | Set-Content -Encoding utf8NoBOM -NoNewline $cfg
+    }
     # 打って→を押し, menu:の行を返す(メニューは開いたまま). 出なければ空
     function Open-RowMenu([string]$Text) {
         if (-not (Open-Launcher)) { return "" }
@@ -2484,13 +2496,9 @@ export function search(q) { return [{ title: "Plain row " + q }]; }
             Check "v43b ext-allowed.json に書く" ((Test-Path $allowFile) -and ((Get-Content $allowFile -Raw) -match '"e2eperm"'))
             Start-Sleep -Milliseconds 500
             Save-Screen "v43b 結果の行と下の帯 Allowed E2E perm" | Out-Null
-            # 許可のあと拡張の行が出る. 1行目は Result abc で, Enterでそのtitleがクリップボードに入る
-            Set-Clipboard -Value "before"
-            # Hikidashiのクリップボードの履歴が読み終わるのを待つ(続けてEnterを押すとOpenClipboardがAccess is deniedになる)
-            Start-Sleep -Milliseconds 500
+            # 拡張の行が出ることは, Enterで選んだ行の検索のログで見る(クリップボードは, ほかが開いているとコピーが Access is denied になり揺れる)
             [E2E]::Press($VK.Enter)
-            $clip = { $c = Get-Clipboard -Raw; if ($c) { $c.TrimEnd() } else { "" } }
-            Check "v43b 許可のあと拡張の行が出る(Enterでコピー)" (Wait-Until { (& $clip) -eq "Result abc" } 3000)
+            Check "v43b 許可のあと拡張の行が出る(Enterで選んだ行)" (Wait-Until { (Get-LogSince $n) -match 'search: enter "e2eperm abc" picked #1 copy "Result abc"' } 3000)
         } else { Check "v43a 窓が開く" $false }
         Close-Launcher
         # 送り先を1つ足した版(許可のファイルはそのまま)
@@ -2511,18 +2519,13 @@ export function search(q) { return [{ title: "Plain row " + q }]; }
             [E2E]::Type("e2eplain x")
             Start-Sleep -Milliseconds 1500
             Check "v43d 送り先のない拡張は聞かない" ((Get-LogSince $n) -notmatch 'ext: ask allow e2eplain')
-            Set-Clipboard -Value "before"
-            # Hikidashiのクリップボードの履歴が読み終わるのを待つ(続けてEnterを押すとOpenClipboardがAccess is deniedになる)
-            Start-Sleep -Milliseconds 500
             [E2E]::Press($VK.Enter)
-            $clip = { $c = Get-Clipboard -Raw; if ($c) { $c.TrimEnd() } else { "" } }
-            Check "v43d 拡張の行が出る(Enterでコピー)" (Wait-Until { (& $clip) -eq "Plain row x" } 3000)
+            Check "v43d 拡張の行が出る(Enterで選んだ行)" (Wait-Until { (Get-LogSince $n) -match 'search: enter "e2eplain x" picked #1 copy "Plain row x"' } 3000)
         } else { Check "v43d 窓が開く" $false }
         Close-Launcher
-        # オフ
+        # オフ. 設定画面で保存すると [extensions] の表が書かれるので, 表を足さずに中の off を差し替える
         $n = (Get-Log).Length
-        Restore-Config $orig
-        $orig = Set-V1Config "[extensions]`noff = [`"e2eplain`"]"
+        Set-V1ExtOff @("e2eplain")
         Check "v43e オフのログ" (Wait-Until { (Get-LogSince $n) -match 'ext: off e2eplain' } 8000)
         if (Open-Launcher) {
             Clear-Input
@@ -2545,9 +2548,9 @@ export function search(q) { return [{ title: "Plain row " + q }]; }
 
     # X33: 設定画面のExtensionsの一覧. 状態は OK, Needs setup, Not allowed, Error
     Invoke-Case "v44 設定画面のExtensions" {
-        Remove-Item (Join-Path $cfgDir "secrets.dat") -Force -ErrorAction SilentlyContinue
         Remove-V1Allowed "e2eperm"
-        Write-V1Ext "e2ekey" $keyJs
+        # e2ekey の秘密は v37, v39 で保存していて, secrets.dat を消しても動いている間は覚えている. 保存したことのない別の名前にする
+        Write-V1Ext "e2eneed" ($keyJs.Replace("e2ekey", "e2eneed").Replace("E2E key", "E2E need"))
         Write-V1Ext "e2eperm" @'
 export const meta = { api: 1, title: "E2E perm", keyword: "e2eperm", net: ["http://127.0.0.1:18765/"] };
 export function search(q, ctx) { return []; }
@@ -2565,8 +2568,8 @@ export function search(q) { return [{ title: "Row " + q }]; }
         if (Open-Launcher) {
             Clear-Input
             $n = (Get-Log).Length
-            [E2E]::Type("e2ekey ")
-            Wait-Until { (Get-LogSince $n) -match 'ext: needs setting "e2ekey" "token"' } 5000 | Out-Null
+            [E2E]::Type("e2eneed ")
+            Wait-Until { (Get-LogSince $n) -match 'ext: needs setting "e2eneed" "token"' } 5000 | Out-Null
             Start-Sleep -Milliseconds 300
             [E2E]::Press($VK.Enter)
             $shown = Wait-Until { [bool](Get-SettingsWindow) } 6000
@@ -2576,7 +2579,7 @@ export function search(q) { return [{ title: "Row " + q }]; }
                 $line = ([regex]::Match((Get-LogSince $n), '(?m)settings: extensions [^\r\n]*')).Value
                 Write-Host "  $line"
                 Check "v44a 読めない拡張は Error" $ok
-                Check "v44a 設定が要る拡張は Needs setup" ($line -match 'e2ekey=Needs setup')
+                Check "v44a 設定が要る拡張は Needs setup" ($line -match 'e2eneed=Needs setup')
                 Check "v44a 許可していない拡張は Not allowed" ($line -match 'e2eperm=Not allowed')
                 Check "v44a ふつうの拡張は OK" ($line -match 'e2eok=OK')
                 Start-Sleep -Milliseconds 800
@@ -2586,7 +2589,7 @@ export function search(q) { return [{ title: "Row " + q }]; }
             }
         } else { Check "v44a 窓が開く" $false }
         Close-Launcher
-        foreach ($x in "e2ekey", "e2eperm", "e2ebad", "e2eok") { Remove-Item (Join-Path $extDir "$x.js") -Force -ErrorAction SilentlyContinue }
+        foreach ($x in "e2eneed", "e2eperm", "e2ebad", "e2eok") { Remove-Item (Join-Path $extDir "$x.js") -Force -ErrorAction SilentlyContinue }
         Start-Sleep -Milliseconds 1000
         Check "v44 落ちない" (-not $script:E2EProc.HasExited)
     } $reset
