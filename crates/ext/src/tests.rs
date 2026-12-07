@@ -29,7 +29,7 @@ fn next_gen() -> u64 {
 #[test]
 fn 見本の拡張を読んで行が返る() {
     let h = mipi_host();
-    assert!(h.errors().is_empty(), "{:?}", h.errors());
+    assert_eq!(h.errors(), [("mipi".into(), "meta.api is missing. Add api: 1 to meta.".into())]);
     let l = h.list();
     assert_eq!(l.len(), 1);
     assert_eq!(l[0].keyword, "mipi");
@@ -530,7 +530,7 @@ fn metaのないファイルなどはエラー() {
     fs::write(d.join("syntax.js"), "export const meta = {").unwrap();
     fs::write(d.join("nokw.js"), "export const meta={}; export function search(){return []}").unwrap();
     fs::write(d.join("spin.js"), "export const meta={keyword:'s'}; while(true){}").unwrap();
-    fs::write(d.join("good.js"), "export const meta={keyword:'g'}; export function search(){return []}").unwrap();
+    fs::write(d.join("good.js"), "export const meta={api:1,keyword:'g'}; export function search(){return []}").unwrap();
     let h = ExtHost::start(vec![d], None);
     let errs = h.errors();
     let names: Vec<&str> = errs.iter().map(|e| e.0.as_str()).collect();
@@ -557,7 +557,7 @@ fn reloadで変更が反映される() {
     assert_eq!(run(&h, "r2", "", None)[0].title, "version two");
     assert!(run(&h, "r", "", None).is_empty());
     // 新しいファイル, 壊す, 消す
-    fs::write(d.join("n.js"), "export const meta={keyword:'n'}; export function search(){return [{title:'new'}]}").unwrap();
+    fs::write(d.join("n.js"), "export const meta={api:1,keyword:'n'}; export function search(){return [{title:'new'}]}").unwrap();
     h.reload_wait();
     assert_eq!(h.list().len(), 2);
     fs::write(&p, "export const meta = {").unwrap();
@@ -830,7 +830,7 @@ impl Http for FakeHttp {
 fn 設定と送り先の宣言を読み誤った項目だけを飛ばす() {
     let dir = tmpdir("declarations");
     for (name, meta) in [
-        ("a", r#"{keyword:"a", settings:[
+        ("a", r#"{api:1, keyword:"a", settings:[
             {key:"workspace_2", label:"Workspace", required:true, placeholder:"42"},
             {key:"mode", choices:["Fast","Safe"]},
             {key:"token", secret:true, required:true},
@@ -838,10 +838,10 @@ fn 設定と送り先の宣言を読み誤った項目だけを飛ばす() {
             {key:"日本語"}, {key:""}
           ], net:["https://example.com/api/","http://127.0.0.1:1234/","http://localhost/",
                   "http://example.com/","http://localhost.example.com/"]}"#),
-        ("b", r#"{keyword:"b", net:["file:///somewhere"]}"#),
-        ("c", r#"{keyword:"c", wait_ms:-2}"#),
-        ("d", r#"{keyword:"d", wait_ms:5000}"#),
-        ("e", r#"{keyword:"e", wait_ms:725}"#),
+        ("b", r#"{api:1, keyword:"b", net:["file:///somewhere"]}"#),
+        ("c", r#"{api:1, keyword:"c", wait_ms:-2}"#),
+        ("d", r#"{api:1, keyword:"d", wait_ms:5000}"#),
+        ("e", r#"{api:1, keyword:"e", wait_ms:725}"#),
     ] {
         fs::write(dir.join(format!("{name}.js")), format!(
             "export const meta={meta}; export function search(){{return []}}"
@@ -1435,4 +1435,290 @@ fn ホストを落とすと通信中のジョブを打ち切って戻る() {
     assert!(start.elapsed() < Duration::from_millis(500));
     assert_eq!(active.recv().unwrap().result, Err("cancelled".into()));
     assert!(queued.recv().is_err());
+}
+
+fn trial_source(tag: &str, source: &str) -> PathBuf {
+    let path = tmpdir(tag).join("trial.js");
+    fs::write(&path, source).unwrap();
+    path
+}
+
+#[test]
+fn extension_api_and_empty_examples() {
+    let path = trial_source("trial-api", r#"
+export const meta = { keyword: "check" };
+export function search() { throw Error("Search has no example to run"); }
+"#);
+    let report = test_extension(&path, &TestOptions::default());
+    assert!(report.ok);
+    assert_eq!(report.meta.as_ref().unwrap().api, 1);
+    assert_eq!(report.warnings, ["meta.api is missing. Add api: 1 to meta."]);
+    assert!(report.to_string().contains("no examples. Add meta.examples to test search results."));
+    assert!(report.examples.is_empty());
+
+    fs::write(&path, r#"export const meta = { api: 2, keyword: "check" }; export function search() {}"#).unwrap();
+    let h = ExtHost::start(vec![path.parent().unwrap().to_owned()], None);
+    assert!(h.list().is_empty());
+    assert_eq!(h.errors(), [("trial".into(), "needs a newer Hikidashi (api 2)".into())]);
+    let report = test_extension(&path, &TestOptions::default());
+    assert!(!report.ok);
+    assert_eq!(report.to_string(), "trial.js: FAILED\n  trial.js: needs a newer Hikidashi (api 2)\n1 error");
+}
+
+#[test]
+fn extension_examples_report_text_and_json() {
+    let path = trial_source("trial-report", r#"
+export const meta = {
+  keyword: "trial", title: "Trial", calc: true,
+  settings: [{key: "mode", choices: ["Fast", "Slow"]}, {key: "name"}, {key: "key", secret: true}],
+  net: ["https://host/trial/"],
+  examples: ["plain", {
+    input: "mock", settings: {name: "Ada", key: "mock-secret"},
+    http: [
+      {url: "https://host/trial/read", json: {z: 3, a: 1}},
+      {url: "https://host/trial/read?q=1", body: "unexpected response"},
+      {method: "PUT", url: "https://host/trial/done", status: 202, body: "Done"}
+    ],
+    expect: ['{"z":3,"a":1}', "Ready"], action: "complete", expectMessage: "Done 202", detail: true
+  }]
+};
+export function search(q, ctx) {
+  if (q !== "mock") {
+    if (ctx.settings.name !== "test" || ctx.settings.key !== "test") throw Error("Wrong defaults");
+    return [{title: q, subtitle: ctx.settings.mode}];
+  }
+  const url = "https://host/trial/read?q=1";
+  const a = ctx.http({url});
+  const b = ctx.http({url});
+  if (a.text !== b.text || a.status !== 200) throw Error("Wrong response");
+  return [{title: "Ready", subtitle: ctx.settings.name, actions: [{title: "Complete", run: "complete"}]},
+          {title: a.text}, ...[3, 4, 5, 6].map(n => ({title: "Row " + n}))];
+}
+export function complete(row, ctx) {
+  if (ctx.settings.key !== "mock-secret" || row.title !== "Ready") throw Error("Wrong action context");
+  const reply = ctx.http({method: "PUT", url: "https://host/trial/done"});
+  return {message: reply.text + " " + reply.status};
+}
+export function detail(row) { return row.title + "\nDetails\nThird line\nHidden fourth line"; }
+"#);
+    let report = test_extension(&path, &TestOptions { inputs: vec!["extra".into()], ..TestOptions::default() });
+    assert!(report.ok, "{report}");
+    let [plain, mock, extra] = &report.examples[..] else { panic!("{report}") };
+    assert_eq!(report.to_string(), format!(r#"trial.js: OK (api 1, keyword trial, search, calc)
+example 1 "plain": OK, 1 rows, {} ms
+  plain · Fast
+example 2 "mock": OK, 6 rows, {} ms
+  Ready · Ada
+  {{"z":3,"a":1}}
+  Row 3
+  Row 4
+  Row 5
+  … 1 more rows
+  message: Done 202
+  detail:
+    Ready
+    Details
+    Third line
+example 3 "extra": OK, 1 rows, {} ms
+  extra · Fast
+warning: meta.api is missing. Add api: 1 to meta.
+3 examples, 0 failed"#, plain.ms, mock.ms, extra.ms));
+    let json = report.to_json();
+    assert_eq!(json["meta"], serde_json::json!({
+        "api": 1, "keyword": "trial", "title": "Trial", "kind": "search", "net": ["https://host/trial/"],
+    }));
+    assert_eq!(json["examples"][1]["rows"][5], serde_json::json!({"title":"Row 6","subtitle":""}));
+    assert_eq!(json["examples"][1]["message"], "Done 202");
+    assert_eq!(json["examples"][1]["detail"], "Ready\nDetails\nThird line");
+    assert_eq!(json["examples"][1]["ms"], mock.ms as u64);
+}
+
+#[test]
+fn extension_examples_missing_reply_and_network_permission() {
+    let path = trial_source("trial-http", r#"
+export const meta = {api: 1, keyword: "net", net: ["https://host/path"], examples: [
+  "first",
+  "missing",
+  {input: "denied", http: [{url: "https://other/path", body: "fake"}]},
+  "caught",
+  {input: "private", http: [{url: "https://host/path"}]}
+]};
+export function search(q, ctx) {
+  if (q === "first") return [];
+  if (q === "private") {
+    const url = "https://host/path?payload=raw-query";
+    ctx.http({url, body: "{\"body\":\"embedded-request\"}"});
+    throw Error(url.split("?")[1]);
+  }
+  if (q === "denied") return [{title: ctx.http({url: "https://other/path?token=denied-key"}).text}];
+  try {
+    return [{title: ctx.http({url: "https://host/path?token=private-query",
+      headers: {"X-Token": "private-header"}, body: "private-body"}).text}];
+  } catch (err) {
+    if (q !== "caught") throw err;
+    return [];
+  }
+}
+"#);
+    let report = test_extension(&path, &TestOptions::default());
+    assert!(!report.ok);
+    let error = report.examples[1].error.as_ref().unwrap();
+    assert_eq!(error.message, "no reply for GET https://host/path in example 2.");
+    assert_eq!(error.hint.as_deref(), Some("Add it to examples[1].http."));
+    assert_eq!(error.example, Some(2));
+    let denied = report.examples[2].error.as_ref().unwrap();
+    assert_eq!(denied.message, "not in meta.net: https://other/path");
+    assert_eq!(denied.hint.as_deref(), Some("Add the URL prefix to meta.net."));
+    assert!(report.examples[3].error.as_ref().unwrap().message.contains("in example 4."));
+    let text = report.to_string();
+    assert!(text.contains("hint: Add it to examples[1].http."));
+    for private in ["private-query", "private-header", "private-body", "denied-key", "raw-query", "embedded-request"] {
+        assert!(!text.contains(private));
+        assert!(!report.to_json().to_string().contains(private));
+    }
+}
+
+#[test]
+fn extension_examples_show_compile_and_runtime_error_locations() {
+    let path = trial_source("trial-location", "export const meta = {api: 1, keyword: 'where'};\nexport function search() {\n  const x = ;\n}");
+    let syntax = test_extension(&path, &TestOptions::default());
+    assert!(!syntax.ok);
+    assert!(syntax.to_string().contains("trial.js:3:"));
+    assert!(syntax.errors[0].message.starts_with("SyntaxError:"));
+    assert_eq!(syntax.to_json()["errors"][0]["source"][1], serde_json::json!({"line": 3, "text": "  const x = ;"}));
+
+    fs::write(&path, "export const meta = {api: 1, keyword: 'where', examples: ['x']};\nfunction broken() {\n  const z = undefined;\n  return z.toFixed(2);\n}\nexport function search() { return broken(); }").unwrap();
+    let runtime = test_extension(&path, &TestOptions::default());
+    assert!(!runtime.ok);
+    let text = runtime.to_string();
+    assert!(text.contains("trial.js:4:") && text.contains("TypeError:"), "{text}");
+    assert!(text.contains("    3 |   const z = undefined;\n    4 |   return z.toFixed(2);"), "{text}");
+    assert_eq!(runtime.to_json()["examples"][0]["error"]["line"], 4);
+    assert!(runtime.examples[0].error.as_ref().unwrap().column.is_some());
+}
+
+#[test]
+fn extension_examples_online_use_real_settings_and_skip_checks_and_action() {
+    let transport = Arc::new(FakeHttp::default());
+    let path = trial_source("trial-online", r#"
+export const meta = { api: 1, keyword: "trial", net: ["https://host/path"], examples: [{
+  input: "", settings: {mode: "fake", token: "fake-secret"},
+  http: [{url: "https://host/path", status: 200}], expect: ["wrong"],
+  action: "complete", expectMessage: "wrong"
+}] };
+export function search(q, ctx) {
+  const reply = ctx.http({url: "https://host/path", headers: {"X-Token": ctx.settings.token}});
+  return [{title: ctx.settings.mode + " " + reply.status, subtitle: ctx.settings.token,
+           actions: [{title: "Complete", run: "complete"}]}];
+}
+export function complete(row, ctx) { ctx.http({method: "POST", url: "https://host/path"}); throw Error("Ran action"); }
+"#);
+    let report = test_extension(&path, &TestOptions {
+        online: true, http: Some(transport.clone()),
+        settings: [("mode".into(), "actual".into())].into(),
+        secrets: [("token".into(), "actual-secret".into())].into(),
+        ..TestOptions::default()
+    });
+    assert!(report.ok, "{report}");
+    assert_eq!(report.examples[0].rows[0].title, "actual 404");
+    let text = report.to_string();
+    assert!(text.contains("  not checked online\n  skipped action \"complete\" (online)\n"));
+    assert!(!text.contains("actual-secret"));
+    assert!(!report.to_json().to_string().contains("actual-secret"));
+    let calls = transport.calls.lock().unwrap();
+    assert_eq!(calls.len(), 1);
+    assert_eq!(calls[0].0.headers["X-Token"], "actual-secret");
+}
+
+#[test]
+fn extension_items_examples_use_filtered_first_row() {
+    let path = trial_source("trial-items", r#"
+export const meta = { api: 1, keyword: "trial", examples: ["", {
+  input: "selected", expect: ["Second"], action: "show", expectMessage: "Second", detail: true
+}] };
+export function items() {
+  return [{title: "Skipped", subtitle: 42, words: ["selected"]}, {title: "First"},
+          {title: "Second", words: ["selected"], actions: [{title:"Show", run:"show"}]}];
+}
+export function show(row) { return row.title; }
+export function detail(row) { return "Details for " + row.title; }
+"#);
+    let filter = |query: &str, rows: &[ExtItem]| {
+        rows.iter().enumerate().filter(|(_, row)| row.words.iter().any(|word| word == query))
+            .map(|(index, _)| index).collect()
+    };
+    let report = test_extension(&path, &TestOptions { filter_items: Some(&filter), ..TestOptions::default() });
+    assert!(report.ok, "{report}");
+    assert_eq!(report.meta.as_ref().unwrap().kind, "items");
+    assert_eq!(report.examples[0].rows.len(), 2);
+    assert_eq!(report.examples[0].rows[0].title, "First");
+    assert_eq!(report.examples[1].rows.len(), 1);
+    assert_eq!(report.examples[1].rows[0].title, "Second");
+    assert_eq!(report.examples[1].detail.as_deref(), Some("Details for Second"));
+}
+
+#[test]
+fn invalid_example_shapes_and_results_fail_individually() {
+    let path = trial_source("trial-shape", r#"
+const circular = {}; circular.loop = circular;
+export const meta = { api: 1, keyword: "trial", examples: [
+  "first", {input: 2}, {input: "missing action", action: "complete"},
+  {input: "both", http: [{url: "https://host", body: "", json: false}]},
+  {input: "circular", http: [{url: "https://host", json: circular}]},
+  {input: "wrong detail", detail: null}, "bad title", "last"
+]};
+export function search(q) { return [{title: q === "bad title" ? 1 : q}]; }
+"#);
+    let report = test_extension(&path, &TestOptions::default());
+    assert!(!report.ok);
+    assert!(report.errors.is_empty());
+    let errors: Vec<_> = report.examples.iter().map(|ex| ex.error.as_ref().map(|err| err.message.as_str())).collect();
+    assert_eq!(errors, [
+        None, Some("examples[1].input must be a string"), Some(r#"no action "complete" on the first row"#),
+        Some("examples[3].http[0] cannot have both body and json"),
+        Some("examples[4].http[0].json must be JSON serializable"),
+        Some("examples[5].detail must be a boolean"), Some("row title must be a string"), None,
+    ]);
+    assert_eq!(report.examples[6].error.as_ref().unwrap().hint.as_deref(),
+               Some("Each row needs a title string. Convert values with String(value)."));
+}
+
+#[test]
+fn extension_examples_respect_http_call_limit() {
+    let path = trial_source("trial-cap", r#"
+export const meta = {api: 1, keyword: "cap", net: ["https://host/"], examples: [{
+  input: "21", http: [{url: "https://host/"}]
+}, {
+  input: "20", http: [{url: "https://host/"}]
+}] };
+export function search(count, ctx) {
+  for (let i = 0; i < Number(count); i++) ctx.http({url: "https://host/"});
+  return [];
+}
+"#);
+    let report = test_extension(&path, &TestOptions::default());
+    assert!(report.examples[0].error.as_ref().unwrap().message.contains("too many requests"));
+    assert!(report.examples[1].ok, "{report}");
+}
+
+#[test]
+fn extension_examples_have_hints_for_missing_exports_and_timeouts() {
+    let path = trial_source("trial-hints", "");
+    for (source, hint) in [
+        ("export function search() {}", r#"Export const meta = { api: 1, keyword: "..." }."#),
+        ("export const meta = {api: 1}; export function search() {}", "Add keyword to meta."),
+        ("export const meta = {api: 1, keyword: 'trial'};", "Export search(query, ctx) or items(ctx)."),
+    ] {
+        fs::write(&path, source).unwrap();
+        let report = test_extension(&path, &TestOptions::default());
+        assert_eq!(report.errors[0].hint.as_deref(), Some(hint));
+    }
+    fs::write(path.as_path(), r#"
+export const meta = {api: 1, keyword: "trial", examples: ["loop", "next"]};
+export function search(q) { if (q === "loop") while (true) {} return []; }
+"#).unwrap();
+    let report = test_extension(&path, &TestOptions::default());
+    assert_eq!(report.examples[0].error.as_ref().unwrap().hint.as_deref(),
+               Some("Make it faster, or use items for lists you can collect in advance."));
+    assert!(report.examples[1].ok, "{report}");
 }

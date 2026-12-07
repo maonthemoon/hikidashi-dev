@@ -148,7 +148,15 @@ pub(super) struct CallHttp<'a> {
     deadline: Instant,
     cancel: Arc<AtomicBool>,
     allow_write: bool,
+    redaction: Redaction,
     state: Rc<RefCell<State>>,
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum Redaction {
+    Log,
+    OfflineReport,
+    OnlineReport,
 }
 
 #[derive(Default)]
@@ -219,9 +227,17 @@ impl fmt::Debug for LogRedactions {
 }
 
 impl LogRedactions {
-    fn hide(&mut self, text: &str) {
+    pub(super) fn hide(&mut self, text: &str) {
         if !text.is_empty() {
             Arc::make_mut(&mut self.0).insert(strip_url_queries(text));
+        }
+    }
+
+    pub(super) fn extend(&mut self, other: Self) {
+        if self.0.is_empty() {
+            self.0 = other.0;
+        } else if !other.0.is_empty() {
+            Arc::make_mut(&mut self.0).extend(other.0.iter().cloned());
         }
     }
 
@@ -242,6 +258,25 @@ impl LogRedactions {
         }
         out.push_str(&text[end..]);
         out
+    }
+
+    /// ソースに書かれた文字列は, 実行時の値とエスケープの有無が異なる.
+    pub(super) fn redact_source(&self, text: &str) -> String {
+        let mut redactions = self.clone();
+        for value in self.0.iter().filter(|value| value.len() <= text.len()) {
+            let quoted = serde_json::Value::String(value.clone()).to_string();
+            let escaped = &quoted[1..quoted.len() - 1];
+            if escaped != value && text.contains(escaped) {
+                redactions.hide(escaped);
+            }
+            if value.contains('\'') {
+                let single_quoted = escaped.replace("\\\"", "\"").replace('\'', "\\'");
+                if text.contains(&single_quoted) {
+                    redactions.hide(&single_quoted);
+                }
+            }
+        }
+        redactions.redact(text)
     }
 
     /// 一覧を保持する間は, その行に残る値だけを覚えておく.
@@ -282,13 +317,13 @@ fn strip_url_queries(text: &str) -> String {
 impl<'a> CallHttp<'a> {
     pub(super) fn new(
         transport: Option<Arc<dyn Http>>, net: &'a [String], deadline: Instant,
-        cancel: Arc<AtomicBool>, allow_write: bool, secrets: &BTreeMap<String, String>,
+        cancel: Arc<AtomicBool>, allow_write: bool, secrets: &BTreeMap<String, String>, redaction: Redaction,
     ) -> Self {
         let mut state = State::default();
         for value in secrets.values() {
             state.redactions.hide(value);
         }
-        Self { transport, net, deadline, cancel, allow_write, state: Rc::new(RefCell::new(state)) }
+        Self { transport, net, deadline, cancel, allow_write, redaction, state: Rc::new(RefCell::new(state)) }
     }
 
     pub(super) fn function<'js>(&self, c: &Ctx<'js>) -> rquickjs::Result<Function<'js>> {
@@ -299,6 +334,7 @@ impl<'a> CallHttp<'a> {
         let deadline = self.deadline;
         let cancel = self.cancel.clone();
         let allow_write = self.allow_write;
+        let redaction = self.redaction;
         Function::new(c.clone(), move |ctx: Ctx<'js>, value: Value<'js>| -> rquickjs::Result<Object<'js>> {
             let fail = |message: &str| Exception::throw_message(&ctx, message);
             let (Some(state), Some(transport)) = (state.upgrade(), transport.as_ref()) else {
@@ -310,6 +346,14 @@ impl<'a> CallHttp<'a> {
             let mut state = state.borrow_mut();
             for value in req.headers.values().chain(req.body.iter()) {
                 state.redactions.hide(value);
+            }
+            if !matches!(redaction, Redaction::Log) {
+                if let Some((_, query)) = req.url.split_once('?') {
+                    state.redactions.hide(query);
+                    if let Some((query, _)) = query.split_once('#') {
+                        state.redactions.hide(query);
+                    }
+                }
             }
             if !net.iter().any(|prefix| matches_prefix(prefix, &req.url))
                 || (req.url.starts_with("http://") && !loopback_url(&req.url))
@@ -332,7 +376,9 @@ impl<'a> CallHttp<'a> {
                 Ok(response) if response.body.len() > MAX_HTTP_RESPONSE_BYTES => Err("response too large".into()),
                 Ok(response) => {
                     let text = String::from_utf8_lossy(&response.body).into_owned();
-                    state.redactions.hide(&text);
+                    if !matches!(redaction, Redaction::OfflineReport) {
+                        state.redactions.hide(&text);
+                    }
                     Ok((response.status, text))
                 }
                 Err(WaitError::Cancelled) => Err("cancelled".into()),

@@ -1,6 +1,6 @@
 use super::{
     load_module, read_meta, search_error, ActionResult, ActionRow, DetailResult, ExtMeta, Guard,
-    Http, ItemsResult, Loaded, LogRedactions, Options, Runner, SearchResult, Settings,
+    Http, ItemsResult, Loaded, LogRedactions, Options, Redaction, Runner, SearchResult, Settings,
 };
 use rquickjs::Runtime;
 use std::collections::{BTreeMap, VecDeque};
@@ -202,7 +202,7 @@ fn load_extensions(
     dirs: Vec<PathBuf>, rx: Receiver<Load>, ready: Sender<()>, catalogue: Arc<Mutex<Catalogue>>,
     stopping: Arc<AtomicBool>,
 ) {
-    let (runtime, guard) = Guard::runtime().expect("QuickJSを初期化できない");
+    let (runtime, guard) = Guard::runtime(false).expect("QuickJSを初期化できない");
     let mut known = BTreeMap::new();
     let _ = reload_all(&runtime, &guard, &dirs, &mut known, &catalogue, &stopping);
     let _ = ready.send(());
@@ -271,9 +271,9 @@ fn reload_all(
             let source = std::fs::read(&path).map_err(|err| format!("読めない: {err}"))?;
             let source = String::from_utf8(source).map_err(|_| "UTF-8ではない".to_string())?;
             let (meta, warnings) = guard.load(stopping, || {
-                let module = load_module(rt, guard, &name, &source)?;
+                let module = load_module(rt, guard, &format!("{name}.js"), &source)?;
                 read_meta(&module, guard, &name)
-            })?;
+            }).map_err(|err| err.message)?;
             let ext = Extension {
                 meta: Arc::new(meta), source: source.into(), search: None, detail: None, job: None,
             };
@@ -467,13 +467,14 @@ impl Lane {
         let pause_between_searches = name == "search" && meta.name == super::tests::LATEST_SEARCH_EXT;
         let thread = thread::Builder::new().name(format!("ext-{}-{name}", meta.name))
             .spawn(move || {
-                let runtime = Guard::runtime();
+                let runtime = Guard::runtime(false);
                 let guard = runtime.as_ref().map(|(_, guard)| guard.clone()).unwrap_or_default();
                 let loaded = runtime.as_ref().map_err(String::clone).and_then(|(rt, _)| {
-                    guard.load(&worker.stopping, || load_module(rt, &guard, &meta.name, &source))
+                    guard.load(&worker.stopping, || load_module(rt, &guard, &format!("{}.js", meta.name), &source))
+                        .map_err(|err| err.message)
                 });
                 while let Some((request, cancel)) = worker.next() {
-                    let runner = Runner { guard: &guard, settings: &settings, meta: &meta, cancel: &cancel, http: http.clone() };
+                    let runner = Runner { guard: &guard, settings: &settings, meta: &meta, cancel: &cancel, http: http.clone(), redaction: Redaction::Log };
                     request.run(&runner, &loaded, &worker.queue);
                     #[cfg(test)]
                     if pause_between_searches {
