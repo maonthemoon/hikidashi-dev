@@ -2685,7 +2685,7 @@ export function search(q, ctx) {
 export const meta = { api: 1, title: "E2E paste", keyword: "e2epaste" };
 export function search(q) {
   return [{ title: "paste " + q, actions: [
-    { name: "Paste it", run: "doPaste" }, { name: "Ask GPT", run: "doGpt" }, { name: "Both", run: "doBoth" }] }];
+    { title: "Paste it", run: "doPaste" }, { title: "Ask GPT", run: "doGpt" }, { title: "Both", run: "doBoth" }] }];
 }
 export function doPaste(row) { return { paste: "E2E-PASTED-123" }; }
 export function doGpt(row) { return { chatgpt: "hello" }; }
@@ -2747,7 +2747,7 @@ export function doBoth(row) { return { paste: "a", open: "https://example.com/" 
 export const meta = { api: 1, title: "E2E kill", keyword: "e2ekill", uses: ["processes", "kill"] };
 export function search(q, ctx) {
   const n = ctx.processes().filter(p => p.title.startsWith("ext-kill-")).length;
-  return [{ title: "End test notepads", subtitle: n + " found", actions: [{ name: "End", run: "end" }] }];
+  return [{ title: "End test notepads", subtitle: n + " found", actions: [{ title: "End", run: "end" }] }];
 }
 export function end(row, ctx) {
   return { kill: ctx.processes().filter(p => p.title.startsWith("ext-kill-")).map(p => p.pid) };
