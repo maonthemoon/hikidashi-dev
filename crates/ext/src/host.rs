@@ -463,6 +463,8 @@ impl Lane {
     ) -> Result<Self, String> {
         let state = Arc::new(LaneState::default());
         let worker = state.clone();
+        #[cfg(test)]
+        let pause_between_searches = name == "search" && meta.name == super::tests::LATEST_SEARCH_EXT;
         let thread = thread::Builder::new().name(format!("ext-{}-{name}", meta.name))
             .spawn(move || {
                 let runtime = Guard::runtime();
@@ -473,6 +475,10 @@ impl Lane {
                 while let Some((request, cancel)) = worker.next() {
                     let runner = Runner { guard: &guard, settings: &settings, meta: &meta, cancel: &cancel, http: http.clone() };
                     request.run(&runner, &loaded, &worker.queue);
+                    #[cfg(test)]
+                    if pause_between_searches {
+                        drop(super::tests::LATEST_SEARCH_GATE.lock().unwrap());
+                    }
                 }
             }).map_err(|err| format!("拡張の実行スレッドを立てられない: {err}"))?;
         Ok(Self { state, thread: Some(thread) })

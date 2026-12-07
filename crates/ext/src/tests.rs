@@ -1236,6 +1236,9 @@ fn 詳細の通信中も同じ拡張を検索でき新しい詳細で打ち切�
     assert_eq!(run(&h, "test", "", None)[0].title, "Search 2");
 }
 
+pub(super) const LATEST_SEARCH_EXT: &str = "lane-latest";
+pub(super) static LATEST_SEARCH_GATE: Mutex<()> = Mutex::new(());
+
 #[test]
 fn 検索の通信を打ち切り待機中の古い検索を捨てる() {
     let (notify, cancelled) = channel();
@@ -1247,17 +1250,24 @@ fn 検索の通信を打ち切り待機中の古い検索を捨てる() {
         cancelled: Some(notify),
         ..FakeHttp::default()
     });
-    let h = ext_host("lane-latest", r#"
+    let dir = tmpdir(LATEST_SEARCH_EXT);
+    fs::write(dir.join(format!("{LATEST_SEARCH_EXT}.js")), r#"
         export const meta = { keyword:"test", net:["https://example.com/api/"] };
         export function search(q, ctx) {
           if (q !== "last") ctx.http({url:"https://example.com/api/" + q});
           return [{title:q}];
         }
-    "#, Some(fake.clone()));
-    let first = h.search("test", "first", None, next_gen());
-    fake.wait_for("https://example.com/api/first");
-    let middle = h.search("test", "middle", None, next_gen());
-    let last = h.search("test", "last", None, next_gen());
+    "#).unwrap();
+    let h = ExtHost::start(vec![dir], Some(fake.clone()));
+    let (first, middle, last) = {
+        // 最初の検索のあと, 残り2件を送るまでレーンを待たせる.
+        let _gate = LATEST_SEARCH_GATE.lock().unwrap();
+        let first = h.search("test", "first", None, next_gen());
+        fake.wait_for("https://example.com/api/first");
+        let middle = h.search("test", "middle", None, next_gen());
+        let last = h.search("test", "last", None, next_gen());
+        (first, middle, last)
+    };
     let result = last.recv_timeout(Duration::from_millis(500)).unwrap();
     assert_eq!(result.rows[0].title, "last");
     let first = first.recv().unwrap();
@@ -1376,13 +1386,13 @@ fn 書き換え中に送った検索は読み直し後の新しい内容で実�
 
     fs::write(&file, r#"
         export const meta = { keyword:"a" };
-        export function search() { return [{title:"new"}]; }
+        export function search() { return [{title:"newer"}]; }
     "#).unwrap();
     let reload = h.reload_async();
     assert!(reload.recv_timeout(Duration::from_secs(1)).unwrap());
     assert!(!h.reload_async().recv_timeout(Duration::from_secs(1)).unwrap());
     let result = h.search("a", "", None, next_gen()).recv_timeout(Duration::from_secs(1)).unwrap();
-    assert_eq!(result.rows[0].title, "new");
+    assert_eq!(result.rows[0].title, "newer");
 }
 
 #[test]
