@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>軽いファイルマネージャー(仮)の窓の形のモック</title>
+<title>棚(Tana)の窓の形のモック</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -107,7 +107,7 @@
 <body>
 <main class="mk-page">
   <header class="mk-head">
-    <h1>軽いファイルマネージャー(仮)の窓の形</h1>
+    <h1>棚(Tana)の窓の形</h1>
     <p>Explorerの代わりに「フォルダーを開いて, 中を見て, 選んで何かする」ための窓を, どんな形にするかを比べます. 軸の欄でA/B/Cを押すと, その場面の画面が描き変わります. 画面の中のファイル名や人は架空です.</p>
   </header>
   <div id="mock"></div>
@@ -278,7 +278,7 @@
   }
 
   Mock.page({
-    id: "fm-shape", title: "軽いファイルマネージャー(仮)の窓の形", root: document.getElementById("mock"), W: 1000, H: 600, groups, steps, initial, render,
+    id: "fm-shape", title: "棚(Tana)の窓の形", root: document.getElementById("mock"), W: 1000, H: 600, groups, steps, initial, render,
     defaults: { shape: "c", filter: "b" },
     diff: (a, b) => ({ copied: b.copied && !a.copied, attached: b.attached && !a.attached }),
     focus: (S, c, stage) => S.step === 4 ? (stage.querySelector(".pane.is-active") || stage.querySelector(".wins")) : stage.querySelector(".wins"),
