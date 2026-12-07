@@ -2486,6 +2486,8 @@ export function search(q) { return [{ title: "Plain row " + q }]; }
             Save-Screen "v43b 結果の行と下の帯 Allowed E2E perm" | Out-Null
             # 許可のあと拡張の行が出る. 1行目は Result abc で, Enterでそのtitleがクリップボードに入る
             Set-Clipboard -Value "before"
+            # Hikidashiのクリップボードの履歴が読み終わるのを待つ(続けてEnterを押すとOpenClipboardがAccess is deniedになる)
+            Start-Sleep -Milliseconds 500
             [E2E]::Press($VK.Enter)
             $clip = { $c = Get-Clipboard -Raw; if ($c) { $c.TrimEnd() } else { "" } }
             Check "v43b 許可のあと拡張の行が出る(Enterでコピー)" (Wait-Until { (& $clip) -eq "Result abc" } 3000)
@@ -2510,6 +2512,8 @@ export function search(q) { return [{ title: "Plain row " + q }]; }
             Start-Sleep -Milliseconds 1500
             Check "v43d 送り先のない拡張は聞かない" ((Get-LogSince $n) -notmatch 'ext: ask allow e2eplain')
             Set-Clipboard -Value "before"
+            # Hikidashiのクリップボードの履歴が読み終わるのを待つ(続けてEnterを押すとOpenClipboardがAccess is deniedになる)
+            Start-Sleep -Milliseconds 500
             [E2E]::Press($VK.Enter)
             $clip = { $c = Get-Clipboard -Raw; if ($c) { $c.TrimEnd() } else { "" } }
             Check "v43d 拡張の行が出る(Enterでコピー)" (Wait-Until { (& $clip) -eq "Plain row x" } 3000)
