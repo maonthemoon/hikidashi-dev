@@ -411,7 +411,7 @@ try {
             Write-Host "  タスクバー(Shell_TrayWnd)が見つからないので, 残るかは見ない"
         }
         Save-Screen "9 explorerを閉じたあと" | Out-Null
-    } { & $reset; Get-Process notepad -ErrorAction SilentlyContinue | Stop-Process -Force }
+    } { & $script:reset; Get-Process notepad -ErrorAction SilentlyContinue | Stop-Process -Force }
 
     # K88: [ui] mode_buttonsの読み書き(ログで見る)と, ?の一覧のBoxのアイコン(箱. 画像で見る)
     Invoke-Case "10 モードのボタンの設定" {
