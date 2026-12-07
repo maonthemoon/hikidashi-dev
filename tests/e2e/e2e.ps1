@@ -1374,7 +1374,7 @@ try {
         $text = $text.TrimEnd() + "`n[debug]`nsearch_log = true`n"
         $text | Set-Content -Encoding utf8NoBOM -NoNewline $cfg
         $ep = [regex]::Escape("user index: ${present}:")
-        $em = [regex]::Escape("user index: ${missing}: not found (looks again every 5 min)")
+        $em = [regex]::Escape("user index: ${missing}: not found (looks again when opened after 5 min)")
         $t0 = Get-Date
         $got = Wait-Until { $l = Get-LogSince $n; ($l -match $ep) -and ($l -match $em) } 15000
         Write-Host ("  " + [int]((Get-Date) - $t0).TotalMilliseconds + " ms: " + (((Get-LogSince $n) -split "`r?`n" | Where-Object { $_ -match "user index|stuck|done after" }) -join " / "))
@@ -1419,6 +1419,15 @@ try {
                 Start-Sleep -Milliseconds 1200
                 Save-Screen "25c bx (Boxのフォルダーなし)" | Out-Null
                 Check "25c bx の1行目はBox Drive was not found" ((Get-LogSince $n) -match 'mode box rows 1 [^\r\n]*top "Box Drive was not found"')
+                # 25d Boxのフォルダーができたあと, bx を打つと確かめ直す(前の確認から10秒あける. K115).
+                # sync.dbは空なので読めず, could notの行が出れば確かめ直したと分かる
+                New-Item -ItemType Directory -Force -Path (Join-Path $base "nobox") | Out-Null
+                Start-Sleep -Seconds 11
+                $n = (Get-Log).Length
+                [E2E]::Type("a")
+                $got = Wait-Until { (Get-LogSince $n) -match "box drive: could not read" } 6000
+                Write-Host ("  " + (((Get-LogSince $n) -split "`r?`n" | Where-Object { $_ -match "box drive|stuck" }) -join " / "))
+                Check "25d bx を打つとBoxのフォルダーを確かめ直す" $got
                 [E2E]::Press($VK.Esc)
                 Wait-Until { -not (Get-Launcher) } 3000 | Out-Null
             }
