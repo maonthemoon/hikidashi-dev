@@ -1967,7 +1967,7 @@ export function items(ctx) {
     # 小さなHTTPのサーバー(127.0.0.1:18765). 受けた要求を1行ずつ($netLog に "METHOD /path?query")書き, JSONか文を返す
     $netPort = 18765
     $netLog = Join-Path $env:TEMP "e2e-net.log"
-    # -DelayMs: 要求を受けて記録したあと, 返すまで待つ時間(1つずつしか受けないので, 待つ間の次の要求は待たされる)
+    # -DelayMs: 要求を受けて記録したあと, 返すまで待つ時間(1つずつしか受けないので, 待つ間の次の要求は待たされる). 待つ間に相手が閉じたら, 返さずに次へ進み, ログに"CLOSED /path?query"を書く
     function Start-NetServer([int]$Port = $netPort, [int]$DelayMs = 0, [string]$LogPath = $netLog) {
         Remove-Item $LogPath -Force -ErrorAction SilentlyContinue
         New-Item -ItemType File -Force -Path $LogPath | Out-Null
@@ -1988,7 +1988,16 @@ export function items(ctx) {
                     $parts = $first -split ' '
                     Add-Content -Path $logPath -Value ($parts[0] + " " + $parts[1])
                     $path = $parts[1]
-                    if ($delay -gt 0) { Start-Sleep -Milliseconds $delay }
+                    if ($delay -gt 0) {
+                        # 待つ間に相手が接続を閉じたら(打ち切り), 返さずに次の要求を受ける
+                        $gone = $false
+                        $sw = [Diagnostics.Stopwatch]::StartNew()
+                        while ($sw.ElapsedMilliseconds -lt $delay) {
+                            if ($c.Client.Poll(0, [System.Net.Sockets.SelectMode]::SelectRead) -and $c.Client.Available -eq 0) { $gone = $true; break }
+                            Start-Sleep -Milliseconds 20
+                        }
+                        if ($gone) { Add-Content -Path $logPath -Value ("CLOSED " + $path); continue }
+                    }
                     if ($path -like "/search*" -or $path -like "/slow*") {
                         $q = [uri]::UnescapeDataString(($path -replace '^.*[?&]q=([^&]*).*$', '$1'))
                         $body = '[{"id":"r1","title":"Result ' + $q + '"},{"id":"r2","title":"Second ' + $q + '"}]'
@@ -2268,6 +2277,7 @@ export function search(q, ctx) {
             [E2E]::Type("e2elaneb xy")
             Check "v40b ほかの拡張の検索が動く" (Wait-Until { (Get-LogSince $n) -match 'ext: search "e2elaneb" after \d+ms' } 2500)
             Check "v40b サーバーにGETが届く" (Wait-Until { (Get-NetLog) -contains "GET /search?q=xy" } 2000)
+            Check "v40b GETが届いた時点でAの操作はまだ済んでいない" ((Get-LogSince $n) -notmatch 'ext: action "e2elanea" "Slow" ok')
             $l = Get-LogSince $n
             $bAt = $l.IndexOf('ext: search "e2elaneb" after'); $aAt = [regex]::Match($l, 'ext: action "e2elanea" "Slow" ok').Index
             $aDone = [regex]::IsMatch($l, 'ext: action "e2elanea" "Slow" ok')
