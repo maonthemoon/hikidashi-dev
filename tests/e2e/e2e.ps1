@@ -3561,7 +3561,7 @@ export function search(q) { return [{ title: "E2E preview copy " + q }]; }
         Check "v55a learn.tsvとextensions\e2epv.jsも写る" ((Test-Path (Join-Path $pvDir "learn.tsv")) -and (Test-Path (Join-Path $pvDir "extensions\e2epv.js")))
         if (-not $ready) { return }
 
-        # v55b 試し版の窓でe2epvを打つと, エイリアスの行が出る
+        # v55b 試し版の窓でe2epvを打つと, 写したconfig.tomlの[[command]]の行が出る(エイリアスは既定のアプリの索引に頼るので, 写した設定が読まれたことは[[command]]で見る)
         $opened = Open-PvLauncher
         Check "v55b 試し版の窓が開く" $opened
         if (-not $opened) { return }
@@ -3570,7 +3570,7 @@ export function search(q) { return [{ title: "E2E preview copy " + q }]; }
         [E2E]::Type("e2epv")
         $got = Wait-Until { (Get-PvLogSince $n) -match 'search: "e2epv" [^\r\n]*top "e2epv"' } 3000
         Write-Host ("  " + ((((Get-PvLogSince $n) -split "`n") | Where-Object { $_ -match 'search: "' } | Select-Object -Last 1) -join ""))
-        Check "v55b e2epvを打つとエイリアスの行(1行目)" $got
+        Check "v55b e2epvを打つと写した[[command]]の行(1行目)" $got
         Save-Screen "v55b 試し版でe2epv" | Out-Null
 
         # v55c 試し版の設定画面で項目を1つ(SearchのShow recent items)変えて保存しても, v0.2系のconfig.tomlは変わらない
