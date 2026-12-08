@@ -160,9 +160,7 @@ impl Prompt {
             "Press Enter to allow the new permission."
         };
         let lines = permission_lines(&meta, changes);
-        let dir = storage::data_dir();
-        let root = dir.file_name().and_then(|name| name.to_str()).unwrap_or("Hikidashi");
-        let path = format!(r"%APPDATA%\{root}\extensions\{file}");
+        let path = format!(r"{}\{file}", ext::user_dir_display());
         let row = Row {
             name, sub: sub.into(), icon: Icon::Symbol(Sym::Extension), tag: "".into(),
             action: Action::Copy(String::new()), kind: None, learn_key: None, warn: false,

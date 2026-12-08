@@ -87,7 +87,9 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 
 pub use paint::Fonts;
 
-const CLASS: PCWSTR = w!("HikidashiWindow");
+const VERSION: &str = env!("CARGO_PKG_VERSION");
+const APP_NAME: &str = hikidashi_core::app_name(VERSION);
+const PRODUCT_NAME: PCWSTR = w!("Hikidashi");
 const WM_APP_SHOW: u32 = 0x8000 + 2;
 const WM_APP_QUIT: u32 = 0x8000 + 3;
 const TIMER_GLOW: usize = 2;
@@ -1495,7 +1497,7 @@ impl App {
         let hwnd = self.hwnd.0 as isize;
         let _ = std::thread::Builder::new().name("favicons".into()).spawn(move || {
             let mut all = std::collections::HashMap::new();
-            let tmp = std::env::temp_dir().join("Hikidashi");
+            let tmp = storage::temp_dir();
             let _ = std::fs::create_dir_all(&tmp);
             let mut total = 0;
             for (key, path, urls) in jobs {
@@ -3965,7 +3967,7 @@ impl App {
     }
 
     fn sync_tray_tip(&mut self, add: bool) {
-        let tip = tray_tip(env!("CARGO_PKG_VERSION"), self.hotkey, &i18n::tr("no hotkey"));
+        let tip = tray_tip(VERSION, self.hotkey, &i18n::tr("no hotkey"));
         let changed = self.tray_tip.as_ref() != Some(&tip);
         let written = if add {
             system::tray_add(self.hwnd, &tip)
@@ -5228,10 +5230,10 @@ fn set_border_color(hwnd: HWND) {
 
 /// 別の場所の(または前の版が写した)Hikidashiが動いていたら, 終わってもらう(K47). 終わらせたらtrue.
 /// 同じexeなら何もしない(動いている方の窓を出す)
-fn take_over() -> bool {
+fn take_over(class: PCWSTR) -> bool {
     let Ok(exe) = std::env::current_exe() else { return false };
     unsafe {
-        let Ok(h) = FindWindowW(CLASS, PCWSTR::null()) else { return false };
+        let Ok(h) = FindWindowW(class, PCWSTR::null()) else { return false };
         let mut pid = 0u32;
         GetWindowThreadProcessId(h, Some(&mut pid));
         let other = winlist::process_path(pid);
@@ -5242,7 +5244,7 @@ fn take_over() -> bool {
         let _ = PostMessageW(Some(h), WM_APP_QUIT, WPARAM(0), LPARAM(0));
         for _ in 0..50 {
             std::thread::sleep(std::time::Duration::from_millis(100));
-            if FindWindowW(CLASS, PCWSTR::null()).is_err() {
+            if FindWindowW(class, PCWSTR::null()).is_err() {
                 return true;
             }
         }
@@ -5261,9 +5263,9 @@ fn command_items(cfg: &Config) -> Vec<hikidashi_core::catalog::Item> {
 }
 
 /// 動いているHikidashiの窓に`--query`の文字を`WM_COPYDATA`で送る. 送れたらtrue
-fn send_query(text: &str) -> bool {
+fn send_query(class: PCWSTR, text: &str) -> bool {
     unsafe {
-        let Ok(h) = FindWindowW(CLASS, PCWSTR::null()) else { return false };
+        let Ok(h) = FindWindowW(class, PCWSTR::null()) else { return false };
         // 動いている方が前に出られるようにする
         let _ = AllowSetForegroundWindow(ASFW_ANY);
         let data = util::wide(text);
@@ -5291,15 +5293,17 @@ pub fn run() {
         storage::log(&format!("panic: {info}"));
     }));
     diag::log_crashes();
+    let class_name = WStr::new(&format!("{APP_NAME}Window"));
+    let class = class_name.pcwstr();
     // `--query 文字`: 動いていればその窓に渡して終わる(置き換えのための入れ替えもしない). 動いていなければ, ふつうに起動して, その文字で窓を出す
     let query = csel::query_arg(std::env::args().skip(1));
     if let Some(q) = &query {
-        if send_query(q) {
+        if send_query(class, q) {
             return;
         }
     }
     // 置いた場所のexeがそのまま動く(K47. wakudoriと同じ)
-    let updated = take_over();
+    let updated = take_over(class);
     // `--restart`(K62)は, 前のものが終わるのを待ってから始める(置き換えと同じ)
     let restarting = std::env::args().any(|a| a == "--restart");
     unsafe {
@@ -5309,9 +5313,10 @@ pub fn run() {
     // 2つ目は起動せず, 動いているものの窓を出す
     let mut first = false;
     let started = std::time::Instant::now();
+    let mutex_name = WStr::new(&format!(r"Local\{APP_NAME}SingleInstance"));
     // 前のものは片付け(索引や拡張のスレッドを止める)に数秒かかることがあるので, 置き換えと起動し直しは10秒まで待つ
     for _ in 0..100 {
-        let m = unsafe { CreateMutexW(None, true, w!("Local\\HikidashiSingleInstance")) };
+        let m = unsafe { CreateMutexW(None, true, mutex_name.pcwstr()) };
         let exists = unsafe { GetLastError() } == ERROR_ALREADY_EXISTS;
         if let Ok(h) = m {
             if !exists {
@@ -5331,17 +5336,20 @@ pub fn run() {
         // 前のものが終わるのを待つ
         std::thread::sleep(std::time::Duration::from_millis(100));
     }
+    if first && APP_NAME == hikidashi_core::PREVIEW_APP_NAME {
+        storage::log(&format!("preview: running as {APP_NAME} (version {VERSION})"));
+    }
     if restarting {
         storage::log(&format!("restart: {} after {} ms", if first { "previous Hikidashi quit" } else { "previous Hikidashi did not quit" }, started.elapsed().as_millis()));
     }
     if !first {
         if let Some(q) = &query {
-            if send_query(q) {
+            if send_query(class, q) {
                 return;
             }
         }
         unsafe {
-            if let Ok(h) = FindWindowW(CLASS, PCWSTR::null()) {
+            if let Ok(h) = FindWindowW(class, PCWSTR::null()) {
                 // 動いている方が前に出られるようにする
                 let _ = AllowSetForegroundWindow(ASFW_ANY);
                 let _ = PostMessageW(Some(h), WM_APP_SHOW, WPARAM(0), LPARAM(0));
@@ -5361,7 +5369,7 @@ pub fn run() {
         hInstance: hinst.into(),
         hCursor: unsafe { LoadCursorW(None, IDC_ARROW).unwrap_or_default() },
         hbrBackground: HBRUSH::default(),
-        lpszClassName: CLASS,
+        lpszClassName: class,
         hIcon: system::app_icon(),
         ..Default::default()
     };
@@ -5372,8 +5380,8 @@ pub fn run() {
     let hwnd = unsafe {
         CreateWindowExW(
             WS_EX_TOOLWINDOW | WS_EX_TOPMOST,
-            CLASS,
-            w!("Hikidashi"),
+            class,
+            PRODUCT_NAME,
             WS_POPUP | WS_CLIPCHILDREN,
             0,
             0,

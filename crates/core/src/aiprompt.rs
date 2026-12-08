@@ -39,7 +39,7 @@ param([string]$Path)
 Set-Clipboard -Value $Path
 ```";
 
-const EXTENSION_SPEC: &str = r#"Return one complete Hikidashi extension in a JavaScript code block. Start the file with `// file: <name>.js`. The user saves it in `%APPDATA%\Hikidashi\extensions` and tries it with `Test` in Settings.
+const EXTENSION_SPEC: &str = r#"Return one complete Hikidashi extension in a JavaScript code block. Start the file with `// file: <name>.js`. The user saves it in `{extensions_dir}` and tries it with `Test` in Settings.
 
 Run `Hikidashi.exe --ext-test <file>` and fix failures until the report is OK with zero failed examples. Use `--online` for real requests.
 
@@ -183,10 +183,11 @@ pub struct ExtensionRevision<'a> {
     pub test_report: Option<&'a str>,
 }
 
-pub fn extension_prompt(request: &str, revision: Option<ExtensionRevision<'_>>) -> String {
+pub fn extension_prompt(request: &str, revision: Option<ExtensionRevision<'_>>, extensions_dir: &str) -> String {
     use std::fmt::Write;
 
-    let mut prompt = format!("{EXTENSION_SPEC}\n\nUser request:\n{request}");
+    let spec = EXTENSION_SPEC.replace("{extensions_dir}", extensions_dir);
+    let mut prompt = format!("{spec}\n\nUser request:\n{request}");
     if let Some(revision) = revision {
         let _ = write!(prompt, "\n\nReturn the complete file with the same filename: {}.\n\nCurrent file:\n{}",
             revision.filename, revision.source);
@@ -199,8 +200,9 @@ pub fn extension_prompt(request: &str, revision: Option<ExtensionRevision<'_>>) 
     prompt
 }
 
-pub fn extension_agents(exe: &str) -> String {
-    let mut text = format!("<!-- Hikidashi writes this file. Your changes are replaced. -->\n\n{EXTENSION_SPEC}\n\n## Testing\n\n\
+pub fn extension_agents(exe: &str, extensions_dir: &str) -> String {
+    let spec = EXTENSION_SPEC.replace("{extensions_dir}", extensions_dir);
+    let mut text = format!("<!-- Hikidashi writes this file. Your changes are replaced. -->\n\n{spec}\n\n## Testing\n\n\
         From Command Prompt, replace `<file>.js` with the file to test.\n\n```cmd\n\"{exe}\" --ext-test <file>.js\n```\n");
     if let Some(wsl) = crate::pathlike::to_wsl(exe.strip_prefix(r"\\?\").unwrap_or(exe)) {
         let wsl = wsl.replace('\\', "\\\\").replace('$', "\\$").replace('`', "\\`").replace('"', "\\\"");
@@ -311,6 +313,7 @@ mod tests {
     use super::*;
 
     const SCRIPT: &str = "# @hikidashi.title Show path\n# @hikidashi.for file s2p\n# @hikidashi.file show-path.ps1\nparam([string]$Path)\nWrite-Output $Path";
+    const EXTENSIONS_DIR: &str = r"%APPDATA%\Hikidashi\extensions";
 
     #[test]
     fn prompt_includes_short_spec_kind_extensions_and_user_request() {
@@ -323,7 +326,7 @@ mod tests {
 
     #[test]
     fn extension_prompt_recommends_local_lists_and_describes_network_search_delay() {
-        let text = extension_prompt("Find articles in my space", None);
+        let text = extension_prompt("Find articles in my space", None, EXTENSIONS_DIR);
         assert!(text.contains("Use items for lists you can collect in advance"));
         assert!(text.contains("filters these lists locally"));
         let network_settings = text.lines().find(|line| line.contains("meta.wait_ms")).unwrap();
@@ -332,7 +335,7 @@ mod tests {
 
     #[test]
     fn extension_prompt_documents_the_file_api_examples_and_permission() {
-        let text = extension_prompt("Find tasks", None);
+        let text = extension_prompt("Find tasks", None, EXTENSIONS_DIR);
         for required in ["api: 1", "meta.examples", "expect: [", "http: [", "--ext-test", "--online", "// file:",
             "meta.clipboard", "meta.net", "asks for the user's permission on first use"] {
             assert!(text.contains(required), "missing {required}");
@@ -342,14 +345,14 @@ mod tests {
     #[test]
     fn extension_prompt_creates_or_revises_the_selected_file() {
         let request = "Include completed tasks";
-        let fresh = extension_prompt(request, None);
+        let fresh = extension_prompt(request, None, EXTENSIONS_DIR);
         assert!(fresh.ends_with(request));
         let source = "export function search() {\n  return [;\n}";
         let error = "tasks.js:2:11  SyntaxError: unexpected token";
         let report = "tasks.js: FAILED\n1 error";
         let revision = extension_prompt(request, Some(ExtensionRevision {
             filename: "tasks.js", source, load_error: Some(error), test_report: Some(report),
-        }));
+        }), EXTENSIONS_DIR);
         assert!(revision.starts_with(&fresh));
         assert!(revision.contains("Return the complete file with the same filename: tasks.js."));
         assert!(revision.contains(&format!("Current file:\n{source}")));
@@ -357,17 +360,28 @@ mod tests {
         assert!(revision.contains(&format!("Test report:\n{report}")));
         let no_diagnostics = extension_prompt(request, Some(ExtensionRevision {
             filename: "tasks.js", source, load_error: None, test_report: None,
-        }));
+        }), EXTENSIONS_DIR);
         assert!(no_diagnostics.ends_with(source));
     }
 
     #[test]
     fn extension_agents_quotes_windows_and_wsl_executable_paths() {
-        let text = extension_agents(r"C:\Program Files\Hikidashi\Hikidashi.exe");
+        let text = extension_agents(r"C:\Program Files\Hikidashi\Hikidashi.exe", EXTENSIONS_DIR);
         assert_eq!(text.lines().next(), Some("<!-- Hikidashi writes this file. Your changes are replaced. -->"));
         assert!(text.contains(r#""C:\Program Files\Hikidashi\Hikidashi.exe" --ext-test <file>.js"#));
         assert!(text.contains(r#""/mnt/c/Program Files/Hikidashi/Hikidashi.exe" --ext-test <file>.js"#));
         assert!(text.contains("| Out-String"));
+    }
+
+    #[test]
+    fn extension_spec_uses_the_preview_directory_in_both_outputs() {
+        let dir = r"%APPDATA%\Hikidashi-v1\extensions";
+        let prompt = extension_prompt("Find tasks", None, dir);
+        let agents = extension_agents(r"C:\Preview\Hikidashi.exe", dir);
+        for text in [prompt, agents] {
+            assert!(text.contains(&format!("`{dir}`")));
+            assert!(!text.contains(EXTENSIONS_DIR));
+        }
     }
 
     #[test]

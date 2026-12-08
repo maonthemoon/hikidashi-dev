@@ -1,6 +1,6 @@
 //! ローマ字で日本語を探す辞書(SKK-JISYO.L. GPL)を用意する(K5, K31).
 //! exeには入れない(GPLのため). リポジトリとZIPの`data`に別のファイルとして置き(K35, K82), そこを読む.
-//! なければ前に取ってきた`%LOCALAPPDATA%\Hikidashi\SKK-JISYO.L`, それもなければネットから取ってくる.
+//! なければ`storage::install_dir()`に前に取ってきた`SKK-JISYO.L`, それもなければネットから取ってくる.
 //! 取ってくる間と取れなかったときは, ローマ字→ひらがな・カタカナだけで探す(辞書なしでも動く).
 
 use super::indexer::{post_to, Shared, STATUS_DICT, WM_APP_INDEX};

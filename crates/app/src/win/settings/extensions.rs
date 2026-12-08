@@ -247,9 +247,7 @@ impl Settings {
             page.at(hint, page.x, page.y, page.w, 44);
             page.y += 44;
         } else {
-            let dir = storage::data_dir();
-            let root = dir.file_name().and_then(|name| name.to_str()).unwrap_or("Hikidashi");
-            add_note(&mut page, &format!(r"Extensions in %APPDATA%\{root}\extensions. Ones you added run only after you allow them."), 34);
+            add_note(&mut page, &format!("Extensions in {}. Ones you added run only after you allow them.", ext::user_dir_display()), 34);
             page.list(ID_EXTENSIONS, &rows, &[BODY_W - 240, 104], &[], LIST_ROWS, vec![]);
         }
         let section = page.finish();
@@ -528,7 +526,8 @@ impl Settings {
 
     pub(super) fn extension_prompt(&mut self, request: &str, entry: Option<&ExtensionFile>) -> Result<String, String> {
         use hikidashi_core::aiprompt::{extension_prompt, ExtensionRevision};
-        let Some(entry) = entry else { return Ok(extension_prompt(request, None)); };
+        let extensions_dir = ext::user_dir_display();
+        let Some(entry) = entry else { return Ok(extension_prompt(request, None, &extensions_dir)); };
         self.poll_extension_tests();
         let current = self.extensions.entries.iter().flatten().find(|current| current.path == entry.path);
         let bytes = std::fs::read(&entry.path).map_err(|err| format!("Could not read {}: {err}", filename(entry)))?;
@@ -539,7 +538,7 @@ impl Settings {
             filename: &filename(entry), source: &source,
             load_error: snapshot.and_then(|current| current.load_error.as_deref()),
             test_report: self.extensions.report(&entry.name, hash),
-        })))
+        }), &extensions_dir))
     }
 }
 

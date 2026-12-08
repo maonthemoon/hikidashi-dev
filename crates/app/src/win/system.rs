@@ -82,7 +82,6 @@ pub fn tray_remove(hwnd: HWND) {
 }
 
 const RUN_KEY: PCWSTR = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Run");
-const RUN_NAME: PCWSTR = w!("Hikidashi");
 
 fn open_run(access: windows::Win32::System::Registry::REG_SAM_FLAGS) -> Option<HKEY> {
     let mut key = HKEY::default();
@@ -98,9 +97,10 @@ pub fn autostart_enabled() -> bool {
 /// 自動起動に登録している文字
 fn autostart_value() -> Option<String> {
     let key = open_run(KEY_READ)?;
+    let name = WStr::new(super::APP_NAME);
     let mut buf = [0u16; 1024];
     let mut len = (buf.len() * 2) as u32;
-    let ok = unsafe { RegQueryValueExW(key, RUN_NAME, None, None, Some(buf.as_mut_ptr() as *mut u8), Some(&mut len)).is_ok() };
+    let ok = unsafe { RegQueryValueExW(key, name.pcwstr(), None, None, Some(buf.as_mut_ptr() as *mut u8), Some(&mut len)).is_ok() };
     unsafe {
         let _ = RegCloseKey(key);
     }
@@ -121,13 +121,14 @@ pub fn fix_autostart(exe: &str) {
 /// 自動起動を登録する(HKCUのRunキー. 管理者権限は不要)
 pub fn set_autostart(on: bool, exe: &str) {
     let Some(key) = open_run(KEY_SET_VALUE) else { return };
+    let name = WStr::new(super::APP_NAME);
     unsafe {
         if on {
             let v = wide(&autostart_command(exe));
             let bytes = std::slice::from_raw_parts(v.as_ptr() as *const u8, v.len() * 2);
-            let _ = RegSetValueExW(key, RUN_NAME, Some(0), REG_SZ, Some(bytes));
+            let _ = RegSetValueExW(key, name.pcwstr(), Some(0), REG_SZ, Some(bytes));
         } else {
-            let _ = RegDeleteValueW(key, RUN_NAME);
+            let _ = RegDeleteValueW(key, name.pcwstr());
         }
         let _ = RegCloseKey(key);
     }

@@ -1,4 +1,4 @@
-//! スクリプトのフォルダー(`%APPDATA%\Hikidashi\scripts`)の読み込みと実行. 見出しや出力の読み取りは`hikidashi_core::scripts`.
+//! `storage::data_dir()`の`scripts`フォルダーの読み込みと実行. 見出しや出力の読み取りは`hikidashi_core::scripts`.
 
 use super::{kind_actions, storage};
 use hikidashi_core::aiprompt::{self, AiScript};

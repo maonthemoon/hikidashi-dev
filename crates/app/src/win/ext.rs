@@ -33,10 +33,15 @@ pub(super) fn user_dir() -> PathBuf {
     storage::data_dir().join("extensions")
 }
 
+/// 案内やAI向けの仕様書に載せる拡張フォルダーの表記.
+pub(super) fn user_dir_display() -> String {
+    format!(r"%APPDATA%\{}\extensions", super::APP_NAME)
+}
+
 fn write_agents() {
     let write = || -> std::io::Result<()> {
         let exe = std::env::current_exe()?;
-        let text = hikidashi_core::aiprompt::extension_agents(&exe.to_string_lossy());
+        let text = hikidashi_core::aiprompt::extension_agents(&exe.to_string_lossy(), &user_dir_display());
         let dir = user_dir();
         if std::fs::read(dir.join("AGENTS.md")).ok().as_deref() != Some(text.as_bytes()) {
             std::fs::create_dir_all(dir)?;

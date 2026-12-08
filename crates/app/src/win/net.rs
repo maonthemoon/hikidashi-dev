@@ -41,7 +41,7 @@ fn opened(h: *mut c_void, what: &str) -> Result<Handle, String> {
 /// `https://{host}{path}`を取ってくる. 200以外は失敗とする
 pub fn get(host: &str, path: &str) -> Result<Vec<u8>, String> {
     unsafe {
-        let session = opened(WinHttpOpen(w!("Hikidashi"), WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, PCWSTR::null(), PCWSTR::null(), 0), "open")?;
+        let session = opened(WinHttpOpen(super::PRODUCT_NAME, WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, PCWSTR::null(), PCWSTR::null(), 0), "open")?;
         let _ = WinHttpSetTimeouts(session.0, 15_000, 15_000, 30_000, 60_000);
         let host_w = wide(host);
         let conn = opened(WinHttpConnect(session.0, PCWSTR(host_w.as_ptr()), 443, 0), "connect")?;
@@ -124,7 +124,7 @@ fn request(
     let flags = if url.secure { WINHTTP_FLAG_SECURE } else { WINHTTP_OPEN_REQUEST_FLAGS::default() };
     unsafe {
         // 待機中に要求ハンドルを閉じられるよう, WinHTTPでは非同期の要求を使う.
-        let session = connect_handle(WinHttpOpen(w!("Hikidashi"), WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, PCWSTR::null(), PCWSTR::null(), WINHTTP_FLAG_ASYNC))?;
+        let session = connect_handle(WinHttpOpen(super::PRODUCT_NAME, WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, PCWSTR::null(), PCWSTR::null(), WINHTTP_FLAG_ASYNC))?;
         set_deadline(session.0, deadline, "connect")?;
         let conn = connect_handle(WinHttpConnect(session.0, PCWSTR(host.as_ptr()), url.port, 0))?;
         let req = connect_handle(WinHttpOpenRequest(

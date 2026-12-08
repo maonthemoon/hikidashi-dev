@@ -671,7 +671,7 @@ fn box_db_stamp(db: &Path) -> (Option<SystemTime>, Option<SystemTime>) {
 
 /// `sync.db`を一時フォルダーに写して読み, Boxの一覧を作る(K18). Box Driveの動きは邪魔しない
 fn read_box(cfg: &Config, db: &Path, root: PathBuf) -> Result<(boxdrive::BoxIndex, PathBuf), String> {
-    let tmp = std::env::temp_dir().join("Hikidashi").join("box");
+    let tmp = storage::temp_dir().join("box");
     std::fs::create_dir_all(&tmp).map_err(|e| format!("temp: {e}"))?;
     let copy = tmp.join("sync.db");
     let wal_src = PathBuf::from(format!("{}-wal", db.display()));

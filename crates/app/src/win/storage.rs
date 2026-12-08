@@ -1,5 +1,6 @@
-//! `%APPDATA%\Hikidashi`のファイル(設定, 状態, 学習, 履歴)と, 環境変数の展開.
+//! `%APPDATA%`に置くファイル(設定, 状態, 学習, 履歴)と, 環境変数の展開.
 
+use super::APP_NAME;
 use super::util::{from_wide, WStr};
 use hikidashi_core::calendar::Cache;
 use hikidashi_core::config::{self, Config, ConfigError};
@@ -30,11 +31,15 @@ pub fn env(name: &str) -> String {
     std::env::var(name).unwrap_or_default()
 }
 
-/// 設定などを置くフォルダー(`%APPDATA%\Hikidashi`)
+/// `%APPDATA%`に設定などを置くフォルダー.
 pub fn data_dir() -> PathBuf {
     let base = env("APPDATA");
-    let p = if base.is_empty() { std::env::temp_dir() } else { PathBuf::from(base) };
-    p.join(if env!("CARGO_PKG_VERSION").contains('-') { "Hikidashi-v1" } else { "Hikidashi" })
+    if base.is_empty() { temp_dir() } else { PathBuf::from(base).join(APP_NAME) }
+}
+
+/// `%TEMP%`に一時ファイルを置くフォルダー.
+pub fn temp_dir() -> PathBuf {
+    std::env::temp_dir().join(APP_NAME)
 }
 
 /// マニュアル(`docs\manual.html`)の場所. なければNone
@@ -43,7 +48,7 @@ pub fn manual_path() -> Option<PathBuf> {
     hikidashi_core::manual::near(exe.parent()?).into_iter().find(|p| p.is_file())
 }
 
-/// 前の版が`%LOCALAPPDATA%\Hikidashi`に写したexeと, 一緒に置いたものを消す(K47). 名前を決めたものだけ.
+/// 前の版が`install_dir()`に写したexeと, 一緒に置いたものを消す(K47). 名前を決めたものだけ.
 /// ここで動いているときは消さない
 pub fn remove_old_copy() {
     let dir = install_dir();
@@ -202,12 +207,10 @@ pub fn save_snapshots(s: &hikidashi_core::snapshot::Snapshots) -> std::io::Resul
     write_atomic("snapshots.json", s.to_json().as_bytes())
 }
 
-/// 動いている場所(`%LOCALAPPDATA%\Hikidashi`). リポジトリの`bin\Hikidashi.exe`を
-/// ここに写してから動かすので, 動かしたまま`git pull`でexeを置き換えられる.
+/// `%LOCALAPPDATA%`に同梱の拡張や辞書, 実行ログを置くフォルダー.
 pub fn install_dir() -> PathBuf {
     let base = env("LOCALAPPDATA");
-    let p = if base.is_empty() { std::env::temp_dir() } else { PathBuf::from(base) };
-    p.join("Hikidashi")
+    if base.is_empty() { temp_dir() } else { PathBuf::from(base).join(APP_NAME) }
 }
 
 pub fn log(msg: &str) {
