@@ -53,14 +53,14 @@ function Wait-LogQuiet([int]$Ms, [int]$Quiet = 300) {
     }
 }
 # 打った字の検索が済むまで待つ(最長$Ms). 検索のログ([debug] search_log)の, $n文字目より後の最後のsearch:の行が, 打った字
-# (モードの頭の語を除いたものでもよい. 例: "snap abc"の"abc")で, filesがwaitingでなければ済んだとみなし, ログが止まるのを待つ.
+# (モードの頭の語を除いたものでもよい. 例: "snap abc"の"abc")で, filesがwaitingでなく, 1行目が拡張の読み込み中(Loading…)でなければ済んだとみなし, ログが止まるのを待つ.
 # 検索のログを書かない設定や, 検索でない入力(スクリプトの入力など)では, 前と同じく$Msだけ待つ
 function Wait-Search([string]$Text, [int]$n, [int]$Ms = 1500) {
     $sw = [Diagnostics.Stopwatch]::StartNew()
     $alts = @($Text)
     $i = $Text.IndexOf(' ')
     if ($i -ge 0 -and $Text.Substring($i + 1).Trim()) { $alts += $Text.Substring($i + 1) }
-    $re = 'search: "(?:' + (($alts | ForEach-Object { [regex]::Escape(($_ -replace '\\', '\\' -replace '"', '\"')) }) -join '|') + ')" mode \S+ rows \d+ files (?!waiting)'
+    $re = 'search: "(?:' + (($alts | ForEach-Object { [regex]::Escape(($_ -replace '\\', '\\' -replace '"', '\"')) }) -join '|') + ')" mode \S+ rows \d+ files (?!waiting)(?![^\r\n]*top "Loading…")'
     $ok = Wait-Until { $last = ((Get-LogSince $n) -split "`n") | Where-Object { $_ -match 'search: "' } | Select-Object -Last 1; [bool]$last -and ($last -match $re) } $Ms
     if ($ok) { Wait-LogQuiet ([Math]::Max(0, $Ms - $sw.ElapsedMilliseconds)) }
     else { $left = $Ms - $sw.ElapsedMilliseconds; if ($left -gt 0) { Start-Sleep -Milliseconds $left } }
@@ -121,7 +121,7 @@ function Add-Config([string]$Text) {
     $n = (Get-Log).Length
     ($orig.TrimEnd() + "`n" + $Text) | Set-Content -Encoding utf8NoBOM -NoNewline $cfg
     Wait-Until { (Get-LogSince $n) -match "config" } 6000 | Out-Null
-    Wait-LogQuiet 800
+    Start-Sleep -Milliseconds 800
     return $orig
 }
 # 設定の表(例: [browser])の中の値を書き換えて, 待つ. 表がなければ終わりに足す. 設定画面で保存すると全部の表が書き出されるので,
@@ -145,7 +145,7 @@ function Merge-Config([string[]]$Specs) {
     $n = (Get-Log).Length
     (($lines -join "`n") + "`n") | Set-Content -Encoding utf8NoBOM -NoNewline $cfg
     Wait-Until { (Get-LogSince $n) -match "config" } 6000 | Out-Null
-    Wait-LogQuiet 800
+    Start-Sleep -Milliseconds 800
     return $orig
 }
 # K108: Chromeを閉じてから, 起動しておく(ふだんの使い方. 初めての起動の案内を出さない). 前のケースの隠したウィンドウも消える
@@ -1235,6 +1235,9 @@ try {
         $text = if ($text -match '(?m)^\[debug\][ \t\r]*$') { [regex]::Replace($text, '(?m)^\[debug\][ \t\r]*$', "[debug]`nsearch_log = true") } else { $text.TrimEnd() + "`n[debug]`nsearch_log = true`n" }
         $text | Set-Content -Encoding utf8NoBOM -NoNewline $cfg
         Wait-Until { (Get-LogSince $n) -match [regex]::Escape("user index: ${v1base}:") } 15000 | Out-Null
+        # 索引を作り直すと, アプリの一覧も読み直す. アプリの一覧は作り直しの合図を2秒ごとに見るので, 索引より遅れて届き,
+        # 届くと一覧を出し直して, 選んだ行や初めての確かめが戻る(v25, v28bで起きた). 作り直した回数(索引の行の数)だけ届くのを待つ
+        Wait-Until { $l = Get-LogSince $n; $ui = ([regex]::Matches($l, [regex]::Escape("user index: ${v1base}:"))).Count; ($ui -ge 1) -and (([regex]::Matches($l, '(?m)^\d+ apps: \d+ items')).Count -ge $ui) } 4000 | Out-Null
         Wait-LogQuiet 800
         return $orig
     }
