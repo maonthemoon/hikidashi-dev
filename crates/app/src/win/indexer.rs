@@ -3,6 +3,7 @@
 //! できたら窓にメッセージを送る. 窓の側は`Shared`から最新のものを取る.
 
 use super::apps;
+use super::diag;
 use super::storage::{self, expand};
 use hikidashi_core::catalog::Item;
 use hikidashi_core::boxdrive;
@@ -35,7 +36,7 @@ pub const STATUS_DICT: usize = 3;
 
 /// 窓と裏のスレッドで共有するもの
 pub struct Shared {
-    /// Boxの`sync.db`の有無. 初回判定前は検索できるものとして扱う.
+    /// Boxを検索できるか(`sync.db`とBoxのフォルダーがある). 初回判定前は検索できるものとして扱う.
     pub box_available: Mutex<Option<bool>>,
     /// Box, WSLの索引. `SLOT_USER`の場所は使わない(ユーザーフォルダーは`user_tables`)
     pub tables: Mutex<[Option<Arc<FileTable>>; 3]>,
@@ -56,6 +57,10 @@ pub struct Shared {
     pub box_lookup: Mutex<Option<Arc<BoxLookup>>>,
     /// WSLの一覧を読んでほしいとき(`w `を打った, WSLのパスを貼った)に増やす(K24)
     pub wsl_request: AtomicU64,
+    /// `bx `を打ったときに増やす. Boxのフォルダーがなかったとき, 次に確かめるきっかけにする(K115)
+    pub box_request: AtomicU64,
+    /// 窓を出した回数. 見つからない根を次に確かめるきっかけにする(K115)
+    pub shown: AtomicU64,
 }
 
 /// BoxのID → Boxの一覧の番号(K18). URLを貼ったときに手元のファイルを開くのに使う
@@ -91,12 +96,24 @@ impl Shared {
             quit: AtomicBool::new(false),
             box_lookup: Mutex::new(None),
             wsl_request: AtomicU64::new(0),
+            box_request: AtomicU64::new(0),
+            shown: AtomicU64::new(0),
         })
     }
 
     /// WSLの一覧を読んでもらう. 読んでから5分たっていなければ何もしない(K24)
     pub fn request_wsl(&self) {
         self.wsl_request.fetch_add(1, Ordering::Relaxed);
+    }
+
+    /// Boxのフォルダーがなかったとき, もう一度確かめてもらう(K115)
+    pub fn request_box(&self) {
+        self.box_request.fetch_add(1, Ordering::Relaxed);
+    }
+
+    /// 窓を出したことを知らせる(K115)
+    pub fn note_shown(&self) {
+        self.shown.fetch_add(1, Ordering::Relaxed);
     }
 
     pub fn snapshot(&self) -> Vec<Arc<FileTable>> {
@@ -198,6 +215,18 @@ pub fn box_dir(cfg: &Config) -> Option<PathBuf> {
     sync_root_from_data()
         .filter(|p| p.is_dir())
         .or_else(|| Some(PathBuf::from(storage::env("USERPROFILE")).join("Box")).filter(|p| p.is_dir()))
+}
+
+/// ユーザーフォルダーの巡回から外すBoxのフォルダー. Boxのフォルダーには問い合わせない(あるかも確かめない).
+/// オフラインで起動したとき, Box Driveのフォルダーが返事をせず, ユーザーフォルダーの索引ができなかったため(K114)
+fn box_skip_dir(cfg: &Config) -> Option<PathBuf> {
+    if !cfg.files.box_dir.trim().is_empty() {
+        return Some(PathBuf::from(expand(cfg.files.box_dir.trim())));
+    }
+    if let Some(p) = sync_root_from_data() {
+        return Some(p);
+    }
+    box_data_dir().is_dir().then(|| PathBuf::from(storage::env("USERPROFILE")).join("Box"))
 }
 
 /// 場所で除くフォルダー(K16)
@@ -396,6 +425,8 @@ struct RootState {
     took: Mutex<Duration>,
     /// 作り終えたか(まだなら作り始める)
     ready: AtomicBool,
+    /// 根が見つからない(オフラインの共有フォルダーなど). 5分おきに見に行く(K114)
+    missing: AtomicBool,
     /// 作っている間`Indexing your folder…`を出すか. 初めて作るときと手動の作り直しだけ出し, 変更での作り直しでは出さない
     show_status: bool,
 }
@@ -416,10 +447,10 @@ fn publish_user(shared: &Shared, gen: &UserGen, hwnd: Hwnd) {
             return;
         }
         *tables = gen.roots.iter().filter_map(|r| r.table.lock().unwrap().clone()).collect();
-        let busy = gen.roots.iter().any(|r| r.show_status && !r.ready.load(Ordering::Relaxed));
+        let busy = gen.roots.iter().any(|r| r.show_status && !r.ready.load(Ordering::Relaxed) && !r.missing.load(Ordering::Relaxed));
         shared.set_status(SLOT_USER, if busy { "Indexing your folder…".into() } else { String::new() });
     }
-    if gen.roots.iter().all(|r| r.ready.load(Ordering::Relaxed)) && !gen.counted.swap(true, Ordering::Relaxed) {
+    if gen.roots.iter().all(|r| r.ready.load(Ordering::Relaxed) || r.missing.load(Ordering::Relaxed)) && !gen.counted.swap(true, Ordering::Relaxed) {
         shared.user_scans.fetch_add(1, Ordering::Relaxed);
     }
     post(hwnd, WM_APP_INDEX);
@@ -431,16 +462,17 @@ fn user_loop(shared: Arc<Shared>, hwnd: Hwnd) {
     let mut full = true;
     loop {
         let cfg = shared.config.lock().unwrap().clone();
-        let mut skips: Vec<PathBuf> = box_dir(&cfg).into_iter().collect();
+        let mut skips: Vec<PathBuf> = box_skip_dir(&cfg).into_iter().collect();
         skips.extend(skip_dirs(&cfg));
         let ex_key = format!("{:?}|{:?}", cfg.files.exclude, skips);
         let mut roots = Vec::new();
         let mut states = Vec::new();
+        // 根があるかは, 根ごとのスレッドで確かめる. 返事をしない場所があっても, ほかの根を待たせない(K114)
         for r in &cfg.files.roots {
-            let root = PathBuf::from(expand(r));
-            if !root.is_dir() {
+            if r.trim().is_empty() {
                 continue;
             }
+            let root = PathBuf::from(expand(r));
             let key = format!("{}|{ex_key}", root.display());
             let old = prev.iter().find(|p| p.key == key);
             let table = old.and_then(|p| p.table.lock().unwrap().clone());
@@ -448,6 +480,7 @@ fn user_loop(shared: Arc<Shared>, hwnd: Hwnd) {
             states.push(Arc::new(RootState {
                 key,
                 ready: AtomicBool::new(!full && table.is_some()),
+                missing: AtomicBool::new(false),
                 show_status: full || table.is_none(),
                 table: Mutex::new(table),
                 took: Mutex::new(took),
@@ -480,6 +513,66 @@ fn user_loop(shared: Arc<Shared>, hwnd: Hwnd) {
     }
 }
 
+/// Hikidashiを開くのを待つ. 時間では見に行かず, `gap`たってから窓を出したら確かめる(K115).
+/// 使っていない間(オフラインで放っておくときなど)は, 返事をしないかもしれない場所に問い合わせない
+struct OpenWait {
+    since: Instant,
+    gap: Duration,
+    /// `gap`たった時点の窓を出した回数
+    base: Option<u64>,
+}
+
+impl OpenWait {
+    fn new(gap: Duration) -> OpenWait {
+        OpenWait { since: Instant::now(), gap, base: None }
+    }
+
+    fn ready(&mut self, shared: &Shared) -> bool {
+        if self.since.elapsed() < self.gap {
+            return false;
+        }
+        let n = shared.shown.load(Ordering::Relaxed);
+        match self.base {
+            None => {
+                self.base = Some(n);
+                false
+            }
+            Some(b) => n != b,
+        }
+    }
+}
+
+/// 根が見つかるまで待つ. 見つからなければ一度ログに書き, 5分たってからHikidashiを開いたときに見に行く(K114, K115). 組が取り消されたらfalse
+fn wait_for_root(shared: &Shared, gen: &UserGen, st: &RootState, root: &Path, hwnd: Hwnd) -> bool {
+    let stop = || gen.cancel.load(Ordering::Relaxed) || shared.quit.load(Ordering::Relaxed);
+    loop {
+        let found = {
+            let _g = diag::bg(format!("check folder {}", root.display()), Duration::from_secs(5));
+            root.is_dir()
+        };
+        if stop() {
+            return false;
+        }
+        if found {
+            if st.missing.swap(false, Ordering::Relaxed) {
+                storage::log(&format!("user index: {}: found again", root.display()));
+            }
+            return true;
+        }
+        if !st.missing.swap(true, Ordering::Relaxed) {
+            storage::log(&format!("user index: {}: not found (looks again when opened after 5 min)", root.display()));
+            publish_user(shared, gen, hwnd);
+        }
+        let mut wait = OpenWait::new(Duration::from_secs(5 * 60));
+        while !wait.ready(shared) {
+            if stop() {
+                return false;
+            }
+            std::thread::sleep(Duration::from_millis(500));
+        }
+    }
+}
+
 /// 根1つ: まだなら作り, 変更を監視し, 関係する変更から0.5秒静かになったら作り直す. 組が取り消されたら終わる
 fn root_loop(shared: &Shared, hwnd: Hwnd, gen: &UserGen, i: usize, root: &Path, ex: &Excludes, skips: &[PathBuf]) {
     let st = &gen.roots[i];
@@ -494,12 +587,22 @@ fn root_loop(shared: &Shared, hwnd: Hwnd, gen: &UserGen, i: usize, root: &Path, 
         })
         .collect();
     let mut scanned_at = Instant::now();
-    let network = is_network(root);
+    let network = {
+        let _g = diag::bg(format!("check drive type {}", root.display()), Duration::from_secs(5));
+        is_network(root)
+    };
     loop {
+        // 前の一覧があれば, 根を確かめずにそれを使う(設定の変更で, 同じ根を作り直さないとき)
         if !st.ready.load(Ordering::Relaxed) {
+            if !wait_for_root(shared, gen, st, root, hwnd) {
+                return;
+            }
             let t0 = Instant::now();
             let mut t = FileTable::new('\\');
-            scan_into(&mut t, root, ex, skips, &gen.cancel);
+            {
+                let _g = diag::bg(format!("scan {}", root.display()), Duration::from_secs(120));
+                scan_into(&mut t, root, ex, skips, &gen.cancel);
+            }
             if stop() {
                 return;
             }
@@ -519,15 +622,22 @@ fn root_loop(shared: &Shared, hwnd: Hwnd, gen: &UserGen, i: usize, root: &Path, 
             scanned_at = Instant::now();
         }
         let gap = if network { rescan_gap(*st.took.lock().unwrap()).max(NETWORK_GAP) } else { rescan_gap(*st.took.lock().unwrap()) };
-        let mut watcher = DirWatcher::new(root);
+        let mut watcher = {
+            let _g = diag::bg(format!("watch {}", root.display()), Duration::from_secs(5));
+            DirWatcher::new(root)
+        };
         let mut dirty = false;
         let mut last_change = Instant::now();
+        // 監視できない場所(つながっていない共有フォルダーなど)は, 5分たってからHikidashiを開いたときに作り直す(K115)
+        let mut unwatched = OpenWait { since: scanned_at, gap: Duration::from_secs(5 * 60).max(gap), base: None };
         loop {
             if stop() {
                 return;
             }
             let Some(w) = watcher.as_mut() else {
-                // 監視できない場所は, 設定の変更か手動の作り直しまで作り直さない
+                if unwatched.ready(shared) {
+                    break;
+                }
                 std::thread::sleep(Duration::from_millis(500));
                 continue;
             };
@@ -560,8 +670,7 @@ fn box_db_stamp(db: &Path) -> (Option<SystemTime>, Option<SystemTime>) {
 }
 
 /// `sync.db`を一時フォルダーに写して読み, Boxの一覧を作る(K18). Box Driveの動きは邪魔しない
-fn read_box(cfg: &Config, db: &Path) -> Result<(boxdrive::BoxIndex, PathBuf), String> {
-    let root = box_dir(cfg).ok_or("Box folder not found (set Box folder in Settings)")?;
+fn read_box(cfg: &Config, db: &Path, root: PathBuf) -> Result<(boxdrive::BoxIndex, PathBuf), String> {
     let tmp = std::env::temp_dir().join("Hikidashi").join("box");
     std::fs::create_dir_all(&tmp).map_err(|e| format!("temp: {e}"))?;
     let copy = tmp.join("sync.db");
@@ -596,6 +705,8 @@ fn box_loop(shared: Arc<Shared>, hwnd: Hwnd) {
     let mut last_read: Option<Instant> = None;
     let mut last_error = String::new();
     let mut forced = true;
+    let mut last_request = shared.box_request.load(Ordering::Relaxed);
+    let mut requested = false;
     loop {
         let cfg = shared.config.lock().unwrap().clone();
         let gap = Duration::from_secs(5 * 60);
@@ -613,17 +724,50 @@ fn box_loop(shared: Arc<Shared>, hwnd: Hwnd) {
                 if changed { post(hwnd, WM_APP_INDEX); }
             }
             Some(db) => {
-                let changed = *shared.box_available.lock().unwrap() != Some(true);
-                *shared.box_available.lock().unwrap() = Some(true);
-                if changed { post(hwnd, WM_APP_INDEX); }
                 let stamp = (db.clone(), box_db_stamp(&db));
                 let changed = last_stamp.as_ref() != Some(&stamp);
                 let due = last_read.is_none_or(|t| t.elapsed() >= gap);
-                if forced || (changed && due) {
+                // Boxのフォルダーがなかったときは, 時間では見に行かない. `sync.db`が変わったとき(サインインなど)と,
+                // `bx `を打ったとき(前に確かめてから10秒たっていれば)に見に行く(K115)
+                let no_folder = last_error == "no folder";
+                let retry = no_folder && (changed || (requested && last_read.is_none_or(|t| t.elapsed() >= Duration::from_secs(10))));
+                requested = false;
+                if forced || retry || (!no_folder && changed && due) {
+                    // Boxのフォルダーがあるか(Box Driveにサインインしているか). 問い合わせるのは, 読み直すときにこのスレッドだけ(K114)
+                    let folder = {
+                        let _g = diag::bg("check Box folder", Duration::from_secs(5));
+                        box_dir(&cfg)
+                    };
+                    let available = folder.is_some();
+                    let was = shared.box_available.lock().unwrap().replace(available);
+                    if was != Some(available) {
+                        post(hwnd, WM_APP_INDEX);
+                    }
+                    let Some(folder) = folder else {
+                        if last_error != "no folder" {
+                            storage::log("box drive: Box folder not found, e.g. not signed in (Box is not searched until sync.db changes or bx is typed)");
+                        }
+                        last_error = "no folder".into();
+                        shared.tables.lock().unwrap()[SLOT_BOX] = None;
+                        *shared.box_lookup.lock().unwrap() = None;
+                        last_stamp = Some(stamp);
+                        last_read = Some(Instant::now());
+                        post(hwnd, WM_APP_INDEX);
+                        forced = false;
+                        wait_box(&shared, &mut last_rebuild, &mut forced, &mut last_request, &mut requested);
+                        if shared.quit.load(Ordering::Relaxed) {
+                            return;
+                        }
+                        continue;
+                    };
                     let t0 = Instant::now();
                     shared.set_status(SLOT_BOX, "Reading Box Drive…".into());
                     post(hwnd, WM_APP_INDEX);
-                    match read_box(&cfg, &db) {
+                    let read = {
+                        let _g = diag::bg("read Box Drive", Duration::from_secs(60));
+                        read_box(&cfg, &db, folder)
+                    };
+                    match read {
                         Ok((idx, root)) => {
                             let st = &idx.stats;
                             storage::log(&format!(
@@ -659,21 +803,35 @@ fn box_loop(shared: Arc<Shared>, hwnd: Hwnd) {
                 }
             }
         }
-        // 1分待つ. 手動の作り直し(トレイの`Rebuild index`や設定の保存)なら, すぐ読み直す
         forced = false;
-        let until = Instant::now() + Duration::from_secs(60);
-        while Instant::now() < until {
-            if shared.quit.load(Ordering::Relaxed) {
-                return;
-            }
-            let r = shared.rebuild.load(Ordering::Relaxed);
-            if r != last_rebuild {
-                last_rebuild = r;
-                forced = true;
-                break;
-            }
-            std::thread::sleep(Duration::from_millis(500));
+        wait_box(&shared, &mut last_rebuild, &mut forced, &mut last_request, &mut requested);
+        if shared.quit.load(Ordering::Relaxed) {
+            return;
         }
+    }
+}
+
+/// Boxの次の確認まで1分待つ. 手動の作り直し(トレイの`Rebuild index`や設定の保存)なら, すぐ読み直す(`forced`を立てる).
+/// `bx `を打ったら(`requested`を立てる), すぐ戻る
+fn wait_box(shared: &Shared, last_rebuild: &mut u64, forced: &mut bool, last_request: &mut u64, requested: &mut bool) {
+    let until = Instant::now() + Duration::from_secs(60);
+    while Instant::now() < until {
+        if shared.quit.load(Ordering::Relaxed) {
+            return;
+        }
+        let r = shared.rebuild.load(Ordering::Relaxed);
+        if r != *last_rebuild {
+            *last_rebuild = r;
+            *forced = true;
+            return;
+        }
+        let q = shared.box_request.load(Ordering::Relaxed);
+        if q != *last_request {
+            *last_request = q;
+            *requested = true;
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(500));
     }
 }
 

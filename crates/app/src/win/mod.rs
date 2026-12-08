@@ -732,6 +732,10 @@ impl App {
             _ => true,
         };
         if !available {
+            // Boxのフォルダーがなかったときは, `bx `を打ったときに確かめ直してもらう(K115)
+            if self.mode == Mode::Box {
+                self.shared.request_box();
+            }
             return router::search_notice(self.mode, text, false).map(|row| vec![row]);
         }
         if self.mode.extension_name().is_some() {
@@ -1302,6 +1306,7 @@ impl App {
             self.ext_actions.display_id = self.ext_actions.display_id.wrapping_add(1);
         }
         let _d = diag::doing("show the window");
+        self.shared.note_shown();
         self.remove_mode_ring();
         self.sync_theme();
         let t0 = self.stats.hotkey_at.take().unwrap_or_else(Instant::now);
