@@ -1236,9 +1236,14 @@ try {
         $text | Set-Content -Encoding utf8NoBOM -NoNewline $cfg
         Wait-Until { (Get-LogSince $n) -match [regex]::Escape("user index: ${v1base}:") } 15000 | Out-Null
         # 索引を作り直すと, アプリの一覧も読み直す. アプリの一覧は作り直しの合図を2秒ごとに見るので, 索引より遅れて届き,
-        # 届くと一覧を出し直して, 選んだ行や初めての確かめが戻る(v25, v28bで起きた). 作り直した回数(索引の行の数)だけ届くのを待つ
-        Wait-Until { $l = Get-LogSince $n; $ui = ([regex]::Matches($l, [regex]::Escape("user index: ${v1base}:"))).Count; ($ui -ge 1) -and (([regex]::Matches($l, '(?m)^\d+ apps: \d+ items')).Count -ge $ui) } 4000 | Out-Null
-        Wait-LogQuiet 800
+        # 届くと一覧を出し直して, 選んだ行や初めての確かめが戻る(v25, v28b, v35bで起きた). 設定は2回読み直されることがあり,
+        # 前のケースが戻した分のapps:の行も後から届くので, 最後の設定の行と最後の索引の行より後にapps:の行が出るのを待つ
+        Wait-Until {
+            $l = Get-LogSince $n
+            $ap = $l.LastIndexOf(" apps: ")
+            ($ap -gt $l.LastIndexOf(" config: ")) -and ($ap -gt $l.LastIndexOf("user index: ${v1base}:"))
+        } 4000 | Out-Null
+        Wait-LogQuiet 800 500
         return $orig
     }
     # [extensions] の off を書く. 表がもうあれば(設定画面で保存すると書かれる)中の off を差し替える. 同じ表を2つ書くと設定を読めない
