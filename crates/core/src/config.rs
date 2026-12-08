@@ -1029,6 +1029,17 @@ fn key(k: &str) -> String {
 }
 
 /// 設定を設定ファイルの文にする(設定画面の保存. K16). 説明の行は毎回付け直す(Q7. 手で書いた`#`の行は残らない).
+/// v0.2系が書いた設定か. v1は設定を保存すると必ず`[extensions]`を書き, v0.2系はその節を読めない.
+/// そのため, この節がなければv0.2系の設定と見なす(v1が書き換える前に`config.toml.bak-v0`へ控えを取るため).
+pub fn is_v0_config(src: &str) -> bool {
+    let src = src.trim_start_matches('\u{feff}');
+    match src.parse::<toml::Table>() {
+        Ok(table) => !table.contains_key("extensions"),
+        // 書き間違いで読めないときは, 行の頭の`[extensions]`だけを見る
+        Err(_) => !src.lines().any(|l| l.trim_start().starts_with("[extensions]")),
+    }
+}
+
 pub fn to_toml(c: &Config) -> String {
     let mut o = String::new();
     let mut line = |s: &str| {

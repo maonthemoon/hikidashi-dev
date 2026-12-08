@@ -129,7 +129,10 @@ pub fn load_config() -> (Config, Option<ConfigError>) {
 fn load_config_inner() -> (Config, Option<ConfigError>) {
     let path = config_path();
     let text = match std::fs::read_to_string(&path) {
-        Ok(t) => t,
+        Ok(t) => {
+            backup_v0_config(&t);
+            t
+        }
         Err(_) => {
             let mut c = Config::default();
             real_paths(&mut c);
@@ -146,6 +149,20 @@ fn load_config_inner() -> (Config, Option<ConfigError>) {
     };
     real_paths(&mut c);
     (c, err)
+}
+
+/// v0.2系の設定を, v1が保存して書き換える前に`config.toml.bak-v0`へ写す(v1の設計の10章).
+/// v1が保存した設定はv0.2系では読めないので, v0.2系に戻すときはこの控えの名前を`config.toml`に変える.
+/// 控えがすでにあれば上書きしない(最初のv0.2系の設定を残すため)
+fn backup_v0_config(text: &str) {
+    let bak = data_dir().join("config.toml.bak-v0");
+    if bak.exists() || !config::is_v0_config(text) {
+        return;
+    }
+    match std::fs::copy(config_path(), &bak) {
+        Ok(_) => log("config: saved the v0.2 settings as config.toml.bak-v0"),
+        Err(e) => log(&format!("config: could not save config.toml.bak-v0: {e}")),
+    }
 }
 
 /// 設定画面に出すフォルダーの`%USERPROFILE%`などを, 実際のパス(`C:\Users\…`)にする(K72).

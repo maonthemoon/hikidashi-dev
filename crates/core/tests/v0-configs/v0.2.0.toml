@@ -1,0 +1,166 @@
+# Hikidashi settings. Change them from Settings in the tray menu, or edit this file.
+# Save this file and Hikidashi reloads it right away. Lines starting with # are comments.
+# Saving from the Settings window rewrites this file, so your own comments are not kept.
+
+# Keywords to search only one kind. Type the letter and a space, e.g. "f report". Leave one empty to turn it off.
+# Box is searched only with its keyword, e.g. "bx report" (it has too many files to mix in).
+# wsl searches the home folder in WSL. chatgpt opens the window for a long question right away.
+# clipboard shows the clipboard history.
+# calc is the only place where calculations are shown, e.g. "= 0x1F", "= 10dBm", "= (12+3)*4".
+[prefix]
+app = 'a'
+file = 'f'
+bookmark = 'b'
+kill = 'k'
+wsl = 'w'
+box = 'bx'
+google = 'g'
+chatgpt = 'c'
+clipboard = 'cb'
+calc = '='
+snapshot = 'snap'
+calendar = 'cal'
+
+# Extra names for apps. Type the left side to find the app on the right.
+[alias]
+# ppt = "PowerPoint"
+
+# Your own commands. "url" opens a web page ({q} is what you type after the name).
+# "run" runs a command.
+# [[command]]
+# name = "jira"
+# title = "Open Jira issue"
+# url = "https://jira.example.com/browse/{q}"
+#
+# [[command]]
+# name = "dot"
+# title = "Open dotfile in VS Code"
+# run = 'code "C:\Users\me\project\work\dotfile"'
+
+[apps]
+# Folders whose .exe files are listed as apps (portable apps, tools).
+extra_dirs = []
+
+[files]
+# Folders to search.
+roots = ['%USERPROFILE%']
+# Folders to skip, by place.
+skip_dirs = []
+# Names to skip (folders and files), wherever they are, also in WSL. * matches anything, e.g. "*.tmp".
+exclude = [
+  'AppData',
+  'node_modules',
+  '.git',
+  '.svn',
+  '.hg',
+  '__pycache__',
+  '.venv',
+  'venv',
+  '.cache',
+  '.npm',
+  '.cargo',
+  '.rustup',
+  '.local',
+  '$RECYCLE.BIN',
+  'System Volume Information',
+  'NTUSER.DAT',
+  'ntuser.dat.LOG1',
+  'ntuser.dat.LOG2',
+  '.vs',
+]
+# Box is read from the data of Box Drive (sync.db), not by scanning the folder.
+# box_dir: the Box folder. Leave empty to find it automatically.
+box_dir = ''
+# box_db: sync.db of Box Drive. Leave empty to find it automatically.
+box_db = ''
+
+# WSL is read when you type its keyword ("w "), and again if the list is older than 5 minutes.
+[wsl]
+# Leave empty for the default distro.
+distro = ''
+
+[browser]
+# "default" uses the default browser of Windows. "chrome" or "edge" always uses that browser.
+browser = 'default'
+# "window" opens pages in a new window, "tab" in a new tab.
+open_in = 'window'
+# Bookmarks are read from both profiles. Leave exe and user_data empty to find them automatically.
+chrome_profile = 'Default'
+chrome_exe = ''
+chrome_user_data = ''
+edge_profile = 'Default'
+edge_exe = ''
+
+[chatgpt]
+# "url" opens chatgpt.com/?q=... and sends the question.
+# "clipboard" copies the question and opens ChatGPT (use this if "url" stops working).
+mode = 'url'
+url = 'https://chatgpt.com/?q={q}'
+home = 'https://chatgpt.com/'
+# With "url", press Enter in ChatGPT after it opens (only when the window in front is ChatGPT).
+send_enter = true
+send_delay_ms = 5000
+# Long questions with images: wait this long for each image before pressing Enter (while it uploads).
+image_wait_ms = 3000
+# Long questions (Shift+Enter): hide Markdown marks such as ** and # except on the line you are editing. false shows them faintly.
+hide_marks = true
+
+[google]
+url = 'https://www.google.com/search?q={q}'
+
+# What Enter does with Ctrl, Shift or Alt. Write it like "Ctrl+Alt+Enter". Leave empty to turn it off.
+# chatgpt: ask ChatGPT even when something matches. google: search Google.
+# write: start a long question (new line). admin: run as administrator. terminal: open the folder in a terminal.
+[keys]
+chatgpt = 'Ctrl+Enter'
+google = 'Ctrl+Alt+Enter'
+write = 'Shift+Enter'
+admin = 'Ctrl+Shift+Enter'
+terminal = 'Alt+Enter'
+
+[tools]
+# Terminal for Alt+Enter: a name from [[open_with]]. Leave empty to use WezTerm, then Windows Terminal.
+terminal = ''
+
+# "Open in ..." in the actions menu (the right arrow key). Only apps that are installed are shown.
+# exe: leave empty to find VS Code, WezTerm or Windows Terminal automatically.
+# args: {path} is the file or folder, {dir} is the folder. Leave empty for the usual way.
+[[open_with]]
+name = 'VS Code'
+exe = ''
+args = ''
+[[open_with]]
+name = 'WezTerm'
+exe = ''
+args = ''
+[[open_with]]
+name = 'Windows Terminal'
+exe = ''
+args = ''
+
+# What the actions menu (the right arrow key) shows for apps, files and folders. Items: copy_file (copy the file itself), new_window (apps), open_with ("Open in ..."),
+# reveal (open the folder it is in), copy_path, copy_wsl_path (only when WSL is installed), admin, explorer (folders),
+# choose_app ("Open with..." list of apps), share (Windows share window), mail (attach to a new Outlook mail). The last three are for files only.
+[menu]
+app = ['new_window', 'reveal', 'copy_path', 'admin']
+file = ['copy_file', 'reveal', 'copy_path', 'copy_wsl_path', 'choose_app', 'share', 'mail']
+folder = ['copy_file', 'copy_path', 'copy_wsl_path']
+
+# Language of the Settings window and the tray menu: "auto" (the language of Windows), "ja" or "en".
+[ui]
+language = 'auto'
+# Colors of the launcher window: "auto" (follows the app mode of Windows), "light" or "dark".
+theme = 'auto'
+
+# recent: show recently opened items when the box is empty. clipboard_history: remember what you copy (type "cb " to see it).
+[search]
+recent = false
+clipboard_history = true
+
+# selection: open Hikidashi with the text selected in the app in front. Leave empty to turn it off.
+[hotkeys]
+selection = 'Ctrl+Alt+Space'
+
+# Settings for extensions. masked_write: the 8 command bits of Masked Write in MIPI RFFE (not public, so not built in).
+# [ext.mipi]
+# masked_write = "xxxxxxxx"

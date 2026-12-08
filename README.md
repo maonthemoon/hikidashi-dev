@@ -64,6 +64,8 @@ git clone https://github.com/maonthemoon/hikidashi.git
 
 トレイのメニューの`Quit`で終了し, 新しいZIPで置き換えて(gitなら`git pull`して), もう一度起動します. 動いている間はexeを上書きできません. 設定と学習は残ります. v0.2.15までのZIPは置き方が違うので(辞書が`bin`か`data`の中), そこから更新するときは古いフォルダーの中身を消してから展開してください.
 
+v0.2系からv1に更新すると, 最初の起動で設定`%APPDATA%\Hikidashi\config.toml`の控えを同じフォルダーの`config.toml.bak-v0`に作ります. v1は設定をそのまま読むので, 直す必要はありません. ただし, v1で設定を一度でも保存すると(設定画面, モードのボタンの並べ替えなど), その設定はv0.2系では読めなくなります. v0.2系に戻すときは, v1を終了して`config.toml`を消し, `config.toml.bak-v0`の名前を`config.toml`に変えてから, v0.2系を起動してください. 戻した設定には, v1で変えた内容は入っていません.
+
 ### アンインストール
 
 トレイのメニューの`Start with Windows`を外して`Quit`し, 展開した(またはcloneした)フォルダーと, `%APPDATA%\Hikidashi`, `%LOCALAPPDATA%\Hikidashi`を消します.

@@ -1,0 +1,129 @@
+# v0.2.35で読める項目を, すべて初期値以外にした設定(v1の互換性のテスト用).
+# 前の版の書き方(`[chrome]`, `[tools] vscode`, `[prefix] window`, `[wsl] enabled`, `[chatgpt] send_enter`, `[[command]] title`, `[menu]`の`share`)も混ぜる.
+
+[prefix]
+app = "ap"
+file = "fi"
+bookmark = "bm"
+kill = "kl"
+window = "ws"
+box = "bo"
+google = "gg"
+chatgpt = "cg"
+clipboard = "cl"
+calc = "+"
+snapshot = "sn"
+calendar = "ca"
+
+[alias]
+ppt = "PowerPoint"
+xl = "Excel"
+
+[[command]]
+name = "wiki"
+title = "old title"
+url = "https://example.com/wiki?q={q}"
+
+[[command]]
+name = "build"
+run = "cmd /c echo build"
+
+[[command]]
+name = "memo"
+file = 'C:\Users\me\memo.txt'
+
+[[command]]
+name = "work"
+folder = 'D:\work'
+
+[apps]
+extra_dirs = ['D:\tools']
+
+[files]
+roots = ['D:\data', 'E:\share']
+exclude = ["node_modules", "tmp*"]
+skip_dirs = ['D:\data\big']
+box_dir = 'C:\Users\me\Box'
+box_db = 'C:\Users\me\AppData\Local\Box\Box\data\streemsfs.db'
+refresh_minutes = 15
+
+[wsl]
+enabled = true
+distro = "Ubuntu-24.04"
+exclude = ["snap"]
+
+[browser]
+browser = "edge"
+open_in = "tab"
+chrome_profile = "Default"
+chrome_exe = ""
+chrome_user_data = ""
+edge_profile = "Profile 2"
+edge_exe = 'C:\Program Files\Edge\msedge.exe'
+
+[chrome]
+exe = 'C:\Program Files\Chrome\chrome.exe'
+user_data = 'C:\Users\me\ChromeData'
+profile = "Profile 1"
+
+[chatgpt]
+mode = "clipboard"
+url = "https://chatgpt.com/?model=gpt-5&q={q}"
+home = "https://chatgpt.com/g/my-gpt"
+auto_send = false
+send_enter = true
+send_delay_ms = 300
+image_wait_ms = 2000
+hide_marks = false
+
+[google]
+url = "https://www.google.co.jp/search?q={q}"
+
+[keys]
+chatgpt = "Ctrl+Shift+Enter"
+google = ""
+write = "Ctrl+Enter"
+admin = "Ctrl+Alt+Enter"
+terminal = "Shift+Enter"
+
+[tools]
+vscode = 'C:\VSCode\Code.exe'
+wezterm = 'C:\WezTerm\wezterm-gui.exe'
+terminal = "WezTerm"
+
+[[open_with]]
+name = "VS Code"
+exe = ""
+args = ""
+
+[[open_with]]
+name = "Notepad++"
+exe = 'C:\Program Files\Notepad++\notepad++.exe'
+args = "-multiInst"
+
+[menu]
+app = ["reveal", "admin", "share"]
+file = ["open_with", "copy_path", "mail"]
+folder = ["explorer", "copy_path", "share"]
+
+[ui]
+language = "ja"
+theme = "dark"
+mode_buttons = ["calc", "kill"]
+
+[search]
+recent = true
+clipboard_history = false
+
+[debug]
+search_log = true
+
+[hotkeys]
+selection = "Ctrl+Shift+Space"
+
+[ext.mipi]
+masked_write = "0x19"
+
+[ext.issues]
+token = "plain-token"
+project = "RF"
