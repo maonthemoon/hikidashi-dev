@@ -1,0 +1,252 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>確認39 · 1.0.0-preview.1 v1の試し版</title>
+  <meta name="claude:search" content="Windows向けランチャーの実機確認チェックリスト. v1の試し版を普段のHikidashiと並べて動かし, 拡張になった機能, 拡張の許可, 設定画面, 会社の環境での動きを項目ごとにOK, NG, 気になる, 試せないで記録する. 結果はまとめてコピーできる.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;600;700&family=Noto+Serif+JP:wght@500;600;700&family=Noto+Sans+Mono:wght@400;700&display=swap">
+  <link rel="stylesheet" href="base.css">
+  <script src="theme.js"></script>
+  <style>
+    /* 配置: 上に始め方 → 区分ごとに行を並べる(押さなければOK) → 下にいつも見える帯と結果 */
+    .read { max-width: var(--reading-max); }
+    .prep { margin: 0; padding-left: 1.4em; display: grid; gap: var(--space-8); }
+    .area { margin-top: var(--section-sm); }
+    .area__head { display: flex; flex-wrap: wrap; gap: var(--space-8) var(--space-16); align-items: center; justify-content: space-between; }
+    .area__head h2 { margin: 0; }
+    .area > p { margin: var(--space-8) 0 0; color: var(--text-secondary); font-size: var(--fs-body-sm); }
+    .items { list-style: none; margin: var(--space-16) 0 0; padding: 0; border-top: 1px solid var(--border-faint); }
+    .item { display: grid; grid-template-columns: 3em minmax(0, 1fr) auto; gap: var(--space-4) var(--space-12); padding: var(--space-16) var(--space-8); border-bottom: 1px solid var(--border-faint); }
+    .item[data-r="ng"] { background: color-mix(in srgb, var(--danger) 10%, var(--bg)); }
+    .item[data-r="hm"], .item[data-r="skip"] { background: var(--bg-muted); }
+    .area[data-unseen="1"] .items { opacity: 0.5; }
+    .no { color: var(--text-tertiary); font-size: var(--fs-caption); font-variant-numeric: tabular-nums; padding-top: 0.25em; }
+    .do { margin: 0; font-weight: 600; line-height: var(--lh-ui); }
+    .want { margin: var(--space-4) 0 0; color: var(--text-secondary); font-size: var(--fs-body-sm); line-height: var(--lh-ui); }
+    .want b { color: var(--text); font-weight: 600; }
+    .res { display: flex; flex-wrap: wrap; gap: var(--space-4); align-items: start; }
+    .chip, .cp { font: inherit; font-size: var(--fs-caption); cursor: pointer; border: 1px solid var(--border); background: var(--bg); color: var(--text); border-radius: var(--radius-xs); white-space: nowrap; }
+    .chip { padding: 0.4em 0.9em; }
+    .cp { padding: 0.1em 0.7em; margin-inline: 0.3em; font-weight: 400; }
+    .chip:focus-visible, .cp:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+    .chip[aria-pressed="true"] { background: var(--text); color: var(--bg); border-color: var(--text); }
+    .chip[data-v="ng"][aria-pressed="true"] { background: var(--danger); border-color: var(--danger); color: var(--gray-000, var(--bg)); }
+    .note { grid-column: 2 / -1; }
+    .sample { margin: var(--space-8) 0 0; white-space: pre-line; padding: var(--space-8) var(--space-12); background: var(--bg-muted); border-radius: var(--radius-xs); font-weight: 400; }
+    .bits { display: block; overflow-x: auto; white-space: nowrap; }
+    .summary { margin-top: var(--section-sm); display: grid; gap: var(--space-16); }
+    .summary h2, .summary p { margin: 0; }
+    .summary pre { margin: 0; white-space: pre-wrap; }
+    .dock { position: sticky; bottom: 0; z-index: 5; margin-top: var(--space-32); padding: var(--space-12) 0 calc(var(--space-12) + env(safe-area-inset-bottom, 0px)); background: var(--bg); border-top: 1px solid var(--border); display: flex; flex-wrap: wrap; gap: var(--space-8) var(--space-16); align-items: center; justify-content: space-between; }
+    .dock span { font-size: var(--fs-body-sm); color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+    @media (max-width: 720px) {
+      .item { grid-template-columns: 2.4em minmax(0, 1fr); }
+      .res, .note { grid-column: 2; }
+    }
+  </style>
+</head>
+<body>
+  <header class="site-header">
+    <div class="container site-header__inner">
+      <span class="brand">Hikidashi</span>
+      <nav class="site-nav"><button class="theme-toggle" type="button" data-theme-toggle aria-label="テーマを切り替える">☾</button></nav>
+    </div>
+  </header>
+
+  <main class="container" style="padding-block: var(--space-48) var(--space-32)">
+    <header class="stack read" style="--stack: var(--space-16)">
+      <p class="eyebrow">確認39 · 1.0.0-preview.1</p>
+      <h1>v1の試し版を普段のHikidashiと並べて使えるか</h1>
+      <p class="lead"><strong>書いてあるとおりなら, 何も押さずに次へ進んでください.</strong> 違ったときだけ「NG」, 動くけれど引っかかるときは「気になる」を押すと, メモの欄が出ます. 時間がなくて飛ばした区分は「この区分は見ていない」を押してください. 最後に「結果をコピー」の中身をチャットに貼ってください.</p>
+      <ul class="prep">
+        <li>試し版は, 公開の<code>hikidashi</code>とは別に, 非公開の<code>hikidashi-dev</code>の<code>v1-preview</code>ブランチに置きました(中身は<code>bin\Hikidashi.exe</code>だけ). WSLのターミナルで次を打つと, Windowsのユーザーフォルダーの<code>hikidashi-v1</code>に入ります. WSLのgitは個人のアカウントの非公開のリポジトリをcloneできるので, ログインは要らない見込みです.<span class="sample bits" data-cmd="clone"></span></li>
+        <li>WSLでcloneできなかったときは, 個人のアカウントで<code>hikidashi-dev</code>だけを読めるトークン(fine-grained. Repository accessは<code>hikidashi-dev</code>だけ, PermissionsのContentsはRead-only)を作り, PowerShellで次を打ちます. ログインの画面ではブラウザーではなくトークンを選んで貼ります. URLに<code>maonthemoon@</code>を入れてあるのは, 会社のアカウントの資格情報を上書きさせないためです.<span class="sample bits" data-cmd="token"></span></li>
+        <li>起動は<code>Win+R</code>に<code>%USERPROFILE%\hikidashi-v1\bin\Hikidashi.exe</code>を貼ります. 更新は, 試し版をトレイから終了してから, cloneしたターミナルで<code>git pull</code>します. 試し版の設定とログは<code>%APPDATA%\Hikidashi-v1</code>(ログは<code>hikidashi.log</code>)にあり, いつものHikidashi(<code>%APPDATA%\Hikidashi</code>)には書き込みません.</li>
+        <li>拡張の行の種類と操作, 許可の行, 設定画面の拡張の一覧, <code>--ext-test</code>, 同梱の<code>k</code>, <code>cal</code>, <code>cb</code>, 試し版と並べての起動は, テストとWindowsのe2eで確かめました. ここに並べたのは, 会社PCの本物のデータ, 速さ, 日本語入力, ChatGPTやOutlookとの連携, 会社の制限, 見た目など, 実機でしか分からないことです.</li>
+      </ul>
+    </header>
+
+    <div id="areas"></div>
+
+    <section class="summary" aria-labelledby="hs">
+      <h2 id="hs">結果</h2>
+      <pre id="out"></pre>
+    </section>
+    <div class="dock"><span id="status" aria-live="polite"></span><button class="btn btn--accent btn--sm" type="button" id="copy">結果をコピー</button></div>
+  </main>
+
+  <script>
+    (function () {
+      function esc(t) { return t.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/\n/g, "&#10;"); }
+      function cp(t, label) { return '<button type="button" class="cp" data-t="' + esc(t) + '">' + (label || "コピー") + "</button>"; }
+      function c(t) { return "<code>" + esc(t) + "</code>" + cp(t); }
+      // [番号, やること, こうなればOK]
+      var AREAS = [
+        ["起動と初回に写す", "いつものHikidashi(v0.2系)を動かしたまま試します. この区分より後の「試し版を開く」は, P1で決めた試し版のホットキーで開くことです. 試し版はタスクトレイのアイコンのヒントが<code>Hikidashi 1.0.0-preview.1 (…)</code>の方です.", [
+          ["P1", "いつものHikidashiを動かしたまま, 試し版を初めて起動する(上の始め方のとおり). ホットキーを聞かれたら, まずいつものHikidashiのホットキーを押し, 次にいつものと違うキー(例: <code>Ctrl+Alt+H</code>)を押す. Windowsの起動時に始めるかを聞かれたら「いいえ」", "いつものホットキーでは赤い字の<code>… is used by another app. Try another key.</code>が出て, 違うキーで<code>Hotkey set: …</code>になる. タスクトレイにHikidashiのアイコンが2つ並び, どちらも終わらない. いつものHikidashiは今までのホットキーで開く"],
+          ["P2", "試し版を開き, 一番下の行を見る", "赤い字で<code>Selection hotkey Ctrl+Alt+Space is used by another app. Change it in Settings</code>が出る(キーはいつもの設定のもの). いつものHikidashiが同じキーを使っているので, 出るのが想定どおり. いつもの設定で選んだ文字で開くキーを空にしていれば出ない"],
+          ["P3", "メモ帳などで文字を選び, 選んだ文字で開くキー(既定は<code>Ctrl+Alt+Space</code>)を押す", "いつものHikidashiが, 選んだ文字を入力欄に入れて開く. 試し版は開かない"],
+          ["P4", "試し版で" + c("hikidashi settings") + "を打ってEnterで設定画面を開き, <code>Hotkeys</code>(ホットキー)の<code>Open with selected text</code>(選択した文字で開く)の<code>Clear</code>(解除)を押す. 試し版を開き直して一番下の行を見る", "P2の赤い字が消える(この後の項目で一番下の行に出る文を見るため). 試し版の設定だけが変わり, P3のキーはいつものHikidashiで今までどおり使える"],
+          ["P5", "試し版で, ふだんよく使うものを打つ: 自作コマンド(エイリアス), よく開くファイルやアプリの名前, 入力欄が空のときの<code>↑</code>(履歴), " + c("snap ") + ", キーワードのスクリプト", "いつものHikidashiと同じ行が同じ順で出て, 同じように開く(設定, 学習した並び, 履歴, snap, 拡張, スクリプトが写っている). ファイルは, 試し版が自分の索引を作り終えてから出る. キーワードのスクリプトは, 試し版で初めて動かすときだけ<code>Press Enter again to run it. This is the first time it runs.</code>とスクリプトの中身が出て, もう一度Enterで動く(確かめた記録は写さないため)"]
+        ]],
+        ["拡張になったk, cal, cb", "予定, kill, クリップボードの履歴は, 中身を同梱の拡張に作り直しました. 見た目と速さがいつものHikidashiと同じかを, 会社PCの本物のデータで見ます. 比べるときは, いつものHikidashiで同じものを打ちます.", [
+          ["K1", "メモ帳を開いておく. TeamsかOutlookで2行以上の日本語の文を選んでコピーし, 次にエクスプローラーでファイルを1つコピーする. 試し版を開いて" + c("cb ") + "を打つ", "新しい順に並び, 1行目がファイルの行(ファイルのアイコンと名前, 2行目<code>File · just now · &lt;フォルダー&gt;</code>), 2行目がコピーした文の行(1行目が文の最初の行, 2行目<code>Text · just now · 2 lines</code>のような形). 試し版を起動する前にコピーしたものは出ない(履歴はメモリにだけ置くため). 見た目と出る速さがいつものHikidashiの<code>cb </code>と同じ"],
+          ["K2", "<code>cb </code>のまま, コピーした文の行をクリックする. 見たらメモ帳は保存せずに閉じる", "試し版が閉じ, メモ帳にその文が貼られる(改行も元のまま)"],
+          ["K3", "メモ帳を新しく開く(何も書かない). 試し版で" + c("k ") + "を打ち, 一覧を見てから続けて" + c("notepad") + "を打ち, メモ帳の行をクリックする", "<code>k </code>だけでは動いているアプリが全部並び, どの行も選ばれていない. アイコン, 2行目(<code>exe名 · ウィンドウのタイトル</code>), 右端のクレイ色の<code>kill</code>がいつものHikidashiと同じで, 出るまでの速さも同じくらい. クリックでメモ帳がすぐ終わり, 試し版が閉じる"],
+          ["K4", "<code>k </code>で, 右端が<code>kill 3</code>のように数の付いた行(ChromeやEdge, Teamsなど)を1回だけクリックする. 確かめたらEscを押す(2回目は押さない)", "1回目では終わらず, 2行目が<code>Press Enter again to end 3 processes</code>のようになる. Escのあとも, そのアプリは動いたまま"],
+          ["K5", "Outlookを起動したまま, 試し版で" + c("cal ") + "を打つ. 一度閉じて, もう一度<code>cal </code>を打つ", "試し版では初めてなので, 少しの間<code>Reading Outlook…</code>の1行が出たあと予定が並ぶ. 選ばれているのは次の予定(今かかっている予定を含む)で, 一番上は今日の最初の予定. 終わった予定は薄い色. 1行目<code>10:00 件名</code>, 2行目<code>Today · 場所 · 60 min</code>, 右端<code>Outlook</code>. 2回目はすぐ出る. 見た目と開いたときの位置がいつものHikidashiの<code>cal </code>と同じ"],
+          ["K6", "<code>cal </code>のあとに件名の語を打って予定を絞り, 予定の行をクリックする", "Outlookでその予定が開く"]
+        ]],
+        ["拡張の許可と設定画面のExtensions", "試しの拡張<code>gsuggest.js</code>(打った語をGoogleに送り, 検索の候補を出す)を, 試し版の拡張のフォルダーにだけ入れて試します. いつものHikidashiには入りません. PowerShellに貼るとき, 複数行を貼るかの確認が出たら, そのまま貼ります.", [
+          ["E1", "PowerShellを開き, " + cp("$d = \"$env:APPDATA\\Hikidashi-v1\\extensions\"\nNew-Item -ItemType Directory -Force $d | Out-Null\n[IO.File]::WriteAllText(\"$d\\gsuggest.js\", @'\n// 確認39の試しの拡張. Googleの検索候補を出す\nconst api = \"https://suggestqueries.google.com/complete/\";\nexport const meta = {\n  api: 1, keyword: \"gs\", title: \"Google候補(試し)\", net: [api],\n  settings: [{ key: \"memo\", label: \"Test secret\", secret: true }],\n  examples: [{ input: \"hikidashi\", detail: true, settings: { memo: \"abc\" },\n    http: [{ url: api + \"search\", json: [\"hikidashi\", [\"hikidashi launcher\", \"hikidashi 意味\"]] }],\n    expect: [\"hikidashi launcher\", \"hikidashi 意味\"] }],\n};\nexport function search(query, ctx) {\n  if (!query.trim()) return [];\n  const r = ctx.http({ url: api + \"search?client=firefox&hl=ja&ie=utf-8&oe=utf-8&q=\" + encodeURIComponent(query) });\n  if (r.status !== 200) throw new Error(\"Google returned HTTP \" + r.status);\n  return JSON.parse(r.text)[1].map(s => ({\n    title: s, subtitle: \"Google候補 · Enterで検索\",\n    url: \"https://www.google.com/search?q=\" + encodeURIComponent(s),\n  }));\n}\nexport function detail(row, ctx) {\n  const memo = ctx.settings.memo || \"\";\n  return \"「\" + row.title + \"」をGoogleで検索します.\\n\\nTest secret: \" + (memo ? \"保存済み(\" + memo.length + \"文字)\" : \"未設定\");\n}\n'@)", "拡張を入れるコマンドをコピー") + "で写したものを貼ってEnter. 試し版を開いて" + c("gs ") + "を打つ", "1行目<code>Allow Google候補(試し)?</code>, 2行目<code>Press Enter to allow. Nothing is sent until you do.</code>. 下の箱に<code>Sends what you type to https://suggestqueries.google.com/complete/</code>と<code>Asks for Test secret (the Test secret is encrypted on this PC)</code>が出る. 日本語が化けず, 箱の字が切れない"],
+          ["E2", "Enterで許可し, 続けて日本語入力で「てんき」と打って「天気」に変換して確定する(入力欄は<code>gs 天気</code>)", "会社のネットワーク(プロキシ)を通ってGoogleの候補(<code>天気予報</code>など)が数行出る. 2行目は<code>Google候補 · Enterで検索</code>. 届くまでの間, 下の帯に<code>Searching Google候補(試し)…</code>が出ることがある"],
+          ["E3", "<code>gs </code>のあとを消し, 英字の語(例: hikidashi launcher)を手で速く打ち, 途中を数文字消して打ち直す", "打った字が遅れずに入り, 打つのが止まらない. 打ち終えたあと, 最後に打った語の候補に変わる(途中の語の候補が後から出て入れ替わらない). いつもの検索と比べて打ちにくくない"],
+          ["E4", "入力欄を<code>gs 天気</code>に戻し, <code>↓</code>で2行目を選ぶ", "ウィンドウが右に広がり, 右の欄に少しの間<code>Loading…</code>が出たあと「「天気…」をGoogleで検索します.」と<code>Test secret: 未設定</code>が出る. 字の大きさと折り返しが読みやすく, 一覧と重ならない"],
+          ["E5", "試し版の設定画面(" + c("hikidashi settings") + ")で, 左の一番下の<code>Extensions</code>を開き, 一覧の<code>Google候補(試し)</code>を選ぶ", "一覧の各行の頭にチェックがある. 選んだ拡張の見出し<code>Google候補(試し)</code>と<code>gsuggest.js</code>, <code>Allowed &lt;今日の日付&gt;: sends what you type to …</code>と<code>Revoke</code>, <code>Test secret</code>の欄と<code>Show</code>, 下に<code>Open folder</code>, <code>Create with AI…</code>(AIで作る…), <code>Test</code>が出る. 日本語が化けず, 字や欄が重ならない"],
+          ["E6", "<code>Test</code>を押す", "少しの間<code>Testing…</code>が出たあと, <code>gsuggest.js: OK (api 1, keyword gs, search)</code>, <code>example 1 \"hikidashi\": OK, 2 rows, …</code>, 候補の2行(<code>hikidashi 意味</code>の日本語が化けない), <code>1 examples, 0 failed</code>が出る(本当には通信しない)"],
+          ["E7", "<code>Test secret</code>の欄に" + c("abc123") + "を貼り, 欄の外をクリックしてから<code>Show</code>を押す. 試し版で" + c("gs 天気") + "を打ち, <code>↓</code>で行を選ぶ", "欄は伏せ字で出て, <code>Show</code>で<code>abc123</code>が見える(ボタンは<code>Hide</code>に変わる). 試し版の右の欄が<code>Test secret: 保存済み(6文字)</code>になる"],
+          ["E8", "設定画面の<code>Extensions</code>の一覧で<code>Google候補(試し)</code>の頭のチェックを外し, 試し版で" + c("gs 天気") + "を打つ. 見たらチェックを戻し, もう一度打つ", "チェックを外すとGoogleの候補が出ない(ふつうの検索の行か, 一致がないときの行になる). 戻すとまた出る. チェックの見た目と押しやすさに引っかかりがない"],
+          ["E9", "PowerShellに" + cp("$d = \"$env:APPDATA\\Hikidashi-v1\\extensions\"\n[IO.File]::WriteAllText(\"$d\\broken.js\", @'\n// 確認39の試し. わざと読めなくした拡張\nexport const meta = { api: 1, keyword: \"brk\", title: \"壊れた拡張(試し)\" };\nexport function search(query) {\n  return [{ title: query ];\n}\n'@)", "壊れた拡張を入れるコマンドをコピー") + "で写したものを貼ってEnter. 設定画面を閉じて開き直し, <code>Extensions</code>の一覧で<code>broken.js</code>を選ぶ. <code>Open file</code>を押し, 次に<code>Copy error</code>を押してメモ帳に貼る", "見出し<code>broken.js</code>の横に<code>Couldn't load</code>. その下にエラーの全文(<code>broken.js:4:26</code>のような行と列, <code>SyntaxError</code>の文, その行の中身)が出る. <code>Open file</code>でメモ帳などの編集ソフトで開く(Windows Script Hostのエラーの窓は出ない). <code>Copy error</code>で貼った文が画面のエラーと同じ"]
+        ]],
+        ["--ext-testとAIに頼む流れ", "", [
+          ["T1", "コマンドプロンプトを開き, " + c("\"%USERPROFILE%\\hikidashi-v1\\bin\\Hikidashi.exe\" --ext-test \"%APPDATA%\\Hikidashi-v1\\extensions\\gsuggest.js\"") + "を貼ってEnter", "<code>gsuggest.js: OK (api 1, keyword gs, search)</code>, <code>example 1 \"hikidashi\": OK, 2 rows, …</code>, 候補の2行, <code>1 examples, 0 failed</code>が出て, 日本語(<code>hikidashi 意味</code>)が化けない. 次のプロンプトのあとに出ても, 読めればOK(読みにくければ「気になる」)"],
+          ["T2", "同じコマンドプロンプトで" + c("\"%USERPROFILE%\\hikidashi-v1\\bin\\Hikidashi.exe\" --ext-test \"%APPDATA%\\Hikidashi-v1\\extensions\\gsuggest.js\" 天気 --online") + "を貼ってEnter", "会社のネットワークから本当に通信し, <code>example 2 \"天気\": OK, … rows</code>の行と<code>not checked online</code>が出る. 通信のエラー(<code>timeout</code>など)にならない"],
+          ["T3", "同じコマンドプロンプトで" + c("\"%USERPROFILE%\\hikidashi-v1\\bin\\Hikidashi.exe\" --ext-test \"%APPDATA%\\Hikidashi-v1\\extensions\\broken.js\"") + "を貼ってEnter. 見たら, PowerShellに" + c("Remove-Item \"$env:APPDATA\\Hikidashi-v1\\extensions\\broken.js\"") + "を貼ってEnter(<code>broken.js</code>を消す)", "<code>broken.js: FAILED</code>, <code>broken.js:4:26: SyntaxError: Unexpected token ']'</code>, その前後の行の中身, <code>1 error</code>が出る"],
+          ["T4", "WSLのターミナルで" + c("A=$(cmd.exe /c 'echo %APPDATA%' 2>/dev/null | tr -d '\\r'); U=$(cmd.exe /c 'echo %USERPROFILE%' 2>/dev/null | tr -d '\\r'); \"$(wslpath \"$U\")/hikidashi-v1/bin/Hikidashi.exe\" --ext-test \"$A\\\\Hikidashi-v1\\\\extensions\\\\gsuggest.js\"; echo \"exit $?\"") + "を貼ってEnter", "T1と同じ結果が出て, 最後に<code>exit 0</code>. 日本語が化けない"],
+          ["T5", "設定画面の<code>Extensions</code>で<code>Create with AI…</code>(AIで作る…)を押す. <code>What should it do?</code>の欄に日本語入力で頼みを書く(例: 打った語でWikipediaの記事の題を探して出す). <code>Change gsuggest.js</code>のチェックが出ていたら外し, <code>Ask ChatGPT</code>(ChatGPTに聞く)を押す", "日本語入力の字が欄の中に正しく出る. ブラウザーでChatGPTが開き, 長い文(拡張の書き方の説明と, 書いた頼み)が入力欄に入って送られる(<code>Web</code>の<code>Send automatically</code>がオフなら, 入ったところで止まる). 答えのコードは<code>// file: &lt;名前&gt;.js</code>で始まる"],
+          ["T6", "会社でCopilotなどほかのAIを使っている場合だけ(なければ「試せない」): T5と同じ画面で頼みを書き, <code>Copy prompt</code>を押してそのAIに貼って送る", "貼った文がそのAIに全部入り, 答えに拡張のコード(<code>// file: …</code>で始まる)が返る"],
+          ["T7", "設定画面の<code>Actions</code>(操作メニュー)の<code>Your actions</code>(追加した操作)で<code>Create with AI…</code>(AIで作る…)を押す. <code>For</code>(対象)を<code>Folders</code>(フォルダー)にし, 日本語入力で「フォルダーの中のファイルの数を数えて出す」と書いて<code>Ask ChatGPT</code>(ChatGPTに聞く)を押す", "ChatGPTが開き, 頼みの文が入力欄に入って送られる"],
+          ["T8", "30分以内に, ChatGPTの答えのコードの枠のコピーボタンを押す. 出たWindowsの通知をクリックし, 試し版の1行目でEnter", "コピーしてすぐ, 通知<code>Save as an action? · &lt;題&gt;</code>が出る. クリックで試し版が開き, 1行目が<code>Save as an action: &lt;題&gt;</code>. Enterで通知<code>Saved · &lt;題&gt;</code>が出て, フォルダーの行の<code>→</code>のメニューの終わりにその操作が出る(通知の題は日本語の表示では日本語になることがある)"]
+        ]],
+        ["一致がないときの行", "", [
+          ["F1", "試し版で, 何にも一致しない日本語の文を日本語入力で打つ(例: 明日の会議の議題を3つ考えて)", "行が2つ並ぶ. 1行目は打った文で2行目<code>Ask ChatGPT</code>(Enterで動く行), 2行目は打った文で2行目<code>Search Google</code>. 行の見た目と下の帯の案内が読みやすく, 打ちやすい. Enterで今までどおりChatGPTに渡る"],
+          ["F2", "設定画面の<code>Web</code>の<code>When nothing matches</code>(一致がないとき)で<code>Add…</code>(追加…)を押し, <code>Name</code>に" + c("Wikipedia") + ", <code>URL</code>に" + c("https://ja.wikipedia.org/w/index.php?search={q}") + "を入れて<code>OK</code>. 社内Wikiの検索のURLがあれば, 代わりにそれを入れてもよい(打った語の所を<code>{q}</code>にする)", "一覧が<code>ChatGPT</code>, <code>Google</code>, <code>Wikipedia</code>の順になる. 一覧と追加の画面の字や欄が重ならない"],
+          ["F3", "F1と同じ文を打ち, 3行目を選んでEnter", "3行目は地球の印で, 右端に<code>Wikipedia</code>, 2行目<code>Search Wikipedia</code>. Enterでブラウザーが開き, 打った日本語のままWikipediaで検索した結果が出る(文字化けしない)"]
+        ]],
+        ["操作とスクリプトの入力", "フォルダーの行の<code>→</code>のメニューに足す操作と, キーワードのスクリプトの入力を試します. 試しのスクリプトは試し版のスクリプトのフォルダーにだけ入れます.", [
+          ["A1", "設定画面の<code>Actions</code>(操作メニュー)の<code>Built-in actions</code>で<code>Open WSL here</code>(ここでWSLを開く)にチェックを入れる. 試し版でよく使うフォルダーの名前を打ち, フォルダーの行で<code>→</code>を押して<code>Open WSL here</code>を選ぶ", "Windows Terminal(なければWSLのウィンドウ)が開き, そのフォルダー(<code>/mnt/c/…</code>)にいる"],
+          ["A2", "PowerShellに" + cp("$d = \"$env:APPDATA\\Hikidashi-v1\\scripts\"\nNew-Item -ItemType Directory -Force $d | Out-Null\n[IO.File]::WriteAllText(\"$d\\check39-count.ps1\", @'\n# @hikidashi.title Check39 count\n# @hikidashi.for folder\n# @hikidashi.wait none\n# @hikidashi.argument メモ\nparam([string]$Path, [string]$Memo)\nStart-Sleep -Seconds 5\n$n = @(Get-ChildItem -LiteralPath $Path -File).Count\n\"$Memo - $n files\"\n'@, [Text.UTF8Encoding]::new($true))", "操作のスクリプトを入れるコマンドをコピー") + "で写したものを貼ってEnter. 試し版でファイルの少ないフォルダーの行を出し, <code>→</code>のメニューの終わりの<code>Check39 count</code>を選んでEnter. 確かめの行が出たらもう一度Enter. 上の入力欄で<code>メモ</code>を聞かれたら, 日本語入力で「テスト」と打って確定し, Enter", "初めては<code>Press Enter again to run it. This is the first time it runs.</code>とスクリプトの中身が出る. <code>メモ</code>の欄で日本語入力の変換中の字が欄の中に正しく出る. Enterのあと下の帯に<code>Started · Check39 count · You will be notified when it finishes</code>が出て試し版が閉じ, 約5秒後にWindowsの通知が出る. 題は<code>Check39 count · Finished in 6s</code>のような形(日本語の表示では<code>Check39 count · 6sで完了</code>), 本文は<code>テスト - &lt;数&gt; files</code>で日本語が化けない. 会社の制限でPowerShellのスクリプトが動かないときはNGにして, 出た文を書く"],
+          ["A3", "PowerShellに" + cp("$d = \"$env:APPDATA\\Hikidashi-v1\\scripts\"\nNew-Item -ItemType Directory -Force $d | Out-Null\n[IO.File]::WriteAllText(\"$d\\check39.ps1\", @'\n# @hikidashi.title Check39 inputs\n# @hikidashi.keyword chk39\n# @hikidashi.argument folder\n# @hikidashi.argument 種類 choices=議事録,見積書,報告書\n# @hikidashi.argument メモ?\nparam([string]$Folder, [string]$Kind, [string]$Memo)\n\"$Kind / $Memo / $Folder\"\n'@, [Text.UTF8Encoding]::new($true))", "キーワードのスクリプトを入れるコマンドをコピー") + "で写したものを貼ってEnter. 試し版で" + c("chk39 ") + "を打ち, 続けて会社PCでよく使うフォルダーの名前の一部を打つ", "入力欄の下にフォルダーの行だけが並ぶ(ファイルやアプリは出ない. 一番下に<code>Use “…”</code>). 会社PCの本物のフォルダーが, ふつうの検索と同じくらいの速さで出る. <code>↓</code>で選び直せる"],
+          ["A4", "目的のフォルダーを1行目か<code>↓</code>で選び, 空白を打って次の入力<code>種類</code>へ進む. 日本語入力で「ぎじ」と打ち, 変換中の見え方を見てから「議事」に変換して確定する. Tabを押す", "変換中は, 入力欄の字と薄い字が重ならない. 確定すると, 打った字のすぐ右に薄い字で<code>録</code>が出る(位置がずれない). Tabで<code>議事録</code>が入る. 選んだフォルダーのパスは, 下の帯の上の行に出る"],
+          ["A5", "空白を打って<code>メモ</code>へ進み, 日本語入力で短い文を打って確定し, Enter. 確かめの行が出たらもう一度Enter", "初めては<code>Press Enter again to run it. This is the first time it runs.</code>が出る. 動くと試し版の中に<code>議事録 / &lt;打った文&gt; / &lt;フォルダーのパス&gt;</code>の1行が出る(日本語が化けない)"]
+        ]],
+        ["辞書モード", "辞書のファイル(よみ, 表記, 説明の3列)は, 試し版の拡張のフォルダーの下の<code>dict</code>に置きます. 会社の辞書のCSVがあれば, D1のあと同じフォルダーに置いて一緒に見ます.", [
+          ["D1", "Excelで新しいブックを開き, " + cp("よみ\t表記\t説明\nLNA\t低雑音増幅器\tLow Noise Amplifier. 受信の最初の増幅器\nていれい\t定例会議\t毎週の部内の会議", "辞書の3行をコピー") + "で写したものをA1に貼る. 次にPowerShellに" + c("$d = \"$env:APPDATA\\Hikidashi-v1\\extensions\\dict\"; New-Item -ItemType Directory -Force $d | Out-Null; Set-Clipboard \"$d\\check39.csv\"; \"$d\\check39.csv\"") + "を貼ってEnter(フォルダーを作り, 保存するファイルのパスをコピーする). Excelの「名前を付けて保存」で, ファイルの種類を「CSV (コンマ区切り)」にし, ファイル名の欄にコピーしたパスを貼って保存し, Excelを閉じる", "保存できる(「CSV (コンマ区切り)」はShift_JISで書かれる)"],
+          ["D2", "試し版を開いて" + c("dic ") + "を打つ", "語がファイルの順に並ぶ. 1行目が表記(<code>低雑音増幅器</code>), 2行目が<code>よみ · 説明</code>(<code>LNA · Low Noise Amplifier. 受信の最初の増幅器</code>), 右端に<code>dict</code>, 左に本の線の絵. 日本語が化けない. 下の帯に赤い字が出ない"],
+          ["D3", "Excelで同じファイルを開き, ファイルの種類を「CSV UTF-8 (コンマ区切り)」にして上書き保存し, Excelを閉じる. 試し版を開き直して<code>dic </code>を打つ", "D2と同じに出る(化けず, 同じ語が2回出ない)"],
+          ["D4", "<code>dic </code>のあとに" + c("lna") + "を打ち, 1行目でEnter. 一覧の<code>Search Google</code>を選んでEnter", "<code>Look up “LNA 低雑音増幅器”</code>の一覧に, <code>Ask ChatGPT</code>, <code>Search Google</code>, F2で足した<code>Search Wikipedia</code>, <code>Copy word</code>, <code>Copy reading</code>, <code>Copy description</code>が並ぶ. <code>Search Google</code>で<code>LNA 低雑音増幅器</code>のGoogle検索が開く"],
+          ["D5", "会社の辞書のCSVを置いた場合だけ(なければ「試せない」): <code>dic </code>のあとに社内の語のよみや表記を打つ", "その語が出て, 2行目のよみと説明が化けない. 読めない行があれば, 下の帯に赤い字でファイルと行が出る(そのときは「気になる」にして文を書く)"]
+        ]],
+        ["会社の環境", "", [
+          ["C1", "試し版で" + c("Restart Hikidashi") + "を打ち, 1行目が<code>Restart Hikidashi</code>なのを見てEnter. 起動し直したら" + c("gs 天気") + "を打って<code>↓</code>で行を選ぶ. 設定画面の<code>Extensions</code>で<code>Google候補(試し)</code>を選び, <code>Show</code>を押す", "試し版だけが起動し直す(いつものHikidashiは動いたまま). 右の欄が<code>Test secret: 保存済み(6文字)</code>のまま. 設定画面でも<code>abc123</code>が見える(会社PCでも, 暗号化した秘密を起動し直したあとに読める)"],
+          ["C2", "エクスプローラーで, 試し版の索引に入っていない共有フォルダー(ネットワークドライブなど)を開いておく. PowerShellに" + cp("$share = (Read-Host \"共有フォルダーのパスを貼ってEnter\").Trim().Trim('\"')\nif ($share.Length -gt 3) { $share = $share.TrimEnd('\\') }\n$d = \"$env:APPDATA\\Hikidashi-v1\\scripts\"\nNew-Item -ItemType Directory -Force $d | Out-Null\n$s = \"# @hikidashi.title Check39 share`r`n# @hikidashi.keyword chk39s`r`n# @hikidashi.argument folder in=`\"$share`\"`r`nparam([string]`$Folder)`r`n`$Folder`r`n\"\n[IO.File]::WriteAllText(\"$d\\check39-share.ps1\", $s, [Text.UTF8Encoding]::new($true))\nGet-Content \"$d\\check39-share.ps1\" -Encoding UTF8 -TotalCount 3", "共有フォルダーのスクリプトを入れるコマンドをコピー") + "で写したものを貼ってEnter. <code>共有フォルダーのパスを貼ってEnter</code>と聞かれたら, エクスプローラーのアドレス欄のパスをコピーして貼ってEnter. 試し版で" + c("chk39s ") + "を打ち, その共有フォルダーの中のフォルダーの名前の一部を打つ. 見たらEscで閉じる", "PowerShellに<code>in=\"&lt;貼ったパス&gt;\"</code>の行が出る. 試し版では, その共有フォルダーの下のフォルダーだけが出る. 打ってから出るまでが1秒ほど. 遅いときは「気になる」にして, 何秒かかったかを書く"],
+          ["C3", "Asana, Confluence, Teamsのワークフローなどへ通信する拡張を自分で入れている場合だけ(なければ「試せない」): 試し版でその拡張のキーワードを打って許可し, 一覧を出す. 一覧を返す拡張なら, 行で<code>→</code>を押してメニューの一番下の<code>Refresh list</code>を選ぶ", "会社のプロキシを通って一覧が出る. <code>Refresh list</code>のあとは, 一覧を出したまま下の帯に<code>Updating &lt;拡張の名前&gt;…</code>が出て, 読み終わると消える"]
+        ]]
+      ];
+      var V = { ng: "NG", hm: "気になる", skip: "試せない" };
+      var KEY = "hikidashi-check39", state = {};
+      try { var saved = JSON.parse(localStorage.getItem(KEY) || "null"); if (saved && typeof saved === "object") state = saved; } catch (e) {}
+      function save() { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {} }
+
+      var html = "";
+      AREAS.forEach(function (a, ai) {
+        html += '<section class="area" data-area="' + ai + '" aria-labelledby="a' + ai + '"><div class="area__head"><h2 id="a' + ai + '">' + a[0] + '</h2><button type="button" class="chip" data-unseen aria-pressed="false">この区分は見ていない</button></div>' + (a[1] ? '<p class="read">' + a[1] + "</p>" : "") + '<ol class="items">';
+        a[2].forEach(function (it) {
+          html += '<li class="item" data-id="' + it[0] + '"><span class="no">' + it[0] + '</span><div><div class="do">' + it[1] + '</div><p class="want">' + it[2] + '</p></div><div class="res">' +
+            Object.keys(V).map(function (v) { return '<button type="button" class="chip" data-v="' + v + '" aria-pressed="false">' + V[v] + "</button>"; }).join("") +
+            '</div><input class="input note" type="text" id="note-' + it[0] + '" placeholder="何が起きたか(一言でOK)" aria-label="' + it[0] + 'のメモ" hidden></li>';
+        });
+        html += "</ol></section>";
+      });
+      document.getElementById("areas").innerHTML = html;
+      var CMD = {
+        clone: "git clone -b v1-preview --single-branch https://github.com/maonthemoon/hikidashi-dev.git \"$(wslpath \"$(cmd.exe /c 'echo %USERPROFILE%' 2>/dev/null | tr -d '\\r')\")/hikidashi-v1\"",
+        token: "git clone -b v1-preview --single-branch https://maonthemoon@github.com/maonthemoon/hikidashi-dev.git \"$env:USERPROFILE\\hikidashi-v1\""
+      };
+      document.querySelectorAll("[data-cmd]").forEach(function (el) { el.innerHTML = c(CMD[el.dataset.cmd]); });
+
+      function tally() {
+        var r = { ok: 0, ng: 0, hm: 0, skip: 0, unseen: 0, total: 0, lines: [], areas: [] };
+        AREAS.forEach(function (a, ai) {
+          var un = !!state["area" + ai], n = 0;
+          a[2].forEach(function (it) {
+            var s = state[it[0]] || {};
+            r.total++;
+            if (s.v) { r[s.v]++; r.lines.push(it[0] + " " + V[s.v] + (s.note ? ": " + s.note : "")); }
+            else if (un) { r.unseen++; n++; }
+            else r.ok++;
+          });
+          if (un && n) r.areas.push(a[0] + "(" + n + "件)");
+        });
+        return r;
+      }
+      function summary() {
+        var r = tally();
+        var out = ["【確認39 1.0.0-preview.1】OK " + r.ok + " / NG " + r.ng + " / 気になる " + r.hm + " / 試せない " + r.skip + " / 見ていない " + r.unseen + "(全" + r.total + "件)"];
+        if (r.areas.length) out.push("見ていない: " + r.areas.join(", "));
+        return out.concat(r.lines).join("\n");
+      }
+      function text() {
+        var r = tally();
+        document.getElementById("out").textContent = summary();
+        document.getElementById("status").textContent = "NG " + r.ng + " · 気になる " + r.hm + " · 試せない " + r.skip + " · 見ていない " + r.unseen + " · 残り" + r.ok + "件はOK";
+      }
+      function render() {
+        document.querySelectorAll(".area").forEach(function (s) {
+          var un = !!state["area" + s.dataset.area];
+          s.dataset.unseen = un ? "1" : "";
+          s.querySelector("[data-unseen].chip").setAttribute("aria-pressed", String(un));
+        });
+        document.querySelectorAll(".item").forEach(function (li) {
+          var s = state[li.dataset.id] || {}, inp = li.querySelector("input");
+          li.dataset.r = s.v || "";
+          li.querySelectorAll(".chip").forEach(function (b) { b.setAttribute("aria-pressed", String(b.dataset.v === s.v)); });
+          inp.hidden = !s.v;
+          if (document.activeElement !== inp) inp.value = s.note || "";
+        });
+        text();
+      }
+      document.addEventListener("click", function (e) {
+        var b = e.target.closest(".cp");
+        if (b) {
+          var label = b.dataset.label || (b.dataset.label = b.textContent);
+          var show = function (t) { b.textContent = t; setTimeout(function () { b.textContent = label; }, 1500); };
+          try { navigator.clipboard.writeText(b.dataset.t).then(function () { show("コピーしました"); }, function () { show("コピーできません"); }); } catch (err) { show("コピーできません"); }
+          return;
+        }
+        b = e.target.closest(".chip");
+        if (!b) return;
+        if (b.dataset.v) {
+          var li = b.closest(".item"), s = state[li.dataset.id] || (state[li.dataset.id] = {});
+          s.v = s.v === b.dataset.v ? "" : b.dataset.v;
+          save(); render();
+          if (s.v) li.querySelector("input").focus();
+        } else {
+          var k = "area" + b.closest(".area").dataset.area;
+          state[k] = !state[k];
+          save(); render();
+        }
+      });
+      document.addEventListener("input", function (e) {
+        if (!e.target.matches(".note")) return;
+        var id = e.target.closest(".item").dataset.id;
+        (state[id] || (state[id] = {})).note = e.target.value;
+        save(); text();
+      });
+      document.getElementById("copy").addEventListener("click", function () {
+        var st = document.getElementById("status");
+        function fallback() {
+          var rg = document.createRange(); rg.selectNodeContents(document.getElementById("out"));
+          var sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(rg);
+          st.textContent = "結果を選択しました. コピーしてください";
+        }
+        try { navigator.clipboard.writeText(summary()).then(function () { st.textContent = "コピーしました. チャットに貼ってください"; }, fallback); } catch (err) { fallback(); }
+      });
+      render();
+    })();
+  </script>
+</body>
+</html>
