@@ -1,6 +1,6 @@
 //! 拡張のレーンから本体の機能を使う.
 
-use super::{ext_run, outlook, storage, util, winlist};
+use super::{clipboard, ext_run, outlook, storage, util, winlist};
 use hikidashi_core::{calendar, clip::{ClipEntry, ClipHistory, ClipKind}};
 use hikidashi_ext::{CalendarEvent, CalendarRange, CalendarStatus, ClipboardEntry, Process, RunCommand, RunError, RunResult, Services};
 use std::collections::HashMap;
@@ -13,7 +13,6 @@ struct Launcher {
     hwnd: isize,
     clips: Arc<Mutex<ClipHistory>>,
     cal: Arc<Mutex<outlook::Cal>>,
-    calendar_opening: Mutex<bool>,
 }
 
 pub(super) struct WindowsServices {
@@ -25,7 +24,7 @@ pub(super) struct WindowsServices {
 impl WindowsServices {
     pub fn launcher(hwnd: HWND, clips: Arc<Mutex<ClipHistory>>, cal: Arc<Mutex<outlook::Cal>>, outlook_installed: bool) -> Self {
         Self {
-            launcher: Some(Launcher { hwnd: hwnd.0 as isize, clips, cal, calendar_opening: Mutex::new(true) }),
+            launcher: Some(Launcher { hwnd: hwnd.0 as isize, clips, cal }),
             outlook_installed,
             descriptions: Mutex::default(),
         }
@@ -39,7 +38,8 @@ impl WindowsServices {
 impl Services for WindowsServices {
     fn clipboard_history(&self, limit: usize) -> Vec<ClipboardEntry> {
         if let Some(launcher) = &self.launcher {
-            return clipboard_entries(launcher.clips.lock().unwrap().entries(), limit);
+            let entries = launcher.clips.lock().unwrap().entries().iter().take(limit).cloned().collect::<Vec<_>>();
+            return clipboard_entries(entries);
         }
         Vec::new()
     }
@@ -53,8 +53,7 @@ impl Services for WindowsServices {
                 let mut cal = launcher.cal.lock().unwrap();
                 cal.load_cache();
                 let cache = cal.cache.clone();
-                let opening = std::mem::replace(&mut *launcher.calendar_opening.lock().unwrap(), false);
-                cal.refresh_for_extension(HWND(launcher.hwnd as *mut _), opening);
+                cal.refresh_for_extension(HWND(launcher.hwnd as *mut _));
                 cache
             }
             None => storage::load_calendar().ok().map(Arc::new),
@@ -74,8 +73,9 @@ impl Services for WindowsServices {
         if let Some(launcher) = &self.launcher {
             let mut cal = launcher.cal.lock().unwrap();
             cal.load_cache();
-            let opening = std::mem::replace(&mut *launcher.calendar_opening.lock().unwrap(), false);
-            cal.refresh_for_extension(HWND(launcher.hwnd as *mut _), opening);
+            if self.outlook_installed {
+                cal.refresh_for_extension(HWND(launcher.hwnd as *mut _));
+            }
             return CalendarStatus {
                 read_at: cal.cache.as_ref().map_or(0, |cache| cache.read_at),
                 reading: cal.running,
@@ -101,12 +101,15 @@ impl Services for WindowsServices {
     }
 }
 
-fn clipboard_entries(entries: &[ClipEntry], limit: usize) -> Vec<ClipboardEntry> {
-    entries.iter().take(limit).map(|entry| {
-        let (text, files) = match &entry.kind {
-            ClipKind::Text(text) => (text.clone(), vec![]),
-            ClipKind::Files(files) => (String::new(), files.clone()),
+fn clipboard_entries(entries: Vec<ClipEntry>) -> Vec<ClipboardEntry> {
+    entries.into_iter().map(|entry| {
+        let (text, files, available) = match entry.kind {
+            ClipKind::Text(text) => (text, vec![], true),
+            ClipKind::Files(files) => {
+                let available = files.iter().all(|path| clipboard::path_available(path));
+                (String::new(), files, available)
+            }
         };
-        ClipboardEntry { text, files, at: entry.at }
+        ClipboardEntry { id: entry.id, available, text, files, at: entry.at }
     }).collect()
 }

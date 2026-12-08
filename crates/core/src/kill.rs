@@ -153,6 +153,25 @@ pub fn filter_requested_pids(requested: &[u32], listed: impl IntoIterator<Item =
     if pids.is_empty() { Err("No programs to end.") } else { Ok(pids) }
 }
 
+/// 始まりを確認できた, 同じプロセスだけを残す.
+pub fn unchanged_targets<'a>(
+    targets: impl IntoIterator<Item = (u32, &'a str, Option<u64>)>,
+    mut current: impl FnMut(u32) -> Option<(&'a str, Option<u64>)>,
+) -> (Result<Vec<u32>, &'static str>, usize) {
+    let mut unchanged = Vec::new();
+    let mut changed = 0;
+    for (pid, exe, started_at) in targets {
+        if started_at.is_some() && current(pid).is_some_and(|(name, start)| {
+            exe.eq_ignore_ascii_case(name) && started_at == start
+        }) {
+            unchanged.push(pid);
+        } else {
+            changed += 1;
+        }
+    }
+    (if unchanged.is_empty() { Err("No programs to end.") } else { Ok(unchanged) }, changed)
+}
+
 #[derive(Default)]
 struct Group {
     exe: String,
@@ -209,14 +228,15 @@ pub fn items(procs: Vec<Proc>, wins: Vec<WinInfo>, own: u32, mut describe: impl 
 
 /// 一覧に出したプロセスを終わらせる前に表示する2行目.
 pub fn confirmation(item: &Item) -> Option<Cow<'static, str>> {
-    if item.kind != Kind::Process || ExplorerAction::from_target(&item.target).is_some() {
+    if item.kind != Kind::Process {
         return None;
     }
-    if item.data > 1 {
-        return Some(end_confirmation(item.data as usize));
-    }
     // keysの先頭はexe名で, そのあとに窓のタイトルが続く.
-    (item.keys.len() == 1).then(|| end_confirmation(1))
+    confirmation_for_targets(item.data as usize, item.keys.len() > 1, ExplorerAction::from_target(&item.target).is_some())
+}
+
+pub fn confirmation_for_targets(count: usize, has_window: bool, explorer_only: bool) -> Option<Cow<'static, str>> {
+    (!explorer_only && (count > 1 || count == 1 && !has_window)).then(|| end_confirmation(count))
 }
 
 pub fn end_confirmation(count: usize) -> Cow<'static, str> {
@@ -485,6 +505,36 @@ mod tests {
         assert_eq!(multiple, [22, 12]);
         assert_eq!(end_confirmation(multiple.len()), "Press Enter again to end 2 processes");
         assert_eq!(filter_requested_pids(&[8, 9], listed), Err("No programs to end."));
+    }
+
+    #[test]
+    fn kill_confirmation_depends_on_count_windows_and_explorer() {
+        assert_eq!(confirmation_for_targets(1, true, false), None);
+        assert_eq!(confirmation_for_targets(1, false, false).as_deref(), Some("Press Enter again to end it"));
+        assert_eq!(confirmation_for_targets(2, true, false).as_deref(), Some("Press Enter again to end 2 processes"));
+        assert_eq!(confirmation_for_targets(1, false, true), None);
+        assert_eq!(confirmation_for_targets(2, true, true), None);
+    }
+
+    #[test]
+    fn kill_drops_targets_whose_pid_name_or_start_no_longer_matches() {
+        let targets = [
+            (10, "Editor.exe", Some(1)),
+            (11, "Editor.exe", Some(2)),
+            (12, "Editor.exe", Some(3)),
+            (13, "Editor.exe", Some(4)),
+            (14, "Editor.exe", Some(5)),
+            (15, "Editor.exe", None),
+        ];
+        let current = |pid| match pid {
+            10 => Some(("editor.exe", Some(1))),
+            11 => Some(("editor.exe", Some(7))),
+            12 => Some(("Browser.exe", Some(3))),
+            14 | 15 => Some(("editor.exe", None)),
+            _ => None,
+        };
+        assert_eq!(unchanged_targets(targets, current), (Ok(vec![10]), 5));
+        assert_eq!(unchanged_targets(targets[1..].iter().copied(), current), (Err("No programs to end."), 5));
     }
 
     #[test]

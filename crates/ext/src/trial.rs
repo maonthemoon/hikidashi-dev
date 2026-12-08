@@ -540,6 +540,7 @@ fn run_example(
                     ActionEffect::System(action) => format!("would run system {}", action.name()),
                     ActionEffect::CalendarOpen(_) => "would open a calendar item".into(),
                     ActionEffect::Start(command) => format!("would start {}", quoted(&command.name)),
+                    ActionEffect::ClipboardHistory(action) => format!("would {} clipboard item {}", action.name(), action.id()),
                 });
                 if config.expect_message.is_some() {
                     return Err("action message did not contain expectMessage".into());

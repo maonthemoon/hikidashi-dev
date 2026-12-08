@@ -424,7 +424,7 @@ impl Env for WinEnv<'_> {
 
 /// `cb `の一覧(履歴を, 打った語で絞って新しい順に). ファイルが今もあるかも見る(共有フォルダーは見に行かない)
 fn clip_rows(h: &ClipHistory, query: &str) -> Vec<Row> {
-    hikidashi_core::clip::rows(h, query, util::now_secs(), util::tz_offset_secs(), |p| p.starts_with("\\\\") || Path::new(p).exists())
+    hikidashi_core::clip::rows(h, query, util::now_secs(), util::tz_offset_secs(), clipboard::path_available)
 }
 
 fn scale(v: i32, dpi: u32) -> i32 {
@@ -4431,18 +4431,14 @@ impl App {
     /// 履歴の1件を貼る: 窓を閉じ, クリップボードに入れ, 前のアプリが前面に戻ってからShift+Insertを送る
     fn paste_clip(&mut self, id: u64) {
         let Some(e) = self.clip_entry(id) else { return };
-        // 消えたファイルは何もしない
-        if let ClipKind::Files(f) = &e.kind {
-            if f.iter().any(|p| !p.starts_with("\\\\") && !Path::new(p).exists()) {
-                return;
+        match clipboard::set_kind_for_paste(self.hwnd, &e.kind) {
+            Ok(true) => {
+                self.finish(None);
+                selection::paste_when_back(self.hwnd.0 as isize);
             }
+            Ok(false) => {}
+            Err(msg) => self.fail(msg),
         }
-        if let Err(msg) = clipboard::set_kind(self.hwnd, &e.kind) {
-            self.fail(msg);
-            return;
-        }
-        self.finish(None);
-        selection::paste_when_back(self.hwnd.0 as isize);
     }
 
     // ---- スクリプトのフォルダー ----
@@ -4589,6 +4585,9 @@ impl App {
             self.ext.cancel_delayed_search(hwnd);
             return Some(vec![row]);
         }
+        if self.ext.enter_calendar(&meta, gen) {
+            self.cal.lock().unwrap().open_extension();
+        }
         if meta.items {
             Some(self.open_ext_list(meta, rest, previous_list))
         } else {
@@ -4636,12 +4635,19 @@ impl App {
             let mut cal = self.cal.lock().unwrap();
             cal.finish() || cal.cache.as_ref().is_none_or(|cache| cache.events.is_empty())
         };
-        if self.visible() && self.calendar_top.is_some() && !self.entering_action() {
+        if !self.visible() || self.entering_action() {
+            return;
+        }
+        if self.calendar_top.is_some() {
             if refresh_rows {
                 self.show_calendar_rows(&self.edit_text(), true);
             } else {
                 self.layout();
             }
+        } else if let Some(name) = self.ext.calendar_search(self.gen) {
+            storage::log(&format!("ext: rerun {name} after calendar"));
+            self.ext.cancel_delayed_search(self.hwnd);
+            self.refresh();
         }
     }
 }

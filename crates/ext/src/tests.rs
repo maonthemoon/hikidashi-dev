@@ -451,6 +451,7 @@ export function search(q,c){ if(q==="arr") return "str"; if(q==="ok") return [{t
     assert_eq!(r[0], ExtRow {
         id: "".into(), actions: vec![], title: "t".into(), subtitle: "".into(), copy: "t".into(), copy_explicit: false, style: RowStyle::default(), url: None, fill: None,
         complete: None, band: vec![], bad: false, copies: vec![], hint: None, guide: vec![],
+        process_snapshot: Default::default(),
     });
     assert!(run(&h, "none", "x", None).is_empty());
 }
@@ -706,9 +707,9 @@ fn itemsは既定の欄と文脈を読み使えない件だけを飛ばす() {
     let result = h.items("notes", Some("private".into())).recv().unwrap();
     assert_eq!(result.rows.unwrap(), [
         ExtItem { id: "".into(), title: "Doc".into(), subtitle: "".into(), words: vec![],
-            kind: ItemKind::Text, kind_explicit: false, style: RowStyle::default(), value: "Doc".into(), actions: vec![] },
+            kind: ItemKind::Text, kind_explicit: false, style: RowStyle::default(), value: "Doc".into(), actions: vec![], process_snapshot: Default::default() },
         ExtItem { id: "minutes".into(), title: "議事録".into(), subtitle: "Team notes".into(),
-            words: vec!["minutes".into()], kind: ItemKind::Url, kind_explicit: true, style: RowStyle::default(), value: "https://example.com/minutes".into(), actions: vec![] },
+            words: vec!["minutes".into()], kind: ItemKind::Url, kind_explicit: true, style: RowStyle::default(), value: "https://example.com/minutes".into(), actions: vec![], process_snapshot: Default::default() },
     ]);
     let numbers: Vec<_> = result.skipped.iter().map(|(n, _)| *n).collect();
     assert_eq!(numbers, [2, 3, 4, 5, 6]);
@@ -1191,6 +1192,7 @@ fn action_row(id: &str) -> ActionRow {
     ActionRow {
         id: id.into(), title: "Row".into(), subtitle: String::new(), value: String::new(),
         kind: ItemKind::Text, actions: vec![ExtAction { title: "Run".into(), run: "act".into() }],
+        process_snapshot: Default::default(),
     }
 }
 
@@ -1969,6 +1971,8 @@ impl Services for ReadingServices {
 
     fn clipboard_history(&self, limit: usize) -> Vec<ClipboardEntry> {
         (0..205).take(limit).map(|i| ClipboardEntry {
+            id: i as u64 + 1,
+            available: i != 1,
             text: if i == 1 { String::new() } else { format!("Copy {i}") },
             files: if i == 1 { vec![r"C:\Docs\note.txt".into(), r"C:\Docs\folder".into()] } else { vec![] },
             at: 1000 - i as u64,
@@ -1998,8 +2002,14 @@ impl Services for ReadingServices {
             Process {
                 pid: 100, name: "notepad.exe".into(), path: r"C:\Windows\notepad.exe".into(),
                 titles: vec!["Second note".into(), "First note".into()], description: "Notepad".into(),
+                explorer: None, started_at: Some(1000),
             },
-            Process { pid: 101, name: "background.exe".into(), path: "".into(), titles: vec![], description: "".into() },
+            Process { pid: 101, name: "background.exe".into(), path: "".into(), titles: vec![], description: "".into(),
+                explorer: None, started_at: Some(2000) },
+            Process { pid: 102, name: "Explorer.EXE".into(), path: "".into(), titles: vec![], description: "".into(),
+                explorer: Some(ExplorerProcess { action: "close", folders: 2 }), started_at: Some(3000) },
+            Process { pid: 103, name: "explorer.exe".into(), path: "".into(), titles: vec![], description: "".into(),
+                explorer: None, started_at: None },
         ]
     }
 }
@@ -2024,8 +2034,8 @@ export function search(q, ctx) {
   if (q === "clipboard") {
     const clips = ctx.clipboardHistory();
     check(clips.length, 20);
-    check(clips[0], {at: 1000, files: [], text: "Copy 0"});
-    check(clips[1], {at: 999, files: ["C:\\Docs\\note.txt", "C:\\Docs\\folder"], text: ""});
+    check(clips[0], {id: 1, available: true, at: 1000, files: [], text: "Copy 0"});
+    check(clips[1], {id: 2, available: false, at: 999, files: ["C:\\Docs\\note.txt", "C:\\Docs\\folder"], text: ""});
     check(ctx.clipboardHistory({limit: 1}), [clips[0]]);
     check(ctx.clipboardHistory({limit: 0}), []);
     check(ctx.clipboardHistory({limit: 999}).length, 200);
@@ -2044,7 +2054,9 @@ export function search(q, ctx) {
     check(ctx.processes(), [
       {description: "Notepad", name: "notepad.exe", path: "C:\\Windows\\notepad.exe", pid: 100,
        title: "Second note", titles: ["Second note", "First note"]},
-      {description: "", name: "background.exe", path: "", pid: 101, title: "", titles: []}
+      {description: "", name: "background.exe", path: "", pid: 101, title: "", titles: []},
+      {description: "", name: "Explorer.EXE", path: "", pid: 102, title: "", titles: [], explorer: {action: "close", folders: 2}},
+      {description: "", name: "explorer.exe", path: "", pid: 103, title: "", titles: [], explorer: null}
     ]);
   } else {
     const error = (options) => {
@@ -2068,11 +2080,13 @@ fn trial_service_fixtures_and_empty_values() {
     let path = trial_source("read-service-fixtures", r#"
 export const meta = {api: 1, keyword: "reads", uses: ["clipboard-history", "calendar", "processes"], examples: [
   {input: "", services: {
-    clipboardHistory: [{text: "Recent copy", files: [], at: 7}, {text: "Older copy", files: [], at: 6}],
+    clipboardHistory: [{text: "Recent copy", files: [], at: 7}, {text: "Older copy", files: [], at: 6},
+                       {id: 200, available: false, text: "", files: ["missing.txt"], at: 5}],
     calendarEvents: [{id: "outside", subject: "Outside requested range", location: "",
                       start: "2020-01-01T12:00", end: "2020-01-01T13:00", allDay: false}],
     calendarStatus: {readAt: 7, reading: true, error: "Fixture"},
-    processes: [{pid: 1, name: "mock.exe", path: "", title: "", titles: [], description: ""}]
+    processes: [{pid: 1, name: "mock.exe", path: "", title: "", titles: [], description: ""},
+                {pid: 2, name: "explorer.exe", explorer: {action: "restart", folders: 3}}]
   }, expect: ["Recent copy · Outside requested range"], action: "describe", expectMessage: "Fixture", detail: true},
   {input: "", expect: ["Empty"]}
 ]};
@@ -2089,6 +2103,12 @@ export function items(ctx) {
   }
   if (clips.length !== 1 || procs[0].name !== "mock.exe" || status.readAt !== 7 || !status.reading) {
     throw Error("Expected fixture values");
+  }
+  const allClips = ctx.clipboardHistory();
+  if (clips[0].id !== 1 || allClips[1].id !== 2 || allClips[1].available !== true ||
+      allClips[2].id !== 200 || allClips[2].available !== false ||
+      procs[1].explorer.action !== "restart" || procs[1].explorer.folders !== 3) {
+    throw Error("Wrong clipboard or Explorer fixture values");
   }
   return [{title: clips[0].text + " · " + events[0].subject, actions: [{title: "Describe", run: "describe"}]}];
 }
@@ -2284,18 +2304,24 @@ const results = {
   chatgpt: {chatgpt: "問🙂"},
   paste: {paste: "貼🦀!"},
   kill: {kill: [17, 4294967295]},
+  closeKill: {kill: [17], close: true},
+  keepKill: {kill: [17], close: false},
   https: {open: "https://example.com/path?query=private"},
   http: {open: "http://example.com/"},
   settings: {open: "ms-settings:display?settings-private"},
   off: {system: "displayOff"},
   lock: {system: "lock"},
   calendar: {calendar: {open: "private-event-id"}},
+  clipPaste: {clipboardHistory: {paste: 42}},
+  clipCopy: {clipboardHistory: {copy: 43}},
+  clipDelete: {clipboardHistory: {delete: 44}},
 };
-export const meta = {api: 1, keyword: "test", uses: ["chatgpt", "kill", "calendar"],
+export const meta = {api: 1, keyword: "test", uses: ["chatgpt", "kill", "calendar", "clipboard-history"],
   examples: Object.keys(results).map(input => ({input, action: "act"}))};
 export function search(q) { return [{title: q, copy: q, paste: "unused", actions: [{title: "Run", run: "act"}]}]; }
 export function act(row) {
-  return { ...results[row.value], message: "unused private message", refresh: true, close: true };
+  const close = row.value === "kill" ? {} : { close: true };
+  return { ...close, ...results[row.value], message: "unused private message", refresh: true };
 }
 "#);
     let host = ExtHost::start(vec![path.parent().unwrap().to_owned()], None);
@@ -2304,12 +2330,17 @@ export function act(row) {
         ("chatgpt", ActionEffect::ChatGpt("問🙂".into()), "would ask ChatGPT (2 chars)"),
         ("paste", ActionEffect::Paste("貼🦀!".into()), "would paste 3 chars"),
         ("kill", ActionEffect::Kill(vec![17, u32::MAX]), "would end 2 processes"),
+        ("closeKill", ActionEffect::Kill(vec![17]), "would end 1 processes"),
+        ("keepKill", ActionEffect::Kill(vec![17]), "would end 1 processes"),
         ("https", ActionEffect::Open("https://example.com/path?query=private".into()), "would open https://example.com/path"),
         ("http", ActionEffect::Open("http://example.com/".into()), "would open http://example.com/"),
         ("settings", ActionEffect::Open("ms-settings:display?settings-private".into()), "would open ms-settings:display"),
         ("off", ActionEffect::System(SystemEffect::DisplayOff), "would run system displayOff"),
         ("lock", ActionEffect::System(SystemEffect::Lock), "would run system lock"),
         ("calendar", ActionEffect::CalendarOpen("private-event-id".into()), "would open a calendar item"),
+        ("clipPaste", ActionEffect::ClipboardHistory(ClipboardHistoryEffect::Paste(42)), "would paste clipboard item 42"),
+        ("clipCopy", ActionEffect::ClipboardHistory(ClipboardHistoryEffect::Copy(43)), "would copy clipboard item 43"),
+        ("clipDelete", ActionEffect::ClipboardHistory(ClipboardHistoryEffect::Delete(44)), "would delete clipboard item 44"),
     ];
     let report = test_extension(&path, &TestOptions::default());
     assert!(report.ok, "{report}");
@@ -2318,6 +2349,9 @@ export function act(row) {
         let row = run(&host, &meta.keyword, input, None).remove(0);
         let outcome = host.run_action(&meta.name, 0, &row).recv().unwrap().result.unwrap();
         assert_eq!(outcome.effect, Some(effect));
+        assert_eq!(outcome.close, input == "closeKill");
+        assert!(!outcome.refresh);
+        assert!(outcome.message.is_empty());
         assert_eq!(example.notes, [note]);
         assert!(example.message.is_none());
     }
@@ -2346,6 +2380,7 @@ fn write_action_rejects_conflicting_effects_and_invalid_values() {
 const results = {
   conflict: {paste: "text", open: "https://example.com"},
   startConflict: {open: "https://example.com", start: {run: "tool"}},
+  clipboardConflict: {clipboardHistory: {paste: 1}, kill: [17]},
   chatgpt: {chatgpt: 123},
   paste: {paste: null},
   kill: {kill: 123},
@@ -2361,21 +2396,29 @@ const results = {
   calendar: {calendar: [{open: "item"}]},
   calendarId: {calendar: {open: 123}},
   start: {start: "tool"},
+  clipboardArray: {clipboardHistory: [{paste: 1}]},
+  clipboardEmpty: {clipboardHistory: {}},
+  clipboardStringId: {clipboardHistory: {copy: "1"}},
+  clipboardFractionalId: {clipboardHistory: {delete: 1.5}},
+  clipboardNullId: {clipboardHistory: {paste: null}},
+  clipboardConflictingActions: {clipboardHistory: {paste: 1, copy: 2}},
 };
-export const meta = {api: 1, keyword: "test", uses: ["chatgpt", "kill", "calendar"],
+export const meta = {api: 1, keyword: "test", uses: ["chatgpt", "kill", "calendar", "clipboard-history"],
   run: {tool: {program: "where.exe"}}, examples: Object.keys(results).map(input => ({input, action: "act"}))};
 export function search(q) { return [{title: q, actions: [{title: "Run", run: "act"}]}]; }
 export function act(row) { return results[row.title]; }
 "#);
-    let conflict = "Return only one of chatgpt, paste, kill, open, system, calendar, start.";
+    let conflict = "Return only one of chatgpt, paste, kill, open, system, calendar, start, clipboardHistory.";
     let kill = "kill must be an array of process IDs.";
     let open = "open must start with https://, http:// or ms-settings:";
     let calendar = "calendar must be an object with a string open ID.";
+    let clipboard = "clipboardHistory must be an object with one numeric paste, copy, or delete ID.";
     let report = test_extension(&path, &TestOptions::default());
     assert!(!report.ok);
-    let expected = [conflict, conflict, "chatgpt must be a string.", "paste must be a string.",
+    let expected = [conflict, conflict, conflict, "chatgpt must be a string.", "paste must be a string.",
         kill, kill, kill, kill, kill, "open must be a string.", open, open, "system must be a string.",
-        "system must be \"displayOff\" or \"lock\".", calendar, calendar, "start must be an object with run and values"];
+        "system must be \"displayOff\" or \"lock\".", calendar, calendar, "start must be an object with run and values",
+        clipboard, clipboard, clipboard, clipboard, clipboard, clipboard];
     assert_eq!(report.examples.len(), expected.len());
     for (example, reason) in report.examples.iter().zip(expected) {
         assert_eq!(example.error.as_ref().unwrap().message, format!("Error: {reason}"));
@@ -2385,7 +2428,8 @@ export function act(row) { return results[row.title]; }
 #[test]
 fn write_action_requires_each_effects_own_service_declaration() {
     let path = trial_source("write-effect-permissions", r#"
-const results = {chatgpt: {chatgpt: "question"}, kill: {kill: [17]}, calendar: {calendar: {open: "item"}}};
+const results = {chatgpt: {chatgpt: "question"}, kill: {kill: [17]}, calendar: {calendar: {open: "item"}},
+                 "clipboard-history": {clipboardHistory: {paste: 1}}};
 export const meta = {api: 1, keyword: "test", uses: ["processes"],
   examples: Object.keys(results).map(input => ({input, action: "act"}))};
 export function search(q) { return [{title: q, actions: [{title: "Run", run: "act"}]}]; }
@@ -2395,8 +2439,8 @@ export function act(row) { return results[row.title]; }
     let [meta] = host.list().try_into().unwrap();
     let report = test_extension(&path, &TestOptions::default());
     assert!(!report.ok);
-    assert_eq!(report.examples.len(), 3);
-    for (service, example) in ["chatgpt", "kill", "calendar"].into_iter().zip(&report.examples) {
+    assert_eq!(report.examples.len(), 4);
+    for (service, example) in ["chatgpt", "kill", "calendar", "clipboard-history"].into_iter().zip(&report.examples) {
         let row = run(&host, &meta.keyword, service, None).remove(0);
         let outcome = host.run_action(&meta.name, 0, &row).recv().unwrap().result;
         let reason = format!("Add \"{service}\" to meta.uses.");

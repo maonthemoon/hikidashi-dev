@@ -4,14 +4,15 @@ use super::util::{from_wide, WStr};
 use hikidashi_core::catalog::{Item, Kind};
 use hikidashi_core::kill::{self, ExplorerFolder, Proc, WinInfo, EXPLORER_EXE};
 use std::collections::HashMap;
+use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use windows::core::{w, BOOL, PCWSTR};
-use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM, MAX_PATH};
+use windows::Win32::Foundation::{CloseHandle, FILETIME, HANDLE, HWND, LPARAM, MAX_PATH};
 use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED};
 use windows::Win32::Storage::FileSystem::{GetFileVersionInfoExW, GetFileVersionInfoSizeExW, VerQueryValueW, FILE_VER_GET_LOCALISED};
 use windows::Win32::System::Diagnostics::ToolHelp::{CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS};
 use windows::Win32::System::RemoteDesktop::ProcessIdToSessionId;
 use windows::Win32::System::SystemInformation::GetSystemWindowsDirectoryW;
-use windows::Win32::System::Threading::{OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION};
+use windows::Win32::System::Threading::{GetProcessTimes, OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION};
 use windows::Win32::UI::WindowsAndMessaging::{
     EnumWindows, FindWindowW, GetClassNameW, GetWindow, GetWindowLongW, GetWindowTextLengthW, GetWindowTextW, GetWindowThreadProcessId, IsHungAppWindow, IsWindowVisible,
     GWL_EXSTYLE, GW_OWNER, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW,
@@ -28,18 +29,27 @@ pub struct Win {
 
 /// プロセスのexeのフルパス
 pub fn process_path(pid: u32) -> String {
+    process_image(pid).map_or_else(String::new, |(_, path)| path)
+}
+
+fn process_image(pid: u32) -> Option<(OwnedHandle, String)> {
     unsafe {
-        let Ok(h) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else { return String::new() };
+        let h = OwnedHandle::from_raw_handle(OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?.0);
         let mut buf = [0u16; 1024];
         let mut len = buf.len() as u32;
-        let ok = QueryFullProcessImageNameW(h, PROCESS_NAME_WIN32, windows::core::PWSTR(buf.as_mut_ptr()), &mut len).is_ok();
-        let _ = CloseHandle(h);
-        if ok {
-            from_wide(&buf[..len as usize])
-        } else {
-            String::new()
-        }
+        QueryFullProcessImageNameW(HANDLE(h.as_raw_handle()), PROCESS_NAME_WIN32, windows::core::PWSTR(buf.as_mut_ptr()), &mut len).ok()?;
+        Some((h, from_wide(&buf[..len as usize])))
     }
+}
+
+fn process_start(h: &OwnedHandle, path: &str, exe: &str) -> Option<u64> {
+    if !path.rsplit('\\').next()?.eq_ignore_ascii_case(exe) {
+        return None;
+    }
+    let mut created = FILETIME::default();
+    let (mut exit, mut kernel, mut user) = (FILETIME::default(), FILETIME::default(), FILETIME::default());
+    unsafe { GetProcessTimes(HANDLE(h.as_raw_handle()), &mut created, &mut exit, &mut kernel, &mut user) }.ok()?;
+    Some(u64::from(created.dwHighDateTime) << 32 | u64::from(created.dwLowDateTime))
 }
 
 struct EnumState {
@@ -77,13 +87,18 @@ fn is_cloaked(hwnd: HWND) -> bool {
 
 /// 開いている窓の一覧(Alt+Tabに出るもの). `own`は自分の窓(除く)
 pub fn windows(own: isize) -> Vec<Win> {
+    let mut wins = visible_windows(own);
+    let mut paths: HashMap<u32, String> = HashMap::new();
+    for w in &mut wins {
+        w.exe = paths.entry(w.pid).or_insert_with(|| process_path(w.pid)).clone();
+    }
+    wins
+}
+
+pub(super) fn visible_windows(own: isize) -> Vec<Win> {
     let mut st = EnumState { out: Vec::new(), own };
     unsafe {
         let _ = EnumWindows(Some(enum_proc), LPARAM(&mut st as *mut _ as isize));
-    }
-    let mut paths: HashMap<u32, String> = HashMap::new();
-    for w in st.out.iter_mut() {
-        w.exe = paths.entry(w.pid).or_insert_with(|| process_path(w.pid)).clone();
     }
     st.out
 }
@@ -204,14 +219,18 @@ struct ExplorerState {
 }
 
 impl ExplorerState {
+    fn action(&self) -> Option<kill::ExplorerAction> {
+        kill::explorer_action(&self.folders, self.taskbar_pid, self.taskbar_hung)
+    }
+
     fn contains_pid(&self, pid: u32) -> bool {
         self.folders.iter().any(|folder| folder.pid == pid)
             || (self.taskbar_hung && self.taskbar_pid == Some(pid))
     }
 }
 
-fn explorer_state(entries: &[(u32, String)]) -> ExplorerState {
-    let folders = explorer_folder_windows(&explorer_pids(entries).unwrap_or_default()).into_iter().map(|(hwnd, pid)| ExplorerFolder {
+fn explorer_state(pids: &[u32]) -> ExplorerState {
+    let folders = explorer_folder_windows(pids).into_iter().map(|(hwnd, pid)| ExplorerFolder {
         pid,
         title: window_title(hwnd).unwrap_or_default(),
         hung: unsafe { IsHungAppWindow(hwnd).as_bool() },
@@ -222,6 +241,10 @@ fn explorer_state(entries: &[(u32, String)]) -> ExplorerState {
         taskbar_pid: taskbar.and_then(window_pid),
         taskbar_hung: taskbar.is_some_and(|hwnd| unsafe { IsHungAppWindow(hwnd).as_bool() }),
     }
+}
+
+pub(super) fn current_explorer_action() -> Result<kill::ExplorerAction, String> {
+    explorer_state(&explorer_processes()?).action().ok_or_else(|| "No Explorer windows to end.".into())
 }
 
 fn process_paths(entries: impl Iterator<Item = (u32, String)>, wins: &[Win]) -> Vec<Proc> {
@@ -235,7 +258,7 @@ fn process_paths(entries: impl Iterator<Item = (u32, String)>, wins: &[Win]) -> 
 /// ToolhelpのプロセスとAlt+Tabの窓からkillの一覧を作る.
 pub fn process_items(wins: &[Win], descriptions: &mut HashMap<String, Option<String>>) -> Vec<Item> {
     let entries = process_entries().unwrap_or_default();
-    let explorer = explorer_state(&entries);
+    let explorer = explorer_state(&explorer_pids(&entries).unwrap_or_default());
     let procs = process_paths(entries.into_iter(), wins);
     let wins = wins.iter().map(|w| WinInfo { pid: w.pid, title: w.title.clone() }).collect();
     let mut describe = |path: &str| cached_description(descriptions, path, file_description);
@@ -246,31 +269,50 @@ pub fn process_items(wins: &[Win], descriptions: &mut HashMap<String, Option<Str
 
 /// killの対象をPIDごとに返す. 窓の順序はkillの一覧に使う列挙順.
 pub fn extension_processes(own_window: isize, descriptions: &mut HashMap<String, Option<String>>) -> Vec<hikidashi_ext::Process> {
-    let wins = windows(own_window);
-    let procs = process_paths(killable_processes().into_iter(), &wins);
+    let entries = process_entries().unwrap_or_default();
+    let explorer_pids = explorer_pids(&entries).unwrap_or_default();
+    let explorer = explorer_state(&explorer_pids);
+    let action = explorer.action();
     let mut titles = HashMap::<u32, Vec<String>>::new();
-    for win in wins {
+    for win in visible_windows(own_window) {
         titles.entry(win.pid).or_default().push(win.title);
     }
-    procs.into_iter().map(|proc| {
-        let description = kill::description(&proc.path, |path| cached_description(descriptions, path, file_description))
-            .unwrap_or_default();
-        hikidashi_ext::Process {
-            pid: proc.pid, name: proc.exe, path: proc.path,
-            titles: titles.remove(&proc.pid).unwrap_or_default(), description,
+    let own = std::process::id();
+    entries.into_iter().filter_map(|(pid, name)| {
+        let is_explorer = name.eq_ignore_ascii_case(EXPLORER_EXE);
+        if !kill::listed_process(pid, &name, own)
+            && !(is_explorer && explorer_pids.contains(&pid) && (action.is_none() || explorer.contains_pid(pid)))
+        {
+            return None;
         }
+        let (path, started_at) = process_image(pid).map_or_else(|| (String::new(), None), |(handle, path)| {
+            let started_at = process_start(&handle, &path, &name);
+            (path, started_at)
+        });
+        let description = kill::description(&path, |path| cached_description(descriptions, path, file_description))
+            .unwrap_or_default();
+        let explorer = action.filter(|_| is_explorer).map(|action| hikidashi_ext::ExplorerProcess {
+            action: action.tag(), folders: explorer.folders.len(),
+        });
+        Some(hikidashi_ext::Process {
+            pid, name, path, titles: titles.remove(&pid).unwrap_or_default(), description, explorer, started_at,
+        })
     }).collect()
 }
 
 pub(super) fn killable_processes() -> Vec<(u32, String)> {
     let entries = process_entries().unwrap_or_default();
-    let explorer = explorer_state(&entries);
-    let explorer_listed = kill::explorer_action(&explorer.folders, explorer.taskbar_pid, explorer.taskbar_hung).is_some();
+    let explorer = explorer_pids(&entries).unwrap_or_default();
     let own = std::process::id();
     entries.into_iter().filter(|(pid, exe)| {
         kill::listed_process(*pid, exe, own)
-            || (explorer_listed && exe.eq_ignore_ascii_case(EXPLORER_EXE) && explorer.contains_pid(*pid))
+            || (exe.eq_ignore_ascii_case(EXPLORER_EXE) && explorer.contains(pid))
     }).collect()
+}
+
+pub(super) fn process_identity(pid: u32, exe: &str) -> Option<(u64, OwnedHandle)> {
+    let (handle, path) = process_image(pid)?;
+    Some((process_start(&handle, &path, exe)?, handle))
 }
 
 fn cached_description(

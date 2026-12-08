@@ -1,11 +1,12 @@
 //! 拡張の操作を依頼し, UIのスレッドで結果を受け取る.
 
 use super::{actions, clipboard, ext, outlook, selection, storage, winlist, App};
-use hikidashi_core::{builtin::SysAction, kill::{self, ExplorerAction, EXPLORER_EXE}};
+use hikidashi_core::{builtin::SysAction, kill::{self, EXPLORER_EXE}};
 use hikidashi_ext::presentation::action_status;
-use hikidashi_ext::{ActionEffect, ActionResult, ActionRow, ExtMeta, LogRedactions, SystemEffect};
+use hikidashi_ext::{ActionEffect, ActionResult, ActionRow, ClipboardHistoryEffect, ExtMeta, LogRedactions, ProcessSnapshot, SystemEffect};
 use std::borrow::Cow;
 use std::collections::HashMap;
+use std::os::windows::io::OwnedHandle;
 use std::sync::mpsc::{Receiver, TryRecvError};
 use std::time::Instant;
 use windows::Win32::Foundation::HWND;
@@ -14,6 +15,7 @@ use windows::Win32::UI::WindowsAndMessaging::{IsWindow, KillTimer, SetTimer};
 
 pub(super) const TIMER: usize = 9;
 const FRAME_MS: u32 = 100;
+type KillTarget = (u32, String, Option<u64>);
 
 struct Running {
     meta: ExtMeta,
@@ -26,13 +28,15 @@ struct Running {
     kill_generation: u64,
     previous_window: isize,
     input: String,
+    kill_snapshot: Option<ProcessSnapshot>,
     reply: Receiver<ActionResult>,
 }
 
 struct KillConfirmation {
     meta: ExtMeta,
     row: ActionRow,
-    targets: Vec<(u32, String)>,
+    targets: Vec<KillTarget>,
+    close: bool,
 }
 
 enum Status {
@@ -126,13 +130,24 @@ impl App {
             return;
         }
         storage::log(&format!("ext: action {:?} {:?}", meta.name, log_title));
+        // killだけを宣言する拡張では, 操作を始める前の一覧を照合に使う.
+        let kill_snapshot = if meta.uses.iter().any(|service| service == "kill")
+            && !meta.uses.iter().any(|service| service == "processes")
+        {
+            Some(ProcessSnapshot::new(winlist::killable_processes().into_iter().map(|(pid, exe)| {
+                let start = winlist::process_identity(pid, &exe).map(|(start, _)| start);
+                (pid, (exe, start))
+            }).collect()))
+        } else {
+            None
+        };
         let reply = host.run_action(&meta.name, action_index, row.clone());
         self.ext_actions.clear_result();
         self.ext_actions.cancel_kill();
         self.ext_actions.running.push(Running {
             meta, row, title, log_title, log_redactions, started: Instant::now(), reply,
             display_id: self.ext_actions.display_id, kill_generation: self.ext_actions.kill_generation,
-            previous_window: self.prev_fg, input: self.input(),
+            previous_window: self.prev_fg, input: self.input(), kill_snapshot,
         });
         self.layout();
     }
@@ -181,7 +196,12 @@ impl App {
                 ));
                 if let Some(effect) = outcome.effect {
                     let was_visible = self.visible();
-                    match self.apply_ext_effect(&job, effect, &result.log_redactions) {
+                    let effect_result = match effect {
+                        ActionEffect::Kill(pids) => self.prepare_ext_kill(&job, &pids, outcome.process_snapshot.as_ref(), outcome.close),
+                        ActionEffect::ClipboardHistory(action) => self.apply_ext_clipboard_history(&job, action),
+                        effect => self.apply_ext_effect(&job, effect, &result.log_redactions),
+                    };
+                    match effect_result {
                         Ok(()) => { log_ok(); return; }
                         Err(reason) => {
                             closed_for_effect = was_visible && !self.visible();
@@ -199,11 +219,8 @@ impl App {
                     if outcome.refresh {
                         if meta.items {
                             self.refresh_ext_list(meta.clone());
-                        } else if self.visible() && self.ext_actions.display_id == job.display_id && self.input() == job.input
-                            && self.ext.display_options().is_some_and(|(shown, _)| shown.name == meta.name)
-                        {
-                            self.ext.cancel_delayed_search(self.hwnd);
-                            self.refresh();
+                        } else {
+                            self.rerun_ext_search(&job);
                         }
                     }
                     return;
@@ -227,11 +244,61 @@ impl App {
         }
     }
 
+    fn rerun_ext_search(&mut self, job: &Running) {
+        if self.visible() && self.ext_actions.display_id == job.display_id && self.input() == job.input
+            && self.ext.display_options().is_some_and(|(shown, _)| shown.name == job.meta.name)
+        {
+            self.ext.cancel_delayed_search(self.hwnd);
+            self.refresh();
+        }
+    }
+
+    fn apply_ext_clipboard_history(&mut self, job: &Running, action: ClipboardHistoryEffect) -> Result<(), String> {
+        let id = action.id();
+        let missing = "That item is no longer in the clipboard history.";
+        match action {
+            ClipboardHistoryEffect::Delete(_) => {
+                {
+                    let mut clips = self.clips.lock().unwrap();
+                    clips.get(id).ok_or(missing)?;
+                    clips.remove(id);
+                }
+                if job.meta.items {
+                    self.refresh_ext_list(job.meta.clone());
+                } else {
+                    self.rerun_ext_search(job);
+                }
+            }
+            ClipboardHistoryEffect::Copy(_) => {
+                let entry = self.clip_entry(id).ok_or(missing)?;
+                clipboard::set_kind(self.hwnd, &entry.kind)?;
+                if self.visible() && self.ext_actions.display_id == job.display_id {
+                    self.finish(None);
+                }
+            }
+            ClipboardHistoryEffect::Paste(_) => {
+                let entry = self.clip_entry(id).ok_or(missing)?;
+                let previous = HWND(job.previous_window as *mut _);
+                if !unsafe { IsWindow(Some(previous)) }.as_bool() {
+                    return Err("No previous window to paste into.".into());
+                }
+                if !clipboard::set_kind_for_paste(self.hwnd, &entry.kind)? {
+                    return Ok(());
+                }
+                let sequence = clipboard::sequence();
+                if self.visible() && self.ext_actions.display_id == job.display_id {
+                    self.finish(None);
+                    actions::set_foreground(previous);
+                }
+                selection::paste_when_back_to(self.hwnd.0 as isize, job.previous_window, sequence);
+            }
+        }
+        storage::log(&format!("ext: clipboard-history {} {}", action.name(), job.meta.name));
+        Ok(())
+    }
+
     fn apply_ext_effect(&mut self, job: &Running, effect: ActionEffect, redactions: &LogRedactions) -> Result<(), String> {
         let name = &job.meta.name;
-        if let ActionEffect::Kill(pids) = effect {
-            return self.ask_ext_kill(job, &pids);
-        }
         let was_visible = self.visible() && self.ext_actions.display_id == job.display_id;
         self.hide_for_ext_action(job);
         match effect {
@@ -276,23 +343,34 @@ impl App {
                 self.start_ext_program(job.meta.title.clone(), command);
                 Ok(())
             }
-            ActionEffect::Kill(_) => unreachable!("kill needs confirmation"),
+            ActionEffect::Kill(_) | ActionEffect::ClipboardHistory(_) => unreachable!(),
         }
     }
 
-    fn ask_ext_kill(&mut self, job: &Running, pids: &[u32]) -> Result<(), String> {
+    fn prepare_ext_kill(&mut self, job: &Running, pids: &[u32], action_snapshot: Option<&ProcessSnapshot>, close: bool) -> Result<(), String> {
         if !self.visible() || self.ext_actions.display_id != job.display_id
             || self.ext_actions.kill_generation != job.kill_generation || !self.is_selected_ext_row(&job.meta, &job.row)
         {
             return Ok(());
         }
-        let mut listed: HashMap<_, _> = winlist::killable_processes().into_iter().collect();
-        let targets: Vec<_> = kill::filter_requested_pids(pids, listed.keys().copied())?.into_iter()
-            .map(|pid| (pid, listed.remove(&pid).unwrap())).collect();
+        let snapshots = [job.row.process_snapshot.as_ref(), action_snapshot, job.kill_snapshot.as_ref()];
+        let known = snapshots.iter().flatten().flat_map(|snapshot| snapshot.keys()).copied();
+        let targets: Vec<_> = kill::filter_requested_pids(pids, known)?.into_iter().map(|pid| {
+            let (exe, start) = snapshots.iter().flatten().find_map(|snapshot| snapshot.get(&pid)).unwrap();
+            (pid, exe.clone(), *start)
+        }).collect();
+        let (targets, _handles) = checked_kill_targets(&job.meta.name, targets)?;
         let count = targets.len();
-        let unit = if count == 1 { "process" } else { "processes" };
-        storage::log(&format!("ext: kill ask {} {count} {unit}", job.meta.name));
-        self.ext_actions.kill = Some(KillConfirmation { meta: job.meta.clone(), row: job.row.clone(), targets });
+        let explorer_only = targets.iter().all(|(_, exe, _)| exe.eq_ignore_ascii_case(EXPLORER_EXE));
+        let has_window = count == 1 && !explorer_only && winlist::visible_windows(self.hwnd.0 as isize)
+            .iter().any(|window| window.pid == targets[0].0);
+        if kill::confirmation_for_targets(count, has_window, explorer_only).is_some() {
+            let unit = if count == 1 { "process" } else { "processes" };
+            storage::log(&format!("ext: kill ask {} {count} {unit}", job.meta.name));
+            self.ext_actions.kill = Some(KillConfirmation { meta: job.meta.clone(), row: job.row.clone(), targets, close });
+        } else {
+            self.end_ext_processes(&job.meta, targets, close);
+        }
         Ok(())
     }
 
@@ -305,37 +383,65 @@ impl App {
             return true;
         }
         let job = self.ext_actions.kill.take().unwrap();
-        let listed: HashMap<_, _> = winlist::killable_processes().into_iter().collect();
-        let total = job.targets.len();
+        match checked_kill_targets(&job.meta.name, job.targets) {
+            Ok((targets, _handles)) => self.end_ext_processes(&job.meta, targets, job.close),
+            Err(reason) => self.ext_actions.result = Some(Status::Error(action_status(&job.meta.title, Err(&reason)))),
+        }
+        self.layout();
+        true
+    }
+
+    fn end_ext_processes(&mut self, meta: &ExtMeta, targets: Vec<KillTarget>, close: bool) {
+        let total = targets.len();
         let mut pids = Vec::new();
         let mut explorers = 0;
-        for (pid, exe) in job.targets {
-            if listed.get(&pid).is_some_and(|name| name.eq_ignore_ascii_case(&exe)) {
-                if exe.eq_ignore_ascii_case(EXPLORER_EXE) {
-                    explorers += 1;
-                } else {
-                    pids.push(pid);
-                }
+        for (pid, exe, _) in targets {
+            if exe.eq_ignore_ascii_case(EXPLORER_EXE) {
+                explorers += 1;
+            } else {
+                pids.push(pid);
             }
         }
         self.processes_fresh = false;
         let mut ended = actions::kill_counted(&pids);
-        // 拡張からの依頼では, Explorerのフォルダーを閉じるだけにする.
-        if explorers > 0 && actions::act_on_explorer(ExplorerAction::Close).is_ok() {
+        if explorers > 0 && winlist::current_explorer_action().and_then(actions::act_on_explorer).is_ok() {
             ended += explorers;
         }
         let failed = total - ended;
+        storage::log(&format!("ext: kill {} ended {ended} failed {failed}", meta.name));
+        if close && failed == 0 {
+            self.hide();
+            return;
+        }
         let unit = if ended == 1 { "process" } else { "processes" };
         let mut status = format!("Ended {ended} {unit}");
         if failed > 0 {
             status.push_str(&format!(", {failed} failed"));
         }
-        storage::log(&format!("ext: kill {} ended {ended} failed {failed}", job.meta.name));
         self.ext_actions.result = Some(Status::Kill(status));
-        if job.meta.items {
-            self.refresh_ext_list(job.meta);
+        if meta.items {
+            self.refresh_ext_list(meta.clone());
         }
-        self.layout();
-        true
     }
+}
+
+fn checked_kill_targets(name: &str, mut targets: Vec<KillTarget>) -> Result<(Vec<KillTarget>, Vec<OwnedHandle>), String> {
+    let listed: HashMap<_, _> = winlist::killable_processes().into_iter().collect();
+    // 照合したプロセスのハンドルは, 終了を頼み終わるまで持つ.
+    let mut handles = Vec::new();
+    let (unchanged, changed) = kill::unchanged_targets(
+        targets.iter().map(|(pid, exe, start)| (*pid, exe.as_str(), *start)),
+        |pid| {
+            let exe = listed.get(&pid)?;
+            let (start, handle) = winlist::process_identity(pid, exe)?;
+            handles.push(handle);
+            Some((exe.as_str(), Some(start)))
+        },
+    );
+    if changed > 0 {
+        storage::log(&format!("ext: kill {name} skipped {changed} changed"));
+    }
+    let unchanged = unchanged?;
+    targets.retain(|(pid, _, _)| unchanged.contains(pid));
+    Ok((targets, handles))
 }

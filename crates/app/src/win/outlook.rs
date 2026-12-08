@@ -75,9 +75,15 @@ impl Cal {
         self.last_read.is_some_and(|t| t.elapsed().as_secs() < REFRESH_SECS)
     }
 
-    /// ランチャーを開いた直後の呼び出しは, 失敗後でも読み直す.
-    pub fn refresh_for_extension(&mut self, hwnd: HWND, opening: bool) {
-        if self.begin_read(opening) {
+    /// 予定を使う拡張に入ったら, 前に失敗した読み込みを再試行できるようにする.
+    pub fn open_extension(&mut self) {
+        if self.error.take().is_some() {
+            self.last_read = None;
+        }
+    }
+
+    pub fn refresh_for_extension(&mut self, hwnd: HWND) {
+        if self.begin_read(false) {
             self.read_in_background(hwnd);
         }
     }

@@ -14,6 +14,8 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 const DAY: i64 = 86_400;
 
 pub struct ClipboardEntry {
+    pub id: u64,
+    pub available: bool,
     pub text: String,
     pub files: Vec<String>,
     pub at: u64,
@@ -48,7 +50,17 @@ pub struct Process {
     pub path: String,
     pub titles: Vec<String>,
     pub description: String,
+    pub explorer: Option<ExplorerProcess>,
+    pub started_at: Option<u64>,
 }
+
+pub struct ExplorerProcess {
+    pub action: &'static str,
+    pub folders: usize,
+}
+
+/// JSには公開せず, 行を作ったときのプロセスを操作の直前に照合する.
+pub type ProcessSnapshot = Arc<BTreeMap<u32, (String, Option<u64>)>>;
 
 pub trait Services: Send + Sync {
     fn clipboard_history(&self, limit: usize) -> Vec<ClipboardEntry>;
@@ -97,8 +109,16 @@ impl ServiceSource {
     fn clipboard_history(&self, limit: usize) -> Json {
         match self {
             Self::Host(host) => Json::Array(host.iter().flat_map(|host| host.clipboard_history(limit))
-                .take(limit).map(|e| json!({ "text": e.text, "files": e.files, "at": e.at })).collect()),
-            Self::Example(e) => Json::Array(e.clipboard_history.iter().take(limit).cloned().collect()),
+                .take(limit).map(|e| json!({
+                    "id": e.id, "available": e.available, "text": e.text, "files": e.files, "at": e.at,
+                })).collect()),
+            Self::Example(e) => Json::Array(e.clipboard_history.iter().take(limit).cloned().enumerate().map(|(i, mut entry)| {
+                if let Some(fields) = entry.as_object_mut() {
+                    fields.entry("id").or_insert_with(|| json!(i + 1));
+                    fields.entry("available").or_insert(Json::Bool(true));
+                }
+                entry
+            }).collect()),
         }
     }
 
@@ -125,14 +145,30 @@ impl ServiceSource {
         json!({ "readAt": status.read_at, "reading": status.reading, "error": status.error })
     }
 
-    fn processes(&self) -> Json {
+    fn processes(&self, snapshot: &mut BTreeMap<u32, (String, Option<u64>)>) -> Json {
         match self {
-            Self::Host(host) => Json::Array(host.iter().flat_map(|host| host.processes()).map(|p| json!({
-                "pid": p.pid, "name": p.name, "path": p.path,
-                "title": p.titles.first().map_or("", String::as_str), "titles": p.titles,
-                "description": p.description,
-            })).collect()),
-            Self::Example(e) => Json::Array(e.processes.clone()),
+            Self::Host(host) => Json::Array(host.iter().flat_map(|host| host.processes()).map(|p| {
+                snapshot.entry(p.pid).or_insert_with(|| (p.name.clone(), p.started_at));
+                let mut entry = json!({
+                    "pid": p.pid, "name": p.name, "path": p.path,
+                    "title": p.titles.first().map_or("", String::as_str), "titles": p.titles,
+                    "description": p.description,
+                });
+                if p.name.eq_ignore_ascii_case("explorer.exe") {
+                    entry["explorer"] = p.explorer.map_or(Json::Null, |explorer| json!({
+                        "action": explorer.action, "folders": explorer.folders,
+                    }));
+                }
+                entry
+            }).collect()),
+            Self::Example(e) => Json::Array(e.processes.iter().cloned().map(|mut entry| {
+                if let Some(fields) = entry.as_object_mut() {
+                    if fields.get("name").and_then(Json::as_str).is_some_and(|name| name.eq_ignore_ascii_case("explorer.exe")) {
+                        fields.entry("explorer").or_insert(Json::Null);
+                    }
+                }
+                entry
+            }).collect()),
         }
     }
 
@@ -155,24 +191,33 @@ pub(super) struct ServiceCall {
     redact_run_values: bool,
     redactions: RefCell<LogRedactions>,
     timed_out: RefCell<Option<String>>,
+    processes: RefCell<BTreeMap<u32, (String, Option<u64>)>>,
 }
 
 impl ServiceCall {
     pub fn new(source: ServiceSource, deadline: Instant, cancel: Arc<AtomicBool>, redact_run_values: bool) -> Rc<Self> {
-        Rc::new(Self { source, deadline, cancel, redact_run_values, redactions: RefCell::default(), timed_out: RefCell::default() })
+        Rc::new(Self {
+            source, deadline, cancel, redact_run_values, redactions: RefCell::default(),
+            timed_out: RefCell::default(), processes: RefCell::default(),
+        })
     }
 
     pub fn install<'js>(self: &Rc<Self>, object: &Object<'js>, meta: &ExtMeta, action: bool) -> rquickjs::Result<()> {
         self.bind_run(object, meta, action)?;
         let uses = &meta.uses;
-        self.bind(object, uses, "clipboardHistory", "clipboard-history", |source, opts| {
-            Ok(source.clipboard_history(clip_limit(opts)?))
+        self.bind(object, uses, "clipboardHistory", "clipboard-history", |call, opts| {
+            Ok(call.source.clipboard_history(clip_limit(opts)?))
         })?;
-        self.bind(object, uses, "calendarEvents", "calendar", |source, opts| {
-            Ok(source.calendar_events(calendar_range(source, opts)?))
+        self.bind(object, uses, "calendarEvents", "calendar", |call, opts| {
+            Ok(call.source.calendar_events(calendar_range(&call.source, opts)?))
         })?;
-        self.bind(object, uses, "calendarStatus", "calendar", |source, _| Ok(source.calendar_status()))?;
-        self.bind(object, uses, "processes", "processes", |source, _| Ok(source.processes()))
+        self.bind(object, uses, "calendarStatus", "calendar", |call, _| Ok(call.source.calendar_status()))?;
+        self.bind(object, uses, "processes", "processes", |call, _| Ok(call.source.processes(&mut call.processes.borrow_mut())))
+    }
+
+    pub fn take_processes(&self) -> Option<ProcessSnapshot> {
+        let snapshot = self.processes.take();
+        (!snapshot.is_empty()).then(|| Arc::new(snapshot))
     }
 
     fn bind_run<'js>(self: &Rc<Self>, object: &Object<'js>, meta: &ExtMeta, action: bool) -> rquickjs::Result<()> {
@@ -256,7 +301,7 @@ impl ServiceCall {
 
     fn bind<'js>(
         self: &Rc<Self>, object: &Object<'js>, uses: &[String], name: &'static str, permission: &'static str,
-        read: impl Fn(&ServiceSource, Option<&Value<'js>>) -> rquickjs::Result<Json> + 'js,
+        read: impl Fn(&ServiceCall, Option<&Value<'js>>) -> rquickjs::Result<Json> + 'js,
     ) -> rquickjs::Result<()> {
         let allowed = uses.iter().any(|service| service == permission);
         // 拡張がctxを保存しても, 呼び出しが終わったらそのctxからは読めない.
@@ -268,7 +313,7 @@ impl ServiceCall {
             let call = call.upgrade().filter(|call| {
                 !call.cancel.load(Ordering::Acquire) && Instant::now() < call.deadline
             }).ok_or_else(|| Exception::throw_message(&ctx, &format!("{name} is not available")))?;
-            let result = read(&call.source, opts.as_ref())?;
+            let result = read(&call, opts.as_ref())?;
             ctx.json_parse(result.to_string())
         })?)
     }

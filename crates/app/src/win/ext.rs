@@ -84,6 +84,8 @@ pub struct Ext {
     result: SearchSlot,
     /// 入っているkeyword(小文字)と, そのとき読んだクリップボードの文字(入った最初に1回だけ読む)
     active: Option<(String, Option<String>)>,
+    /// 予定を使う拡張の名前と, その拡張を選んだ最後の一覧の世代.
+    calendar_extension: Option<(String, u64)>,
     /// 今の一覧が拡張の行
     pub view: bool,
     prev_view: bool,
@@ -229,6 +231,7 @@ impl Ext {
             settings: ExtSettings::default(),
             result: Arc::new(Mutex::new(None)),
             active: None,
+            calendar_extension: None,
             view: false,
             prev_view: false,
             retaining: false,
@@ -446,6 +449,7 @@ impl Ext {
     /// 窓を隠したとき
     pub fn reset(&mut self) {
         self.active = None;
+        self.calendar_extension = None;
         self.view = false;
         self.prev_view = false;
         self.retaining = false;
@@ -458,6 +462,22 @@ impl Ext {
         self.permission_status = None;
         self.input.clear();
         self.clear_rows();
+    }
+
+    pub(super) fn enter_calendar(&mut self, meta: &ExtMeta, generation: u64) -> bool {
+        if !meta.uses.iter().any(|service| service == "calendar") {
+            return false;
+        }
+        let opening = self.calendar_extension.as_ref().is_none_or(|(name, previous)| {
+            name != &meta.name || previous + 1 != generation
+        });
+        self.calendar_extension = Some((meta.name.clone(), generation));
+        opening
+    }
+
+    pub(super) fn calendar_search(&self, generation: u64) -> Option<&str> {
+        let (name, current) = self.calendar_extension.as_ref()?;
+        (self.view && *current == generation).then_some(name.as_str())
     }
 
     /// 入力が`keyword `で始まる拡張と, そのあとの文字. `taken`(接頭辞とスクリプトのkeyword. 小文字)と重なるものは使わない

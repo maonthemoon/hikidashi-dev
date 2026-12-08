@@ -37,7 +37,7 @@ pub use run::{windows_command_line, RunCommand, RunError, RunResult};
 pub mod secrets;
 mod services;
 use services::{ServiceCall, ServiceSource};
-pub use services::{CalendarEvent, CalendarRange, CalendarStatus, ClipboardEntry, Process, Services};
+pub use services::{CalendarEvent, CalendarRange, CalendarStatus, ClipboardEntry, ExplorerProcess, Process, ProcessSnapshot, Services};
 mod trial;
 pub use trial::{test_extension, ExampleReport, ItemFilter, SourceLine, TestError, TestMeta, TestOptions, TestReport, TestRow};
 
@@ -125,6 +125,7 @@ pub struct ExtItem {
     pub style: RowStyle,
     pub value: String,
     pub actions: Vec<ExtAction>,
+    pub process_snapshot: Option<ProcessSnapshot>,
 }
 
 pub struct ItemsResult {
@@ -164,6 +165,7 @@ pub struct ExtRow {
     /// 誤りの行(色を変える)
     pub bad: bool,
     pub actions: Vec<ExtAction>,
+    pub process_snapshot: Option<ProcessSnapshot>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -173,7 +175,7 @@ pub struct ExtAction {
 }
 
 /// 操作と詳細に渡す行. `actions`はホスト側で関数を選ぶために使う.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Eq)]
 pub struct ActionRow {
     pub id: String,
     pub title: String,
@@ -181,6 +183,15 @@ pub struct ActionRow {
     pub value: String,
     pub kind: ItemKind,
     pub actions: Vec<ExtAction>,
+    pub process_snapshot: Option<ProcessSnapshot>,
+}
+
+impl PartialEq for ActionRow {
+    fn eq(&self, other: &Self) -> bool {
+        // 行に表示していないプロセスが変わっても, 選んでいる行は同じ.
+        self.id == other.id && self.title == other.title && self.subtitle == other.subtitle
+            && self.value == other.value && self.kind == other.kind && self.actions == other.actions
+    }
 }
 
 impl From<&ExtRow> for ActionRow {
@@ -188,6 +199,7 @@ impl From<&ExtRow> for ActionRow {
         Self {
             id: row.id.clone(), title: row.title.clone(), subtitle: row.subtitle.clone(),
             value: row.copy.clone(), kind: ItemKind::Text, actions: row.actions.clone(),
+            process_snapshot: row.process_snapshot.clone(),
         }
     }
 }
@@ -197,6 +209,7 @@ impl From<&ExtItem> for ActionRow {
         Self {
             id: row.id.clone(), title: row.title.clone(), subtitle: row.subtitle.clone(),
             value: row.value.clone(), kind: row.kind.clone(), actions: row.actions.clone(),
+            process_snapshot: row.process_snapshot.clone(),
         }
     }
 }
@@ -207,6 +220,7 @@ pub struct ActionOutcome {
     pub refresh: bool,
     pub close: bool,
     pub effect: Option<ActionEffect>,
+    pub process_snapshot: Option<ProcessSnapshot>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -218,6 +232,30 @@ pub enum ActionEffect {
     System(SystemEffect),
     CalendarOpen(String),
     Start(RunCommand),
+    ClipboardHistory(ClipboardHistoryEffect),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ClipboardHistoryEffect {
+    Paste(u64),
+    Copy(u64),
+    Delete(u64),
+}
+
+impl ClipboardHistoryEffect {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Paste(_) => "paste",
+            Self::Copy(_) => "copy",
+            Self::Delete(_) => "delete",
+        }
+    }
+
+    pub fn id(self) -> u64 {
+        match self {
+            Self::Paste(id) | Self::Copy(id) | Self::Delete(id) => id,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -278,7 +316,7 @@ impl ExtRow {
         ExtRow {
             id: String::new(), copy: title.clone(), title, subtitle: String::new(), url: None, fill: None,
             complete: None, band: vec![], bad: true, copies: vec![], hint: None, guide: vec![],
-            actions: vec![], copy_explicit: false, style: RowStyle::default(),
+            actions: vec![], copy_explicit: false, style: RowStyle::default(), process_snapshot: Default::default(),
         }
     }
 }
@@ -653,7 +691,7 @@ impl Runner<'_> {
 
     fn search_rows(&self, loaded: &Loaded, query: &str, clipboard: Option<&str>, warnings: &mut Vec<String>) -> Invocation<(Vec<ExtRow>, ListOptions)> {
         let cb = if self.meta.clipboard { clipboard.unwrap_or_default() } else { "" };
-        self.invoke(loaded, CallKind::Search, query, Some(cb), |c, exports, ctx, _| {
+        self.invoke(loaded, CallKind::Search, query, Some(cb), |c, exports, ctx, services| {
             let err = |e| exception_failure(c, e, self.guard.diagnostics);
             let f: Function = exports.get("search").map_err(err)?;
             let value: Value = f.call((query.trim(), ctx)).map_err(err)?;
@@ -663,7 +701,12 @@ impl Runner<'_> {
             if self.guard.diagnostics && rows.iter().any(|row| !row.get("title").is_some_and(serde_json::Value::is_string)) {
                 return Err("row title must be a string".into());
             }
-            Ok((rows_from_json(rows, exports, warnings), options))
+            let mut rows = rows_from_json(rows, exports, warnings);
+            let snapshot = services.take_processes();
+            for row in &mut rows {
+                row.process_snapshot = snapshot.clone();
+            }
+            Ok((rows, options))
         })
     }
 
@@ -690,7 +733,7 @@ impl Runner<'_> {
 
     fn items_rows(&self, loaded: &Loaded, clipboard: Option<&str>, skipped: &mut Vec<(usize, String)>, warnings: &mut Vec<String>) -> Invocation<(Vec<ExtItem>, ListOptions)> {
         let clip = self.meta.clipboard.then(|| clipboard.unwrap_or_default());
-        self.invoke(loaded, CallKind::Items, "", clip, |c, exports, ctx, _| {
+        self.invoke(loaded, CallKind::Items, "", clip, |c, exports, ctx, services| {
             let err = |e| exception_failure(c, e, self.guard.diagnostics);
             let f: Function = exports.get("items").map_err(err)?;
             let value: Value = f.call((ctx,)).map_err(err)?;
@@ -734,6 +777,10 @@ impl Runner<'_> {
                 if rows.len() == MAX_LIST_ENTRIES {
                     break;
                 }
+            }
+            let snapshot = services.take_processes();
+            for row in &mut rows {
+                row.process_snapshot = snapshot.clone();
             }
             Ok((rows, options))
         })
@@ -840,29 +887,39 @@ fn action_outcome(value: &Value<'_>, meta: &ExtMeta, services: &ServiceCall) -> 
     let obj = value.as_object().filter(|_| !value.is_array() && !value.is_function() && !value.is_promise())
         .ok_or_else(|| rquickjs::Error::new_from_js("action result", "text or object"))?;
     let mut effect = None;
-    for key in ["chatgpt", "paste", "kill", "open", "system", "calendar", "start"] {
+    for key in ["chatgpt", "paste", "kill", "open", "system", "calendar", "start", "clipboardHistory"] {
         let value: Value = obj.get(key)?;
         if !value.is_undefined() && effect.replace((key, value)).is_some() {
             return Err(rquickjs::Exception::throw_message(obj.ctx(),
-                "Return only one of chatgpt, paste, kill, open, system, calendar, start."));
+                "Return only one of chatgpt, paste, kill, open, system, calendar, start, clipboardHistory."));
         }
     }
     if let Some((key, value)) = effect {
         let effect = read_action_effect(key, &value, meta, services)?;
-        return Ok(ActionOutcome { effect: Some(effect), ..ActionOutcome::default() });
+        let (close, process_snapshot) = if key == "kill" {
+            (obj.get::<_, Option<bool>>("close")?.unwrap_or(false), services.take_processes())
+        } else {
+            (false, None)
+        };
+        return Ok(ActionOutcome { effect: Some(effect), close, process_snapshot, ..ActionOutcome::default() });
     }
     Ok(ActionOutcome {
         message: string_field(obj, "message")?.unwrap_or_default(),
         refresh: obj.get::<_, Option<bool>>("refresh")?.unwrap_or(false),
         close: obj.get::<_, Option<bool>>("close")?.unwrap_or(false),
-        effect: None,
+        ..ActionOutcome::default()
     })
 }
 
 fn read_action_effect(key: &str, value: &Value<'_>, meta: &ExtMeta, services: &ServiceCall) -> rquickjs::Result<ActionEffect> {
     let fail = |message: &str| rquickjs::Exception::throw_message(value.ctx(), message);
-    if matches!(key, "chatgpt" | "kill" | "calendar") && !meta.uses.iter().any(|name| name == key) {
-        return Err(fail(&format!("Add \"{key}\" to meta.uses.")));
+    let required = match key {
+        "chatgpt" | "kill" | "calendar" => Some(key),
+        "clipboardHistory" => Some("clipboard-history"),
+        _ => None,
+    };
+    if let Some(service) = required.filter(|service| !meta.uses.iter().any(|name| name == service)) {
+        return Err(fail(&format!("Add \"{service}\" to meta.uses.")));
     }
     let text = || value.as_string().ok_or_else(|| fail(&format!("{key} must be a string.")))?.to_string();
     Ok(match key {
@@ -900,8 +957,32 @@ fn read_action_effect(key: &str, value: &Value<'_>, meta: &ExtMeta, services: &S
             ActionEffect::CalendarOpen(id.as_string().ok_or_else(invalid)?.to_string()?)
         }
         "start" => ActionEffect::Start(services.prepare_start(meta, value)?),
+        "clipboardHistory" => ActionEffect::ClipboardHistory(read_clipboard_history_effect(value)?),
         _ => unreachable!("unknown action effect"),
     })
+}
+
+fn read_clipboard_history_effect(value: &Value<'_>) -> rquickjs::Result<ClipboardHistoryEffect> {
+    let invalid = || rquickjs::Exception::throw_message(value.ctx(),
+        "clipboardHistory must be an object with one numeric paste, copy, or delete ID.");
+    let obj = value.as_object().filter(|_| !value.is_array() && !value.is_function() && !value.is_promise())
+        .ok_or_else(invalid)?;
+    let mut effect = None;
+    for (key, make) in [
+        ("paste", ClipboardHistoryEffect::Paste as fn(u64) -> ClipboardHistoryEffect),
+        ("copy", ClipboardHistoryEffect::Copy),
+        ("delete", ClipboardHistoryEffect::Delete),
+    ] {
+        let id: Value = obj.get(key)?;
+        if !id.is_undefined() {
+            let id = id.as_number().filter(|n| n.fract() == 0.0 && (0.0..=9_007_199_254_740_991.0).contains(n))
+                .ok_or_else(invalid)?;
+            if effect.replace(make(id as u64)).is_some() {
+                return Err(invalid());
+            }
+        }
+    }
+    effect.ok_or_else(invalid)
 }
 
 pub fn action_url_ok(url: &str) -> bool {
@@ -950,6 +1031,7 @@ fn read_item(item: &Object<'_>) -> rquickjs::Result<ExtItem> {
         kind_explicit: declared_kind.is_some(),
         style: RowStyle::default(),
         actions: vec![],
+        process_snapshot: Default::default(),
     })
 }
 
@@ -1048,6 +1130,7 @@ fn rows_from_json(rows: &[serde_json::Value], exports: &Object<'_>, warnings: &m
             title, copy, copy_explicit, copies, hint: nonempty(o, "hint"), guide, band,
             complete: nonempty(o, "complete"), bad: flag(o, "bad"),
             subtitle, style, url: nonempty(o, "url"), fill: nonempty(o, "fill"),
+            process_snapshot: Default::default(),
         })
     }).take(MAX_ROWS).collect()
 }

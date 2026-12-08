@@ -73,9 +73,12 @@ impl ClipHistory {
             ClipKind::Files(f) if f.is_empty() => return None,
             _ => {}
         }
-        self.entries.retain(|e| e.kind != kind);
-        self.next_id += 1;
-        let id = self.next_id;
+        let id = if let Some(index) = self.entries.iter().position(|e| e.kind == kind) {
+            self.entries.remove(index).id
+        } else {
+            self.next_id += 1;
+            self.next_id
+        };
         self.entries.insert(0, ClipEntry { id, kind, at: now });
         self.entries.truncate(MAX_ENTRIES);
         Some(id)
@@ -207,9 +210,10 @@ mod tests {
     #[test]
     fn add_dedupes_and_caps() {
         let mut h = ClipHistory::default();
-        h.add(t("a"), 1);
+        let original = h.add(t("a"), 1).unwrap();
         h.add(t("b"), 2);
         let id = h.add(t("a"), 3).unwrap();
+        assert_eq!(id, original);
         assert_eq!(h.len(), 2);
         assert_eq!(h.filter("")[0].id, id);
         assert_eq!(h.filter("")[0].at, 3);

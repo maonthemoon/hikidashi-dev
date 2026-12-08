@@ -406,3 +406,15 @@ pub fn set_kind(hwnd: HWND, k: &ClipKind) -> Result<(), String> {
         ClipKind::Files(f) => set_files(hwnd, f),
     }
 }
+
+pub(super) fn path_available(path: &str) -> bool {
+    // 共有フォルダーの応答を待たない.
+    path.starts_with("\\\\") || std::path::Path::new(path).exists()
+}
+
+pub(super) fn set_kind_for_paste(hwnd: HWND, kind: &ClipKind) -> Result<bool, String> {
+    if matches!(kind, ClipKind::Files(files) if !files.iter().all(|path| path_available(path))) {
+        return Ok(false);
+    }
+    set_kind(hwnd, kind).map(|()| true)
+}
