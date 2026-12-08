@@ -3562,6 +3562,11 @@ export function search(q) { return [{ title: "E2E preview copy " + q }]; }
         Check "v55a 試し版のログに preview: copied config.toml, learn.tsv, extensions from $cfgDir" (Wait-Until { (Get-PvLog) -match $copied } 5000)
         Check "v55a 試し版のconfig.tomlはv0.2系と同じ中身" ((Test-Path $pvCfg) -and (Get-FileHashOrNull $pvCfg) -eq $srcHash)
         Check "v55a learn.tsvとextensions\e2epv.jsも写る" ((Test-Path (Join-Path $pvDir "learn.tsv")) -and (Test-Path (Join-Path $pvDir "extensions\e2epv.js")))
+        # v1の11章の10: v0.2系の設定([extensions]の節がない)を読んだら, 保存して書き換える前にconfig.toml.bak-v0へ写す
+        $pvBakV0 = Join-Path $pvDir "config.toml.bak-v0"
+        $bakLog = "(?m)^\d+ " + [regex]::Escape("config: saved the v0.2 settings as config.toml.bak-v0") + "\r?$"
+        Check "v55a 試し版のログに config: saved the v0.2 settings as config.toml.bak-v0" (Wait-Until { (Get-PvLog) -match $bakLog } 5000)
+        Check "v55a config.toml.bak-v0はv0.2系のconfig.tomlと同じ中身" ((Get-FileHashOrNull $pvBakV0) -eq $srcHash)
         if (-not $ready) { return }
 
         # v55b 試し版の窓でe2epvを打つと, 写したconfig.tomlの[[command]]の行が出る(エイリアスは既定のアプリの索引に頼るので, 写した設定が読まれたことは[[command]]で見る)
@@ -3610,6 +3615,9 @@ export function search(q) { return [{ title: "E2E preview copy " + q }]; }
         Check "v55c 試し版の設定を保存した(Hikidashi-v1\config.tomlが変わる)" $saved
         Check "v55c v0.2系のconfig.tomlは変わらない" ((Get-Content $srcCfg -Raw) -ceq $srcText)
         Check "v55c v0.2系のフォルダーのファイルは増えも減りもしない" ((Get-FileList $cfgDir) -eq $srcFiles)
+        # 保存したconfig.tomlはv1の形([extensions]がある)になり, 控えはv0.2系の設定のまま
+        Check "v55c 保存したconfig.tomlに[extensions]の節がある" ((Get-Content $pvCfg -Raw) -match "(?m)^\[extensions\]")
+        Check "v55c config.toml.bak-v0は変わらない" ((Get-FileHashOrNull $pvBakV0) -eq $srcHash)
         [E2E]::Post($w.Handle, 0x0010) | Out-Null # WM_CLOSE
         Wait-Until { -not (Get-AppWindows | Where-Object { $_.ClassName -eq "HikidashiSettings" }) } 3000 | Out-Null
 
@@ -3624,6 +3632,7 @@ export function search(q) { return [{ title: "E2E preview copy " + q }]; }
         Check "v55d 起動し直した試し版の準備ができる" $ready
         Check "v55d 起動し直したら preview: copied の行は出ない" ($ready -and -not ((Get-PvLogSince $n) -match "preview: copied"))
         Check "v55d v0.2系のconfig.tomlは変わらない" ((Get-Content $srcCfg -Raw) -ceq $srcText)
+        Check "v55d 起動し直したら config: saved ... bak-v0 の行は出ず, 控えも変わらない" ($ready -and -not ((Get-PvLogSince $n) -match "bak-v0") -and (Get-FileHashOrNull $pvBakV0) -eq $srcHash)
         Check "v55 落ちない" (-not $pv.HasExited)
     } {
         & $script:reset
