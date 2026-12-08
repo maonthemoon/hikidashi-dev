@@ -1381,7 +1381,8 @@ try {
         Check "25a ある根の索引ができ, ない根はnot found" $got
         # 設定の[files]が変わったときだけ作り直すので, 根の並びを変えて保存する
         $withRoots = { param($r) [regex]::Replace($text, '(?m)^\s*roots\s*=.*$', ("roots = [" + (($r | ForEach-Object { "'$_'" }) -join ", ") + "]").Replace('$', '$$')) }
-        # 25b 見つからなかった根を作って設定を保存し直すと, 索引ができる
+        # 25b 見つからなかった根を作って設定を保存し直すと, 索引ができる(続けて書くと設定の読み直しが1回にまとまるので, 1.5秒あける)
+        Start-Sleep -Milliseconds 1500
         New-Item -ItemType Directory -Force -Path $missing | Out-Null
         "x" | Set-Content (Join-Path $missing "k114-later.txt")
         $n = (Get-Log).Length
