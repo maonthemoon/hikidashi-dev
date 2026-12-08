@@ -45,7 +45,9 @@ pub mod argrows;
 pub mod argmemo;
 pub mod selection;
 pub mod sim;
+pub mod preview;
 
+pub const REGULAR_APP_NAME: &str = "Hikidashi";
 pub const PREVIEW_APP_NAME: &str = "Hikidashi-v1";
 
 /// 版の表記にハイフンがある試し版は, 通常版と名前を分ける.
@@ -57,7 +59,7 @@ pub const fn app_name(version: &str) -> &'static str {
         }
         bytes = rest;
     }
-    "Hikidashi"
+    REGULAR_APP_NAME
 }
 
 #[cfg(test)]

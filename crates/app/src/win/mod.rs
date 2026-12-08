@@ -35,6 +35,7 @@ mod selection;
 mod settings;
 mod shellmenu;
 mod storage;
+mod preview;
 mod system;
 mod theme;
 mod util;
@@ -5286,6 +5287,7 @@ fn log_config(cfg: &Config, err: Option<&config::ConfigError>) {
 }
 
 pub fn run() {
+    preview::copy_on_first_run();
     if let Some(code) = ext_test::run() {
         std::process::exit(code);
     }
