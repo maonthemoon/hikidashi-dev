@@ -268,10 +268,14 @@ function Assert-E2EEnvironment {
 }
 
 function Wait-Until([scriptblock]$Cond, [int]$Ms = 10000) {
+    $w0 = [Diagnostics.Stopwatch]::StartNew(); $wk = "W " + (Split-Path -Leaf $MyInvocation.ScriptName) + ":" + $MyInvocation.ScriptLineNumber
+    try { return (Wait-UntilCore $Cond $Ms) } finally { Add-E2ETime $wk $w0.ElapsedMilliseconds }
+}
+function Wait-UntilCore([scriptblock]$Cond, [int]$Ms) {
     $sw = [Diagnostics.Stopwatch]::StartNew()
     while ($sw.ElapsedMilliseconds -lt $Ms) {
         if (& $Cond) { return $true }
-        Start-Sleep -Milliseconds 100
+        Microsoft.PowerShell.Utility\Start-Sleep -Milliseconds 100
     }
     return $false
 }
@@ -370,6 +374,7 @@ function Get-CaseLog {
 function Invoke-Case([string]$Name, [scriptblock]$Body, [scriptblock]$Reset = $null) {
     $script:E2ESeen += ($Name.Trim() -split '\s+')[0]
     if (-not (Test-E2ECase $Name)) { $script:E2ESkipped++; return }
+    $script:E2ECurCase = ($Name.Trim() -split '\s+')[0]
     $script:E2ECaseLogStart = (Get-E2EFullLog).Length
     $before = if ($script:E2ECleanupProcs) { Get-E2ECleanupPids } else { @() }
     try { & $Body }
@@ -398,10 +403,32 @@ function Complete-E2E([string[]]$Logs = @()) {
             if ($script:E2ESeen -notcontains $id) { Check "ケース $id がない(選ぶ番号を確かめる)" $false }
         }
     }
+    Write-E2ETimes
     if ($script:E2ESkipped -gt 0) { Write-Host "--- 選んでいないので回さなかったケース: $($script:E2ESkipped)件" }
     foreach ($log in $Logs) {
         if (Test-Path $log) { Write-Host "--- $log"; Get-Content $log }
     }
     Write-Host $(if ($script:E2EFailed -eq 0) { "ALL PASS" } else { "$($script:E2EFailed) FAILED" })
     exit $(if ($script:E2EFailed -eq 0) { 0 } else { 1 })
+}
+
+# 計測(一時): 待ちの場所ごとの合計時間. Sは決まった待ち, WはWait-Until
+$script:E2ETimes = @{}
+function Add-E2ETime([string]$Key, [double]$Ms) {
+    $id = if ($script:E2ECurCase) { $script:E2ECurCase } else { "-" }
+    $k = "$Key [$id]"
+    if (-not $script:E2ETimes.ContainsKey($k)) { $script:E2ETimes[$k] = @(0, 0.0) }
+    $script:E2ETimes[$k][0]++; $script:E2ETimes[$k][1] += $Ms
+}
+function Start-Sleep {
+    param([Parameter(Position = 0)][double]$Seconds, [int]$Milliseconds)
+    $ms = if ($PSBoundParameters.ContainsKey('Milliseconds')) { $Milliseconds } else { [int]($Seconds * 1000) }
+    Add-E2ETime ("S " + (Split-Path -Leaf $MyInvocation.ScriptName) + ":" + $MyInvocation.ScriptLineNumber) $ms
+    Microsoft.PowerShell.Utility\Start-Sleep -Milliseconds $ms
+}
+function Write-E2ETimes {
+    Write-Host "--- 待ちの計測"
+    foreach ($e in ($script:E2ETimes.GetEnumerator() | Sort-Object { $_.Value[1] } -Descending)) {
+        Write-Host ("TIME {0} n={1} ms={2:F0}" -f $e.Key, $e.Value[0], $e.Value[1])
+    }
 }
