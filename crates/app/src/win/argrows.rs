@@ -171,7 +171,8 @@ impl App {
         let spawned = std::thread::Builder::new().name("argument-scan".into()).spawn(move || {
             let mut table = FileTable::new('\\');
             let mut skips = indexer::skip_dirs(&config);
-            skips.extend(indexer::box_dir(&config));
+            // Boxのフォルダーには問い合わせない(K114. オフラインで返事が来ず, 候補が出ない)
+            skips.extend(indexer::box_skip_dir(&config));
             files::scan_limited(&mut table, &path, &excludes, &skips, &cancel, 3, 5000);
             if !cancel.load(Ordering::Relaxed) {
                 *worker.lock().unwrap() = Some(Arc::new(table));

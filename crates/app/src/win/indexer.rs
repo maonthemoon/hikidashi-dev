@@ -219,7 +219,7 @@ pub fn box_dir(cfg: &Config) -> Option<PathBuf> {
 
 /// ユーザーフォルダーの巡回から外すBoxのフォルダー. Boxのフォルダーには問い合わせない(あるかも確かめない).
 /// オフラインで起動したとき, Box Driveのフォルダーが返事をせず, ユーザーフォルダーの索引ができなかったため(K114)
-fn box_skip_dir(cfg: &Config) -> Option<PathBuf> {
+pub(super) fn box_skip_dir(cfg: &Config) -> Option<PathBuf> {
     if !cfg.files.box_dir.trim().is_empty() {
         return Some(PathBuf::from(expand(cfg.files.box_dir.trim())));
     }
