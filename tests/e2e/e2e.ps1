@@ -362,9 +362,11 @@ try {
         Start-Sleep -Milliseconds 500
         Save-Screen "9 kだけの一覧" | Out-Null
         # K87: k だけでEnterを押しても何も終わらせない(kill.js は select: null)
+        # ext: kill showing … の行も "ext: kill " で始まるので, Enterの後のログで操作と終了の行だけを見る
+        $m = (Get-Log).Length
         [E2E]::Press($VK.Enter)
         Start-Sleep -Milliseconds 1500
-        Check "9 kだけのEnterでは何も終わらない" ((@(Get-Process notepad -ErrorAction SilentlyContinue).Count -eq $n) -and -not ((Get-Log) -match "ext: kill ") -and -not ((Get-Log) -match "kill: confirm"))
+        Check "9 kだけのEnterでは何も終わらない" ((@(Get-Process notepad -ErrorAction SilentlyContinue).Count -eq $n) -and -not ((Get-LogSince $m) -match 'ext: action "kill"|ext: kill (ask|kill ended)|kill: confirm'))
         if (-not (Get-Launcher)) { Open-Launcher | Out-Null }
         Clear-Input
         [E2E]::Type("k kill-beta")
