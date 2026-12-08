@@ -38,6 +38,39 @@ function Open-Launcher {
 function Clear-Input { [E2E]::Press($VK.A, $VK.Ctrl); [E2E]::Press($VK.Back); Start-Sleep -Milliseconds 200 }
 # ログのうち, n文字目から後(操作の前に(Get-Log).Lengthを覚えておき, そのあとに出た行だけを見る)
 function Get-LogSince([int]$n) { $l = Get-Log; if ($l.Length -gt $n) { $l.Substring($n) } else { "" } }
+# 決まった時間だけ待つ代わりに, 済んだと分かったら進む(e2eの時間を縮める. 2026-12-09). 済んだと分からなければ前と同じ$Msまで待つので,
+# 待ちが短くなるだけで, 前より早く判定することはない
+# ログのファイルが$Quietミリ秒のあいだ増えなくなるまで待つ(最長$Ms)
+function Wait-LogQuiet([int]$Ms, [int]$Quiet = 300) {
+    $sw = [Diagnostics.Stopwatch]::StartNew()
+    $size = { $f = Get-Item $log -ErrorAction SilentlyContinue; if ($f) { $f.Length } else { 0 } }
+    $len = & $size; $since = 0
+    while ($sw.ElapsedMilliseconds -lt $Ms) {
+        Start-Sleep -Milliseconds 50
+        $l = & $size
+        if ($l -ne $len) { $len = $l; $since = $sw.ElapsedMilliseconds }
+        elseif ($sw.ElapsedMilliseconds - $since -ge $Quiet) { return }
+    }
+}
+# 打った字の検索が済むまで待つ(最長$Ms). 検索のログ([debug] search_log)の, $n文字目より後の最後のsearch:の行が, 打った字
+# (モードの頭の語を除いたものでもよい. 例: "snap abc"の"abc")で, filesがwaitingでなければ済んだとみなし, ログが止まるのを待つ.
+# 検索のログを書かない設定や, 検索でない入力(スクリプトの入力など)では, 前と同じく$Msだけ待つ
+function Wait-Search([string]$Text, [int]$n, [int]$Ms = 1500) {
+    $sw = [Diagnostics.Stopwatch]::StartNew()
+    $alts = @($Text)
+    $i = $Text.IndexOf(' ')
+    if ($i -ge 0 -and $Text.Substring($i + 1).Trim()) { $alts += $Text.Substring($i + 1) }
+    $re = 'search: "(?:' + (($alts | ForEach-Object { [regex]::Escape(($_ -replace '\\', '\\' -replace '"', '\"')) }) -join '|') + ')" mode \S+ rows \d+ files (?!waiting)'
+    $ok = Wait-Until { $last = ((Get-LogSince $n) -split "`n") | Where-Object { $_ -match 'search: "' } | Select-Object -Last 1; [bool]$last -and ($last -match $re) } $Ms
+    if ($ok) { Wait-LogQuiet ([Math]::Max(0, $Ms - $sw.ElapsedMilliseconds)) }
+    else { $left = $Ms - $sw.ElapsedMilliseconds; if ($left -gt 0) { Start-Sleep -Milliseconds $left } }
+}
+# 字を打ち, その検索が済むまで待つ(最長$Ms)
+function Type-Wait([string]$Text, [int]$Ms) {
+    $n = (Get-Log).Length
+    [E2E]::Type($Text)
+    Wait-Search $Text $n $Ms
+}
 # config.tomlの[ui]のmode_buttonsを書き換える(K88). $Valueがnullなら行を消す. 書く前の中身を返す
 function Set-ModeButtons($Value) {
     $cfg = Join-Path $cfgDir "config.toml"
@@ -88,7 +121,7 @@ function Add-Config([string]$Text) {
     $n = (Get-Log).Length
     ($orig.TrimEnd() + "`n" + $Text) | Set-Content -Encoding utf8NoBOM -NoNewline $cfg
     Wait-Until { (Get-LogSince $n) -match "config" } 6000 | Out-Null
-    Start-Sleep -Milliseconds 800
+    Wait-LogQuiet 800
     return $orig
 }
 # 設定の表(例: [browser])の中の値を書き換えて, 待つ. 表がなければ終わりに足す. 設定画面で保存すると全部の表が書き出されるので,
@@ -112,7 +145,7 @@ function Merge-Config([string[]]$Specs) {
     $n = (Get-Log).Length
     (($lines -join "`n") + "`n") | Set-Content -Encoding utf8NoBOM -NoNewline $cfg
     Wait-Until { (Get-LogSince $n) -match "config" } 6000 | Out-Null
-    Start-Sleep -Milliseconds 800
+    Wait-LogQuiet 800
     return $orig
 }
 # K108: Chromeを閉じてから, 起動しておく(ふだんの使い方. 初めての起動の案内を出さない). 前のケースの隠したウィンドウも消える
@@ -131,7 +164,7 @@ function Get-GptWindows { @(Get-Process chrome, msedge -ErrorAction SilentlyCont
 # ChatGPTへ聞いた処理の終わりのログ(K108の4〜7のどれか)
 $gptEnd = "chatgpt: (paste only|the input box does not match|could not paste|sent \(|could not confirm sending|not sending, ChatGPT)"
 function Show-GptLog([string]$l) { Write-Host ("  " + ((($l -split "`n") | Where-Object { $_ -match "chatgpt:|compose:" } | ForEach-Object { $_.Trim() }) -join " / ")) }
-$reset = { for ($i = 0; $i -lt 3 -and (Get-AppWindows).Count -gt 0; $i++) { [E2E]::Press($VK.Esc); Start-Sleep -Milliseconds 300 } }
+$reset = { for ($i = 0; $i -lt 3 -and (Get-AppWindows).Count -gt 0; $i++) { [E2E]::Press($VK.Esc); Wait-Until { (Get-AppWindows).Count -eq 0 } 300 | Out-Null } }
 
 try {
     Get-Process Hikidashi -ErrorAction SilentlyContinue | Stop-Process -Force
@@ -144,8 +177,7 @@ try {
         Check "1 窓が開く" $opened
         if (-not $opened) { return }
         $old = $script:E2EProc
-        [E2E]::Type("restart hikidashi")
-        Start-Sleep -Milliseconds 500
+        Type-Wait "restart hikidashi" 500
         [E2E]::Press($VK.Enter)
         $quit = Wait-Until { $old.HasExited } 8000
         Check "1 前のものが終わる" $quit
@@ -167,16 +199,13 @@ try {
         Check "2 窓が開く" $opened
         if (-not $opened) { return }
         Clear-Input
-        [E2E]::Type("?")
-        Start-Sleep -Milliseconds 800
+        Type-Wait "?" 800
         Save-Screen "2 ?の一覧" | Out-Null
         Clear-Input
-        [E2E]::Type("? system")
-        Start-Sleep -Milliseconds 800
+        Type-Wait "? system" 800
         Save-Screen "2 ? system" | Out-Null
         Clear-Input
-        [E2E]::Type("? key")
-        Start-Sleep -Milliseconds 800
+        Type-Wait "? key" 800
         Save-Screen "2 ? key" | Out-Null
         Check "2 落ちない" (-not $script:E2EProc.HasExited)
     } $reset
@@ -187,10 +216,8 @@ try {
         Check "3 窓が開く" $opened
         if (-not $opened) { return }
         Clear-Input
-        [E2E]::Type("= ")
-        Start-Sleep -Milliseconds 300
-        [E2E]::Type("vswr 1.5")
-        Start-Sleep -Milliseconds 800
+        Type-Wait "= " 300
+        Type-Wait "vswr 1.5" 800
         Save-Screen "3 calcで打った" | Out-Null
         [E2E]::Press($VK.Esc)
         Check "3 Escで隠れる" (Wait-Until { -not (Get-Launcher) } 3000)
@@ -210,8 +237,7 @@ try {
         Check "4 窓が開く" $opened
         if (-not $opened) { return }
         Clear-Input
-        [E2E]::Type("hikidashi settings")
-        Start-Sleep -Milliseconds 800
+        Type-Wait "hikidashi settings" 800
         [E2E]::Press($VK.Enter)
         $shown = Wait-Until { [bool](Get-AppWindows | Where-Object { $_.Width -ge 500 -and $_.Height -ge 400 }) } 6000
         Check "4 設定画面が出る" $shown
@@ -241,8 +267,7 @@ try {
             Start-Sleep -Milliseconds 500
             Save-Screen "4 Add alias(File)" | Out-Null
             [E2E]::Press($VK.Tab)
-            [E2E]::Type("C:\Windows\win.ini")
-            Start-Sleep -Milliseconds 300
+            Type-Wait "C:\Windows\win.ini" 300
             Save-Screen "4 Add alias(Fileにパス)" | Out-Null
             [E2E]::Press($VK.Enter)
             if (-not (Wait-Until { -not (Get-AppWindows | Where-Object { $_.Title -like "Add alias*" }) } 1500)) {
@@ -279,8 +304,7 @@ try {
         if (-not $opened) { Restore-Config $orig; return }
         Clear-Input
         $n = (Get-Log).Length
-        [E2E]::Type("mitsumori")
-        Start-Sleep -Milliseconds 800
+        Type-Wait "mitsumori" 800
         Save-Screen "5 mitsumori" | Out-Null
         $l = Get-LogSince $n
         Write-Host ("  " + ((($l -split "`n") | Where-Object { $_ -match "search: " } | Select-Object -Last 1) -join ""))
@@ -314,8 +338,7 @@ try {
         $opened = Open-Launcher
         if (-not $opened) { Check "7b 窓が開く" $false; return }
         Clear-Input
-        [E2E]::Type("hikidashi settings")
-        Start-Sleep -Milliseconds 800
+        Type-Wait "hikidashi settings" 800
         [E2E]::Press($VK.Enter)
         $shown = Wait-Until { [bool](Get-AppWindows | Where-Object { $_.Width -ge 500 -and $_.Height -ge 400 }) } 6000
         Check "7b 設定画面が出る" $shown
@@ -370,8 +393,7 @@ try {
         Check "9 kだけのEnterでは何も終わらない" ((@(Get-Process notepad -ErrorAction SilentlyContinue).Count -eq $n) -and -not ((Get-LogSince $m) -match 'ext: action "kill"|ext: kill (ask|kill ended)|kill: confirm'))
         if (-not (Get-Launcher)) { Open-Launcher | Out-Null }
         Clear-Input
-        [E2E]::Type("k kill-beta")
-        Start-Sleep -Milliseconds 800
+        Type-Wait "k kill-beta" 800
         Save-Screen "9 タイトルで探す" | Out-Null
         # モードを抜けてから打ち直す(モードに入ったときに一覧を読む)
         Clear-Input; [E2E]::Press($VK.Back); Start-Sleep -Milliseconds 200
@@ -443,8 +465,7 @@ try {
         Check "10 窓が開く" $opened
         if (-not $opened) { return }
         Clear-Input
-        [E2E]::Type("? box")
-        Start-Sleep -Milliseconds 800
+        Type-Wait "? box" 800
         Save-Screen "10 ? box(Boxのアイコンが箱)" | Out-Null
         Check "10 落ちない" (-not $script:E2EProc.HasExited)
     } $reset
@@ -469,8 +490,7 @@ try {
             Save-Screen "11c Calculatorに乗せた(クレイ色)" | Out-Null
         }
         Check "11c Calculatorを選ぶ" (Select-RingButton $b "Calculator" "mode ring: pick Calculator (mode calc)")
-        [E2E]::Type("0x1F")
-        Start-Sleep -Milliseconds 800
+        Type-Wait "0x1F" 800
         Save-Screen "11c calcの印で0x1F" | Out-Null
         $b = Open-ModeRing
         Check "11d calcで開き直す" ($script:RingOpen -match "current=calc")
@@ -497,8 +517,7 @@ try {
         Start-Sleep -Milliseconds 800
         Save-Screen "11g ?の一覧" | Out-Null
         Clear-Input
-        [E2E]::Type("hello")
-        Start-Sleep -Milliseconds 300
+        Type-Wait "hello" 300
         $b = Open-ModeRing
         Check "11h ChatGPTを選ぶ" (Select-RingButton $b "ChatGPT" "mode ring: pick ChatGPT (mode ChatGPT)")
         Start-Sleep -Milliseconds 800
@@ -565,8 +584,7 @@ try {
         Check "12 窓が開く" $opened
         if (-not $opened) { return }
         Clear-Input
-        [E2E]::Type("hikidashi settings")
-        Start-Sleep -Milliseconds 800
+        Type-Wait "hikidashi settings" 800
         [E2E]::Press($VK.Enter)
         $shown = Wait-Until { [bool](Get-AppWindows | Where-Object { $_.Width -ge 500 -and $_.Height -ge 400 }) } 6000
         Check "12 設定画面が出る" $shown
@@ -664,8 +682,7 @@ try {
         $opened = Open-Launcher
         if ($opened) {
             Clear-Input
-            [E2E]::Type("e2e-new-k90")
-            Start-Sleep -Milliseconds 1000
+            Type-Wait "e2e-new-k90" 1000
             Save-Screen "13 足したファイルを探す" | Out-Null
         }
         Restore-Config $orig
@@ -690,26 +707,21 @@ try {
         Check "14 窓が開く" $opened
         if (-not $opened) { Restore-Config $orig; return }
         Clear-Input
-        [E2E]::Type("manual")
-        Start-Sleep -Milliseconds 800
+        Type-Wait "manual" 800
         Save-Screen "14a manual" | Out-Null
         Clear-Input
-        [E2E]::Type("alias")
-        Start-Sleep -Milliseconds 1200
+        Type-Wait "alias" 1200
         Save-Screen "14b alias" | Out-Null
         # K109: 前の版のtitle(表示名)は読み捨てる. 1行目は登録した語, 2行目は開くものだけ(Search k91は出ない. 画像で見る)
         $n = (Get-Log).Length
-        [E2E]::Type(" k91web")
-        Start-Sleep -Milliseconds 800
+        Type-Wait " k91web" 800
         Save-Screen "14c alias k91web(2行目にSearch k91が出ない)" | Out-Null
         $l = Get-LogSince $n
         Write-Host ("  " + ((($l -split "`n") | Where-Object { $_ -match "search: " } | Select-Object -Last 1)))
         Check "14c エイリアスの行の1行目は登録した語" ($l -match 'search: "[^"\r\n]*k91web" [^\r\n]*top "k91web"')
         Clear-Input
-        [E2E]::Type("alias")
-        Start-Sleep -Milliseconds 800
-        [E2E]::Type(" k91file")
-        Start-Sleep -Milliseconds 800
+        Type-Wait "alias" 800
+        Type-Wait " k91file" 800
         Save-Screen "14d 絞った" | Out-Null
         Get-Process notepad -ErrorAction SilentlyContinue | Stop-Process -Force
         [E2E]::Press($VK.Enter)
@@ -740,8 +752,7 @@ try {
         $np = { param($t) @(Get-Process notepad -ErrorAction SilentlyContinue | ForEach-Object { [E2E]::Windows($_.Id) } | Where-Object { $_.Title -like "*$t*" }).Count -ge 1 }
         Get-Process notepad -ErrorAction SilentlyContinue | Stop-Process -Force
         Clear-Input
-        [E2E]::Type("k92req")
-        Start-Sleep -Milliseconds 800
+        Type-Wait "k92req" 800
         [E2E]::Press($VK.Enter)
         Start-Sleep -Milliseconds 1500
         Check "15a 名前だけのEnterでは開かない" (-not (@(Get-Process notepad -ErrorAction SilentlyContinue).Count -ge 1))
@@ -749,15 +760,13 @@ try {
         [E2E]::Press($VK.Enter)
         Start-Sleep -Milliseconds 1500
         Check "15b 空のままEnterしても開かない" (-not (@(Get-Process notepad -ErrorAction SilentlyContinue).Count -ge 1))
-        [E2E]::Type("a")
-        Start-Sleep -Milliseconds 800
+        Type-Wait "a" 800
         [E2E]::Press($VK.Enter)
         Check "15c 続きを打つと開く" (Wait-Until { & $np "k92-a" } 10000)
         Get-Process notepad -ErrorAction SilentlyContinue | Stop-Process -Force
         Open-Launcher | Out-Null
         Clear-Input
-        [E2E]::Type("k92opt")
-        Start-Sleep -Milliseconds 800
+        Type-Wait "k92opt" 800
         Save-Screen "15d q?" | Out-Null
         [E2E]::Press($VK.Enter)
         Check "15d {q?}は名前だけですぐ開く" (Wait-Until { & $np "k92-b" } 10000)
@@ -786,8 +795,7 @@ try {
         if (-not $opened) { Restore-Config $orig; return }
         $n = (Get-Log).Length
         Clear-Input
-        [E2E]::Type("k93log")
-        Start-Sleep -Milliseconds 800
+        Type-Wait "k93log" 800
         [E2E]::Press($VK.Esc)
         Wait-Until { -not (Get-Launcher) } 3000 | Out-Null
         Start-Sleep -Milliseconds 500
@@ -802,8 +810,7 @@ try {
         if (-not $opened) { Check "16b 窓が開く" $false; Restore-Config $orig; return }
         $n = (Get-Log).Length
         Clear-Input
-        [E2E]::Type("k93log")
-        Start-Sleep -Milliseconds 800
+        Type-Wait "k93log" 800
         [E2E]::Press($VK.Esc)
         Wait-Until { -not (Get-Launcher) } 3000 | Out-Null
         Start-Sleep -Milliseconds 500
@@ -817,8 +824,7 @@ try {
         if (-not $opened) { Check "16c 窓が開く" $false; Restore-Config $orig; return }
         $n = (Get-Log).Length
         Clear-Input
-        [E2E]::Type("k93log")
-        Start-Sleep -Milliseconds 800
+        Type-Wait "k93log" 800
         [E2E]::Press($VK.Enter)
         Wait-Until { @(Get-Process notepad -ErrorAction SilentlyContinue).Count -ge 1 } 10000 | Out-Null
         Start-Sleep -Milliseconds 500
@@ -832,8 +838,7 @@ try {
         if (Open-Launcher) {
             $n = (Get-Log).Length
             Clear-Input
-            [E2E]::Type("ntuser")
-            Start-Sleep -Milliseconds 1200
+            Type-Wait "ntuser" 1200
             [E2E]::Press($VK.Esc)
             Wait-Until { -not (Get-Launcher) } 3000 | Out-Null
             Start-Sleep -Milliseconds 500
@@ -872,8 +877,7 @@ try {
         if (-not $opened) { Restore-Config $orig; return }
         $n = (Get-Log).Length
         Clear-Input
-        [E2E]::Type("k102dup")
-        Start-Sleep -Milliseconds 1500
+        Type-Wait "k102dup" 1500
         $n17a = $n
         Save-Screen "17a 同じ名前のパス(ライト)" | Out-Null
         # 1行目の2行目(パス)の上にマウスを置いて待つ
@@ -907,8 +911,7 @@ try {
         if (-not $opened) { Restore-Config $orig; return }
         $n = (Get-Log).Length
         Clear-Input
-        [E2E]::Type("k102solo")
-        Start-Sleep -Milliseconds 1500
+        Type-Wait "k102solo" 1500
         [E2E]::Press($VK.Esc)
         Wait-Until { -not (Get-Launcher) } 3000 | Out-Null
         Start-Sleep -Milliseconds 500
@@ -925,8 +928,7 @@ try {
         Check "17e ダークの設定を読める" (-not ((Get-LogSince $n) -match "config error"))
         if (Open-Launcher) {
             Clear-Input
-            [E2E]::Type("k102dup")
-            Start-Sleep -Milliseconds 1500
+            Type-Wait "k102dup" 1500
             Save-Screen "17e 同じ名前のパス(ダーク. 一致した字はクレイ色)" | Out-Null
         }
         else { Check "17e ダークで窓が開く" $false }
@@ -1052,14 +1054,11 @@ try {
         Clear-Input
         Start-Sleep -Milliseconds 600
         Save-Screen "20a 空(All ▾と下の案内)" | Out-Null
-        [E2E]::Type("kaigi")
-        Start-Sleep -Milliseconds 1000
+        Type-Wait "kaigi" 1000
         Save-Screen "20b kaigi(下の案内)" | Out-Null
         Clear-Input
-        [E2E]::Type("= ")
-        Start-Sleep -Milliseconds 300
-        [E2E]::Type("1+2")
-        Start-Sleep -Milliseconds 800
+        Type-Wait "= " 300
+        Type-Wait "1+2" 800
         Save-Screen "20c 計算(calc =の印と下の案内)" | Out-Null
         $n = (Get-Log).Length
         [E2E]::Press($VK.S, $VK.Ctrl)
@@ -1069,33 +1068,28 @@ try {
         # K110: snap の一覧の1行目は「入力 → 1行目の結果」
         Clear-Input; [E2E]::Press($VK.Back); Start-Sleep -Milliseconds 200
         $n = (Get-Log).Length
-        [E2E]::Type("snap ")
-        Start-Sleep -Milliseconds 1000
+        Type-Wait "snap " 1000
         Save-Screen "20h snap(1行目に結果)" | Out-Null
         $l = Get-LogSince $n
         Write-Host ("  " + ((($l -split "`n") | Where-Object { $_ -match "search: " }) -join " / "))
         Check "20h snap の1行目は 1+2 → 3" ($l -match 'mode snap rows \d+ [^\r\n]*top "1\+2 \u2192 3"')
         Clear-Input; [E2E]::Press($VK.Back); Start-Sleep -Milliseconds 200
-        [E2E]::Type("zzqqxx")
-        Start-Sleep -Milliseconds 1000
+        Type-Wait "zzqqxx" 1000
         Save-Screen "20g 一致なし(下の案内はAsk ChatGPT)" | Out-Null
         Clear-Input; [E2E]::Press($VK.Back); Start-Sleep -Milliseconds 200
-        [E2E]::Type("k ")
-        Start-Sleep -Milliseconds 1500
+        Type-Wait "k " 1500
         Save-Screen "20d kill(kill kの印)" | Out-Null
         Clear-Input; [E2E]::Press($VK.Back); Start-Sleep -Milliseconds 200
         $wsl = (Get-E2EFullLog) -match "wsl index: Some"
         $n = (Get-Log).Length
-        [E2E]::Type("w ")
-        Start-Sleep -Milliseconds 1200
+        Type-Wait "w " 1200
         Save-Screen "20e w (WSL)" | Out-Null
         $l = Get-LogSince $n
         Write-Host ("  WSLの索引あり: $wsl / " + ((($l -split "`n") | Where-Object { $_ -match "search: " }) -join " / "))
         Check "20e w の1行目(入っていないか, 打つ案内)" ($l -match 'mode wsl rows 1 [^\r\n]*top "(WSL is not installed|Type a name to search)"')
         Clear-Input; [E2E]::Press($VK.Back); Start-Sleep -Milliseconds 200
         $n = (Get-Log).Length
-        [E2E]::Type("bx ")
-        Start-Sleep -Milliseconds 1200
+        Type-Wait "bx " 1200
         Save-Screen "20f bx (Boxなし)" | Out-Null
         $l = Get-LogSince $n
         Write-Host ("  " + ((($l -split "`n") | Where-Object { $_ -match "search: " }) -join " / "))
@@ -1133,8 +1127,7 @@ try {
         if (-not $opened) { Restore-Config $orig; return }
         $n = (Get-Log).Length
         Clear-Input
-        [E2E]::Type("dashboard")
-        Start-Sleep -Milliseconds 1200
+        Type-Wait "dashboard" 1200
         [E2E]::Press($VK.Down)
         Start-Sleep -Milliseconds 400
         Save-Screen "21a 同じ題名のブックマーク(2行目を選んだ. ライト)" | Out-Null
@@ -1155,8 +1148,7 @@ try {
         Check "21b ダークの設定を読める" (-not ((Get-LogSince $n) -match "config error"))
         if (Open-Launcher) {
             Clear-Input
-            [E2E]::Type("dashboard")
-            Start-Sleep -Milliseconds 1200
+            Type-Wait "dashboard" 1200
             [E2E]::Press($VK.Down)
             Start-Sleep -Milliseconds 400
             Save-Screen "21b 同じ題名のブックマーク(2行目を選んだ. ダーク)" | Out-Null
@@ -1188,8 +1180,7 @@ try {
         function Get-MenuLine([string]$Text, [string]$Shot) {
             if (-not (Open-Launcher)) { return "" }
             Clear-Input
-            [E2E]::Type($Text)
-            Start-Sleep -Milliseconds 1500
+            Type-Wait $Text 1500
             $m = (Get-Log).Length
             [E2E]::Press($VK.Right)
             Wait-Until { (Get-LogSince $m) -match "(?m)^\d+ menu: " } 3000 | Out-Null
@@ -1244,7 +1235,7 @@ try {
         $text = if ($text -match '(?m)^\[debug\][ \t\r]*$') { [regex]::Replace($text, '(?m)^\[debug\][ \t\r]*$', "[debug]`nsearch_log = true") } else { $text.TrimEnd() + "`n[debug]`nsearch_log = true`n" }
         $text | Set-Content -Encoding utf8NoBOM -NoNewline $cfg
         Wait-Until { (Get-LogSince $n) -match [regex]::Escape("user index: ${v1base}:") } 15000 | Out-Null
-        Start-Sleep -Milliseconds 800
+        Wait-LogQuiet 800
         return $orig
     }
     # [extensions] の off を書く. 表がもうあれば(設定画面で保存すると書かれる)中の off を差し替える. 同じ表を2つ書くと設定を読めない
@@ -1263,8 +1254,7 @@ try {
     function Open-RowMenu([string]$Text) {
         if (-not (Open-Launcher)) { return "" }
         Clear-Input
-        [E2E]::Type($Text)
-        Start-Sleep -Milliseconds 1500
+        Type-Wait $Text 1500
         $m = (Get-Log).Length
         [E2E]::Press($VK.Right)
         Wait-Until { (Get-LogSince $m) -match "(?m)^\d+ menu: " } 3000 | Out-Null
@@ -1282,7 +1272,7 @@ try {
         Start-Sleep -Milliseconds 300
         return $true
     }
-    function Close-Launcher { for ($i = 0; $i -lt 3 -and (Get-Launcher); $i++) { [E2E]::Press($VK.Esc); Start-Sleep -Milliseconds 300 } }
+    function Close-Launcher { for ($i = 0; $i -lt 3 -and (Get-Launcher); $i++) { [E2E]::Press($VK.Esc); Wait-Until { -not (Get-Launcher) } 300 | Out-Null } }
     # 引数をファイルに書く操作のスクリプト. $Header は @hikidashi の行
     function Write-V1Script([string]$Name, [string[]]$Header, [string]$Out) {
         New-Item -ItemType Directory -Force -Path $v1scripts | Out-Null
@@ -1378,8 +1368,7 @@ try {
             [E2E]::Press($VK.Enter)
             Check "v25a 1つ目を聞く" (Wait-Until { (Get-LogSince $n) -match 'action: ask "E2E args" 1/2' } 3000)
             Save-Screen "v25a note" | Out-Null
-            [E2E]::Type("abc")
-            Start-Sleep -Milliseconds 300
+            Type-Wait "abc" 300
             [E2E]::Press($VK.Enter)
             Check "v25b 2つ目を聞く" (Wait-Until { (Get-LogSince $n) -match 'action: ask "E2E args" 2/2' } 3000)
             Save-Screen "v25b to" | Out-Null
@@ -1433,8 +1422,7 @@ try {
         Check "v26 設定を読める" (-not ((Get-LogSince $n) -match "config error"))
         if (Open-Launcher) {
             Clear-Input
-            [E2E]::Type("v1kindfile")
-            Start-Sleep -Milliseconds 1500
+            Type-Wait "v1kindfile" 1500
             Save-Screen "v26a Enter Open in Notepad" | Out-Null
             $n = (Get-Log).Length
             [E2E]::Press($VK.Enter)
@@ -1449,8 +1437,7 @@ try {
         # 設定画面のAppsとActions(画像)
         if (Open-Launcher) {
             Clear-Input
-            [E2E]::Type("hikidashi settings")
-            Start-Sleep -Milliseconds 800
+            Type-Wait "hikidashi settings" 800
             [E2E]::Press($VK.Enter)
             if (Wait-Until { [bool](Get-AppWindows | Where-Object { $_.Width -ge 500 -and $_.Height -ge 400 }) } 6000) {
                 $w = Get-AppWindows | Where-Object { $_.Width -ge 500 -and $_.Height -ge 400 } | Select-Object -First 1
@@ -1516,8 +1503,7 @@ try {
         if (Open-Launcher) {
             Clear-Input
             $n = (Get-Log).Length
-            [E2E]::Type($none)
-            Start-Sleep -Milliseconds 1500
+            Type-Wait $none 1500
             $l = Get-LogSince $n
             $last = (($l -split "`n") | Where-Object { $_ -match "search: " } | Select-Object -Last 1)
             Write-Host "  $last"
@@ -1535,8 +1521,7 @@ try {
         if (Open-Launcher) {
             Clear-Input
             $n = (Get-Log).Length
-            [E2E]::Type("v1kinddir")
-            Start-Sleep -Milliseconds 1500
+            Type-Wait "v1kinddir" 1500
             $last = ((Get-LogSince $n) -split "`n") | Where-Object { $_ -match "search: " } | Select-Object -Last 1
             Write-Host "  $last"
             Check "v28c 一致があると1行目は一致したもの" ($last -match 'search: "v1kinddir" [^\r\n]*top "v1kinddir"')
@@ -1551,8 +1536,7 @@ try {
         $before = Get-Content $cfg -Raw
         if (Open-Launcher) {
             Clear-Input
-            [E2E]::Type("hikidashi settings")
-            Start-Sleep -Milliseconds 800
+            Type-Wait "hikidashi settings" 800
             [E2E]::Press($VK.Enter)
             if (Wait-Until { [bool](Get-AppWindows | Where-Object { $_.Width -ge 500 -and $_.Height -ge 400 }) } 6000) {
                 $w = Get-AppWindows | Where-Object { $_.Width -ge 500 -and $_.Height -ge 400 } | Select-Object -First 1
@@ -1577,8 +1561,7 @@ try {
         if (Open-Launcher) {
             Clear-Input
             $n = (Get-Log).Length
-            [E2E]::Type($none)
-            Start-Sleep -Milliseconds 1500
+            Type-Wait $none 1500
             $l = Get-LogSince $n
             $last = (($l -split "`n") | Where-Object { $_ -match "search: " } | Select-Object -Last 1)
             Write-Host "  $last"
@@ -1628,7 +1611,7 @@ try {
         Clear-Input; [E2E]::Press($VK.Back); Start-Sleep -Milliseconds 200
         $n = (Get-Log).Length
         [E2E]::Type($Text)
-        Start-Sleep -Milliseconds $Wait
+        Wait-Search $Text $n $Wait
         $last = Get-LastSearch $n
         Write-Host "  $Text -> $last"
         return $last
@@ -1689,8 +1672,7 @@ try {
             Check "v30a dicだけなら全部の語をファイルの名前の順に" ($last -match 'mode dict rows 3 [^\r\n]*top "検収係"')
             Save-Screen "v30a dic(全部の語. 下の帯に読めない行が赤い字)" | Out-Null
             $n = (Get-Log).Length
-            [E2E]::Type("qzlna")
-            Start-Sleep -Milliseconds 1200
+            Type-Wait "qzlna" 1200
             $last = Get-LastSearch $n
             Write-Host "  qzlna -> $last"
             Check "v30b よみで引ける" ($last -match 'mode dict rows 1 [^\r\n]*top "低雑音増幅器"')
@@ -1839,7 +1821,7 @@ export function items(ctx) {
         Clear-Input; [E2E]::Press($VK.Back); Start-Sleep -Milliseconds 200
         $n = (Get-Log).Length
         [E2E]::Type($Text)
-        Start-Sleep -Milliseconds 600
+        Wait-Search $Text $n 600
         return $n
     }
     # スクリプトが書いたファイルの中身が$Expectになるまで待つ
@@ -1858,16 +1840,14 @@ export function items(ctx) {
         if (Open-Launcher) {
             $n = Enter-Fresh "e2ea "
             Check "v33a 1つ目の入力と候補の数" (Wait-Until { (Get-LogSince $n) -match 'args: "E2E args" size 1/2 type=choices candidates=3' } 3000)
-            [E2E]::Type("be")
-            Start-Sleep -Milliseconds 400
+            Type-Wait "be" 400
             Save-Screen "v33a 薄い続き(beta-two)" | Out-Null
             [E2E]::Press($VK.Enter)
             Check "v33b Enterで2つ目の入力へ" (Wait-Until { (Get-LogSince $n) -match 'args: "E2E args" note 2/2 type=text' } 3000)
             Check "v33b まだ動かない" (-not (Test-Path $out))
             Start-Sleep -Milliseconds 300
             Save-Screen "v33b 2つ目の入力と動かすものの行" | Out-Null
-            [E2E]::Type("hello world")
-            Start-Sleep -Milliseconds 300
+            Type-Wait "hello world" 300
             [E2E]::Press($VK.Enter)
             Check "v33c 候補と空白のある最後の入力が渡る" (Wait-Out $out "beta-two|hello world")
             Close-Launcher
@@ -1882,8 +1862,7 @@ export function items(ctx) {
             Start-Sleep -Milliseconds 300
             [E2E]::Press($VK.Enter)
             Wait-Until { (Get-LogSince $n) -match 'args: "E2E args" note 2/2' } 3000 | Out-Null
-            [E2E]::Type("x")
-            Start-Sleep -Milliseconds 300
+            Type-Wait "x" 300
             [E2E]::Press($VK.Enter)
             Check "v33d Tabで前の値が入る" (Wait-Out $out "beta-two|x")
             Close-Launcher
@@ -1914,12 +1893,10 @@ export function items(ctx) {
             Wait-Until { (Get-LogSince $n) -match 'action: confirm first run "E2E to"' } 3000 | Out-Null
             [E2E]::Press($VK.Enter)
             Wait-Until { (Get-LogSince $n) -match 'action: ask "E2E to" 1/2' } 3000 | Out-Null
-            [E2E]::Type("memo")
-            Start-Sleep -Milliseconds 300
+            Type-Wait "memo" 300
             [E2E]::Press($VK.Enter)
             Check "v33g 1つずつ聞く形でも書いた値の候補" (Wait-Until { (Get-LogSince $n) -match 'args: "E2E to" to 2/2 type=choices candidates=3' } 3000)
-            [E2E]::Type("des")
-            Start-Sleep -Milliseconds 400
+            Type-Wait "des" 400
             Save-Screen "v33g 薄い続き(Design Dept)" | Out-Null
             [E2E]::Press($VK.Enter)
             Check "v33h Enterで候補が渡る" (Wait-Out $outTo "$v1dir|memo|Design Dept|3")
@@ -1966,8 +1943,7 @@ export function items(ctx) {
             $n = Enter-Fresh "e2ed (kakeibo app)"
             Check "v34e ( )の中は2語の絞り込み" (Wait-Until { (Get-LogSince $n) -match 'args: rows "kakeibo app" 1 top "kakeibo-app"' } 3000)
             Save-Screen "v34e ( )で絞る" | Out-Null
-            [E2E]::Type(" t1")
-            Start-Sleep -Milliseconds 400
+            Type-Wait " t1" 400
             [E2E]::Press($VK.Enter)
             Check "v34e 絞った行が渡る" (Wait-Out $out "$app|t1")
             Close-Launcher
@@ -1985,8 +1961,7 @@ export function items(ctx) {
             $n = Enter-Fresh "e2ed zzz"
             Check "v34g 一致がない" (Wait-Until { (Get-LogSince $n) -match 'args: rows "zzz" 0 top ""' } 3000)
             Save-Screen "v34g Use zzz" | Out-Null
-            [E2E]::Type(" t1")
-            Start-Sleep -Milliseconds 400
+            Type-Wait " t1" 400
             [E2E]::Press($VK.Enter)
             Check "v34g 打った字がそのまま渡る" (Wait-Out $out "zzz|t1")
             Close-Launcher
@@ -2010,8 +1985,7 @@ export function items(ctx) {
             Check "v34i ( )なしで2語で絞れる" (Wait-Until { (Get-LogSince $n) -match 'args: rows "kakeibo app" 1 top "kakeibo-app"' } 3000)
             [E2E]::Press($VK.Enter)
             Wait-Until { (Get-LogSince $n) -match 'action: ask "E2E dir" 2/2' } 3000 | Out-Null
-            [E2E]::Type("t1")
-            Start-Sleep -Milliseconds 300
+            Type-Wait "t1" 300
             [E2E]::Press($VK.Enter)
             Check "v34i 1つずつ聞く形で動く" (Wait-Out $out "$app|t1")
             Close-Launcher
@@ -2240,12 +2214,10 @@ export function detail(row, ctx) { return "Due: 12/9\nProject: E2E\nDetail of " 
 '@
         if (Open-Launcher) {
             Clear-Input
-            [E2E]::Type("e2edet ")
-            Start-Sleep -Milliseconds 2000
+            Type-Wait "e2edet " 2000
             $n = (Get-Log).Length
             $before = (Get-NetLog).Count
-            [E2E]::Type("abc")
-            Start-Sleep -Milliseconds 400
+            Type-Wait "abc" 400
             Save-Screen "v38a 待つ間(前の結果のまま, 下の帯に Searching E2E detail…)" | Out-Null
             Check "v38a 止まってから呼ぶ" (Wait-Until { (Get-LogSince $n) -match 'ext: search "e2edet" after \d+ms' } 5000)
             Start-Sleep -Milliseconds 1500
@@ -2262,8 +2234,7 @@ export function detail(row, ctx) { return "Due: 12/9\nProject: E2E\nDetail of " 
             Start-Sleep -Milliseconds 300
             Save-Screen "v38b 右の欄に詳しい内容" | Out-Null
             Clear-Input; [E2E]::Press($VK.Back)
-            [E2E]::Type("hikidashi settings")
-            Start-Sleep -Milliseconds 1200
+            Type-Wait "hikidashi settings" 1200
             $w = Get-Launcher
             Write-Host ("  幅(ふつうの検索): " + $w.Width)
             Check "v38c 詳しい内容のない行では680に戻る" ($w -and $w.Width -ge 676 -and $w.Width -le 684)
@@ -2292,8 +2263,7 @@ export function detail(row, ctx) { return "Due: 12/9\nProject: E2E\nDetail of " 
                 Start-Sleep -Milliseconds 1000
                 Save-Screen "v39a Extensions(E2E keyを選び, Access tokenの欄)" | Out-Null
                 $n = (Get-Log).Length
-                [E2E]::Type($secret)
-                Start-Sleep -Milliseconds 300
+                Type-Wait $secret 300
                 Save-Screen "v39b 秘密の欄は●●●" | Out-Null
                 [E2E]::Press($VK.Tab)
                 Check "v39b 保存のログ" (Wait-Until { (Get-LogSince $n) -match 'settings: ext "e2ekey" saved 1 values' } 4000)
@@ -2314,8 +2284,7 @@ export function detail(row, ctx) { return "Due: 12/9\nProject: E2E\nDetail of " 
         if (Open-Launcher) {
             Clear-Input
             $n = (Get-Log).Length
-            [E2E]::Type("e2ekey ")
-            Start-Sleep -Milliseconds 1500
+            Type-Wait "e2ekey " 1500
             Check "v39d 保存したらSet up の行は出ない" ((Get-LogSince $n) -notmatch 'ext: needs setting "e2ekey"')
             Set-Clipboard -Value "before"
             [E2E]::Press($VK.Enter)
@@ -2386,8 +2355,7 @@ export function search(q, ctx) {
 '@
         if (Open-Launcher) {
             Clear-Input
-            [E2E]::Type("e2elanec ")
-            Start-Sleep -Milliseconds 1500
+            Type-Wait "e2elanec " 1500
             $n = (Get-Log).Length
             [E2E]::Type("a")
             $started = Wait-Until { (Get-NetLog $slowLog) -contains "GET /slow?q=a" } 3000
@@ -2549,8 +2517,7 @@ export function search(q) { return [{ title: "Plain row " + q }]; }
         if (Open-Launcher) {
             Clear-Input
             $n = (Get-Log).Length
-            [E2E]::Type("e2eplain x")
-            Start-Sleep -Milliseconds 1500
+            Type-Wait "e2eplain x" 1500
             Check "v43d 送り先のない拡張は聞かない" ((Get-LogSince $n) -notmatch 'ext: ask allow e2eplain')
             [E2E]::Press($VK.Enter)
             Check "v43d 拡張の行が出る(Enterで選んだ行)" (Wait-Until { (Get-LogSince $n) -match 'search: enter "e2eplain x" picked #1 copy "Plain row x"' } 3000)
@@ -2563,8 +2530,7 @@ export function search(q) { return [{ title: "Plain row " + q }]; }
         if (Open-Launcher) {
             Clear-Input
             $n = (Get-Log).Length
-            [E2E]::Type("e2eplain x")
-            Start-Sleep -Milliseconds 1500
+            Type-Wait "e2eplain x" 1500
             $l = Get-LogSince $n
             Check "v43e オフの拡張のキーワードはふつうの検索(検索のログ)" ($l -match 'search: "e2eplain x" mode ')
             Check "v43e オフの拡張の行は出ない" ($l -notmatch 'top "Plain row x"')
@@ -2801,8 +2767,7 @@ export function end(row, ctx) {
         if ($two -and (Open-Launcher)) {
             Clear-Input
             $n = (Get-Log).Length
-            [E2E]::Type("e2ekill ")
-            Start-Sleep -Milliseconds 1200
+            Type-Wait "e2ekill " 1200
             [E2E]::Press($VK.Enter)
             $word = if ($count -eq 1) { "process" } else { "processes" }
             Check "v48a 1回目のEnterは確かめる(ログ)" (Wait-Until { (Get-LogSince $n) -match "ext: kill ask e2ekill $count $word" } 5000)
@@ -2822,8 +2787,7 @@ export function end(row, ctx) {
         Check "v48c メモ帳のウィンドウが1つ開く" $one
         if ($one -and (Open-Launcher)) {
             Clear-Input
-            [E2E]::Type("e2ekill solo")
-            Start-Sleep -Milliseconds 1200
+            Type-Wait "e2ekill solo" 1200
             $n = (Get-Log).Length
             [E2E]::Press($VK.Enter)
             Check "v48c 1つなら1回目のEnterで終わる(ログ)" (Wait-Until { (Get-LogSince $n) -match "ext: kill e2ekill ended 1 failed 0" } 5000)
@@ -2892,8 +2856,7 @@ export function search(q) { return [{ title: "old " + q }]; }
         if (Open-Launcher) {
             Clear-Input
             $n = (Get-Log).Length
-            [E2E]::Type("e2eold x")
-            Start-Sleep -Milliseconds 1200
+            Type-Wait "e2eold x" 1200
             [E2E]::Press($VK.Enter)
             Check "v50a api のない拡張も動く(Enterで選んだ行)" (Wait-Until { (Get-LogSince $n) -match 'search: enter "e2eold x" picked #1 copy "old x"' } 3000)
         } else { Check "v50a 窓が開く" $false }
@@ -3065,12 +3028,10 @@ export function paste(row) { return { clipboardHistory: { paste: Number(row.id) 
         if ($ok) { [E2E]::Focus((Get-CbModeNotepad).Handle) | Out-Null; Start-Sleep -Milliseconds 500 }
         if ($ok -and (Open-Launcher)) {
             Clear-Input; [E2E]::Press($VK.Back); Start-Sleep -Milliseconds 200
-            [E2E]::Type("cb ")
-            Start-Sleep -Milliseconds 1200
+            Type-Wait "cb " 1200
             Save-Screen "v53 cbの一覧" | Out-Null
             # 前にコピーした E2E-CB-7716 の行に絞る
-            [E2E]::Type("7716")
-            Start-Sleep -Milliseconds 1200
+            Type-Wait "7716" 1200
             Save-Screen "v53 cb 7716" | Out-Null
             $n = (Get-Log).Length
             [E2E]::Press($VK.Enter)
@@ -3093,8 +3054,7 @@ export function paste(row) { return { clipboardHistory: { paste: Number(row.id) 
         Check "8a 窓が開く" $opened
         if (-not $opened) { return }
         Clear-Input
-        [E2E]::Type("what is this")
-        Start-Sleep -Milliseconds 300
+        Type-Wait "what is this" 300
         $n = (Get-Log).Length
         [E2E]::Press($VK.Enter, $VK.Shift)
         $composed = Wait-Until { (Get-LogSince $n) -match [regex]::Escape("compose: shown (12 chars)") } 3000
@@ -3144,8 +3104,7 @@ export function paste(row) { return { clipboardHistory: { paste: Number(row.id) 
         $opened = Open-Launcher
         if (-not $opened) { Check "8g 出し直せる" $false; return }
         Start-Sleep -Milliseconds 500
-        [E2E]::Type("kaigi")
-        Start-Sleep -Milliseconds 800
+        Type-Wait "kaigi" 800
         Save-Screen "8g 出し直して打った(検索の一覧)" | Out-Null
         Check "8g 打っても書く窓を開かない" (-not ((Get-LogSince $n) -match "compose: opened the draft"))
         Clear-Input
@@ -3262,8 +3221,7 @@ export function paste(row) { return { clipboardHistory: { paste: Number(row.id) 
         Check "24a 窓が開く" $opened
         if (-not $opened) { return }
         Clear-Input
-        [E2E]::Type("mipi 10 0110 010 11100 1 00111000 0 0")
-        Start-Sleep -Milliseconds 1200
+        Type-Wait "mipi 10 0110 010 11100 1 00111000 0 0" 1200
         Save-Screen "24a 読み解いた帯とまとめ" | Out-Null
         [E2E]::Press($VK.Enter)
         $ok = Wait-Until { (& $clip) -eq $text } 3000
@@ -3275,8 +3233,7 @@ export function paste(row) { return { clipboardHistory: { paste: Number(row.id) 
         Check "24b 窓が開く" $opened
         if (-not $opened) { return }
         Clear-Input
-        [E2E]::Type("mipi 10 0110 010 11100 1 00111000 0 0")
-        Start-Sleep -Milliseconds 1200
+        Type-Wait "mipi 10 0110 010 11100 1 00111000 0 0" 1200
         [E2E]::Press($VK.Right)
         Start-Sleep -Milliseconds 600
         Save-Screen "24b →のメニュー" | Out-Null
@@ -3291,14 +3248,12 @@ export function paste(row) { return { clipboardHistory: { paste: Number(row.id) 
         Check "24c 窓が開く" $opened
         if (-not $opened) { return }
         Clear-Input
-        [E2E]::Type("mipi 6 er ")
-        Start-Sleep -Milliseconds 1000
+        Type-Wait "mipi 6 er " 1000
         Save-Screen "24c 案内の行(BCを強調)" | Out-Null
         # 24d 値から作ってEnter: ビット列
         Set-Clipboard -Value "e2e"
         Clear-Input
-        [E2E]::Type("mipi 6 w 1C 38")
-        Start-Sleep -Milliseconds 1200
+        Type-Wait "mipi 6 w 1C 38" 1200
         Save-Screen "24d 作った帯" | Out-Null
         [E2E]::Press($VK.Enter)
         $ok = Wait-Until { (& $clip) -eq $bits } 3000
@@ -3343,8 +3298,7 @@ export function paste(row) { return { clipboardHistory: { paste: Number(row.id) 
         if ($opened) {
             Clear-Input
             $n = (Get-Log).Length
-            [E2E]::Type("k114-later")
-            Start-Sleep -Milliseconds 1200
+            Type-Wait "k114-later" 1200
             Check "25b あとで作った根のファイルが出る" ((Get-LogSince $n) -match 'search: "k114-later"[^\r\n]*top "k114-later\.txt"')
             Save-Screen "25b k114-later" | Out-Null
             [E2E]::Press($VK.Esc)
@@ -3367,8 +3321,7 @@ export function paste(row) { return { clipboardHistory: { paste: Number(row.id) 
             if ($opened) {
                 Clear-Input
                 $n = (Get-Log).Length
-                [E2E]::Type("bx ")
-                Start-Sleep -Milliseconds 1200
+                Type-Wait "bx " 1200
                 Save-Screen "25c bx (Boxのフォルダーが空)" | Out-Null
                 Check "25c bx の1行目はBox Drive was not found" ((Get-LogSince $n) -match 'mode box rows 1 [^\r\n]*top "Box Drive was not found"')
                 # 25d Boxのフォルダーに中身ができたあと(サインインしたとき), bx を打つと確かめ直す(前の確認から10秒あける. K115, K116).
@@ -3578,8 +3531,7 @@ export function search(q) { return [{ title: "E2E preview copy " + q }]; }
 
         # v55c 試し版の設定画面で項目を1つ(SearchのShow recent items)変えて保存しても, v0.2系のconfig.tomlは変わらない
         Clear-Input
-        [E2E]::Type("hikidashi settings")
-        Start-Sleep -Milliseconds 800
+        Type-Wait "hikidashi settings" 800
         [E2E]::Press($VK.Enter)
         $shown = Wait-Until { [bool](Get-AppWindows | Where-Object { $_.ClassName -eq "HikidashiSettings" }) } 6000
         Check "v55c 試し版の設定画面が出る" $shown

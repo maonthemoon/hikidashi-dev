@@ -412,7 +412,8 @@ function Complete-E2E([string[]]$Logs = @()) {
     exit $(if ($script:E2EFailed -eq 0) { 0 } else { 1 })
 }
 
-# 計測(一時): 待ちの場所ごとの合計時間. Sは決まった待ち, WはWait-Until
+# 待ちの計測: 待った場所(ファイル:行)とケースごとの回数と合計時間を, 最後にTIMEの行で出す. Sは決まった待ち(Start-Sleep), WはWait-Until.
+# e2eの時間がどこにかかっているかを見て, 決まった待ちを条件の待ちに置き換えるため(2026-12-09)
 $script:E2ETimes = @{}
 function Add-E2ETime([string]$Key, [double]$Ms) {
     $id = if ($script:E2ECurCase) { $script:E2ECurCase } else { "-" }
