@@ -2959,8 +2959,9 @@ export function items(ctx) {
             Check "v51c キーワードに入ると読む(1回目)" (Wait-Until { (Get-LogSince $n) -match 'ext: items e2eopen read on open \d+ rows \d+ms' } 8000)
             Start-Sleep -Milliseconds 500
             Save-Screen "v51c Open read 1" | Out-Null
-            Enter-Fresh "e2eopen " | Out-Null
-            $ok = Wait-Until { [regex]::Matches((Get-LogSince $n), 'ext: items e2eopen read on open \d+ rows \d+ms').Count -ge 2 } 8000
+            # 2回目は入り直した後のログだけを見る(1回目に2行出ても, 入り直して読まなければ落とす)
+            $n2 = Enter-Fresh "e2eopen "
+            $ok = Wait-Until { (Get-LogSince $n2) -match 'ext: items e2eopen read on open \d+ rows \d+ms' } 8000
             Write-Host ("  " + ((((Get-LogSince $n) -split "`n") | Where-Object { $_ -match "ext: items e2eopen" } | ForEach-Object { $_.Trim() }) -join " / "))
             Check "v51c もう一度入るとまた読む(2回目)" $ok
             Start-Sleep -Milliseconds 500
