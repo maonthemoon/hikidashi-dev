@@ -1123,16 +1123,17 @@ fn draw_row(hdc: HDC, app: &mut App, row: &Row, index: Option<usize>, selected: 
     let nx = row_text_left(pad, d);
     let max_w = tx - s(12, d) - nx;
     let name_h = text_height(hdc, app.fonts.name);
-    let ended = matches!(row.action, Action::Appointment { ended: true, .. });
+    let dim = matches!(row.action, Action::Appointment { ended: true, .. })
+        || index.and_then(|i| app.ext.row_style(i).or_else(|| app.list_item_style(i))).is_some_and(|style| style.dim);
     let p = pal();
     let (name, sub, color) = if let Some((name, sub)) = &confirmation {
         (*name, sub.as_ref(), p.accent_text)
     } else {
-        let color = if ask_permission { p.accent_text } else if ended { p.text_tertiary } else if bad { p.danger } else { p.text };
+        let color = if ask_permission { p.accent_text } else if dim { p.text_tertiary } else if bad { p.danger } else { p.text };
         (row.name.as_str(), row.sub.as_str(), color)
     };
     let positions = if confirm { &[][..] } else { &row.positions };
-    let accent_match = is_dark() && !confirm && !ended;
+    let accent_match = is_dark() && !confirm && !dim && ext_index.is_none();
     let (top, sub_rect) = if sub.is_empty() {
         (y + (rh - name_h) / 2, None)
     } else {
@@ -1147,7 +1148,7 @@ fn draw_row(hdc: HDC, app: &mut App, row: &Row, index: Option<usize>, selected: 
     if let Some(mut src) = sub_rect {
         let sub_color = if ask_permission {
             p.accent_text
-        } else if ended {
+        } else if dim {
             mix(p.text_tertiary, if selected { p.bg_muted } else { p.bg }, 0.5)
         } else {
             p.text_tertiary

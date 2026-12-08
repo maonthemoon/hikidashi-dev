@@ -449,20 +449,20 @@ export function search(q,c){ if(q==="arr") return "str"; if(q==="ok") return [{t
     assert!(r[0].title.starts_with("Bad: "), "{}", r[0].title);
     let r = run(&h, "bad", "ok", None);
     assert_eq!(r[0], ExtRow {
-        id: "".into(), actions: vec![], title: "t".into(), subtitle: "".into(), copy: "t".into(), copy_explicit: false, url: None, fill: None,
+        id: "".into(), actions: vec![], title: "t".into(), subtitle: "".into(), copy: "t".into(), copy_explicit: false, style: RowStyle::default(), url: None, fill: None,
         complete: None, band: vec![], bad: false, copies: vec![], hint: None, guide: vec![],
     });
     assert!(run(&h, "none", "x", None).is_empty());
 }
 
 #[test]
-fn 行は50件まで() {
+fn 検索は先頭の200行まで() {
     let d = tmpdir("many");
     fs::write(d.join("m.js"), r#"export const meta={keyword:"m"};
-export function search(q){ return Array.from({length:80},(_, i)=>({title:"r"+i, url:"https://example.com/"+i})); }"#).unwrap();
+export function search(q){ return Array.from({length:220},(_, i)=>({title:"r"+i, url:"https://example.com/"+i})); }"#).unwrap();
     let h = ExtHost::start(vec![d], None);
     let r = run(&h, "m", "", None);
-    assert_eq!(r.len(), 50);
+    assert_eq!(r.len(), 200);
     assert_eq!(r[1].url.as_deref(), Some("https://example.com/1"));
 }
 
@@ -706,9 +706,9 @@ fn itemsは既定の欄と文脈を読み使えない件だけを飛ばす() {
     let result = h.items("notes", Some("private".into())).recv().unwrap();
     assert_eq!(result.rows.unwrap(), [
         ExtItem { id: "".into(), title: "Doc".into(), subtitle: "".into(), words: vec![],
-            kind: ItemKind::Text, value: "Doc".into(), actions: vec![] },
+            kind: ItemKind::Text, kind_explicit: false, style: RowStyle::default(), value: "Doc".into(), actions: vec![] },
         ExtItem { id: "minutes".into(), title: "議事録".into(), subtitle: "Team notes".into(),
-            words: vec!["minutes".into()], kind: ItemKind::Url, value: "https://example.com/minutes".into(), actions: vec![] },
+            words: vec!["minutes".into()], kind: ItemKind::Url, kind_explicit: true, style: RowStyle::default(), value: "https://example.com/minutes".into(), actions: vec![] },
     ]);
     let numbers: Vec<_> = result.skipped.iter().map(|(n, _)| *n).collect();
     assert_eq!(numbers, [2, 3, 4, 5, 6]);
@@ -1877,7 +1877,7 @@ export function show(row) { return row.title; }
 export function detail(row) { return "Details for " + row.title; }
 "#);
     let filter = |query: &str, rows: &[ExtItem]| {
-        rows.iter().enumerate().filter(|(_, row)| row.words.iter().any(|word| word == query))
+        rows.iter().enumerate().filter(|(_, row)| row.words.iter().any(|word| word.text() == query))
             .map(|(index, _)| index).collect()
     };
     let report = test_extension(&path, &TestOptions { filter_items: Some(&filter), ..TestOptions::default() });
@@ -2403,4 +2403,196 @@ export function act(row) { return results[row.title]; }
         assert_eq!(outcome.unwrap_err(), reason);
         assert_eq!(example.error.as_ref().unwrap().message, format!("Error: {reason}"));
     }
+}
+
+#[test]
+fn search_reads_row_appearance_and_warns_about_invalid_fields() {
+    let h = ext_host("search-style", r#"
+export const meta = { api: 1, keyword: "style" };
+export function search() {
+    return [
+        { title: "甲😀乙丙丁", subtitle: "予定あり", icon: "calendar", dim: true,
+          tag: { text: "予定😀45678901234567", warn: true }, enter: "none",
+          bold: [[3, 9], [-2, 2], [1, 4], [4, 2]], subtitleBold: [[1, 99]] },
+        { title: "Clipboard", icon: "clipboard", tag: "" },
+        { title: "Editor", icon: { file: "C:\\Editor.exe" }, tag: "App" },
+        { title: "Calculate", icon: "calc" },
+        { title: "Unknown", icon: "other" },
+        { title: "Invalid", icon: 7, tag: { text: "tag", warn: "yes" }, dim: "yes", bold: [[0, "4"]] }
+    ];
+}
+"#, None);
+    let result = h.search("style", "", None, 0).recv().unwrap();
+    let styles: Vec<_> = result.rows.iter().map(|row| &row.style).collect();
+    assert_eq!(styles[0], &RowStyle {
+        icon: Some(RowIcon::Calendar),
+        tag: Some(RowTag { text: "予定😀4567890123456".into(), warn: true }),
+        dim: true, enter_none: true, bold: vec![(0, 5)], subtitle_bold: vec![(1, 4)],
+    });
+    assert_eq!(styles[1].icon, Some(RowIcon::Clipboard));
+    assert_eq!(styles[1].tag.as_ref().unwrap().text, "");
+    assert_eq!(styles[2].icon, Some(RowIcon::File(r"C:\Editor.exe".into())));
+    assert_eq!(styles[2].tag, Some(RowTag { text: "App".into(), warn: false }));
+    assert_eq!(styles[3].icon, Some(RowIcon::Calc));
+    assert_eq!(styles[4], &RowStyle::default());
+    assert_eq!(styles[5], &RowStyle::default());
+    assert_eq!(result.warnings, [
+        "row 5: unknown icon \"other\"", "row 6: invalid icon", "row 6: invalid tag", "row 6: invalid dim",
+        "row 6: invalid bold",
+    ]);
+}
+
+#[test]
+fn search_and_items_accept_arrays_and_list_objects() {
+    let h = ext_host("search-options", r#"
+export const meta = { api: 1, keyword: "rows" };
+const rows = [{title: "First"}, {title: "Second"}, {title: "Third"}];
+export function search(q) {
+    if (q === "array") return rows;
+    if (q === "none") return { rows, select: null, top: 1, status: "Reading" };
+    if (q === "invalid") return { rows, select: "1" };
+    return { rows, select: 2, top: 1 };
+}
+"#, None);
+    let search = |q| h.search("rows", q, None, 0).recv().unwrap();
+    let array = search("array");
+    let none = search("none");
+    let positioned = search("");
+    assert_eq!(array.rows, positioned.rows);
+    assert_eq!(array.options.position(3, 2, true, None), (0, Some(0)));
+    assert!(!array.options.logs_position());
+    assert_eq!(none.options.position(3, 2, true, None), (1, None));
+    assert_eq!(none.options.status.as_deref(), Some("Reading"));
+    assert!(none.options.logs_position());
+    assert_eq!(positioned.options.position(3, 2, true, None), (1, Some(2)));
+    assert!(search("invalid").failed);
+
+    let h = ext_host("items-options", r#"
+export const meta = { api: 1, keyword: "list" };
+export function items(ctx) {
+    const rows = [{title: "First"}, {title: "Second"}, {title: "Third"}];
+    return ctx.options.array ? rows : { rows, select: null, top: 2, status: "Cached" };
+}
+"#, None);
+    let items = || h.items("test", None).recv().unwrap();
+    let object = items();
+    assert_eq!(object.options.position(3, 2, true, None), (2, None));
+    assert_eq!(object.options.position(3, 2, false, None), (0, Some(0)));
+    assert_eq!(object.options.status.as_deref(), Some("Cached"));
+    h.set_options([("test".into(), [("array".into(), "on".into())].into())].into());
+    let array = items();
+    assert_eq!(array.rows, object.rows);
+    assert_eq!(array.options.position(3, 2, true, None), (0, Some(0)));
+}
+
+#[test]
+fn search_refresh_keeps_the_chosen_id_and_makes_it_visible() {
+    let h = ext_host("search-keep", r#"
+export const meta = { api: 1, keyword: "keep" };
+export function search() {
+    return { select: 0, top: 0, rows:
+        [{ id: "inbox", title: "Inbox" }, { id: "drafts", title: "Drafts" }, { id: "sent", title: "Sent (6)" }]
+    };
+}
+"#, None);
+    let result = h.search("keep", "", None, 0).recv().unwrap();
+    let position = |same_search, id| result.options.position(
+        result.rows.len(), 2, true, retained_selection(same_search, id, &result.rows),
+    );
+    assert_eq!(position(true, Some("sent")), (1, Some(2)));
+    assert_eq!(position(true, Some("deleted")), (0, Some(0)));
+    assert_eq!(position(false, Some("sent")), (0, Some(0)));
+    assert_eq!(position(true, None), (0, Some(0)));
+    assert_eq!(ListOptions { select: Selection::Index(1), top: Some(9), status: None }
+        .position(4, 2, true, None), (1, Some(1)));
+}
+
+#[test]
+fn items_read_word_subtitles_and_use_actions_only_without_an_explicit_kind() {
+    let h = ext_host("items-appearance", r#"
+export const meta = { api: 1, keyword: "items" };
+const actions = [{title: "Show", run: "show"}];
+export function show(row) { return row.value; }
+export function items() {
+    return [
+        { title: "Editor", value: "main", words: ["editor.exe", {word: "Test 😀", subtitle: "Window: Test 😀"}],
+          icon: {file: "editor.exe"}, dim: true, tag: "App", bold: [[0, 4]], subtitle: "Editor app",
+          subtitleBold: [[7, 12]], actions },
+        { title: "Copy", kind: "text", actions },
+        { title: "Notice", enter: "none", actions },
+        { title: "Default" },
+        { title: "Broken", words: [{word: "test", subtitle: 5}] },
+        { title: "Unknown icon", icon: "unknown" }
+    ];
+}
+"#, None);
+    let result = h.items("test", None).recv().unwrap();
+    assert_eq!(result.skipped.iter().map(|(index, _)| *index).collect::<Vec<_>>(), [5]);
+    assert_eq!(result.warnings, ["row 6: unknown icon \"unknown\""]);
+    let rows = result.rows.unwrap();
+    assert_eq!(rows.iter().map(ExtItem::enter_runs_action).collect::<Vec<_>>(), [true, false, false, false, false]);
+    assert!(rows[2].style.enter_none);
+    assert_eq!(rows[2].actions.len(), 1);
+    assert_eq!(rows[0].words, [
+        "editor.exe".into(),
+        ItemWord::WithSubtitle { word: "Test 😀".into(), subtitle: "Window: Test 😀".into() },
+    ]);
+    assert_eq!(rows[0].style, RowStyle {
+        icon: Some(RowIcon::File("editor.exe".into())),
+        tag: Some(RowTag { text: "App".into(), warn: false }),
+        dim: true, subtitle_bold: vec![(7, 10)], ..RowStyle::default()
+    });
+    let outcome = h.run_action("test", 0, &rows[0]).recv().unwrap().result.unwrap();
+    assert_eq!(outcome.message, "main");
+}
+
+#[test]
+fn meta_items_refresh_reads_open_with_examples_and_warns_for_other_values() {
+    let d = tmpdir("items-open");
+    for (name, field) in [("wanted", r#", itemsRefresh: "open""#), ("other", ", itemsRefresh: 5"), ("default", "")] {
+        fs::write(d.join(format!("{name}.js")), format!(r#"
+export const meta = {{ api: 1, keyword: "{name}", examples: [""] {field} }};
+export function items() {{ return []; }}
+"#)).unwrap();
+    }
+    let h = ExtHost::start(vec![d], None);
+    let enabled: Vec<_> = h.list().into_iter().filter(|meta| meta.items_refresh_open).map(|meta| meta.name).collect();
+    assert_eq!(enabled, ["wanted"]);
+    assert_eq!(load_warnings(&h), [("other".into(), "itemsRefresh must be \"open\"".into())]);
+}
+
+#[test]
+fn extension_examples_match_only_the_requested_row_fields() {
+    let search = trial_source("test-search-style", r#"
+export const meta = { api: 1, keyword: "trial", examples: [
+    { input: "", expect: ["Legacy", {title: "Open", tag: {text: "Now"}, icon: "calendar",
+      dim: true, bold: [[0, 2]], subtitleBold: [[0, 4]], enter: "none"}] },
+    { input: "", expect: [{title: "Open", dim: false}] }
+] };
+export function search() {
+    return { rows: [{title:"Legacy"}, {title: "Open", subtitle: "soon", tag: "Now", icon: "calendar",
+      dim: true, bold: [[-1, 2]], subtitleBold: [[0, 9]], enter: "none"}], select: null };
+}
+"#);
+    let report = test_extension(&search, &TestOptions::default());
+    assert!(report.examples[0].ok, "{report}");
+    assert!(!report.examples[1].ok);
+    assert!(report.to_json().to_string().contains("to match dim"));
+
+    let items = trial_source("test-items-style", r#"
+export const meta = { api: 1, keyword: "trial", examples: [
+  {input: "", expect: [{title: "Editor", words: ["exe", {word: "task", subtitle: "Window: task"}]}]},
+  {input: "", expect: [{title: "Editor", words: ["exe", {word: "task", subtitle: "Other window"}]}]},
+  {input: "", expect: [{title: "Editor", bold: [[0, 1]]}]}
+] };
+export function items() {
+  return [{title: "Editor", tag: "App", words: ["exe", {word: "task", subtitle: "Window: task"}]}];
+}
+"#);
+    let report = test_extension(&items, &TestOptions::default());
+    assert!(report.examples[0].ok, "{report}");
+    assert!(!report.examples[1].ok);
+    assert!(report.examples[2].ok, "{report}");
+    assert!(report.examples[2].notes.iter().any(|note| note.contains("expect.bold is not supported")));
+    assert!(report.to_json().to_string().contains("to match words"));
 }

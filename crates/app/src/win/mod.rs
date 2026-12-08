@@ -294,6 +294,7 @@ pub struct App {
     outlook_installed: bool,
     /// `cal`の一覧を開いているときの, 最初に見せる行. 行が少なくてもここまでスクロールできる.
     calendar_top: Option<usize>,
+    ext_top: Option<usize>,
     /// 窓を出す前に前面にあった窓. 窓が出ているときに選んだ文字を読むとき, ここへ戻す
     prev_fg: isize,
     /// 窓が出ているときに選んだ文字のホットキーが押された時刻. 修飾キーが離れるのを待っている
@@ -557,7 +558,8 @@ impl App {
             self.ext_actions.clear_result();
         }
         self.ext.begin_refresh();
-        self.list_view = None;
+        let previous_list = self.list_view.take();
+        let ext_top = self.ext_top.take();
         if let Some(row) = self.ai_offer_row() {
             self.kind_actions.inline = None;
             self.kind_actions.candidates = None;
@@ -619,15 +621,19 @@ impl App {
         }
         // ヘルプ, 履歴, 最近のもの, スクリプトの一覧は, ファイルの検索を使わず, すぐ出す
         let help_rows = help::filter_words(self.mode, &text).map(|words| self.build_rows(query, &[], &[], Some(words)));
-        if let Some(rows) = help_rows.or_else(|| self.special_rows(&text)) {
+        if let Some(rows) = help_rows.or_else(|| self.special_rows(&text, previous_list.as_ref())) {
             self.searcher.cancel();
             self.pending = None;
             self.log_search_results(&text, query.0, SearchFiles::NotSearched, &rows);
             if self.ext.retains_rows() {
                 self.user_moved = user_moved && !input_changed;
+                self.ext_top = ext_top;
+                self.unpicked_view = self.ext.display_options().is_some_and(|(_, opts)| {
+                    opts.select == hikidashi_ext::Selection::None && !self.user_moved
+                });
                 self.layout();
             } else {
-                self.set_rows(rows, vec![]);
+                self.set_list_rows(rows);
             }
             return;
         }
@@ -757,7 +763,7 @@ impl App {
     }
 
     /// ふつうの検索ではない一覧. なければNone
-    fn special_rows(&mut self, text: &str) -> Option<Vec<Row>> {
+    fn special_rows(&mut self, text: &str, previous_list: Option<&lists::View>) -> Option<Vec<Row>> {
         let available = match self.mode {
             Mode::Wsl => system::wsl_installed(),
             Mode::Box => self.shared.box_available.lock().unwrap().unwrap_or(true),
@@ -779,7 +785,7 @@ impl App {
         }
         // 計算のモードの中でも, 計算の拡張(`mipi `)は使える(K43)
         if self.mode == Mode::Calc {
-            if let Some(r) = self.ext_rows(text) {
+            if let Some(r) = self.ext_rows(text, previous_list) {
                 return Some(r);
             }
             let hints = self.ext.hints(text, &self.ext_taken());
@@ -795,7 +801,7 @@ impl App {
             self.unpicked_view = true;
             return Some(self.with_ctx(&[], |ctx| hikidashi_core::recent::rows(ctx)));
         }
-        let Some((i, rest)) = cscripts::list_target(&self.scripts, text) else { return self.ext_rows(text) };
+        let Some((i, rest)) = cscripts::list_target(&self.scripts, text) else { return self.ext_rows(text, previous_list) };
         let rest = rest.to_string();
         let path = self.scripts.get(i)?.path.clone();
         Some(self.load_keyword_list(&path, rest))
@@ -849,10 +855,46 @@ impl App {
     fn set_rows(&mut self, rows: Vec<Row>, tables: Vec<Arc<FileTable>>) {
         // 同じ入力のまま(先に出した一覧にファイルの結果が足された)で, 自分で選びを動かしていたときだけ保つ
         let keep = selected_row_index(self.user_moved.then(|| self.rows.get(self.sel)).flatten(), &rows);
+        self.ext_top = None;
+        self.install_rows(rows, tables, 0, keep.unwrap_or(0));
+    }
+
+    fn set_list_rows(&mut self, rows: Vec<Row>) {
+        if let Some((meta, options, select_applies)) = self.list_display_options() {
+            let keep = selected_row_index(self.user_moved.then(|| self.rows.get(self.sel)).flatten(), &rows);
+            self.set_ext_rows_at(rows, meta.name.clone(), options.clone(), select_applies, keep);
+        } else {
+            self.set_rows(rows, vec![]);
+        }
+    }
+
+    fn set_ext_search_rows(&mut self, rows: Vec<Row>, keep: Option<usize>) {
+        if let Some((meta, options)) = self.ext.display_options() {
+            self.user_moved = keep.is_some();
+            self.set_ext_rows_at(rows, meta.name.clone(), options.clone(), true, keep);
+        }
+    }
+
+    fn set_ext_rows_at(&mut self, rows: Vec<Row>, name: String, options: hikidashi_ext::ListOptions,
+        select_applies: bool, keep: Option<usize>) {
+        let (top, selected) = options.position(rows.len(), router::VISIBLE_ROWS, select_applies, keep);
+        self.ext_top = options.top.map(|_| top);
+        self.unpicked_view = selected.is_none();
+        if self.unpicked_view {
+            self.user_moved = false;
+        }
+        if options.logs_position() {
+            let selected = selected.map_or_else(|| "-".into(), |index| index.to_string());
+            storage::log(&format!("ext: {name} showing {} rows (top {top}, selected {selected})", rows.len()));
+        }
+        self.install_rows(rows, vec![], top, selected.unwrap_or(top));
+    }
+
+    fn install_rows(&mut self, rows: Vec<Row>, tables: Vec<Arc<FileTable>>, top: usize, selected: usize) {
         self.rows = rows;
         self.tables = tables;
-        self.sel = keep.unwrap_or(0);
-        self.top = 0;
+        self.sel = selected;
+        self.top = top;
         self.check_ext_kill_selection();
         self.ensure_visible();
         self.layout();
@@ -972,6 +1014,13 @@ impl App {
         if let Some(updating) = self.list_status() {
             return Some((updating, false));
         }
+        if self.menu.is_none() && !self.script_view {
+            let options = self.ext.display_options().map(|(_, opts)| opts)
+                .or_else(|| self.list_display_options().map(|(_, opts, _)| opts));
+            if let Some(status) = options.and_then(|opts| opts.status.as_ref()) {
+                return Some((status.clone(), false));
+            }
+        }
         if let Some(error) = self.dict_line_error() {
             return Some((error.skipped_message(), true));
         }
@@ -1088,6 +1137,8 @@ impl App {
             let ext_row = self.ext.row(self.sel);
             let enter = if self.ext.setup.is_some() {
                 Some("Open settings")
+            } else if self.ext.row_style(self.sel).is_some_and(|style| style.enter_none) {
+                None
             } else if let Some((_, row, true)) = ext_row {
                 row.actions.first().map(|action| action.title.as_str())
             } else {
@@ -1124,13 +1175,23 @@ impl App {
             let path = router::row_value(row, self)?;
             hikidashi_core::openwith::enter_app(&self.config, &path, is_dir).map(|app| app.name.as_str())
         });
-        let hints = help::shortcut_hints(self.mode, &self.edit_text(), has_results, selected, open_in, &KEYS);
+        let mut hints = help::shortcut_hints(self.mode, &self.edit_text(), has_results, selected, open_in, &KEYS);
+        if let Some(style) = self.list_item_style(self.sel) {
+            if style.enter_none || self.nothing_selected() {
+                hints.retain(|(key, _)| *key != KEYS.enter);
+            } else if self.list_enter_runs_action(self.sel) {
+                if let Some((_, action_row)) = self.list_ext_row(self.sel) {
+                    hints.retain(|(key, _)| *key != KEYS.enter);
+                    hints.insert(0, (KEYS.enter, Cow::Owned(action_row.actions[0].title.clone())));
+                }
+            }
+        }
         (!hints.is_empty()).then_some(StatusText::Shortcuts(hints))
     }
 
     fn repaint_selection(&mut self) {
         // 拡張の行は, 選びを移すと下の案内の有無が変わる.
-        if self.menu.is_none() && (self.ext.view || self.list_ext_row(self.sel).is_some_and(|(meta, _)| meta.detail)) {
+        if self.menu.is_none() && (self.ext.view || self.list_ext_row(self.sel).is_some()) {
             self.layout();
         } else {
             unsafe { let _ = InvalidateRect(Some(self.hwnd), None, false); }
@@ -1427,6 +1488,7 @@ impl App {
         self.ext_actions.clear_result();
         self.ext_actions.cancel_kill();
         self.list_view = None;
+        self.ext_top = None;
         unsafe {
             let _ = ShowWindow(self.hwnd, SW_HIDE);
             let _ = KillTimer(Some(self.hwnd), TIMER_QUICK);
@@ -1749,7 +1811,7 @@ impl App {
     }
 
     fn max_top(&self) -> usize {
-        self.rows.len().saturating_sub(router::VISIBLE_ROWS).max(self.calendar_top.unwrap_or(0))
+        self.rows.len().saturating_sub(router::VISIBLE_ROWS).max(self.calendar_top.or(self.ext_top).unwrap_or(0))
     }
 
     /// 選んでいる行が見えるようにスクロールする
@@ -1765,7 +1827,7 @@ impl App {
         self.top = self.top.min(self.max_top());
         if self.top != old_top {
             self.hide_path_tip();
-            if self.calendar_top.is_some() && self.visible_rows() != old_visible {
+            if (self.calendar_top.is_some() || self.ext_top.is_some()) && self.visible_rows() != old_visible {
                 self.layout();
             }
         }
@@ -1782,7 +1844,7 @@ impl App {
             }
             return;
         }
-        if i >= self.rows.len() || i == self.sel {
+        if i >= self.rows.len() || (i == self.sel && !self.nothing_selected()) {
             return;
         }
         self.sel = i;
@@ -2066,7 +2128,7 @@ impl App {
         unsafe { let _ = KillTimer(Some(self.hwnd), TIMER_MODE_RING); }
     }
 
-    /// 最近のものを出していて, まだ何も選んでいない
+    /// 一覧でまだ何も選んでいない
     pub fn nothing_selected(&self) -> bool {
         self.unpicked_view && !self.user_moved && self.menu.is_none()
     }
@@ -3246,11 +3308,15 @@ impl App {
         if !self.wait_ext() {
             return;
         }
-        // 最近のものは, ↓かクリックで選ぶまで開かない
+        // 選んでいない一覧では, ↓かクリックで選ぶまで開かない
         if self.nothing_selected() {
             return;
         }
         let Some(row) = self.rows.get(self.sel).cloned() else { return };
+        let style = self.ext.row_style(self.sel).or_else(|| self.list_item_style(self.sel));
+        if style.is_some_and(|style| style.enter_none) {
+            return;
+        }
         if mods == 0 {
             if let Some((name, key)) = self.ext.setup.clone() {
                 if !repeat {
@@ -3261,6 +3327,13 @@ impl App {
             }
             if self.ext.row(self.sel).is_some_and(|(_, _, enter)| enter) {
                 if by_keyboard && !repeat {
+                    self.log_search_event(SearchEvent::Enter { index: self.sel, row: &row }, &self.rows);
+                    self.run_ext_action(self.sel, 0);
+                }
+                return;
+            }
+            if self.list_enter_runs_action(self.sel) && by_keyboard {
+                if !repeat {
                     self.log_search_event(SearchEvent::Enter { index: self.sel, row: &row }, &self.rows);
                     self.run_ext_action(self.sel, 0);
                 }
@@ -4434,6 +4507,7 @@ impl App {
         self.searcher.cancel();
         self.ext.reset();
         self.calendar_top = None;
+        self.ext_top = None;
         self.press_row = None;
         self.menu = None;
         self.confirm = None;
@@ -4492,14 +4566,14 @@ impl App {
         if std::mem::take(&mut self.dict_refresh_pending) {
             self.refresh();
         } else if let Some(rows) = self.list_rows() {
-            self.set_rows(rows, vec![]);
+            self.set_list_rows(rows);
         } else {
             self.layout();
         }
     }
 
     /// `keyword `で始まる入力なら拡張の行を出す
-    fn ext_rows(&mut self, text: &str) -> Option<Vec<Row>> {
+    fn ext_rows(&mut self, text: &str, previous_list: Option<&lists::View>) -> Option<Vec<Row>> {
         let taken = self.ext_taken();
         let (hwnd, gen) = (self.hwnd, self.gen);
         let calc = self.mode == Mode::Calc;
@@ -4516,7 +4590,7 @@ impl App {
             return Some(vec![row]);
         }
         if meta.items {
-            Some(self.open_list(lists::Target::Extension(meta), rest))
+            Some(self.open_ext_list(meta, rest, previous_list))
         } else {
             self.ext.rows(meta, &rest, hwnd, gen, &self.rows)
         }
@@ -4528,9 +4602,9 @@ impl App {
             return;
         }
         let was_pending = self.ext.pending().is_some();
-        if let Some(rows) = self.ext.take(self.gen) {
+        if let Some((rows, keep)) = self.ext.take(self.gen, self.user_moved.then_some(self.sel)) {
             unsafe { let _ = KillTimer(Some(self.hwnd), ext::TIMER_SEARCH); }
-            self.set_rows(rows, vec![]);
+            self.set_ext_search_rows(rows, keep);
         } else if was_pending && self.ext.pending().is_none() {
             unsafe { let _ = KillTimer(Some(self.hwnd), ext::TIMER_SEARCH); }
             self.layout();
@@ -4547,9 +4621,9 @@ impl App {
         if g != self.gen {
             return false;
         }
-        match self.ext.wait(g) {
-            Some(rows) => {
-                self.set_rows(rows, vec![]);
+        match self.ext.wait(g, self.user_moved.then_some(self.sel)) {
+            Some((rows, keep)) => {
+                self.set_ext_search_rows(rows, keep);
                 true
             }
             None => false,
@@ -5457,6 +5531,7 @@ pub fn run() {
         cal: Default::default(),
         outlook_installed: outlook::installed(),
         calendar_top: None,
+        ext_top: None,
         prev_fg: 0,
         selection_wait: None,
         scripts: vec![],

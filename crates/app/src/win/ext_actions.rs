@@ -25,6 +25,7 @@ struct Running {
     display_id: u64,
     kill_generation: u64,
     previous_window: isize,
+    input: String,
     reply: Receiver<ActionResult>,
 }
 
@@ -131,7 +132,7 @@ impl App {
         self.ext_actions.running.push(Running {
             meta, row, title, log_title, log_redactions, started: Instant::now(), reply,
             display_id: self.ext_actions.display_id, kill_generation: self.ext_actions.kill_generation,
-            previous_window: self.prev_fg,
+            previous_window: self.prev_fg, input: self.input(),
         });
         self.layout();
     }
@@ -195,8 +196,15 @@ impl App {
                     } else if self.visible() {
                         self.ext_actions.result = Some(Status::Message(action_status(&meta.title, Ok(&outcome.message))));
                     }
-                    if outcome.refresh && meta.items {
-                        self.refresh_ext_list(meta.clone());
+                    if outcome.refresh {
+                        if meta.items {
+                            self.refresh_ext_list(meta.clone());
+                        } else if self.visible() && self.ext_actions.display_id == job.display_id && self.input() == job.input
+                            && self.ext.display_options().is_some_and(|(shown, _)| shown.name == meta.name)
+                        {
+                            self.ext.cancel_delayed_search(self.hwnd);
+                            self.refresh();
+                        }
                     }
                     return;
                 }

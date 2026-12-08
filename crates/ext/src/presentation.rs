@@ -40,7 +40,7 @@ impl ExtensionStatus {
 }
 
 pub fn enter_runs_action(row: &ExtRow) -> bool {
-    !row.actions.is_empty() && !row.copy_explicit && row.url.is_none() && row.fill.is_none()
+    !row.style.enter_none && !row.actions.is_empty() && !row.copy_explicit && row.url.is_none() && row.fill.is_none()
 }
 
 /// 種類ごとのOpenがあるときはその直後に, なければ先頭に挿す.

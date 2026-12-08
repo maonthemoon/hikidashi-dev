@@ -277,6 +277,7 @@ impl RowKind {
 #[derive(Debug, Clone, PartialEq)]
 pub enum RowTag {
     Fixed(&'static str),
+    Custom(String),
     Fallback(String),
 }
 
@@ -314,14 +315,14 @@ impl Row {
     pub fn tag(&self) -> &str {
         match &self.tag {
             RowTag::Fixed(tag) => tag,
-            RowTag::Fallback(name) => name,
+            RowTag::Custom(text) | RowTag::Fallback(text) => text,
         }
     }
 
     pub fn fallback_name(&self) -> Option<&str> {
         match &self.tag {
             RowTag::Fallback(name) => Some(name),
-            RowTag::Fixed(_) => None,
+            RowTag::Fixed(_) | RowTag::Custom(_) => None,
         }
     }
 }

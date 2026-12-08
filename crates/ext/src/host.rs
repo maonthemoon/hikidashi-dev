@@ -191,7 +191,7 @@ impl ExtHost {
             self.submit(ext, Request::Search { query: query.into(), clipboard, generation, reply });
         } else {
             let _ = reply.send(SearchResult {
-                cancelled: false, elapsed: None, generation, rows: vec![], failed: false, http: vec![],
+                cancelled: false, elapsed: None, generation, rows: vec![], options: Default::default(), warnings: vec![], failed: false, http: vec![],
                 log_redactions: LogRedactions::default(),
             });
         }
@@ -424,7 +424,7 @@ impl Request {
             Self::Search { generation, reply, .. } => {
                 let rows = if cancelled { vec![] } else { vec![search_error(meta, err)] };
                 let _ = reply.send(SearchResult {
-                    cancelled, elapsed: None, generation, rows, failed: !cancelled,
+                    cancelled, elapsed: None, generation, rows, options: Default::default(), warnings: vec![], failed: !cancelled,
                     http: vec![], log_redactions: LogRedactions::default(),
                 });
             }
@@ -493,7 +493,7 @@ impl Request {
 
 fn items_error(err: &str) -> ItemsResult {
     ItemsResult {
-        rows: Err(err.into()), skipped: vec![], http: vec![], elapsed: Duration::ZERO,
+        rows: Err(err.into()), skipped: vec![], options: Default::default(), warnings: vec![], http: vec![], elapsed: Duration::ZERO,
         log_redactions: LogRedactions::default(),
     }
 }

@@ -30,6 +30,8 @@ mod http;
 use http::{without_query, CallHttp, Redaction};
 pub use http::{CancelToken, Http, HttpLog, HttpRequest, HttpResponse, LogRedactions, RequestUrl, MAX_HTTP_RESPONSE_BYTES};
 pub mod presentation;
+mod rows;
+pub use rows::{ItemWord, ListOptions, RowIcon, RowStyle, RowTag, Selection, retained_selection};
 mod run;
 pub use run::{windows_command_line, RunCommand, RunError, RunResult};
 pub mod secrets;
@@ -40,7 +42,7 @@ mod trial;
 pub use trial::{test_extension, ExampleReport, ItemFilter, SourceLine, TestError, TestMeta, TestOptions, TestReport, TestRow};
 
 /// 返す行の最大数
-pub const MAX_ROWS: usize = 50;
+pub const MAX_ROWS: usize = 200;
 /// 1回の`search`の制限時間
 pub const SEARCH_TIMEOUT: Duration = Duration::from_millis(200);
 pub const ITEMS_TIMEOUT: Duration = Duration::from_millis(3000);
@@ -70,6 +72,7 @@ pub struct ExtMeta {
     pub items: bool,
     pub ignores_search: bool,
     pub refresh_secs: u64,
+    pub items_refresh_open: bool,
     pub refresh_after_action: bool,
     pub settings: Vec<SettingSpec>,
     pub net: Vec<String>,
@@ -116,8 +119,10 @@ pub struct ExtItem {
     pub id: String,
     pub title: String,
     pub subtitle: String,
-    pub words: Vec<String>,
+    pub words: Vec<ItemWord>,
     pub kind: ItemKind,
+    pub kind_explicit: bool,
+    pub style: RowStyle,
     pub value: String,
     pub actions: Vec<ExtAction>,
 }
@@ -125,6 +130,8 @@ pub struct ExtItem {
 pub struct ItemsResult {
     pub rows: Result<Vec<ExtItem>, String>,
     pub skipped: Vec<(usize, String)>,
+    pub warnings: Vec<String>,
+    pub options: ListOptions,
     pub http: Vec<HttpLog>,
     pub elapsed: Duration,
     pub log_redactions: LogRedactions,
@@ -139,6 +146,7 @@ pub struct ExtRow {
     /// Enterでコピーする文字(省くとtitle)
     pub copy: String,
     pub copy_explicit: bool,
+    pub style: RowStyle,
     /// →のメニューに出すコピー項目
     pub copies: Vec<ExtCopy>,
     /// 選んだときに下の帯に出すEnterの説明
@@ -270,7 +278,7 @@ impl ExtRow {
         ExtRow {
             id: String::new(), copy: title.clone(), title, subtitle: String::new(), url: None, fill: None,
             complete: None, band: vec![], bad: true, copies: vec![], hint: None, guide: vec![],
-            actions: vec![], copy_explicit: false,
+            actions: vec![], copy_explicit: false, style: RowStyle::default(),
         }
     }
 }
@@ -283,6 +291,8 @@ pub struct SearchResult {
     pub elapsed: Option<Duration>,
     pub generation: u64,
     pub rows: Vec<ExtRow>,
+    pub options: ListOptions,
+    pub warnings: Vec<String>,
     pub failed: bool,
     pub http: Vec<HttpLog>,
     pub log_redactions: LogRedactions,
@@ -467,7 +477,8 @@ fn read_meta(loaded: &Loaded, guard: &Guard, name: &str) -> Result<(ExtMeta, Vec
         let refresh_secs = v.get("refresh").and_then(|x| x.as_f64()).map_or(1800, |s| s.max(10.0) as u64);
         let refresh_after_action = v.get("refresh_after_action").and_then(|x| x.as_bool()).unwrap_or(false);
         let mut warnings = Vec::new();
-        let api: Value = obj.ok_or("metaがオブジェクトではない")?.get("api").map_err(d)?;
+        let obj = obj.ok_or("metaがオブジェクトではない")?;
+        let api: Value = obj.get("api").map_err(d)?;
         let api = if api.is_undefined() {
             warnings.push("meta.api is missing. Add api: 1 to meta.".into());
             1
@@ -480,12 +491,17 @@ fn read_meta(loaded: &Loaded, guard: &Guard, name: &str) -> Result<(ExtMeta, Vec
                 _ => return Err("meta.api must be a positive integer".into()),
             }
         };
+        let refresh: Value = obj.get("itemsRefresh").map_err(d)?;
+        let items_refresh_open = refresh.as_string().and_then(|s| s.to_string().ok()).as_deref() == Some("open");
+        if !refresh.is_undefined() && !items_refresh_open {
+            warnings.push("itemsRefresh must be \"open\"".into());
+        }
         let settings = read_settings(&v, &mut warnings);
         let net = read_net(&v, &mut warnings);
         let uses = declarations::read_uses(&v, &mut warnings);
         let run = declarations::read_run(&v, &mut warnings)?;
         let mut meta = ExtMeta { name: name.to_string(), api, keyword, title, clipboard, calc, calc_bits,
-            items: has_items, ignores_search, refresh_secs, refresh_after_action,
+            items: has_items, ignores_search, refresh_secs, items_refresh_open, refresh_after_action,
             settings, net, uses, run, wait_ms: 0, detail: detail.is_function() };
         meta.wait_ms = v.get("wait_ms").and_then(|x| x.as_f64())
             .map_or(if meta.slow_search() { 100 } else { 0 }, |ms| ms.clamp(0.0, 2000.0) as u64);
@@ -622,60 +638,65 @@ impl Runner<'_> {
     }
 
     fn search(&self, loaded: &Loaded, query: &str, clipboard: Option<String>, generation: u64) -> SearchResult {
-        let (rows, http, elapsed, mut log_redactions) = self.search_rows(loaded, query, clipboard.as_deref());
-        let failed = rows.is_err();
-        let rows = rows.unwrap_or_else(|err| vec![search_error(self.meta, &err.message)]);
+        let mut warnings = Vec::new();
+        let (result, http, elapsed, mut log_redactions) = self.search_rows(loaded, query, clipboard.as_deref(), &mut warnings);
+        let failed = result.is_err();
+        let (rows, options) = result.unwrap_or_else(|err| (vec![search_error(self.meta, &err.message)], ListOptions::default()));
+        redact_warnings(&mut warnings, &log_redactions);
         log_redactions.retain_for(std::iter::once(query).chain(rows.iter().flat_map(|row| {
             [&*self.meta.title, &row.id, &row.title, &row.subtitle, &row.copy].into_iter()
                 .chain(row.actions.iter().map(|a| a.title.as_str()))
                 .chain(row.copies.iter().map(|c| c.label.as_str()))
         })));
-        SearchResult { cancelled: false, elapsed: Some(elapsed), generation, rows, failed, http, log_redactions }
+        SearchResult { cancelled: false, elapsed: Some(elapsed), generation, rows, options, warnings, failed, http, log_redactions }
     }
 
-    fn search_rows(&self, loaded: &Loaded, query: &str, clipboard: Option<&str>) -> Invocation<Vec<ExtRow>> {
+    fn search_rows(&self, loaded: &Loaded, query: &str, clipboard: Option<&str>, warnings: &mut Vec<String>) -> Invocation<(Vec<ExtRow>, ListOptions)> {
         let cb = if self.meta.clipboard { clipboard.unwrap_or_default() } else { "" };
         self.invoke(loaded, CallKind::Search, query, Some(cb), |c, exports, ctx, _| {
             let err = |e| exception_failure(c, e, self.guard.diagnostics);
             let f: Function = exports.get("search").map_err(err)?;
-            let v: Value = f.call((query.trim(), ctx)).map_err(err)?;
-            if !v.is_array() {
-                return Err("返り値が配列ではない".into());
-            }
-            let json = c.json_stringify(v).map_err(err)?;
-            let json = json.map(|s| s.to_string().unwrap_or_default()).unwrap_or_default();
-            let v: serde_json::Value = serde_json::from_str(&json).map_err(|e| e.to_string())?;
-            if self.guard.diagnostics && v.as_array().is_some_and(|rows| {
-                rows.iter().any(|row| !row.get("title").is_some_and(serde_json::Value::is_string))
-            }) {
+            let value: Value = f.call((query.trim(), ctx)).map_err(err)?;
+            let (array, options) = read_list(&value, err)?;
+            let json = json_value(array.into_value()).map_err(err)?;
+            let rows = json.as_array().ok_or("返り値が配列ではない")?;
+            if self.guard.diagnostics && rows.iter().any(|row| !row.get("title").is_some_and(serde_json::Value::is_string)) {
                 return Err("row title must be a string".into());
             }
-            Ok(rows_from_json(&v, exports))
+            Ok((rows_from_json(rows, exports, warnings), options))
         })
     }
 
     fn items(&self, loaded: &Loaded, clipboard: Option<String>) -> ItemsResult {
         let mut skipped = Vec::new();
-        let (rows, http, elapsed, mut log_redactions) = self.items_rows(loaded, clipboard.as_deref(), &mut skipped);
+        let mut warnings = Vec::new();
+        let (result, http, elapsed, mut log_redactions) = self.items_rows(loaded, clipboard.as_deref(), &mut skipped, &mut warnings);
         for (_, reason) in &mut skipped {
             *reason = short_error(&log_redactions.redact(reason));
         }
-        log_redactions.retain_for(rows.iter().flatten().flat_map(|row| {
-            [&*self.meta.title, &row.id, &row.title, &row.subtitle, &row.value].into_iter()
-                .chain(row.actions.iter().map(|a| a.title.as_str()))
-        }));
-        ItemsResult { rows: rows.map_err(|err| short_error(&err.message)), skipped, http, elapsed, log_redactions }
+        redact_warnings(&mut warnings, &log_redactions);
+        if let Ok((rows, _)) = &result {
+            log_redactions.retain_for(rows.iter().flat_map(|row| {
+                [&*self.meta.title, &row.id, &row.title, &row.subtitle, &row.value].into_iter()
+                    .chain(row.actions.iter().map(|a| a.title.as_str()))
+            }));
+        }
+        let (rows, options) = match result {
+            Ok((rows, options)) => (Ok(rows), options),
+            Err(err) => (Err(short_error(&err.message)), ListOptions::default()),
+        };
+        ItemsResult { rows, options, skipped, warnings, http, elapsed, log_redactions }
     }
 
-    fn items_rows(&self, loaded: &Loaded, clipboard: Option<&str>, skipped: &mut Vec<(usize, String)>) -> Invocation<Vec<ExtItem>> {
+    fn items_rows(&self, loaded: &Loaded, clipboard: Option<&str>, skipped: &mut Vec<(usize, String)>, warnings: &mut Vec<String>) -> Invocation<(Vec<ExtItem>, ListOptions)> {
         let clip = self.meta.clipboard.then(|| clipboard.unwrap_or_default());
         self.invoke(loaded, CallKind::Items, "", clip, |c, exports, ctx, _| {
             let err = |e| exception_failure(c, e, self.guard.diagnostics);
             let f: Function = exports.get("items").map_err(err)?;
             let value: Value = f.call((ctx,)).map_err(err)?;
-            let items = value.as_array().ok_or("返り値が配列ではない")?;
+            let (items, options) = read_list(&value, err)?;
             let mut rows = Vec::new();
-            for i in 0..array_len(items).map_err(err)? {
+            for i in 0..array_len(&items).map_err(err)? {
                 if self.guard.check() {
                     break;
                 }
@@ -688,6 +709,15 @@ impl Runner<'_> {
                     let obj = value.as_object().ok_or_else(|| rquickjs::Error::new_from_js("item", "object"))?;
                     let mut item = read_item(obj)?;
                     item.actions = read_item_actions(obj, exports, self.guard, &mut record_skip);
+                    let mut warn = |message| row_warning(warnings, i, message);
+                    let style = read_fields(obj, rows::STYLE_FIELDS.into_iter().filter(|key| *key != "bold"),
+                        |key, err| {
+                            if err.is_exception() {
+                                let _ = c.catch();
+                            }
+                            warn(format!("invalid {key}"));
+                        });
+                    item.style = RowStyle::read(&style, &item.title, &item.subtitle, true, &mut warn);
                     Ok(item)
                 });
                 match item {
@@ -705,7 +735,7 @@ impl Runner<'_> {
                     break;
                 }
             }
-            Ok(rows)
+            Ok((rows, options))
         })
     }
 
@@ -882,7 +912,8 @@ fn read_item(item: &Object<'_>) -> rquickjs::Result<ExtItem> {
     let field = |key| string_field(item, key);
     let title = field("title")?.filter(|s| !s.trim().is_empty())
         .ok_or_else(|| rquickjs::Error::new_from_js("empty or missing title", "non-empty title"))?;
-    let kind = match field("kind")?.as_deref() {
+    let declared_kind = field("kind")?;
+    let kind = match declared_kind.as_deref() {
         Some("file") => ItemKind::File,
         Some("folder") => ItemKind::Folder,
         Some("app") => ItemKind::App,
@@ -896,7 +927,18 @@ fn read_item(item: &Object<'_>) -> rquickjs::Result<ExtItem> {
     } else {
         let words = words.as_array().ok_or_else(|| rquickjs::Error::new_from_js("words", "string array"))?;
         let len = array_len(words)?;
-        (0..len).map(|i| words.get(i)).collect::<rquickjs::Result<Vec<_>>>()?
+        (0..len).map(|i| {
+            let value = words.get::<Value>(i)?;
+            if let Some(text) = value.as_string() {
+                return Ok(ItemWord::Text(text.to_string()?));
+            }
+            let invalid = || rquickjs::Error::new_from_js("words", "string or { word, subtitle }");
+            let obj = value.as_object().filter(|_| !value.is_array()).ok_or_else(invalid)?;
+            Ok(ItemWord::WithSubtitle {
+                word: string_field(obj, "word")?.ok_or_else(invalid)?,
+                subtitle: string_field(obj, "subtitle")?.ok_or_else(invalid)?,
+            })
+        }).collect::<rquickjs::Result<Vec<_>>>()?
     };
     Ok(ExtItem {
         id: field("id")?.unwrap_or_default(),
@@ -905,6 +947,8 @@ fn read_item(item: &Object<'_>) -> rquickjs::Result<ExtItem> {
         title,
         words,
         kind,
+        kind_explicit: declared_kind.is_some(),
+        style: RowStyle::default(),
         actions: vec![],
     })
 }
@@ -962,55 +1006,106 @@ fn array_len(array: &rquickjs::Array<'_>) -> rquickjs::Result<usize> {
     Ok(len as usize)
 }
 
-fn rows_from_json(v: &serde_json::Value, exports: &Object<'_>) -> Vec<ExtRow> {
+fn rows_from_json(rows: &[serde_json::Value], exports: &Object<'_>, warnings: &mut Vec<String>) -> Vec<ExtRow> {
     let s = |o: &serde_json::Value, k: &str| o.get(k).and_then(|x| x.as_str()).map(|x| x.to_string());
     let nonempty = |o: &serde_json::Value, k: &str| s(o, k).filter(|x| !x.is_empty());
-    v.as_array()
-        .map(|a| {
-            a.iter()
-                .filter_map(|o| {
-                    let title = s(o, "title")?;
-                    let copy = s(o, "copy");
-                    let copy_explicit = copy.is_some();
-                    let copy = copy.unwrap_or_else(|| title.clone());
-                    let flag = |o: &serde_json::Value, k: &str| o.get(k).and_then(|x| x.as_bool()).unwrap_or(false);
-                    let band = o
-                        .get("band")
-                        .and_then(|b| b.as_array())
-                        .map(|b| b.iter().take(64).map(|g| Seg { label: s(g, "label").unwrap_or_default(), bits: s(g, "bits").unwrap_or_default(), kind: s(g, "kind").unwrap_or_default(), gap: flag(g, "gap"), bad: flag(g, "bad") }).collect())
-                        .unwrap_or_default();
-                    let copies = o.get("copies").and_then(|a| a.as_array()).into_iter().flatten()
-                        .filter_map(|item| Some(ExtCopy { label: nonempty(item, "label")?, text: nonempty(item, "copy")? }))
-                        .take(16)
-                        .collect();
-                    let guide = o.get("guide").and_then(|a| a.as_array()).into_iter().flatten()
-                        .filter_map(|part| {
-                            let text = s(part, "text")?;
-                            let state = match part.get("state").and_then(|v| v.as_str()) {
-                                Some(state @ ("now" | "done")) => state,
-                                _ => "",
-                            };
-                            Some(GuidePart { text, state: state.into() })
-                        })
-                        .take(16)
-                        .collect();
-                    let actions = o.get("actions").and_then(|a| a.as_array()).into_iter().flatten()
-                        .filter_map(|action| {
-                            let title = s(action, "title")?;
-                            let run = s(action, "run")?;
-                            has_action(exports, &run).then_some(ExtAction { title, run })
-                        }).collect();
-                    Some(ExtRow {
-                        id: s(o, "id").unwrap_or_default(), actions,
-                        title, copy, copy_explicit, copies, hint: nonempty(o, "hint"), guide, band,
-                        complete: nonempty(o, "complete"), bad: flag(o, "bad"),
-                        subtitle: s(o, "subtitle").unwrap_or_default(), url: nonempty(o, "url"), fill: nonempty(o, "fill"),
-                    })
-                })
-                .take(MAX_ROWS)
-                .collect()
+    rows.iter().enumerate().filter_map(|(i, o)| {
+        let title = s(o, "title")?;
+        let copy = s(o, "copy");
+        let copy_explicit = copy.is_some();
+        let copy = copy.unwrap_or_else(|| title.clone());
+        let flag = |o: &serde_json::Value, k: &str| o.get(k).and_then(|x| x.as_bool()).unwrap_or(false);
+        let band = o
+            .get("band")
+            .and_then(|b| b.as_array())
+            .map(|b| b.iter().take(64).map(|g| Seg { label: s(g, "label").unwrap_or_default(), bits: s(g, "bits").unwrap_or_default(), kind: s(g, "kind").unwrap_or_default(), gap: flag(g, "gap"), bad: flag(g, "bad") }).collect())
+            .unwrap_or_default();
+        let copies = o.get("copies").and_then(|a| a.as_array()).into_iter().flatten()
+            .filter_map(|item| Some(ExtCopy { label: nonempty(item, "label")?, text: nonempty(item, "copy")? }))
+            .take(16)
+            .collect();
+        let guide = o.get("guide").and_then(|a| a.as_array()).into_iter().flatten()
+            .filter_map(|part| {
+                let text = s(part, "text")?;
+                let state = match part.get("state").and_then(|v| v.as_str()) {
+                    Some(state @ ("now" | "done")) => state,
+                    _ => "",
+                };
+                Some(GuidePart { text, state: state.into() })
+            })
+            .take(16)
+            .collect();
+        let actions = o.get("actions").and_then(|a| a.as_array()).into_iter().flatten()
+            .filter_map(|action| {
+                let title = s(action, "title")?;
+                let run = s(action, "run")?;
+                has_action(exports, &run).then_some(ExtAction { title, run })
+            }).collect();
+        let subtitle = s(o, "subtitle").unwrap_or_default();
+        let style = RowStyle::read(o, &title, &subtitle, false, &mut |message| row_warning(warnings, i, message));
+        Some(ExtRow {
+            id: s(o, "id").unwrap_or_default(), actions,
+            title, copy, copy_explicit, copies, hint: nonempty(o, "hint"), guide, band,
+            complete: nonempty(o, "complete"), bad: flag(o, "bad"),
+            subtitle, style, url: nonempty(o, "url"), fill: nonempty(o, "fill"),
         })
-        .unwrap_or_default()
+    }).take(MAX_ROWS).collect()
+}
+
+fn json_value(value: Value<'_>) -> rquickjs::Result<serde_json::Value> {
+    let json = value.ctx().clone().json_stringify(value)?
+        .ok_or_else(|| rquickjs::Error::new_from_js("value", "JSON"))?;
+    serde_json::from_str(&json.to_string()?).map_err(|err| rquickjs::Error::new_from_js_message("value", "JSON", err.to_string()))
+}
+
+fn read_fields(
+    object: &Object<'_>, fields: impl IntoIterator<Item = &'static str>,
+    mut on_error: impl FnMut(&str, rquickjs::Error),
+) -> serde_json::Value {
+    let mut values = serde_json::Map::new();
+    for key in fields {
+        match object.get::<_, Value>(key).and_then(|value| {
+            if value.is_undefined() { Ok(None) } else { json_value(value).map(Some) }
+        }) {
+            Ok(Some(value)) => { values.insert(key.into(), value); }
+            Ok(None) => {}
+            Err(err) => on_error(key, err),
+        }
+    }
+    serde_json::Value::Object(values)
+}
+
+fn read_list<'js>(value: &Value<'js>, err: impl Fn(rquickjs::Error) -> Failure) -> Result<(rquickjs::Array<'js>, ListOptions), Failure> {
+    if let Some(array) = value.as_array() {
+        return Ok((array.clone(), ListOptions::default()));
+    }
+    let (object, array) = value.as_object().and_then(|object| {
+        Some((object, object.get::<_, Value>("rows").map(|value| value.into_array())))
+    }).ok_or("返り値が配列ではない")?;
+    let array = array.map_err(&err)?.ok_or("返り値が配列ではない")?;
+    let mut error = None;
+    let options = read_fields(object, rows::LIST_FIELDS, |key, cause| {
+        error.get_or_insert_with(|| {
+            let failure = err(cause);
+            Failure::from(format!("invalid {key}: {}", failure.message))
+        });
+    });
+    if let Some(error) = error {
+        return Err(error);
+    }
+    Ok((array, ListOptions::read(&options)?))
+}
+
+fn row_warning(warnings: &mut Vec<String>, index: usize, message: String) {
+    if warnings.len() < 5 {
+        warnings.push(format!("row {}: {message}", index + 1));
+    }
+}
+
+fn redact_warnings(warnings: &mut [String], redactions: &LogRedactions) {
+    for warning in warnings {
+        *warning = short_error(&redactions.redact(warning));
+    }
 }
 
 #[cfg(test)]

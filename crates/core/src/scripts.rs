@@ -507,6 +507,8 @@ pub struct ListEntry {
     pub title: String,
     pub subtitle: String,
     pub words: Vec<String>,
+    pub word_subtitles: Vec<(String, String)>,
+    pub subtitle_bold: Vec<(u32, u32)>,
     pub target: Option<(RowKind, String)>,
     pub url: Option<String>,
     pub path: Option<String>,
@@ -544,7 +546,7 @@ pub fn parse_list_line(line: &str) -> Option<ListEntry> {
         return Some(ListEntry {
             id: v.get("id").and_then(|id| id.as_str()).unwrap_or_default().to_string(),
             title, subtitle: get("subtitle").unwrap_or_default(),
-            words, target, url: get("url"), path: get("path"), copy: get("copy"),
+            words, target, url: get("url"), path: get("path"), copy: get("copy"), ..Default::default()
         });
     }
     let mut it = line.split('\t');
@@ -640,16 +642,16 @@ impl ListCache {
     /// 並べ替えた行と, 元の一覧での番号を返す.
     pub fn rows_with_indices(&self, query: &str, dict: crate::migemo::Dicts<'_>, boost: &LearnBoost<'_>, exists: impl Fn(&str) -> bool) -> Vec<(usize, Row)> {
         let q = query.trim();
-        let order: Vec<(usize, Vec<u32>, ScoreParts)> = if q.is_empty() {
-            (0..self.entries.len().min(MAX_ROWS)).map(|i| (i, vec![], ScoreParts::default())).collect()
+        let order: Vec<_> = if q.is_empty() {
+            (0..self.entries.len().min(MAX_ROWS)).map(|i| (i, vec![], None, ScoreParts::default())).collect()
         } else {
             let p = Prepared::new(q, dict);
             self.catalog.search_with_learning(&p, MAX_ROWS, |_| true, |item| boost.boost(&item.target))
-                .into_iter().map(|(h, learn)| (h.index, h.positions, ScoreParts { matched: h.score, learn, ..Default::default() })).collect()
+                .into_iter().map(|(h, learn)| (h.index, h.positions, h.via, ScoreParts { matched: h.score, learn, ..Default::default() })).collect()
         };
         order
             .into_iter()
-            .map(|(i, positions, parts)| {
+            .map(|(i, positions, via, parts)| {
                 let e = &self.entries[i];
                 let (kind, value) = e.kind_value();
                 let (tag, icon) = match kind {
@@ -657,13 +659,24 @@ impl ListCache {
                     RowKind::File | RowKind::Folder | RowKind::App => (kind.as_str(), Icon::Path(value.into())),
                     RowKind::Text => ("copy", Icon::Calc),
                 };
+                let (sub, sub_bold) = match via.as_deref().and_then(|via| e.word_subtitles.iter().find(|(word, _)| word == via)) {
+                    Some((word, subtitle)) => {
+                        let bold = subtitle.find(word).filter(|_| !word.is_empty()).map(|byte| {
+                            let start = subtitle[..byte].chars().count() as u32;
+                            (start, start + word.chars().count() as u32)
+                        });
+                        (subtitle.clone(), bold.into_iter().collect())
+                    }
+                    None => (e.subtitle.clone(), e.subtitle_bold.clone()),
+                };
                 let mut row = Row {
-                    name: e.title.clone(), sub: e.subtitle.clone(), sub_bold: vec![], sub_full_path: None,
+                    name: e.title.clone(), sub, sub_bold, sub_full_path: None,
                     tag: tag.into(), positions, action: entry_action(e), kind: Some(kind),
                     learn_key: Some(self.catalog.items[i].target.clone()), warn: false, icon, score: parts.matched + parts.learn, parts,
                 };
                 if list_path_missing(&row, &exists) {
                     row.sub = "Not found".into();
+                    row.sub_bold.clear();
                 }
                 (i, row)
             })
@@ -966,6 +979,34 @@ mod tests {
         assert_eq!(r.len(), 1);
         assert_eq!(r[0].name, "Budget 2024");
         assert!(rows("zzz").is_empty());
+    }
+
+    #[test]
+    fn list_uses_the_subtitle_and_first_character_range_of_the_winning_alias() {
+        let c = ListCache::new(vec![ListEntry {
+            title: "Editor".into(),
+            subtitle: "editor.exe · Ready".into(),
+            words: vec!["editor.exe".into(), "資料😀".into(), "Hidden".into()],
+            word_subtitles: vec![
+                ("資料😀".into(), "編集中😀 · 資料😀, 資料😀".into()),
+                ("Hidden".into(), "No window".into()),
+            ],
+            subtitle_bold: vec![(13, 18)],
+            ..ListEntry::default()
+        }], "ext:windows");
+        let learn = crate::learn::Learn::default();
+        let row = |query| c.rows(query, Default::default(), &learn.for_query(query, 0), |_| true).remove(0);
+        let matched = row("資料😀");
+        assert_eq!(matched.sub, "編集中😀 · 資料😀, 資料😀");
+        assert_eq!(matched.sub_bold, [(7, 10)]);
+        let hidden = row("Hidden");
+        assert_eq!(hidden.sub, "No window");
+        assert!(hidden.sub_bold.is_empty());
+        for query in ["", "editor.exe", "Editor"] {
+            let plain = row(query);
+            assert_eq!(plain.sub, "editor.exe · Ready");
+            assert_eq!(plain.sub_bold, [(13, 18)]);
+        }
     }
 
     #[test]

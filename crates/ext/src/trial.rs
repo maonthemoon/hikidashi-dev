@@ -1,6 +1,6 @@
 use super::{
     array_len, exception_failure, load_module, read_meta, without_query, ActionEffect, ActionRow, CancelToken,
-    ExtItem, ExtMeta, Failure, Guard, Http, HttpRequest, HttpResponse, Invocation, Loaded, LogRedactions,
+    ExtItem, ExtMeta, Failure, Guard, Http, HttpRequest, HttpResponse, Invocation, ItemWord, Loaded, LogRedactions, RowStyle,
     Redaction, RunResult, Runner, ServiceSource, Services, SettingKind, SettingValues, Settings,
 };
 use super::services::ExampleServices;
@@ -35,10 +35,77 @@ struct Example {
     settings: SettingValues,
     replies: Vec<Reply>,
     services: ExampleServices,
-    expect: Option<Vec<String>>,
+    expect: Option<Vec<ExpectedRow>>,
     action: Option<String>,
     expect_message: Option<String>,
     detail: bool,
+}
+
+enum ExpectedRow {
+    Title(String),
+    Fields(serde_json::Value),
+}
+
+struct ExampleRow {
+    action: ActionRow,
+    style: RowStyle,
+    words: Option<Vec<ItemWord>>,
+}
+
+impl ExpectedRow {
+    fn mismatch(&self, row: &ExampleRow) -> Option<String> {
+        let fields = match self {
+            Self::Title(title) => return (&row.action.title != title).then(|| "title".into()),
+            Self::Fields(fields) => fields,
+        };
+        let mut invalid = None;
+        let expected = RowStyle::read(fields, &row.action.title, &row.action.subtitle, row.words.is_some(),
+            &mut |warning| { invalid.get_or_insert(warning); });
+        if let Some(warning) = invalid {
+            return Some(warning);
+        }
+        let actual = &row.style;
+        fields.as_object().unwrap().iter().find_map(|(key, value)| {
+            let equal = match key.as_str() {
+                "id" => value.as_str() == Some(&row.action.id),
+                "title" => value.as_str() == Some(&row.action.title),
+                "subtitle" => value.as_str() == Some(&row.action.subtitle),
+                "icon" => actual.icon == expected.icon,
+                "tag" => actual.tag == expected.tag,
+                "dim" => actual.dim == expected.dim,
+                "bold" => actual.bold == expected.bold,
+                "subtitleBold" => actual.subtitle_bold == expected.subtitle_bold,
+                "enter" => actual.enter_none == expected.enter_none,
+                "words" => {
+                    let words = value.as_array().and_then(|words| words.iter().map(ItemWord::from_json).collect());
+                    words.is_some() && row.words == words
+                }
+                _ => false,
+            };
+            (!equal).then(|| key.clone())
+        })
+    }
+
+    fn check(&self, rows: &[ExampleRow]) -> Result<(), Failure> {
+        if rows.iter().any(|row| self.mismatch(row).is_none()) {
+            return Ok(());
+        }
+        let message = match self {
+            Self::Title(title) => format!("expected title {}", quoted(title)),
+            Self::Fields(fields) => {
+                let title = fields.get("title").and_then(serde_json::Value::as_str);
+                let row = rows.iter().find(|row| title.is_none_or(|title| row.action.title == title));
+                let field = row.and_then(|row| self.mismatch(row));
+                match (title, field) {
+                    (Some(title), Some(field)) => format!("expected row {} to match {field}", quoted(title)),
+                    (Some(title), None) => format!("expected title {}", quoted(title)),
+                    (None, Some(field)) => format!("no row matched expected {field}"),
+                    (None, None) => "no row matched expect".into(),
+                }
+            }
+        };
+        Err(message.into())
+    }
 }
 
 struct ParsedExample {
@@ -88,15 +155,27 @@ fn read_example(value: Value<'_>, index: usize, online: bool, guard: &Guard) -> 
         let obj = as_record(&value).ok_or_else(|| format!("{path} must be a string or object"))?;
         input = field(obj, "input", &path, "a string")?
             .ok_or_else(|| format!("{path}.input must be a string"))?;
-        let expect = field::<Array>(obj, "expect", &path, "an array of strings")?.map(|titles| {
-            let invalid = |err| field_error(titles.as_object(), err, format!("{path}.expect must be an array of strings"));
-            let len = array_len(&titles).map_err(invalid)?;
+        let expect = field::<Array>(obj, "expect", &path, "an array of strings or row objects")?.map(|rows| {
+            let invalid = |err| field_error(rows.as_object(), err, format!("{path}.expect must be an array of strings or row objects"));
+            let len = array_len(&rows).map_err(invalid)?;
             let mut expected = Vec::new();
             for i in 0..len {
                 if guard.check() {
                     break;
                 }
-                expected.push(titles.get(i).map_err(invalid)?);
+                let value = rows.get::<Value>(i).map_err(invalid)?;
+                let field = format!("{path}.expect[{i}]");
+                if let Some(title) = value.as_string() {
+                    expected.push(ExpectedRow::Title(title.to_string().map_err(invalid)?));
+                } else if as_record(&value).is_some() {
+                    let fields = fixture_json(value, &field)?;
+                    if !fields.is_object() {
+                        return Err(format!("{field} must be a string or row object").into());
+                    }
+                    expected.push(ExpectedRow::Fields(fields));
+                } else {
+                    return Err(format!("{field} must be a string or row object").into());
+                }
             }
             Ok::<_, Failure>(expected)
         }).transpose()?;
@@ -410,31 +489,46 @@ fn run_example(
             report.notes.push(format!("skipped action {} (online)", quoted(action)));
         }
     }
-    let rows: Vec<ActionRow> = if runner.meta.items {
-        let rows = record(runner.items_rows(loaded, None, &mut Vec::new()), redactions)?;
-        if report.input.trim().is_empty() {
-            rows.iter().map(ActionRow::from).collect()
+    let mut warnings = Vec::new();
+    let rows: Vec<ExampleRow> = if runner.meta.items {
+        let (rows, _) = record(runner.items_rows(loaded, None, &mut Vec::new(), &mut warnings), redactions)?;
+        let indices = if report.input.trim().is_empty() {
+            (0..rows.len()).collect()
         } else {
             let filter = opts.filter_items.ok_or("items examples with input need a list filter")?;
-            filter(&report.input, &rows).into_iter().map(|index| {
-                rows.get(index).map(ActionRow::from).ok_or_else(|| Failure::from("invalid row index from the list filter"))
-            }).collect::<Result<_, _>>()?
-        }
+            filter(&report.input, &rows)
+        };
+        indices.into_iter().map(|index| {
+            let row = rows.get(index).ok_or("invalid row index from the list filter")?;
+            Ok(ExampleRow { action: ActionRow::from(row), style: row.style.clone(), words: Some(row.words.clone()) })
+        }).collect::<Result<_, Failure>>()?
     } else {
-        let rows = record(runner.search_rows(loaded, &report.input, None), redactions)?;
-        rows.iter().map(ActionRow::from).collect()
+        let (rows, _) = record(runner.search_rows(loaded, &report.input, None, &mut warnings), redactions)?;
+        rows.into_iter().map(|row| ExampleRow { action: ActionRow::from(&row), style: row.style, words: None }).collect()
     };
-    report.rows = rows.iter().map(|row| TestRow { title: row.title.clone(), subtitle: row.subtitle.clone() }).collect();
+    report.notes.extend(warnings);
+    report.rows = rows.iter().map(|row| TestRow { title: row.action.title.clone(), subtitle: row.action.subtitle.clone() }).collect();
     if !opts.online {
-        if let Some(missing) = config.expect.iter().flatten().find(|title| !rows.iter().any(|row| &row.title == *title)) {
-            return Err(format!("expected title {}", quoted(missing)).into());
+        for expected in config.expect.iter().flatten() {
+            if runner.meta.items {
+                if let ExpectedRow::Fields(fields) = expected {
+                    if fields.get("bold").is_some() {
+                        report.notes.push("expect.bold is not supported for items rows".into());
+                        let mut fields = fields.clone();
+                        fields.as_object_mut().unwrap().remove("bold");
+                        ExpectedRow::Fields(fields).check(&rows)?;
+                        continue;
+                    }
+                }
+            }
+            expected.check(&rows)?;
         }
         if config.action.is_none() && config.expect_message.is_some() {
             return Err("expectMessage requires action".into());
         }
         if let Some(action) = &config.action {
             let not_found = || format!("no action {} on the first row", quoted(action));
-            let row = rows.first().ok_or_else(not_found)?;
+            let row = &rows.first().ok_or_else(not_found)?.action;
             let index = row.actions.iter().position(|a| &a.run == action).ok_or_else(not_found)?;
             let outcome = record(runner.run_action(loaded, index, row.clone()), redactions)?;
             if let Some(effect) = outcome.effect {
@@ -460,7 +554,7 @@ fn run_example(
         }
     }
     if config.detail {
-        let row = rows.first().ok_or("no first row for detail")?;
+        let row = &rows.first().ok_or("no first row for detail")?.action;
         if !runner.meta.detail {
             return Err("detail not found".into());
         }

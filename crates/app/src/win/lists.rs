@@ -3,7 +3,7 @@
 use super::{clipboard, ext, scripts, storage, App, HWND, LPARAM, WPARAM, SearchFiles};
 use hikidashi_core::router::{Row, RowKind};
 use hikidashi_core::scripts::{self as cscripts, ListCache, ListEntry, Script, TIMEOUT_SECS};
-use hikidashi_ext::{Access, ActionRow, ExtHost, ExtItem, ExtMeta, ItemKind, LogRedactions};
+use hikidashi_ext::{Access, ActionRow, ExtHost, ExtItem, ExtMeta, ItemKind, ItemWord, ListOptions, LogRedactions, RowStyle};
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
@@ -72,8 +72,15 @@ struct State {
 
 struct CachedList {
     rows: Arc<ListCache>,
-    actions: Vec<ActionRow>,
+    actions: Vec<ItemAction>,
+    options: ListOptions,
     log_redactions: LogRedactions,
+}
+
+struct ItemAction {
+    row: ActionRow,
+    enter_action: bool,
+    style: RowStyle,
 }
 
 #[derive(Clone, Default)]
@@ -115,7 +122,7 @@ pub struct Request {
 }
 
 impl Request {
-    fn ensure(self, reason: Option<&str>) {
+    fn ensure(self, reason: Option<&'static str>) {
         if let Target::Extension(meta) = &self.target {
             if !matches!(self.host.as_ref().and_then(|host| host.access(meta)), Some(Access::Allowed)) {
                 return;
@@ -125,7 +132,9 @@ impl Request {
         {
             let mut st = state.lock().unwrap();
             if let Some(reason) = reason {
-                storage::log(&format!("list: refresh {:?} ({reason})", self.target.keyword()));
+                if reason != "open" {
+                    storage::log(&format!("list: refresh {:?} ({reason})", self.target.keyword()));
+                }
             }
             if st.running {
                 st.queued |= reason.is_some();
@@ -138,28 +147,31 @@ impl Request {
         }
         let h = self.hwnd;
         let worker = state.clone();
-        let spawned = std::thread::Builder::new().name("list-read".into()).spawn(move || loop {
-            let (result, log) = self.read();
-            let mut st = worker.lock().unwrap();
-            st.fetched = Some(Instant::now());
-            match result {
-                Ok(cache) => {
-                    st.cache = Some(Arc::new(cache));
-                    st.error = None;
+        let spawned = std::thread::Builder::new().name("list-read".into()).spawn(move || {
+            let mut reason = reason;
+            loop {
+                let (result, log) = self.read(reason.take());
+                let mut st = worker.lock().unwrap();
+                st.fetched = Some(Instant::now());
+                match result {
+                    Ok(cache) => {
+                        st.cache = Some(Arc::new(cache));
+                        st.error = None;
+                    }
+                    Err(error) => st.error = Some(error),
                 }
-                Err(error) => st.error = Some(error),
-            }
-            let again = std::mem::take(&mut st.queued);
-            st.running = again;
-            drop(st);
-            unsafe {
-                let _ = PostMessageW(Some(HWND(h as *mut _)), WM_APP_LIST, WPARAM(0), LPARAM(0));
-            }
-            if let Some(line) = log {
-                storage::log(&line);
-            }
-            if !again {
-                break;
+                let again = std::mem::take(&mut st.queued);
+                st.running = again;
+                drop(st);
+                unsafe {
+                    let _ = PostMessageW(Some(HWND(h as *mut _)), WM_APP_LIST, WPARAM(0), LPARAM(0));
+                }
+                if let Some(line) = log {
+                    storage::log(&line);
+                }
+                if !again {
+                    break;
+                }
             }
         });
         if let Err(error) = spawned {
@@ -175,23 +187,28 @@ impl Request {
         self.ensure(Some("after action"));
     }
 
-    fn read(&self) -> (Result<CachedList, String>, Option<String>) {
+    fn read(&self, reason: Option<&str>) -> (Result<CachedList, String>, Option<String>) {
         let (result, log) = match &self.target {
-            Target::Script(s) => (read_script(s).map(|rows| self.cache(rows, vec![], LogRedactions::default())), None),
+            Target::Script(s) => (read_script(s).map(|rows| self.cache(rows, vec![], ListOptions::default(), LogRedactions::default())), None),
             Target::Extension(m) => {
                 let result = self.read_ext(m);
                 let log = match &result {
                     Ok((cache, elapsed)) => format!("ext: items {} {} rows in {} ms", m.name, cache.rows.entries.len(), elapsed.as_millis()),
                     Err(error) => format!("ext: items {} failed: {error}", m.name),
                 };
+                if reason == Some("open") {
+                    if let Ok((cache, elapsed)) = &result {
+                        storage::log(&format!("ext: items {} read on open {} rows {}ms", m.name, cache.rows.entries.len(), elapsed.as_millis()));
+                    }
+                }
                 (result.map(|(cache, _)| cache), Some(log))
             }
         };
         (result, log)
     }
 
-    fn cache(&self, rows: Vec<ListEntry>, actions: Vec<ActionRow>, log_redactions: LogRedactions) -> CachedList {
-        CachedList { rows: Arc::new(ListCache::new(rows, &self.target.key_prefix())), actions, log_redactions }
+    fn cache(&self, rows: Vec<ListEntry>, actions: Vec<ItemAction>, options: ListOptions, log_redactions: LogRedactions) -> CachedList {
+        CachedList { rows: Arc::new(ListCache::new(rows, &self.target.key_prefix())), actions, options, log_redactions }
     }
 
     fn read_ext(&self, meta: &ExtMeta) -> Result<(CachedList, Duration), String> {
@@ -205,10 +222,15 @@ impl Request {
         for (number, reason) in result.skipped {
             storage::log(&format!("ext: {} item {number}: {reason}", meta.name));
         }
+        for warning in result.warnings {
+            storage::log(&format!("ext: {} {warning}", meta.name));
+        }
         let items = result.rows?;
-        let actions = items.iter().map(ActionRow::from).collect();
         let rows = items.iter().map(ext_list_entry).collect();
-        Ok((self.cache(rows, actions, result.log_redactions), result.elapsed))
+        let actions = items.into_iter().map(|item| ItemAction {
+            row: ActionRow::from(&item), enter_action: item.enter_runs_action(), style: item.style,
+        }).collect();
+        Ok((self.cache(rows, actions, result.options, result.log_redactions), result.elapsed))
     }
 }
 
@@ -221,7 +243,12 @@ pub(super) fn ext_list_entry(row: &ExtItem) -> ListEntry {
         ItemKind::Text => RowKind::Text,
     };
     ListEntry { id: row.id.clone(), title: row.title.clone(), subtitle: row.subtitle.clone(),
-        words: row.words.clone(), target: Some((kind, row.value.clone())), ..Default::default() }
+        words: row.words.iter().map(|word| word.text().to_string()).collect(),
+        word_subtitles: row.words.iter().filter_map(|word| match word {
+            ItemWord::Text(_) => None,
+            ItemWord::WithSubtitle { word, subtitle } => Some((word.clone(), subtitle.clone())),
+        }).collect(),
+        subtitle_bold: row.style.subtitle_bold.clone(), target: Some((kind, row.value.clone())), ..Default::default() }
 }
 
 fn read_script(s: &Script) -> Result<Vec<ListEntry>, String> {
@@ -300,6 +327,25 @@ impl App {
         self.list_rows().unwrap_or_default()
     }
 
+    pub(super) fn open_ext_list(&mut self, meta: ExtMeta, query: String, previous: Option<&View>) -> Vec<Row> {
+        if !meta.items_refresh_open {
+            return self.open_list(Target::Extension(meta), query);
+        }
+        let already_open = previous.is_some_and(|view| {
+            matches!(&view.target, Target::Extension(shown) if shown.name == meta.name && shown.items_refresh_open)
+        });
+        if !already_open {
+            // 開く前の一覧は出さず, このときの読み込み結果を待つ.
+            self.lists.invalidate_extension(&meta.name);
+        }
+        let target = Target::Extension(meta);
+        if !already_open {
+            self.list_request(&target).ensure(Some("open"));
+        }
+        self.list_view = Some(View { target, query, displayed: None });
+        self.list_rows().unwrap_or_default()
+    }
+
     pub(super) fn list_rows(&mut self) -> Option<Vec<Row>> {
         let view = self.list_view.as_ref().filter(|_| !self.script_view)?;
         let state = self.lists.state(&view.target);
@@ -314,7 +360,11 @@ impl App {
                 let (_, query) = self.search_query(&input, &text);
                 let boost = self.learn.for_query(query, super::util::now_secs());
                 if matches!(view.target, Target::Extension(_)) {
-                    let (indices, rows) = cache.rows.rows_with_indices(&view.query, self.dicts(), &boost, path_exists).into_iter().unzip();
+                    let (indices, rows) = cache.rows.rows_with_indices(&view.query, self.dicts(), &boost, path_exists)
+                        .into_iter().map(|(index, mut row)| {
+                            ext::apply_style(&mut row, &cache.actions[index].style);
+                            (index, row)
+                        }).unzip();
                     self.list_view.as_mut().unwrap().displayed = Some((cache, indices));
                     rows
                 } else {
@@ -330,7 +380,28 @@ impl App {
         let view = self.list_view.as_ref().filter(|_| !self.script_view)?;
         let Target::Extension(meta) = &view.target else { return None };
         let (cache, indices) = view.displayed.as_ref()?;
-        Some((meta, cache.actions.get(*indices.get(index)?)?))
+        Some((meta, &cache.actions.get(*indices.get(index)?)?.row))
+    }
+
+    fn list_item_action(&self, index: usize) -> Option<&ItemAction> {
+        let view = self.list_view.as_ref().filter(|_| !self.script_view)?;
+        let (cache, indices) = view.displayed.as_ref()?;
+        cache.actions.get(*indices.get(index)?)
+    }
+
+    pub(super) fn list_item_style(&self, index: usize) -> Option<&RowStyle> {
+        Some(&self.list_item_action(index)?.style)
+    }
+
+    pub(super) fn list_enter_runs_action(&self, index: usize) -> bool {
+        self.list_item_action(index).is_some_and(|action| action.enter_action)
+    }
+
+    pub(super) fn list_display_options(&self) -> Option<(&ExtMeta, &ListOptions, bool)> {
+        let view = self.list_view.as_ref().filter(|_| !self.script_view)?;
+        let Target::Extension(meta) = &view.target else { return None };
+        let (cache, _) = view.displayed.as_ref()?;
+        Some((meta, &cache.options, view.query.trim().is_empty()))
     }
 
     pub(super) fn list_log_redactions(&self) -> Option<&LogRedactions> {
@@ -377,7 +448,7 @@ impl App {
             return;
         }
         if let Some(rows) = self.list_rows() {
-            self.set_rows(rows, vec![]);
+            self.set_list_rows(rows);
             let text = self.edit_text();
             self.log_search_results(&text, self.mode, SearchFiles::NotSearched, &self.rows);
         }

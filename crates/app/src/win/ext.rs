@@ -4,10 +4,10 @@
 use super::{clipboard, ext_permission::{Permissions, Prompt}, net, secrets, storage};
 use hikidashi_core::ext_view::wait_remaining;
 use hikidashi_core::help;
-use hikidashi_core::router::{Action, Icon, Row, RowKind, Sym};
+use hikidashi_core::router::{Action, Icon, Row, RowKind, RowTag, Sym};
 use hikidashi_core::scripts as cscripts;
 use hikidashi_ext::presentation::enter_runs_action;
-use hikidashi_ext::{missing_setting, Access, ActionRow, ExtCopy, ExtHost, ExtMeta, ExtRow, GuidePart, HttpLog, LogRedactions, Options, PermissionChanges, SearchResult, Seg};
+use hikidashi_ext::{missing_setting, Access, ActionRow, ExtCopy, ExtHost, ExtMeta, ExtRow, GuidePart, HttpLog, ListOptions, LogRedactions, Options, PermissionChanges, RowIcon, RowStyle, SearchResult, Seg, retained_selection};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -87,6 +87,7 @@ pub struct Ext {
     /// 今の一覧が拡張の行
     pub view: bool,
     prev_view: bool,
+    retaining: bool,
     /// 行ごとのEnterでコピーする文字(`view`のとき)
     pub enter_copies: Vec<String>,
     /// 行ごとのメニューのコピー項目, Enterの説明, 題名の位置に描く案内
@@ -98,7 +99,9 @@ pub struct Ext {
     pub bads: Vec<bool>,
     pub completes: Vec<Option<String>>,
     meta: Option<ExtMeta>,
-    rows: Vec<(ActionRow, bool)>,
+    rows: Vec<(ActionRow, bool, RowStyle)>,
+    display: ListOptions,
+    shown_input: String,
     search_failed: bool,
     log_redactions: LogRedactions,
     pub(super) setup: Option<(String, String)>,
@@ -228,6 +231,7 @@ impl Ext {
             active: None,
             view: false,
             prev_view: false,
+            retaining: false,
             enter_copies: vec![],
             copies: vec![],
             hints: vec![],
@@ -237,6 +241,8 @@ impl Ext {
             completes: vec![],
             meta: None,
             rows: Vec::new(),
+            display: ListOptions::default(),
+            shown_input: String::new(),
             search_failed: false,
             log_redactions: LogRedactions::default(),
             setup: None,
@@ -312,7 +318,7 @@ impl Ext {
     }
 
     pub(super) fn row(&self, index: usize) -> Option<(&ExtMeta, &ActionRow, bool)> {
-        let (row, enter) = self.rows.get(index)?;
+        let (row, enter, _) = self.rows.get(index)?;
         Some((self.meta.as_ref().filter(|_| self.view)?, row, *enter))
     }
 
@@ -356,6 +362,8 @@ impl Ext {
         self.bads.clear();
         self.completes.clear();
         self.rows.clear();
+        self.display = ListOptions::default();
+        self.shown_input.clear();
         self.search_failed = false;
         self.meta = None;
         self.log_redactions = LogRedactions::default();
@@ -426,6 +434,7 @@ impl Ext {
 
     /// 一覧を作り直す前に呼ぶ
     pub fn begin_refresh(&mut self) {
+        self.retaining = false;
         self.prev_view = std::mem::take(&mut self.view) && self.setup.is_none() && self.permission.is_none();
         self.previous_ask = self.permission.take().map(|prompt| prompt.meta.name);
         if self.delayed.is_none() {
@@ -439,6 +448,7 @@ impl Ext {
         self.active = None;
         self.view = false;
         self.prev_view = false;
+        self.retaining = false;
         self.pending = None;
         self.delayed = None;
         self.setup = None;
@@ -489,6 +499,7 @@ impl Ext {
             self.active = Some((kw.clone(), clip));
         }
         self.view = true;
+        self.retaining = self.prev_view && self.meta.as_ref().is_some_and(|shown| shown.name == meta.name);
         if meta.wait_ms > 0 {
             // 索引などの更新で同じ入力を描き直しても, 同じ問い合わせを繰り返さない.
             if self.delayed.as_ref().is_none_or(|search| search.meta != meta || search.query != rest) {
@@ -504,7 +515,7 @@ impl Ext {
         }
         self.cancel_delayed_search(hwnd);
         self.submit_search(&host, meta, rest, hwnd, gen);
-        if self.prev_view {
+        if self.retaining {
             Some(current.to_vec())
         } else {
             self.clear_rows();
@@ -513,8 +524,7 @@ impl Ext {
     }
 
     pub(super) fn retains_rows(&self) -> bool {
-        self.view && self.prev_view && self.delayed.as_ref().zip(self.meta.as_ref())
-            .is_some_and(|(search, shown)| search.meta.name == shown.name)
+        self.view && self.retaining
     }
 
     pub(super) fn searching(&self) -> Option<(&str, u32)> {
@@ -559,6 +569,11 @@ impl Ext {
                 if let (true, Some(elapsed)) = (result.cancelled, result.elapsed) {
                     storage::log(&format!("ext: search \"{}\" cancelled {}ms", meta.name, elapsed.as_millis()));
                 }
+                if !result.cancelled {
+                    for warning in &result.warnings {
+                        storage::log(&format!("ext: {} {warning}", meta.name));
+                    }
+                }
                 (!result.cancelled).then_some(result)
             });
             let mut slot = slot.lock().unwrap();
@@ -573,7 +588,7 @@ impl Ext {
     }
 
     /// 今の世代の結果が届いていれば, 行にして返す(古い世代のものは捨てる)
-    pub fn take(&mut self, gen: u64) -> Option<Vec<Row>> {
+    pub fn take(&mut self, gen: u64, selected: Option<usize>) -> Option<(Vec<Row>, Option<usize>)> {
         let mut g = self.result.lock().unwrap();
         let (request_id, meta, result) = g.take()?;
         if request_id != self.request_id || !self.view {
@@ -590,14 +605,19 @@ impl Ext {
         }
         drop(g);
         self.pending = None;
+        let selected_id = selected.and_then(|index| self.rows.get(index)).map(|(row, _, _)| row.id.as_str());
+        let same_search = self.shown_input == self.input && self.meta.as_ref().is_some_and(|shown| shown.name == meta.name);
+        let keep = retained_selection(same_search, selected_id, &result.rows);
         self.clear_rows();
         self.meta = Some(meta);
+        self.shown_input.clone_from(&self.input);
+        self.display = result.options;
         self.search_failed = result.failed;
         self.log_redactions = result.log_redactions;
         let mut rows = Vec::with_capacity(result.rows.len());
         for r in result.rows {
             rows.push(make_row(&r));
-            self.rows.push((ActionRow::from(&r), enter_runs_action(&r)));
+            self.rows.push((ActionRow::from(&r), enter_runs_action(&r), r.style));
             self.enter_copies.push(r.copy);
             self.copies.push(r.copies);
             self.hints.push(r.hint);
@@ -606,7 +626,15 @@ impl Ext {
             self.bads.push(r.bad);
             self.completes.push(r.complete);
         }
-        Some(rows)
+        Some((rows, keep))
+    }
+
+    pub(super) fn display_options(&self) -> Option<(&ExtMeta, &ListOptions)> {
+        self.view.then_some((self.meta.as_ref()?, &self.display))
+    }
+
+    pub(super) fn row_style(&self, index: usize) -> Option<&RowStyle> {
+        self.view.then_some(&self.rows.get(index)?.2)
     }
 
     /// 結果を待っている世代. なければNone
@@ -615,12 +643,12 @@ impl Ext {
     }
 
     /// 結果が届くまで少し(最大0.3秒)待つ. 届かなければNone
-    pub fn wait(&mut self, gen: u64) -> Option<Vec<Row>> {
+    pub fn wait(&mut self, gen: u64, selected: Option<usize>) -> Option<(Vec<Row>, Option<usize>)> {
         let until = Instant::now() + Duration::from_millis(300);
         loop {
             let ready = self.result.lock().unwrap().as_ref().is_some_and(|(id, _, _)| *id == self.request_id);
             if ready {
-                return self.take(gen);
+                return self.take(gen, selected);
             }
             if Instant::now() >= until {
                 return None;
@@ -637,7 +665,28 @@ fn make_row(r: &ExtRow) -> Row {
         (Some(u), None) => ("url", Action::OpenUrl(u.trim().to_string()), Icon::Web, Some(RowKind::Url)),
         (None, None) => (if r.copy.is_empty() { "" } else { "copy" }, Action::Copy(r.copy.clone()), Icon::Calc, Some(RowKind::Text)),
     };
-    Row { name: r.title.clone(), sub: r.subtitle.clone(), sub_bold: vec![], sub_full_path: None, tag: tag.into(), positions: vec![], action, kind, learn_key: None, warn: false, icon, score: 0, parts: Default::default() }
+    let mut row = Row {
+        name: r.title.clone(), sub: r.subtitle.clone(), sub_bold: r.style.subtitle_bold.clone(),
+        sub_full_path: None, tag: tag.into(), positions: r.style.bold.iter().flat_map(|&(start, end)| start..end).collect(),
+        action, kind, learn_key: None, warn: false, icon, score: 0, parts: Default::default(),
+    };
+    apply_style(&mut row, &r.style);
+    row
+}
+
+pub(super) fn apply_style(row: &mut Row, style: &RowStyle) {
+    if let Some(icon) = &style.icon {
+        row.icon = match icon {
+            RowIcon::Calendar => Icon::Calendar,
+            RowIcon::Clipboard => Icon::Clip,
+            RowIcon::Calc => Icon::Calc,
+            RowIcon::File(path) => Icon::Path(path.clone()),
+        };
+    }
+    if let Some(tag) = &style.tag {
+        row.tag = RowTag::Custom(tag.text.clone());
+        row.warn = tag.warn;
+    }
 }
 
 #[cfg(test)]
