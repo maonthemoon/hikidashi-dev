@@ -3087,6 +3087,64 @@ export function paste(row) { return { clipboardHistory: { paste: Number(row.id) 
         Check "v53 落ちない" (-not $script:E2EProc.HasExited)
     } { & $script:reset; Get-Process notepad -ErrorAction SilentlyContinue | Stop-Process -Force }
 
+    # X44, X48: 許可の箱とスクリプトの確認の箱の長い行は, 区切り(空白と\の後ろ)で折り返す. 折り返した行数はログの preview: N lines
+    Invoke-Case "v56 許可の箱と確認の箱の折り返し" {
+        $orig = Set-V1Config ""
+        Remove-V1Allowed "e2ewrap"
+        Write-V1Ext "e2ewrap" @'
+export const meta = { api: 1, title: "E2E wrap", keyword: "e2ewrap",
+  run: { sim: { program: "C:\\Program Files\\Example Labs\\SimRunner 4\\bin\\simrunner.exe",
+    args: ["--config", "{file}", "--out", "D:\\work\\simulation results\\{name}.csv", "--threads", "8", "--log", "C:\\Users\\Public\\Documents\\SimRunner\\logs\\simrunner-e2e.log", "--quiet"] } } };
+export function search(q, ctx) { return [{ title: "wrap " + q }]; }
+'@ -NoAllow
+        if (Open-Launcher) {
+            Clear-Input
+            $n = (Get-Log).Length
+            [E2E]::Type("e2ewrap x")
+            Check "v56a 許可を聞く" (Wait-Until { (Get-LogSince $n) -match 'ext: ask allow e2ewrap' } 5000)
+            # 折り返さなければ3行(Runs, {…} is filled, Can't read). 長いRunsが3行以上に折れる
+            $got = Wait-Until { (Get-LogSince $n) -match 'preview: (\d+) lines, showing (\d+)' } 3000
+            $m = [regex]::Match((Get-LogSince $n), 'preview: (\d+) lines, showing (\d+)')
+            Write-Host ("  " + $m.Value)
+            Check "v56a 許可の箱のRunsの行が折れて5行以上になり, 全部見せる" ($got -and [int]$m.Groups[1].Value -ge 5 -and $m.Groups[1].Value -eq $m.Groups[2].Value)
+            Start-Sleep -Milliseconds 400
+            Save-Screen "v56a 許可の箱の折り返し" | Out-Null
+            [E2E]::Press($VK.Esc)
+        } else { Check "v56a 窓が開く" $false }
+        Close-Launcher
+        Remove-Item (Join-Path $extDir "e2ewrap.js") -Force -ErrorAction SilentlyContinue
+        Remove-V1Allowed "e2ewrap"
+
+        # キーワードのスクリプトの初回の確認: 長い1行が4文字下げて折れる
+        New-Item -ItemType Directory -Force -Path $v1scripts | Out-Null
+        $kw = Join-Path $v1scripts "e2e-wrapk.ps1"
+        $long = 'robocopy "\\fileserver01\share\measurements\2026\RF team\raw" "D:\work\measurements\raw" /MIR /R:2 /W:5 /XD "~snapshot" ".tmp" /LOG+:"C:\Users\Public\Documents\sync\robocopy-e2e.log" /NP /NDL /NFL'
+        (@("# @hikidashi.title E2E wrapk", "# @hikidashi.keyword e2ewrapk", 'param([string]$Query)', "# $long", '"done"') -join "`r`n") | Set-Content -Encoding utf8 $kw
+        $tsv = Join-Path $cfgDir "trusted.tsv"
+        if (Test-Path $tsv) {
+            $keep = @(Get-Content $tsv | Where-Object { $_ -and -not $_.StartsWith("$kw`t") })
+            if ($keep.Count) { (($keep -join "`n") + "`n") | Set-Content -Encoding utf8NoBOM -NoNewline $tsv } else { Remove-Item $tsv -Force }
+        }
+        if (Open-Launcher) {
+            $n = Enter-Fresh "e2ewrapk"
+            Start-Sleep -Milliseconds 900
+            [E2E]::Press($VK.Enter)
+            Check "v56b 初めては確認を出す" (Wait-Until { (Get-LogSince $n) -match 'scripts: confirm first run "E2E wrapk"' } 3000)
+            $m = [regex]::Match((Get-LogSince $n), 'preview: (\d+) lines, showing (\d+)')
+            Write-Host ("  " + $m.Value)
+            # 中身は5行. 長い行が折れて7行以上になる
+            Check "v56b 確認の箱の長い行が折れて7行以上になる" ($m.Success -and [int]$m.Groups[1].Value -ge 7)
+            Start-Sleep -Milliseconds 400
+            Save-Screen "v56b 確認の箱の折り返し" | Out-Null
+            [E2E]::Press($VK.Esc)
+        } else { Check "v56b 窓が開く" $false }
+        Close-Launcher
+        Remove-Item $kw -Force -ErrorAction SilentlyContinue
+        Restore-Config $orig
+        Start-Sleep -Milliseconds 1000
+        Check "v56 落ちない" (-not $script:E2EProc.HasExited)
+    } $reset
+
     # K77: 検索の入力欄に画像を貼ると書く窓. 書く窓はほかの窓が前に出ても閉じず, Escで閉じ, 出し直すと文と画像を全部選んだ形
     Invoke-Case "8 書く窓はEscまで閉じない" {
         $opened = Open-Launcher
