@@ -20,7 +20,7 @@
 - **ChatGPTの先読みでChromeのウィンドウが一瞬見える(K108. 2026-12-09. ユーザー)**: 今は`--new-window`で開いたウィンドウを2msごとに探して`SW_HIDE`するので, 見つけるまでの間は画面とタスクバーに出る(`crates/app/src/win/actions.rs`の`find_and_hide_chatgpt`). 直し方の案をユーザーに出して返事待ち. 確認(最新)のG2で, いつ・どこに・どれくらい見えたかを聞いている.
 - **Windowsで確かめていないもの(v0.2.7)**: K71, K72, K73. 確認17より前の版で入れたもののうち確認16, 17で通っていないもの(K40〜K57の多く: 計算のモード, クリップボードの履歴, 選択した文字, 拡張, 設定画面の作り直し, ファイルの検索条件など)は, `dev/docs/handoff/確認の記録.md`の「HANDOFFから移した項目」(2026-11-28と2026-11-29の2つ)と決定事項の表で**Windowsでは未確認**の語を探して拾う.
 - **消していないブランチ(2026-12-04)**: devの`probe-gpt-bg`(worktree `/home/maon/project/work/hikidashi-probe`)と`k108-e2e`(worktree `/home/maon/project/work/hikidashi-k108-e2e`. devのmainにmerge済み). 消すのはユーザーの了承を得てから(自動の判定で止められた).
-- **確認のページの元**: 最新は確認(最新)(元`dev/docs/check-latest-src/`). `dev/docs/check39-src/`(v1の試し版の確認)は別のセッションが作っている.
+- **確認のページの元**: 最新は確認(最新)(元`dev/docs/check-latest-src/`). v1の試し版の確認は確認39(元`dev/docs/check39-src/`. 2026-12-09に出した).
 - **Raspberry Piで画面を確かめる環境(K57)**: 2026-11-28には, Wineの環境(`~/.wine`)が見つからず使えなかった. 入れ方と, Windowsと違って見えるところは`dev/docs/handoff/確認の記録.md`の「HANDOFFから移した項目(2026-11-29)」.
 - **dupinの定点観測(2026-12-07)**: 強みの比較は変わらず, dupinのコードの写しもなかった(比較のページ https://claude.ai/artifact/A3sY8Cd2e7XJ2uMT47gnqg の「定点観測」. 報告は`dev/docs/dupin定点観測/2026-12-07.md`). **次の定点観測の時期になった**(v1の11章の7が済んだら行う. 2026-12-07. ユーザー. 11章の7は2026-12-08に済んだ). そこで, 同僚が拡張を「書いて, 確かめて, 配る」までをdupinと比べる. コードの照合は`dev/tools/check-dupin/run.sh`. 定点観測は, hikidashiのディレクトリで起動した別のセッション(codex-loopとは別)で行い, 報告は`dev/docs/dupin定点観測/<日付>.md`に置く.
 - **気づいて未対応のもの**: WSLの拡張子のないファイルを開くと`open retry: … (error 5)`(既定のアプリがないためと見た). Hikidashiとwakudoriはexeだけなのでアプリの一覧に出ない(設定のアプリの「アプリを足すフォルダー」に足せば出る, と説明済み).
