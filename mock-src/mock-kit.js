@@ -2,6 +2,8 @@
 //   const k = WkMock.page({ root, W, H, groups, steps, render, notes });
 // groups: [{ key, title, options: [{ value, label, note }] }]   … 案の選択. 選んだ値は render(S, choice) に渡る
 // steps:  [{ caption, apply(S) }]                                … 場面. apply で状態Sを変える(最初の場面から順に当てる)
+// 軸の欄: scenes(比べる場面の番号)があれば, その場面の画面を切り出して置く. code(拡張などが書くもの. HTML)とmark(画面の中の data-x の値. 空白区切り)があれば,
+//   コードを見せ, 画面の中でそのコードから描かれる部分(data-x がmarkに入る要素)を青い点線で囲む
 // render(S, choice, ctx): 画面を描く. ctx.layer(名前)で層の要素, ctx.flash(名前)で一度だけの動きの印
 (() => {
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
@@ -43,17 +45,22 @@
   }
 
   // 案の選択
-  function options(el, groups, choice, onChange) {
+  function options(el, groups, choice, onChange, peek) {
     el.classList.add("mk-options");
     el.innerHTML = groups.map((g) =>
       `<section class="mk-opt" data-key="${g.key}"><h2>${esc(g.title)}</h2><div class="mk-seg" role="group" aria-label="${esc(g.title)}">` +
       g.options.map((o) => `<button type="button" id="opt-${g.key}-${o.value}" data-value="${o.value}">${esc(o.label)}</button>`).join("") +
-      `</div><p></p></section>`).join("");
+      `</div><p></p>` +
+      (g.code ? `<div class="mk-code"><div class="mk-code__head">${esc(g.codeTitle || "拡張のファイルに書くこと")}</div><pre>${g.code}</pre>` +
+        `<div class="mk-code__foot">${g.mark ? "↓ 引き出しが描く所: 下の画面の<span class=\"mk-mark\">青い点線</span>の部分" : esc(g.codeNote || "")}</div></div>` : "") +
+      (g.scenes ? `<div class="mk-peeks">${g.scenes.map((i) => `<figure class="mk-peek" data-scene="${i}"${g.mark ? ` data-mark="${g.mark}"` : ""}><div class="mk-peek__box"></div><figcaption></figcaption></figure>`).join("")}</div>` : "") +
+      `</section>`).join("");
     const sync = () => groups.forEach((g) => {
       const sec = el.querySelector(`[data-key="${g.key}"]`);
       sec.querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.value === choice[g.key])));
       const o = g.options.find((x) => x.value === choice[g.key]);
       sec.querySelector("p").textContent = o ? o.note : "";
+      if (peek) sec.querySelectorAll(".mk-peek").forEach((f) => peek(f, g, choice));
     });
     el.addEventListener("click", (e) => {
       const b = e.target.closest("button[data-value]");
@@ -62,6 +69,35 @@
       sync(); onChange();
     });
     sync();
+    return sync;
+  }
+
+  // 軸の欄の小さな画面: 場面iを, 選んだ案で描き, 見てほしい部品(cfg.focus)の周りだけを切り出す
+  function peekView(fig, W, H) {
+    if (fig._stage) return fig._stage;
+    const box = fig.querySelector(".mk-peek__box");
+    box.innerHTML = `<div class="mk-stage" style="width:${W}px;height:${H}px"></div>`;
+    fig._stage = box.firstChild;
+    return fig._stage;
+  }
+  function cropTo(fig, stage, target, W, H) {
+    const box = fig.querySelector(".mk-peek__box");
+    const pad = 12;
+    stage.style.transform = "none";
+    let x = 0, y = 0, w = W, h = H;
+    if (target) {
+      const sr = stage.getBoundingClientRect(), tr = target.getBoundingClientRect(), k0 = sr.width / W || 1;
+      x = Math.max(0, (tr.left - sr.left) / k0 - pad); y = Math.max(0, (tr.top - sr.top) / k0 - pad);
+      w = Math.min(W - x, tr.width / k0 + pad * 2); h = Math.min(H - y, tr.height / k0 + pad * 2);
+    }
+    const fit = () => {
+      const k = Math.min(1, (box.parentElement.clientWidth || w) / w);
+      box.style.width = Math.round(w * k) + "px"; box.style.height = Math.round(h * k) + "px";
+      stage.style.transform = `scale(${k}) translate(${-x}px, ${-y}px)`;
+    };
+    fig._fit = fit;
+    if (!fig._ro) { fig._ro = new ResizeObserver(() => fig._fit && fig._fit()); fig._ro.observe(fig); }
+    fit();
   }
 
   // ページ全体: 画面, 再生の操作, 案の選択
@@ -71,13 +107,14 @@
     const saveKey = "mk-choice-" + (cfg.id || "page");
     // 最初は各軸の1つ目. cfg.defaults(決まった案など)があればそれ. このブラウザーで選んだものがあればそれ
     const choice = Object.assign({}, ...groups.map((g) => ({ [g.key]: g.options[0].value })), cfg.defaults || {}, store.get(saveKey) || {});
-    root.innerHTML = `<div class="mk-screen-host"></div>` +
+    const peeking = groups.some((g) => g.scenes);
+    root.innerHTML = (peeking ? `<div class="mk-options-host"></div><h2 class="mk-sub">通しで見る(場面を順に)</h2>` : "") + `<div class="mk-screen-host"></div>` +
       `<div class="mk-player"><div class="mk-bar">` +
       `<button type="button" class="mk-btn is-primary" id="mk-play">再生</button>` +
       `<button type="button" class="mk-btn" id="mk-prev" aria-label="前の場面">←</button>` +
       `<button type="button" class="mk-btn" id="mk-next" aria-label="次の場面">→</button>` +
       `<div class="mk-dots"></div></div><p class="mk-caption" aria-live="polite"></p></div>` +
-      `<div class="mk-options-host"></div>` +
+      (peeking ? "" : `<div class="mk-options-host"></div>`) +
       `<section class="mk-answer"><h2>回答</h2><label for="mk-note">ひとこと(任意. 直してほしいところなど)</label>` +
       `<textarea id="mk-note" rows="2"></textarea><pre class="mk-answer__text"></pre>` +
       `<div class="mk-bar"><button type="button" class="mk-btn is-primary" id="mk-copy">回答をコピー</button><span class="mk-copied" aria-live="polite"></span></div></section>`;
@@ -107,7 +144,8 @@
       ctx.flash = animate && prev ? (cfg.diff ? cfg.diff(prev, S) : {}) : {};
       render(S, choice, ctx);
       focus(stage, cfg.focus ? cfg.focus(S, choice, stage) : stage.querySelector("[data-focus]"));
-      caption.innerHTML = steps[cur].caption;
+      const axes = groups.filter((g) => g.scenes && g.scenes.includes(cur)).map((g) => g.title.split(".")[0]);
+      caption.innerHTML = steps[cur].caption + (axes.length ? ` <span class="mk-axes">この場面で比べる軸: ${axes.join(", ")}</span>` : "");
       dots.querySelectorAll(".mk-dot").forEach((d, k) => { d.classList.toggle("is-cur", k === cur); d.classList.toggle("is-done", k < cur); });
       if (cfg.after) cfg.after(S, choice, ctx);
     }
@@ -145,7 +183,28 @@
         navigator.clipboard.writeText(text).then(() => { copied.textContent = "コピーしました. 会話に貼り付けてください."; }, fallback);
       } catch (e) { fallback(); }
     });
-    options(root.querySelector(".mk-options-host"), groups, choice, () => { store.set(saveKey, choice); syncAnswer(); show(cur, false); });
+    const peek = peeking ? (fig, g, ch) => {
+      const i = +fig.dataset.scene;
+      const stage = peekView(fig, W, H);
+      const pctx = { stage, flash: {}, choice: ch, layer(name) {
+        let d = stage.querySelector(".mk-layer--" + name);
+        if (!d) { d = document.createElement("div"); d.className = "mk-layer mk-layer--" + name; stage.append(d); }
+        return d;
+      } };
+      const S = stateAt(i);
+      render(S, ch, pctx);
+      const kc = stage.querySelector(".mk-keycap"); if (kc) kc.hidden = true;
+      (g.mark || "").split(/\s+/).filter(Boolean).forEach((t) => stage.querySelectorAll(`[data-x="${t}"]`).forEach((e) => e.classList.add("mk-x")));
+      cropTo(fig, stage, cfg.focus ? cfg.focus(S, ch, stage) : null, W, H);
+      const cap = steps[i].caption.replace(/<[^>]+>/g, "");
+      fig.querySelector("figcaption").innerHTML = `<button type="button" class="mk-jump" data-i="${i}">場面${i + 1}</button> ${esc(cap)}`;
+    } : null;
+    options(root.querySelector(".mk-options-host"), groups, choice, () => { store.set(saveKey, choice); syncAnswer(); show(cur, false); }, peek);
+    root.addEventListener("click", (e) => {
+      const j = e.target.closest(".mk-jump"); if (!j) return;
+      stop(); show(+j.dataset.i, false);
+      root.querySelector(".mk-screen-host").scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "start" });
+    });
     syncAnswer();
     show(0, false);
     return { show, choice, ctx };

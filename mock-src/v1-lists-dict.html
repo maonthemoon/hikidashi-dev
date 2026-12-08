@@ -1,0 +1,341 @@
+<title>拡張の一覧と辞書モードのモック(v1の11章の4)</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700&family=Noto+Serif+JP:wght@700&display=swap">
+<link rel="stylesheet" href="mock-kit.css">
+<style>
+  /* 画面の中: 架空のデスクトップとHikidashiのウィンドウ(大きさはtheme.rsの値: 幅680, 入力欄60, 行52, 上下の余白6, メニューの題28, 下の行30) */
+  .mk-layer--over { z-index: 10; }
+  .desk { position: absolute; inset: 0; background: var(--sc-wall); }
+  .bar { position: absolute; left: 0; right: 0; bottom: 0; height: 40px; background: #f3efe7; border-top: 1px solid #dcd8ce; }
+  .hk { position: absolute; left: 160px; top: 20px; width: 680px; background: var(--app-bg); border: 1px solid var(--app-border); border-radius: 10px; overflow: hidden; color: var(--app-text); box-shadow: 0 12px 32px rgba(20,20,19,.22); }
+  .hk__input { height: 60px; display: flex; align-items: center; padding: 0 20px; gap: 10px; font-size: 20px; border-bottom: 1px solid var(--app-border-faint); }
+  .caret { display: inline-block; width: 1.5px; height: 24px; background: var(--app-text); vertical-align: -5px; margin-left: 1px; }
+  .chip { height: 26px; padding: 0 8px; border-radius: 6px; font-size: 13px; display: inline-flex; align-items: center; gap: 6px; flex: none; white-space: nowrap; border: 1px solid #b8b4aa; color: var(--app-text2); }
+  .chip i { font-style: normal; color: var(--app-text3); }
+  .list { padding: 6px 0; }
+  .row { height: 52px; display: flex; align-items: center; padding: 0 20px; gap: 12px; position: relative; }
+  .row.is-sel { background: #e8e6dc; }
+  .row.is-sel::before { content: ""; position: absolute; left: 6px; top: 10px; bottom: 10px; width: 3px; border-radius: 2px; background: var(--app-accent); }
+  .row.bad .nm b { color: #b53333; }
+  .ico { width: 28px; height: 28px; border-radius: 6px; display: grid; place-items: center; font-size: 13px; color: #5e5d59; flex: none; }
+  /* 線の絵(Segoe Fluent Iconsの形に似せる. ほかのモードの印と同じく灰色1色, 背景なし) */
+  .ico.ln svg { width: 20px; height: 20px; fill: none; stroke: #5e5d59; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
+  .menu .row { height: 40px; }
+  .menu .row .kind { font-size: 12.5px; }
+  .menu .sep { height: 1px; background: var(--app-border-faint); margin: 4px 20px; }
+  .ico.fd { background: #e8c468; color: #6b5313; }
+  .ico.wd { background: #2b579a; color: #fff; font-weight: 700; }
+  .ico.wiki { background: #6a9bcc; color: #fff; font-weight: 700; font-size: 12px; }
+  .ico.err { background: #f6e1dc; color: #b53333; font-weight: 700; }
+  .ico.spin { border: 2px solid #d8d4ca; border-top-color: var(--app-accent); border-radius: 50%; width: 18px; height: 18px; margin: 5px; }
+  .nm { flex: 1; min-width: 0; }
+  .nm b { display: block; font-size: 15px; font-weight: 400; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .nm b .m, .nm small .m { font-weight: 700; color: var(--app-text); }
+  .nm b .rd { color: var(--app-text3); margin-right: 10px; }
+  .nm small { display: block; font-size: 13px; color: var(--app-text3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .kind { font-size: 13px; color: var(--app-text3); white-space: nowrap; }
+  .mtitle { height: 28px; display: flex; align-items: flex-end; padding: 0 20px; font-size: 13px; color: var(--app-text3); }
+  .status { height: 30px; background: var(--app-subtle); display: flex; align-items: center; padding: 0 20px; font-size: 13px; color: var(--app-text3); white-space: nowrap; overflow: hidden; gap: 14px; }
+  .status .k { color: var(--app-text2); }
+  .status .r { margin-left: auto; }
+  .status .ok { color: #3f7a3f; }
+  .status .ng { color: #b53333; }
+  /* 貼る先のアプリ(架空のメモ帳) */
+  .ed { position: absolute; left: 120px; top: 40px; width: 760px; height: 440px; background: #fff; border: 1px solid #cfcfcf; border-radius: 8px; box-shadow: 0 12px 32px rgba(20,20,19,.22); overflow: hidden; }
+  .ed__bar { height: 32px; background: #f1f1f1; border-bottom: 1px solid #ddd; display: flex; align-items: center; padding: 0 12px; font-size: 12.5px; color: #444; }
+  .ed__body { padding: 20px 24px; color: #222; font-size: 15px; line-height: 1.8; }
+  .ed__url { flex: 1; height: 22px; border-radius: 11px; background: #fff; border: 1px solid #ddd; display: flex; align-items: center; padding: 0 12px; }
+  .ed__body .q { display: inline-block; border: 1px solid #ddd; border-radius: 16px; padding: 6px 16px; margin-top: 8px; }
+  .fixed { margin: 0; padding-left: 1.2em; color: var(--pg-text2); }
+  .fixed li { margin: 4px 0; }
+  section.box { background: var(--pg-surface); border: 1px solid var(--pg-line); border-radius: 10px; padding: 14px 18px; }
+  section.box h2 { margin: 0 0 6px; font-size: 16px; }
+  section.box pre { margin: 6px 0; font-size: 12.5px; overflow-x: auto; max-width: 100%; white-space: pre; }
+  section.box { min-width: 0; overflow: hidden; }
+</style>
+
+<main class="mk-page">
+  <header class="mk-head">
+    <h1>拡張の一覧と辞書モードのモック(v1の11章の4)</h1>
+    <p>(2026-12-05追記) 9と10は, 計算のほかの行もsnapで保存できるようにする案です. 場面12〜15で見られます. 辞書のデータ(社内の略語など)を置くと, 辞書モードで引けて, ふつうの検索でも読みで見つかるようにします. あわせて, 拡張が返す一覧(例: 社内Wikiの記事)を本体が絞り込み, 古くなったら読み直すようにします. 1〜7の案を選んで, 場面を進めて見てください. 決めたら「回答をコピー」の中身を貼り付けてください. 辞書の語, 社内Wiki, ファイル名は架空です. 携帯では画面を横にスクロールして見られます.</p>
+  </header>
+  <section class="box">
+    <h2>決まっていること(このモックの前提)</h2>
+    <ul class="fixed">
+      <li>辞書のデータは<code>%APPDATA%\Hikidashi\extensions\dict</code>に置いたファイルを全部読む. 3列(よみ, 表記, 説明)のタブ区切り, ExcelでCSVとして保存したもの(Shift_JISでもUTF-8でも), SKKの形. 説明は省いてよい. 置いたり直したりしたら, 次にウィンドウを出したときに読み直す. 何も実行しないので許可は聞かない.</li>
+      <li>よみがひらがなならローマ字で(<code>teirei</code>→定例会議), 英字ならその語をまるごと打ったときに(<code>lna</code>→低雑音増幅器)広がる. ふつうの検索でも同じに広がり, 同じ読みは辞書のデータの候補を先に広げる. 並び順(打ったとおりの一致が先)は変えない.</li>
+      <li>辞書モードは同梱のモードで, キーワードは<code>dic</code>(設定のKeywordsで変えられる). モードのボタン(<code>mode_buttons</code>)にも<code>dict</code>の名前で登録できる. 引けるのは<code>dict</code>に置いた語だけ(SKKの大きな辞書の語は出さない).</li>
+      <li>拡張の一覧: 拡張(<code>.js</code>)が<code>items</code>で行の一覧(<code>id</code>, 題名, 2行目, 探すための語, 種類と値)を返すと, 本体がローマ字の照合と学習で並べる. 種類と値があるので, 設定の操作(7章)も付く. スクリプトの<code>list</code>も同じ形(JSONの1行に<code>id</code>, <code>words</code>, <code>kind</code>, <code>value</code>を足せる)にする.</li>
+      <li>一覧は, そのキーワードを初めて打ったときに読み, 拡張が書いた間隔(例: 30分)を過ぎていたら, 次に打ったときに裏で読み直す(その間は前の一覧で探せる. WSLとスクリプトの<code>list</code>と同じ). 拡張の行の操作を動かしたあとにも読み直せる(拡張が<code>refresh_after_action</code>を書いたとき).</li>
+      <li>一覧の行はキーワードの中だけに出す(ふつうの検索に混ぜるのは後で. X14). 拡張が返したファイルとフォルダーの行は, 本体がパスを確かめ, ないときは2行目を<code>Not found</code>にする(X11).</li>
+      <li>回答(2026-12-05): 1=C, 2=A, 3=B, 読めない行=B, 読み直す間=A, すぐ読み直す=B. Enterは「貼る」をやめ, 調べる形の案を出し直した. 最終の回答: 1=C, 2=A, 3=B, 4=B, 5=B, 6=B, 7=A, 8=B, 9=A, 10=A. 行の左の印は, ほかのモードと同じ線の絵(灰色1色)にした.</li>
+      <li>ネットから一覧を取る(社内Wikiの記事のタイトルなど)のは, 通信の部品(11章の6)を入れてから. このモックでは見せ方だけを決める.</li>
+    </ul>
+    <p>例の辞書のファイル(<code>dict\glossary.tsv</code>):</p>
+    <pre>よみ	表記	説明
+LNA	低雑音増幅器	Low Noise Amplifier. 受信の最初の増幅器
+PA	電力増幅器	Power Amplifier. 送信の最後の増幅器
+ていれい	定例会議	毎週月曜の部内の会議
+DR	デザインレビュー	設計の審査会
+けんしゅう	検収	納品物を確かめて受け取ること</pre>
+  </section>
+  <div id="mock"></div>
+</main>
+
+<script src="mock-kit.js"></script>
+<script>
+(() => {
+  const { parts, esc } = Mock;
+  const groups = [
+    { key: "look", title: "1. 辞書モードの行の見た目", options: [
+      { value: "right", label: "A 1行目は表記, 2行目は説明, 右端によみ", note: "表記が一番目立つ. よみ(LNA)は右端の小さい字なので, 略語を確かめたいときは目を動かす." },
+      { value: "head", label: "B 1行目に「よみ 表記」, 2行目は説明", note: "LNA 低雑音増幅器 と並ぶので, 対応が一目で分かる. 1行目が長くなる." },
+      { value: "sub", label: "C 1行目は表記, 2行目に「よみ · 説明」", note: "右端はほかのモードと同じく種類(dict). よみは2行目の初めにある." },
+    ] },
+    { key: "empty", title: "2. dic だけで何も打っていないとき", options: [
+      { value: "all", label: "A 全部の語をファイルの順に並べる", note: "何が入っているかを眺められる. 語が多いと上から50件だけ." },
+      { value: "guide", label: "B 打ち方の1行と, 語の数だけ出す", note: "画面が静か. 中身を眺める手段はない." },
+    ] },
+    { key: "scope", title: "3. 辞書モードで探す範囲", options: [
+      { value: "head", label: "A よみと表記だけ", note: "jushin(受信)では LNA は出ない. 意味で探すことはできないが, 出る行が少なく迷わない." },
+      { value: "desc", label: "B 説明も探す(説明だけの一致は後ろ)", note: "jushin で「受信の最初の増幅器」の LNA が出る. 説明の長い語が多いと, 関係の薄い行も増える." },
+    ] },
+    { key: "enter", title: "4. 辞書モードの Enter(意味が分かったあと, その語で調べる)", options: [
+      { value: "first", label: "A 差し込みの1番目(初めはChatGPT)にその語を渡す", note: "Enter 1回でChatGPTに聞ける. Google, 社内Wikiとコピーは → のメニュー. 差し込みのキー(Ctrl+Alt+Enter など)もその語で働く." },
+      { value: "menu", label: "B 差し込みの一覧を出して選ぶ", note: "Enter で ChatGPT, Google, 社内Wiki, コピーが並び, 選んで Enter. どこで調べるかを毎回選べる. 1手増える(→ も同じメニュー)." },
+      { value: "copy", label: "C 表記をコピーする. 調べるのはキーと →", note: "Ctrl+Enter で ChatGPT, Ctrl+Alt+Enter で Google(差し込みのキーがその語で働く). 社内Wikiは → から." },
+    ] },
+    { key: "q", title: "5. 調べるときに渡す語", options: [
+      { value: "word", label: "A 表記だけ(低雑音増幅器)", note: "短い. 略語(LNA)で書かれたページは見つけにくい." },
+      { value: "both", label: "B よみが英字なら前に付ける(LNA 低雑音増幅器)", note: "略語と正式な名前の両方で探せる. よみがひらがな(ていれい)のときは表記だけ." },
+    ] },
+    { key: "bad", title: "6. 読めない行があるとき(列が足りない, よみに漢字など)", options: [
+      { value: "row", label: "A 辞書モードの一番上に赤い行", note: "dic を打つと必ず目に入る. ファイルごとに1行(glossary.csv line 12, +1 more). ふつうの検索には出さない." },
+      { value: "band", label: "B 辞書モードの下の帯に赤い字", note: "行の並びは変わらない. 帯は短いので, 最初の1か所しか書けない." },
+      { value: "log", label: "C ログだけ(設定画面の拡張の一覧ができるまで. 11章の7)", note: "画面は何も変わらない. 語が出ないとき, 理由はログを開かないと分からない." },
+    ] },
+    { key: "upd", title: "7. 拡張の一覧を読み直している間", options: [
+      { value: "band", label: "A 前の一覧のまま, 下の帯に Updating 社内Wiki…", note: "WSLの一覧と同じ. 読み終えたら帯の字は消え, 行が入れ替わる." },
+      { value: "time", label: "B A に加えて, 帯の右端にいつ読んだか(Updated 32 min ago)をいつも出す", note: "一覧がどれくらい新しいか分かる. 帯の字が増える." },
+      { value: "row", label: "C 一番上に Updating… の行を足す", note: "目に入りやすい. 行の位置が1つずれるので, 選んでいた行がずれる." },
+    ] },
+    { key: "key", title: "8. 一覧をすぐ読み直す方法", options: [
+      { value: "f5", label: "A F5 で読み直す", note: "一覧のキーワードの中だけで効く. 下の帯に F5 Refresh を出す." },
+      { value: "menu", label: "B → のメニューの一番下に Refresh list", note: "キーを覚えなくてよい. 1手増える." },
+      { value: "none", label: "C 作らない(間隔と操作のあとだけ)", note: "画面は変わらない. すぐ見たいときは待つしかない." },
+    ] },
+    { key: "snapw", title: "9. 計算のほかの行を Ctrl+S で保存するとき, 保存するもの", options: [
+      { value: "all", label: "A 出ている行を全部(計算と同じ)", note: "teirei の結果の2行をまとめて残す. 探した結果をあとで見返せる. 要らない行も入る." },
+      { value: "one", label: "B 選んでいる行だけ", note: "残したい1行だけが入る. 計算は今までどおり全部." },
+    ] },
+    { key: "snape", title: "10. 保存した行を snap で開いて Enter", options: [
+      { value: "same", label: "A 元の行と同じ(フォルダーは開く, URLは開く, 辞書の語は調べる)", note: "保存した場所からそのまま使える. → も元の行と同じメニュー. ファイルを消していたら 2行目が Not found." },
+      { value: "copy", label: "B コピーする(今の計算と同じ)", note: "フォルダーならパスをコピー. 開くのは → から. 今の snap と同じ動き." },
+    ] },
+  ];
+
+  const BOOK = '<svg viewBox="0 0 20 20"><path d="M3 4.5C5 3.6 7.6 3.6 10 5c2.4-1.4 5-1.4 7-.5v11c-2-.9-4.6-.9-7 .5-2.4-1.4-5-1.4-7-.5z"/><path d="M10 5v11"/></svg>';
+  const LINK = '<svg viewBox="0 0 20 20"><path d="M8.5 11.5l3-3"/><path d="M9 6.5l1.2-1.2a3 3 0 0 1 4.3 4.3L13.3 11"/><path d="M11 13.5l-1.2 1.2a3 3 0 0 1-4.3-4.3L6.7 9"/></svg>';
+  const BOOKMARK = '<svg viewBox="0 0 20 20"><path d="M6 3.5h8v13l-4-3-4 3z"/></svg>';
+  const D = [
+    { rd: "LNA", w: "低雑音増幅器", d: "Low Noise Amplifier. 受信の最初の増幅器" },
+    { rd: "PA", w: "電力増幅器", d: "Power Amplifier. 送信の最後の増幅器" },
+    { rd: "ていれい", w: "定例会議", d: "毎週月曜の部内の会議" },
+    { rd: "DR", w: "デザインレビュー", d: "設計の審査会" },
+    { rd: "けんしゅう", w: "検収", d: "納品物を確かめて受け取ること" },
+  ];
+  const WIKI_OLD = [
+    { t: "定例会議の議事録(11月)", s: "社内Wiki · 部内 › 会議" },
+    { t: "評価ボードの貸し出し", s: "社内Wiki · 部内 › 設備" },
+    { t: "新人向けの開発環境の作り方", s: "社内Wiki · 部内 › 手引き" },
+  ];
+  const WIKI_NEW = [{ t: "定例会議の議事録(12月)", s: "社内Wiki · 部内 › 会議", n: true }].concat(WIKI_OLD);
+
+  const initial = () => ({ part: "launch", mode: "", text: "", sel: 0, key: "", band: "", menu: false, err: false, wiki: "", copied: "" });
+  const steps = [
+    { caption: "<strong><code>dic</code> と空白を打つ.</strong> 辞書モードに入る. 何も打っていないときに何を出すか(2.).",
+      apply(S) { S.mode = "dic"; S.text = ""; } },
+    { caption: "<strong><code>lna</code> と打つ.</strong> よみの LNA に一致する. 行の見た目(1.).",
+      apply(S) { S.text = "lna"; S.q = "lna"; } },
+    { caption: "<strong><code>jushin</code>(受信)と打つ.</strong> よみにも表記にもない語. 説明も探すか(3.).",
+      apply(S) { S.text = "jushin"; S.q = "jushin"; } },
+    { caption: "<strong><code>lna</code> に戻して <code>Enter</code>.</strong> 意味が分かったので調べる(4.). Aは ChatGPT に語(5.)を送る. Bは調べる先の一覧. Cはコピー.",
+      apply(S) { S.text = "lna"; S.q = "lna"; S.key = "Enter"; S.entered = true; } },
+    { caption: "<strong>社内Wikiでも調べたい.</strong> Aと Cは <code>→</code>, Bは <code>Enter</code> の一覧で, 社内Wikiを選ぶ.",
+      apply(S) { S.entered = false; S.key = "→"; S.pick = true; } },
+    { caption: "<strong><code>Enter</code>.</strong> 社内Wikiの検索のURLに語(5.)を入れて開く(一致がないときの差し込み. X26と同じ).",
+      apply(S) { S.key = "Enter"; S.pick = false; S.open = "wiki"; } },
+    { caption: "<strong>ふつうの検索で <code>teirei</code>.</strong> 辞書のデータの「ていれい→定例会議」で広がり, 定例会議のフォルダーとファイルが見つかる(どの案でも同じ).",
+      apply(S) { S.key = ""; S.open = ""; S.entered = false; S.part = "launch"; S.mode = ""; S.text = "teirei"; S.q = ""; } },
+    { caption: "<strong>同僚にもらった <code>glossary.csv</code> を足した.</strong> 12行目に表記がない. <code>dic</code> を打ったときの知らせ方(6.).",
+      apply(S) { S.mode = "dic"; S.text = ""; S.err = true; } },
+    { caption: "<strong>社内Wikiの拡張(キーワード <code>wiki</code>)を初めて使う.</strong> 一覧を読む間は Loading… の行(今のスクリプトの <code>list</code> と同じ).",
+      apply(S) { S.err = false; S.mode = "wiki"; S.text = ""; S.wiki = "loading"; } },
+    { caption: "<strong>読めた. <code>teirei</code> と打つ.</strong> 本体がローマ字で絞る. よく開く記事は学習で上に来る.",
+      apply(S) { S.wiki = "old"; S.text = "teirei"; } },
+    { caption: "<strong>40分後(拡張が書いた間隔は30分)にもう一度 <code>wiki</code>.</strong> 裏で読み直す間の見せ方(7.).",
+      apply(S) { S.text = ""; S.wiki = "updating"; } },
+    { caption: "<strong>読み終えた.</strong> 12月の議事録が増えた.",
+      apply(S) { S.wiki = "new"; } },
+    { caption: "<strong>今すぐ読み直したい.</strong> 読み直す方法(8.).",
+      apply(S) { S.wiki = "new"; S.ask = true; } },
+    { caption: "<strong>ふつうの検索で <code>teirei</code> を出して <code>Ctrl+S</code>.</strong> 今は計算, 拡張, スクリプトの結果だけを保存できる. ファイルや辞書の行も保存できるようにする(9.).",
+      apply(S) { S.ask = false; S.wiki = ""; S.mode = ""; S.text = "teirei"; S.key = "Ctrl+S"; S.saved = true; } },
+    { caption: "<strong>あとで <code>snap</code> と空白.</strong> 保存した一覧. 2行目の初めは保存したときのモード.",
+      apply(S) { S.key = ""; S.saved = false; S.mode = "snap"; S.text = ""; S.snap = "list"; } },
+    { caption: "<strong><code>Enter</code>.</strong> 保存した行が出る.",
+      apply(S) { S.key = "Enter"; S.snap = "view"; } },
+    { caption: "<strong>もう一度 <code>Enter</code>.</strong> 保存した行で何が起きるか(10.).",
+      apply(S) { S.key = "Enter"; S.snapEnter = true; } },
+  ];
+
+  const hl = (s, q) => {
+    if (!q) return esc(s);
+    const i = s.toLowerCase().indexOf(q.toLowerCase());
+    return i < 0 ? esc(s) : esc(s.slice(0, i)) + `<span class=m>${esc(s.slice(i, i + q.length))}</span>` + esc(s.slice(i + q.length));
+  };
+  function dictRow(e, c, sel, mark) {
+    const rd = mark.rd ? `<span class=m>${esc(e.rd)}</span>` : esc(e.rd);
+    const desc = mark.desc ? hl(e.d, mark.desc) : esc(e.d);
+    let b, sm, kind;
+    if (c.look === "right") { b = esc(e.w); sm = desc; kind = rd; }
+    else if (c.look === "head") { b = `<span class="rd">${rd}</span>${esc(e.w)}`; sm = desc; kind = "dict"; }
+    else { b = esc(e.w); sm = `${rd} · ${desc}`; kind = "dict"; }
+    return `<div class="row${sel ? " is-sel" : ""}"><span class="ico ln">${BOOK}</span><span class="nm"><b>${b}</b><small>${sm}</small></span><span class="kind">${kind}</span></div>`;
+  }
+  const plain = (ico, label, name, sub, kind, o = {}) =>
+    `<div class="row${o.sel ? " is-sel" : ""}${o.bad ? " bad" : ""}"><span class="ico ${ico}">${label}</span><span class="nm"><b>${name}</b><small>${esc(sub)}</small></span><span class="kind">${esc(kind)}</span></div>`;
+  function band(items, right) {
+    const h = items.map((x) => {
+      if (typeof x === "object") return `<span class="${x.cls}">${esc(x.t)}</span>`;
+      const i = x.indexOf(" ");
+      return `<span><span class="k">${esc(x.slice(0, i))}</span> ${esc(x.slice(i + 1))}</span>`;
+    }).join("");
+    return `<div class="status">${h}${right ? `<span class="r">${esc(right)}</span>` : ""}</div>`;
+  }
+
+  function dictHint(c) {
+    if (c.enter === "first") return ["Enter Ask ChatGPT", "→ More", "Ctrl+Alt+Enter Google"];
+    if (c.enter === "menu") return ["Enter Look up…", "→ Look up…"];
+    return ["Enter Copy", "→ Look up", "Ctrl+Enter ChatGPT"];
+  }
+  const qText = (c) => c.q === "both" ? "LNA 低雑音増幅器" : "低雑音増幅器";
+  function dictMenu(S, c) {
+    const q = qText(c);
+    const fb = [["Ask ChatGPT", "Ctrl+Enter"], ["Search Google", "Ctrl+Alt+Enter"], ["Search 社内Wiki", ""]];
+    const items = c.enter === "first" ? fb.slice(1) : fb;
+    const copies = c.enter === "copy" ? [["Copy reading", ""], ["Copy description", ""]] : [["Copy word", ""], ["Copy reading", ""], ["Copy description", ""]];
+    const sel = S.pick ? items.findIndex((x) => x[0].includes("Wiki")) : 0;
+    const row = (x, i) => `<div class="row${i === sel ? " is-sel" : ""}"><span class="nm"><b>${esc(x[0])}</b></span><span class="kind">${esc(x[1])}</span></div>`;
+    return `<div class="mtitle">Look up “${esc(q)}”</div><div class="list menu">${items.map(row).join("")}<div class="sep"></div>${copies.map((x) => row(x, -1)).join("")}</div>`;
+  }
+  function browser(url, body) {
+    return `<div class="ed"><div class="ed__bar"><div class="ed__url">${esc(url)}</div></div><div class="ed__body">${body}</div></div>`;
+  }
+  function dictMode(S, c) {
+    let rows = [], hint = [], right = "";
+    if (S.err && c.bad === "row") rows.push(plain("err", "!", "glossary.csv line 12: needs a reading and a word", "Skipped. Fix the file in extensions\\dict (+1 more)", "", { bad: true }));
+    if (!S.text) {
+      if (c.empty === "all") {
+        rows = rows.concat(D.map((e, i) => dictRow(e, c, i === 0 && !(S.err && c.bad === "row"), {})));
+        hint = dictHint(c);
+        right = S.err ? "7 words · 2 files" : "5 words · 1 file";
+      } else {
+        rows.push(plain("ln", BOOK, "Type a reading or a word", S.err ? "7 words from glossary.tsv, glossary.csv" : "5 words from glossary.tsv", ""));
+      }
+    } else if (S.q === "jushin") {
+      if (c.scope === "desc") {
+        rows.push(dictRow(D[0], c, true, { desc: "受信" }));
+        hint = dictHint(c);
+      } else {
+        rows.push(plain("ln", BOOK, "No words match", "Searched readings and words in extensions\\dict", ""));
+      }
+    } else {
+      rows.push(dictRow(D[0], c, true, { rd: true }));
+      hint = dictHint(c);
+      if (S.entered && c.enter === "copy") hint = [{ cls: "ok", t: "Copied: 低雑音増幅器" }];
+      if ((S.entered && c.enter === "menu") || S.pick) return { menu: true };
+    }
+    if (S.err && c.bad === "band") hint = [{ cls: "ng", t: "glossary.csv line 12: needs a reading and a word (skipped)" }];
+    return { rows, hint, right };
+  }
+
+  function wikiMode(S, c) {
+    let rows = [], hint = ["Enter Open", "→ Actions"], right = "";
+    if (c.key === "f5") hint.push("F5 Refresh");
+    if (S.wiki === "loading") return { rows: [plain("spin", "", "Loading…", "社内Wiki", "")], hint: [], right: "" };
+    const src = S.wiki === "new" ? WIKI_NEW : WIKI_OLD;
+    const list = S.text ? src.filter((x) => x.t.startsWith("定例")) : src;
+    const q = S.text ? "定例" : "";
+    if (S.wiki === "updating" && c.upd === "row") rows.push(plain("spin", "", "Updating…", "Reading 社内Wiki again. You can pick from the list below", ""));
+    rows = rows.concat(list.map((x, i) => plain("ln", LINK, hl(x.t, q), x.s, "url", { sel: i === 0 && !(S.wiki === "updating" && c.upd === "row") })));
+    if (S.wiki === "updating" && c.upd !== "row") hint = [{ cls: "", t: "Updating 社内Wiki…" }];
+    if (c.upd === "time") right = S.wiki === "updating" ? "Updated 40 min ago" : S.wiki === "new" ? "Updated just now" : "Updated just now";
+    if (S.ask && c.key === "f5") { hint = [{ cls: "", t: "Updating 社内Wiki…" }]; }
+    return { rows, hint, right };
+  }
+
+  function launcher(S, c) {
+    let chip = `<span class="chip">All ▾</span>`;
+    let body, hint = [], right = "";
+    if (S.mode === "dic") {
+      chip = `<span class="chip">dictionary <i>dic</i></span>`;
+      const r = dictMode(S, c);
+      if (r.menu) return frame(chip, S, dictMenu(S, c), band(["Enter Run", "← Back"]));
+      body = r.rows.join(""); hint = r.hint; right = r.right;
+    } else if (S.mode === "wiki") {
+      chip = `<span class="chip">社内Wiki <i>wiki</i></span>`;
+      const r = wikiMode(S, c); body = r.rows.join(""); hint = r.hint; right = r.right;
+      if (S.ask && c.key === "menu") {
+        const items = ["Open", "Copy link", "Copy title", "Refresh list"];
+        body = `<div class="mtitle">定例会議の議事録(12月)</div><div class="list">${items.map((t, i) => `<div class="row${i === 3 ? " is-sel" : ""}" style="height:40px"><span class="nm"><b>${esc(t)}</b></span></div>`).join("")}</div>`;
+        return frame(chip, S, body, band(["Enter Run", "← Back"]), true);
+      }
+    } else {
+      body = plain("fd", "▭", "<span class=m>定例会議</span>", "C:\\Users\\me\\Documents", "folder", { sel: true })
+        + plain("wd", "W", "<span class=m>定例会議</span>_出席表.docx", "C:\\Users\\me\\Documents\\定例会議", "file");
+      hint = ["Enter Open", "→ Actions"];
+      if (S.saved) hint = [{ cls: "ok", t: c.snapw === "all" ? "Saved: teirei → 定例会議 (+1 row)" : "Saved: teirei → 定例会議" }];
+    }
+    if (S.mode === "snap") {
+      chip = `<span class="chip">snap</span>`;
+      if (S.snap === "list") {
+        const n = c.snapw === "all" ? "2 rows" : "1 row";
+        body = plain("ln", BOOKMARK, "teirei → 定例会議", `files · Today 14:05 · ${n}`, "", { sel: true })
+          + plain("ln", BOOKMARK, "lna → 低雑音増幅器", "dictionary · Today 14:03 · 1 row", "")
+          + plain("ln", BOOKMARK, "vswr 1.5 → 13.98 dB", "calc · Today 13:50 · 4 rows", "");
+        hint = ["Enter Open", "→ Actions"];
+      } else {
+        body = plain("fd", "▭", "定例会議", "C:\\Users\\me\\Documents", "folder", { sel: true })
+          + (c.snapw === "all" ? plain("wd", "W", "定例会議_出席表.docx", "C:\\Users\\me\\Documents\\定例会議", "file") : "");
+        hint = c.snape === "same" ? ["Enter Open", "→ Actions"] : ["Enter Copy", "→ Actions"];
+        if (S.snapEnter && c.snape === "copy") hint = [{ cls: "ok", t: "Copied: C:\\Users\\me\\Documents\\定例会議" }];
+      }
+      return frame(chip, { text: S.snap === "view" ? "" : "" }, `<div class="list">${body}</div>`, band(hint, S.snap === "view" ? "teirei · Today 14:05" : ""));
+    }
+    return frame(chip, S, `<div class="list">${body}</div>`, hint.length || right ? band(hint, right) : "");
+  }
+  function frame(chip, S, body, bandHtml, raw) {
+    const input = esc(S.text) + `<span class="caret"></span>`;
+    return `<div class="hk"><div class="hk__input">${chip}<span>${input}</span></div>${body}${bandHtml}</div>`;
+  }
+
+  Mock.page({
+    id: "hikidashi-v1-lists-dict", title: "拡張の一覧と辞書モードのモック", root: document.getElementById("mock"), W: 1000, H: 580, groups, steps, initial,
+    defaults: { look: "sub", empty: "all", scope: "desc", enter: "menu", q: "both", bad: "band", upd: "band", key: "menu", snapw: "all", snape: "same" },
+    focus: (S, c, stage) => stage.querySelector(".ed, .hk"),
+    render(S, c, ctx) {
+      let app = `<div class="desk"></div><div class="bar"></div>`;
+      const q = qText(c);
+      if (S.snapEnter && c.snape === "same") app += browser("C:\\Users\\me\\Documents\\定例会議", "（エクスプローラーで定例会議のフォルダーが開く. 架空）<br><br>定例会議_出席表.docx<br>議事録_1205.docx");
+      else if (S.open === "wiki") app += browser("https://wiki.example.com/search?q=" + q, "（社内Wikiの検索の結果. 架空）");
+      else if (S.entered && c.enter === "first") app += browser("https://chatgpt.com/", `ChatGPTに送った文:<br><span class="q">${esc(q)}</span>`);
+      else app += launcher(S, c);
+      ctx.layer("app").innerHTML = app;
+      ctx.layer("over").innerHTML = parts.keycap(S.ask && c.key === "f5" ? "F5" : S.ask && c.key === "menu" ? "→" : S.pick && c.enter === "menu" ? "↓ ↓" : S.key);
+    },
+  });
+})();
+</script>

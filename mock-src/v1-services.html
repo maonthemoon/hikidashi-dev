@@ -1,0 +1,357 @@
+<title>本体の機能を拡張から呼ぶモック(v1の11章の8)</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700&family=Noto+Serif+JP:wght@700&display=swap">
+<link rel="stylesheet" href="mock-kit.css">
+<style>
+  /* 画面の中: 架空のデスクトップとHikidashiのウィンドウ(大きさはtheme.rsの値: 幅680, 入力欄60, 行52, 上下の余白6, 下の行30, スクリプトの中身の行19, 余白8) */
+  .mk-layer--over { z-index: 10; }
+  .desk { position: absolute; inset: 0; background: var(--sc-wall); }
+  .bar { position: absolute; left: 0; right: 0; bottom: 0; height: 40px; background: #f3efe7; border-top: 1px solid #dcd8ce; }
+  .hk { position: absolute; left: 160px; top: 20px; width: 680px; background: var(--app-bg); border: 1px solid var(--app-border); border-radius: 10px; overflow: hidden; color: var(--app-text); box-shadow: 0 12px 32px rgba(20,20,19,.22); }
+  .hk__input { height: 60px; display: flex; align-items: center; padding: 0 20px; gap: 10px; font-size: 20px; border-bottom: 1px solid var(--app-border-faint); }
+  .caret { display: inline-block; width: 1.5px; height: 24px; background: var(--app-text); vertical-align: -5px; margin-left: 1px; }
+  .chip { height: 26px; padding: 0 8px; border-radius: 6px; font-size: 13px; display: inline-flex; align-items: center; gap: 6px; flex: none; white-space: nowrap; border: 1px solid #b8b4aa; color: var(--app-text2); }
+  .chip i { font-style: normal; color: var(--app-text3); }
+  .list { padding: 6px 0; }
+  .row { height: 52px; display: flex; align-items: center; padding: 0 20px; gap: 12px; position: relative; }
+  .row.is-sel { background: #e8e6dc; }
+  .row.is-sel::before { content: ""; position: absolute; left: 6px; top: 10px; bottom: 10px; width: 3px; border-radius: 2px; background: var(--app-accent); }
+  .row.ask .nm b, .row.ask .nm small { color: var(--app-accent-text, #c96442); }
+  .ico { width: 28px; height: 28px; border-radius: 6px; display: grid; place-items: center; font-size: 13px; color: #5e5d59; flex: none; }
+  .ico svg { width: 20px; height: 20px; fill: none; stroke: #5e5d59; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
+  .ico.err { background: #f6e1dc; color: #b53333; font-weight: 700; }
+  .ico.ok { background: #e3eedf; color: #3f7a3f; font-weight: 700; }
+  .ico.spin { border: 2px solid #d8d4ca; border-top-color: var(--app-accent); border-radius: 50%; width: 18px; height: 18px; margin: 5px; }
+  .nm { flex: 1; min-width: 0; }
+  .nm b { display: block; font-size: 15px; font-weight: 400; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .nm b .m { font-weight: 700; }
+  .nm small { display: block; font-size: 13px; color: var(--app-text3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .kind { font-size: 13px; color: var(--app-text3); white-space: nowrap; }
+  .status { height: 30px; background: var(--app-subtle); display: flex; align-items: center; padding: 0 20px; font-size: 13px; color: var(--app-text3); white-space: nowrap; overflow: hidden; gap: 14px; }
+  .status .k { color: var(--app-text2); }
+  .status .ok { color: #3f7a3f; }
+  .status .ng { color: #b53333; }
+  /* 許可とスクリプトの中身の箱(paint.rsのdraw_script_previewと同じ形) */
+  .pv { padding: 8px 20px 12px; }
+  .pv__path { font-family: Consolas, "Cascadia Mono", monospace; font-size: 13px; color: #c96442; height: 19px; line-height: 19px; margin-bottom: 8px; }
+  .pv__box { background: var(--app-subtle); border-radius: 6px; padding: 8px; font-size: 13.5px; line-height: 19px; }
+  .pv__box.mono { font-family: Consolas, "Cascadia Mono", monospace; font-size: 13px; white-space: pre; overflow: hidden; }
+  .pv__box div { min-height: 19px; }
+  .pv__box .new { background: #f7e3d5; border-radius: 3px; }
+  .pv__box .new::after { content: " New"; color: #c96442; font-size: 12px; font-weight: 700; }
+  .pv__box code { font-family: Consolas, "Cascadia Mono", monospace; font-size: 12.5px; }
+  .pv__box .dim { color: var(--app-text3); }
+  /* 通知の吹き出し(X24と同じ) */
+  .toast { position: absolute; right: 12px; bottom: 52px; width: 364px; background: #f9f9f9; border: 1px solid #d9d9d9; border-radius: 8px; box-shadow: 0 8px 24px rgba(0,0,0,.18); padding: 12px 14px; color: #1b1b1b; font-size: 13px; }
+  .toast header { display: flex; gap: 8px; align-items: center; font-size: 12px; color: #5c5c5c; margin-bottom: 8px; }
+  .toast header i { width: 16px; height: 16px; border-radius: 4px; background: #cc785c; color: #fff; font-style: normal; font-size: 10px; display: grid; place-items: center; }
+  .toast b { display: block; font-size: 14px; margin-bottom: 3px; }
+  .toast p { margin: 0; color: #3b3b3b; }
+  .toast.inweb { right: auto; bottom: auto; left: 340px; top: 350px; width: 340px; }
+  .term [data-x="ex"] { display: inline-block; }
+  /* ブラウザー(AIの答え) */
+  .web { position: absolute; left: 40px; top: 16px; width: 700px; height: 470px; background: #fff; border: 1px solid #d6d3cb; border-radius: 8px; box-shadow: 0 8px 24px rgba(0,0,0,.12); overflow: hidden; font-size: 13px; color: #2b2b2b; }
+  .web__bar { height: 30px; background: #efeee9; border-bottom: 1px solid #ddd; display: flex; align-items: center; padding: 0 12px; color: #777; font-size: 12px; }
+  .web__body { padding: 14px 18px; }
+  .web pre { background: #f4f3ef; border-radius: 6px; padding: 10px 12px; font-size: 12px; line-height: 1.5; margin: 8px 0; position: relative; }
+  .web pre .cp { position: absolute; right: 8px; top: 6px; font-family: inherit; font-size: 11.5px; border: 1px solid #ccc; border-radius: 4px; padding: 1px 6px; background: #fff; }
+  .web pre .cp.hit { border-color: var(--app-accent); color: #c96442; }
+  /* 設定画面 */
+  .set { position: absolute; left: 70px; top: 14px; width: 860px; height: 510px; background: var(--app-bg); border: 1px solid var(--app-border); border-radius: 10px; overflow: hidden; color: var(--app-text); box-shadow: 0 12px 32px rgba(20,20,19,.22); display: flex; flex-direction: column; }
+  .set__title { height: 34px; display: flex; align-items: center; padding: 0 16px; font-size: 13px; color: var(--app-text3); border-bottom: 1px solid var(--app-border-faint); }
+  .set__main { flex: 1; display: flex; min-height: 0; }
+  .set__nav { width: 150px; border-right: 1px solid var(--app-border-faint); padding: 8px 0; font-size: 14px; }
+  .set__nav div { height: 32px; display: flex; align-items: center; padding: 0 18px; color: var(--app-text2); }
+  .set__nav div.on { background: #e8e6dc; color: var(--app-text); font-weight: 700; }
+  .set__pane { flex: 1; padding: 14px 24px; overflow: hidden; font-size: 14px; position: relative; }
+  .set__pane h3 { margin: 0 0 2px; font-size: 18px; font-family: "Noto Serif JP", serif; }
+  .set__pane h5 { margin: 14px 0 6px; font-size: 14px; display: flex; gap: 10px; align-items: center; }
+  .set__pane h5 small { font-weight: 400; color: var(--app-text3); font-size: 12.5px; }
+  .fld { display: grid; grid-template-columns: 170px 1fr; align-items: center; gap: 10px; margin: 6px 0; }
+  .fld label { color: var(--app-text2); font-size: 13.5px; }
+  .box { height: 28px; border: 1px solid var(--app-border); background: #fff; border-radius: 4px; display: flex; align-items: center; padding: 0 8px; font-size: 13.5px; gap: 8px; }
+  .btn { height: 26px; padding: 0 12px; border: 1px solid var(--app-border); border-radius: 4px; background: #fff; font-size: 13px; display: inline-flex; align-items: center; white-space: nowrap; }
+  .btn.pri { background: var(--app-accent); border-color: var(--app-accent); color: #fff; }
+  .inline { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .chk { display: inline-flex; align-items: center; gap: 6px; font-size: 13.5px; font-weight: 400; }
+  .chk i { width: 14px; height: 14px; border: 1px solid #8f8c84; border-radius: 3px; background: #fff; display: inline-grid; place-items: center; font-style: normal; font-size: 11px; line-height: 1; color: #fff; }
+  .chk i.on { background: var(--app-accent); border-color: var(--app-accent); }
+  .extlist { border: 1px solid var(--app-border-faint); border-radius: 6px; margin: 8px 0 4px; background: #fff; }
+  .extlist > div { height: 32px; display: flex; align-items: center; padding: 0 12px; gap: 10px; font-size: 13.5px; border-bottom: 1px solid var(--app-border-faint); }
+  .extlist > div:last-child { border-bottom: 0; }
+  .extlist > div.on { background: #e8e6dc; }
+  .extlist .t { width: 150px; }
+  .extlist .kw { color: var(--app-text3); font-size: 12.5px; width: 50px; }
+  .extlist .st { margin-left: auto; color: var(--app-text3); font-size: 12.5px; }
+  .extlist .st.ng { color: #b53333; }
+  .extlist .st.ask { color: #c96442; }
+  .extlist .off { color: var(--app-text3); }
+  .perm { font-size: 13px; color: var(--app-text2); line-height: 1.7; }
+  .perm code { font-size: 12.5px; }
+  .errbox { background: #fbeeea; border: 1px solid #efcfc6; border-radius: 6px; padding: 8px 10px; font-family: Consolas, "Cascadia Mono", monospace; font-size: 12.5px; color: #8f2a2a; line-height: 1.6; white-space: pre-wrap; margin: 6px 0 8px; }
+  .note { color: var(--app-text3); font-size: 12.5px; margin: 2px 0 0; }
+  .ok { color: #3f7a3f; }
+  .foot { position: absolute; left: 24px; right: 24px; bottom: 12px; display: flex; gap: 8px; align-items: center; }
+  .foot .msg { color: #3f7a3f; font-size: 12.5px; margin-left: 4px; }
+  /* ダイアログ */
+  .dlg { position: absolute; left: 240px; top: 110px; width: 520px; background: var(--app-bg); border: 1px solid var(--app-border); border-radius: 8px; box-shadow: 0 16px 40px rgba(20,20,19,.3); padding: 16px 20px; font-size: 13.5px; color: var(--app-text); }
+  .dlg h4 { margin: 0 0 8px; font-size: 15px; }
+  .dlg .area { height: 74px; border: 1px solid var(--app-accent); box-shadow: 0 0 0 2px rgba(217,119,87,.18); border-radius: 4px; background: #fff; padding: 6px 8px; line-height: 1.6; }
+  .dlg .btns { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
+  .dlg p { margin: 6px 0; color: var(--app-text2); font-size: 12.5px; }
+  /* ターミナル */
+  .term { position: absolute; left: 70px; top: 20px; width: 860px; height: 500px; background: #1e1e1e; border-radius: 8px; overflow: hidden; box-shadow: 0 12px 32px rgba(0,0,0,.3); color: #d4d4d4; font-family: Consolas, "Cascadia Mono", monospace; font-size: 13px; line-height: 1.55; }
+  .term__bar { height: 28px; background: #2d2d2d; color: #aaa; font-family: "Noto Sans JP", sans-serif; font-size: 12px; display: flex; align-items: center; padding: 0 12px; }
+  .term pre { margin: 0; padding: 10px 14px; white-space: pre; }
+  .term .p { color: #6a9955; } .term .g { color: #4ec9b0; } .term .r { color: #f48771; } .term .d { color: #858585; } .term .y { color: #dcdcaa; }
+  .fixed { margin: 0; padding-left: 1.2em; color: var(--pg-text2); }
+  .fixed li { margin: 4px 0; }
+  section.box2 { background: var(--pg-surface); border: 1px solid var(--pg-line); border-radius: 10px; padding: 14px 18px; min-width: 0; overflow: hidden; }
+  section.box2 h2 { margin: 0 0 6px; font-size: 16px; }
+  section.box2 pre { margin: 6px 0; font-size: 12.5px; overflow-x: auto; max-width: 100%; white-space: pre; }
+  .row.warn .nm b { color: #b53333; }
+  .pv__box .red { color: #b53333; font-weight: 700; }
+  .grp { font-size: 12px; color: var(--app-text3); padding: 6px 12px 2px; background: #faf9f5; border-bottom: 1px solid var(--app-border-faint); height: auto !important; }
+  .chatwin { position: absolute; left: 60px; top: 20px; width: 640px; height: 440px; background: #fff; border: 1px solid #d6d3cb; border-radius: 8px; box-shadow: 0 8px 24px rgba(0,0,0,.12); overflow: hidden; font-size: 13px; color: #2b2b2b; }
+  .chatwin .web__bar { height: 30px; background: #efeee9; border-bottom: 1px solid #ddd; display: flex; align-items: center; padding: 0 12px; color: #777; font-size: 12px; }
+  .chatwin .ask { position: absolute; left: 60px; right: 60px; bottom: 30px; border: 1px solid #cfcfcf; border-radius: 14px; padding: 12px 14px; min-height: 60px; font-size: 14px; }
+  .chatwin .send { position: absolute; right: 72px; bottom: 40px; width: 30px; height: 30px; border-radius: 50%; background: #2b2b2b; color: #fff; display: grid; place-items: center; font-size: 14px; }
+  .logwin { position: absolute; left: 70px; top: 40px; width: 860px; height: 300px; background: #fff; border: 1px solid #d6d3cb; border-radius: 8px; box-shadow: 0 8px 24px rgba(0,0,0,.12); overflow: hidden; }
+  .logwin pre { margin: 0; padding: 10px 14px; font-family: Consolas, "Cascadia Mono", monospace; font-size: 12.5px; line-height: 1.7; white-space: pre; color: #333; }
+  .logwin .hl { background: #fbeeea; }
+  .logwin .hw { background: #fdf6dd; }
+  .mono2 { font-family: Consolas, "Cascadia Mono", monospace; font-size: 12.5px; }
+</style>
+
+<main class="mk-page">
+  <header class="mk-head">
+    <h1>本体の機能を拡張から呼ぶモック(v1の11章の8)</h1>
+    <p>ChatGPT, クリップボードの履歴, Windowsの設定, Outlookの予定とアドレス帳, kill を拡張から使えるようにし(X4, X10), 拡張が宣言したプログラムを許可を得て動かせるようにします(X36). 拡張の書き方, 許可を聞く範囲, プログラムの扱いを決めます. 前の作業(11章の7)で残った回答待ち3つも, 終わりの3つの軸に入れました. 画面の中の拡張, 人, 部品の番号は架空です. 軸の欄で A/B/C を押すと, その軸の場面の画面が切り替わります. 選んだら, 一番下の「回答をコピー」で貼ってください.</p>
+  </header>
+  <div id="mock"></div>
+  <section class="box2">
+    <h2>決まっていること(このモックの前提)</h2>
+    <ul class="fixed">
+      <li>使うサービスは<code>meta.uses</code>に書く(<code>"chatgpt"</code>, <code>"clipboard-history"</code>, <code>"calendar"</code>, <code>"contacts"</code>, <code>"processes"</code>, <code>"kill"</code>). 書いていないサービスは呼べない. 許可の行は, 11章の7の許可の箱(<code>Allow …?</code>)と<code>ext-allowed.json</code>に足す. 宣言が増えたときだけ聞き直す(X33と同じ).</li>
+      <li>読むもの(<code>ctx.clipboard.history()</code>, <code>ctx.calendar.events()</code>, <code>ctx.contacts.search()</code>, <code>ctx.processes()</code>)は, 打っている間の<code>search</code>, <code>items</code>, <code>detail</code>でも呼べる. 予定は今の<code>cal</code>と同じく前に読んだもの(<code>calendar.json</code>)から返すので, 打つたびにOutlookを開かない. 画像の履歴は渡さない(X4).</li>
+      <li>書くもの(ChatGPTに送る, 貼る, 終わらせる, 予定を開く, 新しいメールに添付する, 設定のページを開く, 画面を消す)は, 使う人が<code>Enter</code>か<code>→</code>で選んだ操作の中だけで動く(X4). ChatGPTへはK108の渡し方だけを通す(X23). 行を選んで300msたったら先読みを始める.</li>
+      <li>Windowsの設定: 拡張の行のURLに<code>ms-settings:</code>も使えるようにする(今は<code>https://</code>と<code>http://</code>だけ). 名前で呼べる操作は, 画面を消す(<code>displayOff</code>)と画面のロック(<code>lock</code>)だけ. 再起動, シャットダウン, 管理者権限の要るものは渡さない.</li>
+      <li><code>--ext-test</code>と設定画面の<code>Test</code>では, サービスとプログラムも作り物で試す(例の<code>services</code>に返す値を書く). 書く操作は動かさず, 「何をしたか」を出力に出す(X34と同じ考え).</li>
+      <li>拡張から動かすプログラムは, シェルを通さず, 差し込んだ値はどれも1つの引数になる(7章の<code>run</code>と同じ). 出力はUTF-8で読み, 読めなければShift_JISで読む. 制限時間は操作と同じ10秒. 待たずに動かして終わりを通知で知らせる形(X15の<code>wait none</code>)も使える.</li>
+      <li>まだ確かめていないこと(作るときに確かめる): 会社のOutlookのアドレス帳を, 打つたびに引いて間に合うか(間に合わなければ, 前に読んだ一覧から引く). 予定からTeamsの会議のリンクを取れるか(T3のため).</li>
+    </ul>
+    <details><summary>このモックで使う拡張の書き方(全体)</summary>
+    <pre>export const meta = {
+  api: 1, title: "Ask about copied text", keyword: "ask",
+  uses: ["clipboard-history", "chatgpt"],
+};
+export function search(query, ctx) {
+  return ctx.clipboard.history({ limit: 20 })              // [{ text, files, at }]
+    .filter((e) => e.text.includes(query))
+    .map((e) => ({ title: e.text, actions: [{ name: "Explain with ChatGPT", run: "explain" }] }));
+}
+export function explain(row, ctx) {
+  return { chatgpt: "次を説明して:\n" + row.title, close: true };    // 1.でAのとき
+}</pre></details>
+  </section>
+</main>
+
+<script src="mock-kit.js"></script>
+<script>
+(() => {
+  const { parts, esc } = Mock;
+  const groups = [
+    { key: "write", title: "1. 書く操作(ChatGPTに送る, 貼る, 終わらせる)の頼み方", scenes: [0, 1], mark: "act", code:
+"export const meta = { api: 1, title: \"Translate\", keyword: \"tr\", uses: [\"chatgpt\"] };\nexport function search(q) {\n  return [{ title: \"英訳: \" + q, value: q, actions: [{ name: \"Ask ChatGPT\", run: \"ask\" }] }];\n}\n// A: 操作の戻り値に書く. 本体が操作のあとで送る\nexport function ask(row, ctx) { return { <b>chatgpt: \"次を英訳して: \" + row.value</b>, close: true }; }\n// B: 操作の中で関数を呼ぶ\nexport function ask(row, ctx) { <b>ctx.chatgpt.send(\"次を英訳して: \" + row.value)</b>; return { close: true }; }", options: [
+      { value: "ret", label: "A 操作の戻り値に書く({ chatgpt }, { paste }, { kill }, { open } …)(おすすめ)", note: "search や detail の中では書く手段がそもそもないので, 打っている間に送られることがない. 1つの操作で頼めるのは1つ(送る, 貼るなど)." },
+      { value: "call", label: "B 操作の中で ctx.chatgpt.send() などを呼ぶ", note: "1つの操作で続けて呼べる(例: 貼ってから予定を開く). search の中で呼ばれたら本体がエラーにする決まりが要り, AIが書き間違えやすい." },
+    ] },
+    { key: "ask", title: "2. 許可を聞くサービス", scenes: [2], mark: "perm", code:
+"export const meta = { api: 1, title: \"Ask about copied text\", keyword: \"ask\",\n  <b>uses: [\"clipboard-history\", \"chatgpt\"]</b> };   // 履歴を読み, 選んだらChatGPTに送る", options: [
+      { value: "read", label: "A 中身を読むもの(クリップボードの履歴, 予定, アドレス帳, プロセスの一覧)と, 終わらせる(kill)と, プログラムだけ聞く(おすすめ)", note: "ChatGPTに送る, 貼る, 設定のページは聞かない. どれも使う人が選んだ行の操作で, 送り先はChatGPTだけなので." },
+      { value: "all", label: "B サービスを使う拡張は全部聞く", note: "決まりが単純. 翻訳だけの拡張(ChatGPTに送るだけ)でも, 初めの1回は Enter が1回増える." },
+    ] },
+    { key: "decl", title: "3. 動かすプログラムの宣言(X36)", scenes: [3], mark: "perm", code:
+"// A: プログラムと引数のひな形を書く. {dir} に差し込んだ値は1つの引数になる\n  <b>run: { status: { program: \"git.exe\", args: [\"-C\", \"{dir}\", \"status\", \"--short\"] } }</b>\n  … ctx.run(\"status\", { dir: row.path })\n// B: プログラムだけ書く. 引数は拡張が自由に決める\n  <b>programs: [\"git.exe\"]</b>\n  … ctx.run(\"git.exe\", [\"-C\", row.path, \"status\", \"--short\"])", options: [
+      { value: "tmpl", label: "A プログラムと引数のひな形(許可の箱にコマンドの全体)(おすすめ)", note: "許可するときに, 何が動くかが全部読める(9章の案). 引数を足すたびに宣言を直し, 許可を聞き直す." },
+      { value: "prog", label: "B プログラムだけ(許可の箱にプログラムの名前)", note: "書きやすい. git を許可すると push も branch -D も動かせるので, 許可の時点では何をされるか分からない." },
+    ] },
+    { key: "typing", title: "4. 打っている間にプログラムを動かすか", scenes: [4], mark: "rows", code:
+"  run: { status: { program: \"git.exe\", args: [\"-C\", \"{dir}\", \"status\", \"--short\"], <b>typing: true</b> } }\nexport function search(query, ctx) { const out = <b>ctx.run(\"status\", { dir: … })</b>; … }", options: [
+      { value: "decl", label: "A 宣言に typing: true と書いたものは, search, items, detail でも動かせる(おすすめ)", note: "git status や社内ツールの一覧を, 打ちながら行にできる(9章の案). 打ち直したら動いているプログラムを終わらせる. 許可の箱に Runs while you type と出す." },
+      { value: "act", label: "B 操作(Enter, →)の中だけ", note: "打つたびにプログラムが起動することがない. 一覧にはできず, 選んでから結果を下の帯か通知で見る." },
+    ] },
+    { key: "shell", title: "5. 何でも動かせるプログラム(cmd, PowerShell, wsl, python など)", scenes: [5], mark: "perm", code:
+"  run: { find: { program: <b>\"powershell.exe\"</b>, args: [\"-Command\", \"Get-ChildItem -Recurse {query}\"] } }", options: [
+      { value: "deny", label: "A 宣言できない(読み込みのエラー. スクリプトにするよう出す)(おすすめ)", note: "何でもできるものは, スクリプト(X15. 初回と中身が変わったときに確認)にまとめる. 決まった名前の一覧で止めるので, 一覧にないもの(別名で写したcmdなど)は止められない." },
+      { value: "warn", label: "B 宣言できるが, 許可の箱に赤字で Can run any command", note: "拡張1つで済む. 許可する人が赤字の意味を分かっている必要がある." },
+      { value: "fixed", label: "C 差し込み({…})のない, 引数を全部書いた宣言だけ許す", note: "決まったスクリプトを動かすだけなら書ける. 打った文字を渡す形はエラーになる." },
+    ] },
+    { key: "kill", title: "6. 拡張がプロセスを終わらせるときの確認", scenes: [6], mark: "act", code:
+"export function stop(row, ctx) {\n  const ps = ctx.processes().filter((p) => p.name.startsWith(\"SimTool\"));\n  return { <b>kill: ps.map((p) => p.pid)</b> };\n}", options: [
+      { value: "row", label: "A 今の kill と同じ: 2行目が Press Enter again to end 3 processes に変わる", note: "今の kill と同じ手で済む. どのプロセスかは行の名前で判断する." },
+      { value: "list", label: "B 2行目の確認に加え, 終わらせるプロセスの一覧(名前, PID, ウィンドウのタイトル)を下に出す(おすすめ)", note: "拡張が選んだプロセスを, 終わらせる前に目で確かめられる. 拡張の誤りで別のものが入っていても気づける." },
+    ] },
+    { key: "copy", title: "7. コピーされたときに拡張を呼ぶか(X4の「コピーされたときの通知」)", scenes: [7], mark: "rows", code:
+"// A: キーワードを打ったときに, 最新の履歴を読む\nexport function search(query, ctx) { const last = <b>ctx.clipboard.history({ limit: 1 })</b>[0]; … }\n// B: コピーのたびに呼ばれる\nexport function <b>onCopy(entry, ctx)</b> { if (/^RF-\\d{4}/.test(entry.text)) return { notify: \"Search \" + entry.text + \"?\" }; }", options: [
+      { value: "later", label: "A v1.0.0では作らない. pn と打つと, 最後にコピーした品番が先頭の行に出る(おすすめ)", note: "品番を探す例はこれで作れる. コピーのたびに拡張が動くことがない." },
+      { value: "now", label: "B 今回作る. コピーのたびに onCopy を呼び, 拡張は吹き出しを出せる", note: "打たずに知らせが来る. 入れた拡張の数だけ, コピーのたびに拡張が動く(打っていない間も)." },
+    ] },
+    { key: "builtin", title: "8. 本体の機能(ChatGPT, クリップボードの履歴, 予定, kill, Windowsの設定)を設定画面の Extensions に並べるか", scenes: [8], mark: "", options: [
+      { value: "now", label: "A 今回並べる. Built-in の区切りの下に並べ, オン/オフできる", note: "4章(一覧への出方とオン/オフは拡張と同じに扱う)のとおり. キーワードの変更は今の Keywords の節のまま." },
+      { value: "later", label: "B 今回は並べない(10. の設定の直しのときに決める)(おすすめ)", note: "今回の作業が小さく済む. オフにするには, 今と同じく Keywords でキーワードを消す." },
+    ] },
+    { key: "yen", title: "9. 設定画面の説明の文で, パスの \\ が ¥ に見える(11章の7の回答待ち(3))", scenes: [8], mark: "", options: [
+      { value: "keep", label: "A 今のまま(Yu Gothic UI. 日本語のWindowsのほかの画面と同じ見え方)(おすすめ)", note: "直す手間がない. ランチャーの行(\\ で見える)と見え方が違う." },
+      { value: "mono", label: "B 説明の文のパスだけ等幅の字(Consolas)にして \\ で見せる", note: "ランチャーの行やエラーの箱と同じ見え方になる. 文の中で字が混ざる." },
+    ] },
+    { key: "retry", title: "10. 拡張の行のコピーが, ほかのアプリがクリップボードを開いていて失敗するとき(回答待ち(1))", scenes: [9], mark: "", options: [
+      { value: "retry", label: "A 本体のクリップボードと同じく, 数回やり直す(おすすめ)", note: "e2eのv43で2回失敗した. やり直しの間(最長で数百ms)だけ遅れる." },
+      { value: "keep", label: "B 今のまま(失敗を下の帯に出す)", note: "もう一度 Enter を押せば, たいていは成功する." },
+    ] },
+    { key: "warnlog", title: "11. meta.api がない拡張のログ(回答待ち(2))", scenes: [10], mark: "", options: [
+      { value: "split", label: "A 警告は ext: warning <名前>: … の行に分ける(おすすめ)", note: "動いている拡張が, 読み込めなかったように見えない. e2eのログの確かめも直す." },
+      { value: "keep", label: "B 今のまま(ext: could not load <名前>: …)", note: "直す所がない. 動いているのに could not load と出る." },
+    ] },
+  ];
+
+  const LINK = '<svg viewBox="0 0 20 20"><path d="M8.5 11.5l3-3"/><path d="M9 6.5l1.2-1.2a3 3 0 0 1 4.3 4.3L13.3 11"/><path d="M11 13.5l-1.2 1.2a3 3 0 0 1-4.3-4.3L6.7 9"/></svg>';
+  const SHIELD = '<svg viewBox="0 0 20 20"><path d="M10 2.8l5.5 2v4.4c0 3.6-2.4 6.1-5.5 7.3-3.1-1.2-5.5-3.7-5.5-7.3V4.8z"/><path d="M7.6 10l1.7 1.7 3.2-3.4"/></svg>';
+  const CHAT = '<svg viewBox="0 0 20 20"><path d="M4 5h12v8H9l-3 3v-3H4z"/></svg>';
+  const CLIP = '<svg viewBox="0 0 20 20"><rect x="5" y="4" width="10" height="13" rx="1.5"/><path d="M8 4V3h4v1"/></svg>';
+  const GIT = '<svg viewBox="0 0 20 20"><circle cx="6" cy="5" r="1.8"/><circle cx="6" cy="15" r="1.8"/><circle cx="14" cy="8" r="1.8"/><path d="M6 7v6M14 10c0 3-8 2-8 3"/></svg>';
+  const STOP = '<svg viewBox="0 0 20 20"><rect x="5" y="5" width="10" height="10" rx="1.5"/></svg>';
+
+  const initial = () => ({ part: "launch", scene: "tr", key: "" });
+  const steps = [
+    { caption: "<strong>翻訳の拡張(<code>tr</code>)で <code>tr 測定の手順を共有します</code> と打つ.</strong> 行を選んで300msたつと, ChatGPTの先読みが始まる(X23). 書く操作の頼み方(1.).", apply(S) { S.scene = "tr"; } },
+    { caption: "<strong><code>Enter</code>.</strong> 引き出しが閉じ, 本体の手順(K108)でChatGPTに貼って送る. 拡張はブラウザーに触れない.", apply(S) { S.key = "Enter"; S.part = "chat"; } },
+    { caption: "<strong>同僚にもらった <code>ask-copied.js</code>(クリップボードの履歴を読み, 選んだ文をChatGPTに説明させる)を初めて使う: <code>ask</code>.</strong> 許可の箱に何を出すか(2.).", apply(S) { S.key = ""; S.part = "launch"; S.scene = "askperm"; } },
+    { caption: "<strong>Gitの状態を見る拡張 <code>git-status.js</code> を初めて使う: <code>gs</code>.</strong> 動かすプログラムの宣言と, 許可の箱(3.).", apply(S) { S.scene = "gitperm"; } },
+    { caption: "<strong>許可したあと, <code>gs hiki</code> と打つ.</strong> 打っている間にプログラムを動かすか(4.).", apply(S) { S.scene = "gitrows"; } },
+    { caption: "<strong>PowerShellを動かす宣言の拡張 <code>ps-find.js</code> を使う: <code>psf</code>.</strong> 何でも動かせるプログラムの扱い(5.).", apply(S) { S.scene = "shell"; } },
+    { caption: "<strong>固まった社内ツールを終わらせる拡張で <code>stuck</code> と打ち, <code>Enter</code>.</strong> 拡張が選んだ3つのプロセスを終わらせる前の確認(6.).", apply(S) { S.scene = "kill"; S.key = "Enter"; } },
+    { caption: "<strong>メールの品番 <code>RF-2041-A</code> をコピーした.</strong> 品番を探す拡張(<code>pn</code>)はいつ動くか(7.).", apply(S) { S.key = ""; S.scene = "copy"; } },
+    { caption: "<strong>設定画面の Extensions.</strong> 本体の機能を一覧に並べるか(8.)と, 上の説明の文の見え方(9.).", apply(S) { S.part = "settings"; } },
+    { caption: "<strong>拡張の行(Confluenceの記事)で <code>→</code> の Copy link を選んだ. ほかのアプリがちょうどクリップボードを開いていた.</strong> (10.)", apply(S) { S.part = "launch"; S.scene = "copyfail"; } },
+    { caption: "<strong><code>meta.api</code> を書いていない拡張 <code>old-notes.js</code> を置いて引き出しを出したときのログ</strong>(<code>%LOCALAPPDATA%\\Hikidashi\\hikidashi.log</code>). 拡張は動いている(11.).", apply(S) { S.part = "log"; } },
+  ];
+
+  const row = (ico, name, sub, kind, o = {}) =>
+    `<div class="row${o.sel ? " is-sel" : ""}${o.ask ? " ask" : ""}${o.warn ? " warn" : ""}"${o.x ? ` data-x="${o.x}"` : ""}><span class="ico ${o.cls || ""}">${ico}</span><span class="nm"><b>${name}</b><small>${esc(sub)}</small></span><span class="kind">${esc(kind)}</span></div>`;
+  function band(items) {
+    return `<div class="status">${items.map((x) => {
+      if (typeof x === "object") return `<span class="${x.cls}">${esc(x.t)}</span>`;
+      const i = x.indexOf(" ");
+      return `<span><span class="k">${esc(x.slice(0, i))}</span> ${esc(x.slice(i + 1))}</span>`;
+    }).join("")}</div>`;
+  }
+  const frame = (chip, text, body, bandHtml) => `<div class="hk"><div class="hk__input">${chip}<span>${esc(text)}<span class="caret"></span></span></div>${body}${bandHtml}</div>`;
+  const chip = (t, k) => `<span class="chip">${esc(t)} <i>${esc(k)}</i></span>`;
+  const EXT = (f) => "%APPDATA%\\Hikidashi\\extensions\\" + f;
+  const permBox = (file, lines) => `<div class="pv" data-x="perm"><div class="pv__path">${esc(EXT(file))}</div><div class="pv__box">${lines.join("")}</div></div>`;
+  const askRows = (name) => row(SHIELD, `Allow ${esc(name)}?`, "Press Enter to allow. Nothing runs until you do.", "", { sel: true, ask: true });
+  const allowBand = band(["Enter Allow", "Esc Cancel"]);
+
+  function launch(S, c) {
+    if (S.scene === "tr") {
+      return frame(chip("Translate", "tr"), "測定の手順を共有します",
+        `<div class="list">${row(CHAT, "英訳: 測定の手順を共有します", "Enter: Ask ChatGPT", "ChatGPT", { sel: true, x: "act" })}</div>`, band(["Enter Ask ChatGPT", "→ Actions"]));
+    }
+    if (S.scene === "askperm") {
+      const l = [`<div>Reads your clipboard history <span class="dim">(text and file paths, not images)</span></div>`];
+      if (c.ask === "all") l.push(`<div>Sends the row you choose to ChatGPT</div>`);
+      l.push(`<div class="dim">Can't send to other places, read files, or run programs.</div>`);
+      return frame(chip("Ask about copied text", "ask"), "", `<div class="list">${askRows("Ask about copied text")}</div>${permBox("ask-copied.js", l)}`, allowBand);
+    }
+    if (S.scene === "gitperm") {
+      const l = c.decl === "tmpl"
+        ? [`<div>Runs <code>git.exe -C {dir} status --short</code>${c.typing === "decl" ? ` <span class="dim">· runs while you type</span>` : ""}</div>`, `<div class="dim">{dir} is a folder from your search. It is passed as one argument.</div>`]
+        : [`<div>Runs <code>git.exe</code> with any arguments${c.typing === "decl" ? ` <span class="dim">· runs while you type</span>` : ""}</div>`];
+      l.push(`<div class="dim">Can't send anything or read the clipboard.</div>`);
+      return frame(chip("Git status", "gs"), "", `<div class="list">${askRows("Git status")}</div>${permBox("git-status.js", l)}`, allowBand);
+    }
+    if (S.scene === "gitrows") {
+      if (c.typing === "decl") {
+        const r = [["hikidashi", "M crates/ext/src/lib.rs · 2 changed"], ["hikidashi-v1", "clean"], ["hikidashi-probe", "?? notes.md · 1 untracked"]];
+        return frame(chip("Git status", "gs"), "hiki", `<div class="list" data-x="rows">${r.map((x, i) => row(GIT, `<span class="m">hiki</span>${esc(x[0].slice(4))}`, x[1], "git", { sel: i === 0 })).join("")}</div>`, band(["Enter Open folder", "→ Actions", "git 38 ms"]));
+      }
+      const r = [["hikidashi", "Enter: run git status"], ["hikidashi-v1", "Enter: run git status"], ["hikidashi-probe", "Enter: run git status"]];
+      return frame(chip("Git status", "gs"), "hiki", `<div class="list" data-x="rows">${r.map((x, i) => row(GIT, `<span class="m">hiki</span>${esc(x[0].slice(4))}`, x[1], "folder", { sel: i === 0 })).join("")}</div>`, band(["Enter Run git status", "→ Actions"]));
+    }
+    if (S.scene === "shell") {
+      if (c.shell === "warn") {
+        const l = [`<div class="red">Can run any command: powershell.exe -Command "Get-ChildItem -Recurse {query}"</div>`, `<div class="dim">What you type is passed to PowerShell. Allow only if you trust who wrote it.</div>`];
+        return frame(chip("PS find", "psf"), "", `<div class="list">${askRows("PS find")}</div>${permBox("ps-find.js", l)}`, allowBand);
+      }
+      const msg = c.shell === "deny"
+        ? "ps-find.js: powershell.exe can run any command. Use a script in the scripts folder instead."
+        : "ps-find.js: powershell.exe can run any command, so its arguments can't use {query}. Write them all out.";
+      return frame(chip("PS find", "psf"), "", `<div class="list" data-x="perm">${row("!", "Couldn't load ps-find.js", msg, "", { sel: true, cls: "err", warn: true })}</div>`, band(["Enter Open Settings › Extensions"]));
+    }
+    if (S.scene === "kill") {
+      const head = row(STOP, "End SimTool", "Press Enter again to end 3 processes", "kill 3", { sel: true, ask: true, x: "act" });
+      const list = c.kill === "list" ? `<div class="pv"><div class="pv__box mono">${["SimTool.exe        5120  Sim - case_A.cfg (Not Responding)", "SimToolWorker.exe  5188", "SimToolWorker.exe  5204"].map((t) => `<div>${esc(t)}</div>`).join("")}</div></div>` : "";
+      return frame(chip("Stuck tools", "stuck"), "", `<div class="list">${head}</div>${list}`, band(["Enter End", "Esc Cancel"]));
+    }
+    if (S.scene === "copy") {
+      if (c.copy === "now") {
+        return `<div class="toast" data-x="rows"><header><i>H</i>Hikidashi</header><b>Search RF-2041-A in Parts?</b><p>Copied just now · Click to open Hikidashi</p></div>`;
+      }
+      const r = [["RF-2041-A  LNA 2.4GHz 評価ボード", "Parts · copied 5 s ago"], ["RF-2041-B  LNA 5GHz 評価ボード", "Parts"]];
+      return frame(chip("Parts", "pn"), "", `<div class="list" data-x="rows">${r.map((x, i) => row(CLIP, esc(x[0]), x[1], "part", { sel: i === 0 })).join("")}</div>`, band(["Enter Copy", "→ Actions"]));
+    }
+    if (S.scene === "copyfail") {
+      const r = [["測定手順(VSWR)", "Confluence · RF › 手順"], ["測定器の校正の手順", "Confluence · RF › 手順"]];
+      const b = c.retry === "retry" ? band([{ cls: "ok", t: "Copied link" }]) : band([{ cls: "ng", t: "Couldn't copy: Access is denied." }]);
+      return frame(chip("Confluence", "cf"), "測定", `<div class="list">${r.map((x, i) => row(LINK, esc(x[0]), x[1], "page", { sel: i === 0 })).join("")}</div>`, b);
+    }
+    return "";
+  }
+
+  function chatwin() {
+    return `<div class="chatwin" data-x="act"><div class="web__bar">chat.example (Hikidashi pasted this)</div><div class="ask">次を英訳して: 測定の手順を共有します</div><div class="send">↑</div></div>`;
+  }
+
+  const EXTS = [["Confluence", "cf", "OK"], ["Translate", "tr", "OK"], ["Git status", "gs", "OK"], ["Stuck tools", "stuck", "OK"]];
+  const BUILT = [["ChatGPT", "(no match)", true], ["Clipboard history", "cb", true], ["Outlook calendar", "cal", true], ["Kill", "kill", true], ["Windows settings", "ws", false], ["MIPI RFFE", "mipi", true]];
+  function settings(c) {
+    const nav = ["General", "Hotkeys", "Keywords", "Search", "Apps", "Actions", "Web", "Aliases", "Extensions"].map((n) => `<div class="${n === "Extensions" ? "on" : ""}">${n}</div>`).join("");
+    const chk = (on) => `<span class="chk"><i class="${on ? "on" : ""}">${on ? "✓" : ""}</i></span>`;
+    const line = (t, kw, st, on, sel) => `<div class="${sel ? "on" : ""}">${chk(on)}<span class="t${on ? "" : " off"}">${esc(t)}</span><span class="kw">${esc(kw)}</span><span class="st">${esc(st)}</span></div>`;
+    let list = EXTS.map((e, i) => line(e[0], e[1], e[2], true, i === 0)).join("");
+    if (c.builtin === "now") list += `<div class="grp">Built-in</div>` + BUILT.map((b) => line(b[0], b[1], "", b[2], false)).join("");
+    else list += line("MIPI RFFE", "mipi", "", true, false);
+    const path = c.yen === "mono" ? `<span class="mono2">%APPDATA%\\Hikidashi\\extensions</span>` : `%APPDATA%¥Hikidashi¥extensions`;
+    return `<div class="set"><div class="set__title">Hikidashi Settings</div><div class="set__main"><div class="set__nav">${nav}</div><div class="set__pane"><h3>Extensions</h3><p class="note">Extensions in ${path}. Ones you added run only after you allow them.</p>
+      <div class="extlist">${list}</div><h5>Confluence <small>confluence.js</small></h5><div class="perm">Allowed 12/7: sends what you type to <code>https://wiki.example.atlassian.net/</code></div>
+      <div class="foot"><span class="btn">Open folder</span><span class="btn">Create with AI…</span><span class="btn">Test</span></div></div></div></div>`;
+  }
+  function log(c) {
+    const l2 = c.warnlog === "split"
+      ? `<span class="hw">12:04:31.512 ext: warning old-notes: meta.api is missing. Add api: 1 to meta.</span>`
+      : `<span class="hl">12:04:31.512 ext: could not load old-notes: meta.api is missing. Add api: 1 to meta.</span>`;
+    return `<div class="logwin"><div class="web__bar" style="height:30px;background:#efeee9;border-bottom:1px solid #ddd;display:flex;align-items:center;padding:0 12px;color:#777;font-size:12px">hikidashi.log</div><pre>12:04:31.490 ext: loaded confluence (api 1) 6 ms
+${l2}
+12:04:31.515 ext: loaded old-notes 3 ms
+12:04:35.020 ext: search "on" old-notes 2 rows 4 ms</pre></div>`;
+  }
+
+  Mock.page({
+    id: "hikidashi-v1-services", title: "本体の機能を拡張から呼ぶモック", root: document.getElementById("mock"), W: 1000, H: 580, groups, steps, initial,
+    defaults: { write: "ret", ask: "read", decl: "tmpl", typing: "decl", shell: "deny", kill: "list", copy: "later", builtin: "later", yen: "keep", retry: "retry", warnlog: "split" },
+    focus: (S, c, stage) => stage.querySelector(".set, .logwin, .chatwin, .toast, .hk"),
+    render(S, c, ctx) {
+      let app = `<div class="desk"></div><div class="bar"></div>`;
+      if (S.part === "settings") app += settings(c);
+      else if (S.part === "chat") app += chatwin();
+      else if (S.part === "log") app += log(c);
+      else app += launch(S, c);
+      ctx.layer("app").innerHTML = app;
+      ctx.layer("over").innerHTML = parts.keycap(S.key);
+    },
+  });
+})();
+</script>
