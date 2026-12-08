@@ -1400,29 +1400,30 @@ try {
             [E2E]::Press($VK.Esc)
             Wait-Until { -not (Get-Launcher) } 3000 | Out-Null
         }
-        # 25c sync.dbはあるがBoxのフォルダーがない. 本物のBox Driveがあるときは試さない
+        # 25c sync.dbはあるがBoxのフォルダーが空(オフラインで起動したときのBox Driveと同じ. K116). 本物のBox Driveがあるときは試さない
         $boxData = Join-Path $env:LOCALAPPDATA "Box\Box\data"
         if (Test-Path $boxData) {
             Write-Host "  Box Driveのデータがあるので25cは試さない"
         } else {
             New-Item -ItemType Directory -Force -Path $boxData | Out-Null
             "" | Set-Content (Join-Path $boxData "sync.db")
+            New-Item -ItemType Directory -Force -Path (Join-Path $base "nobox") | Out-Null
             (Join-Path $base "nobox") | Set-Content (Join-Path $boxData "sync_root_folder.txt")
             $n = (Get-Log).Length
             (& $withRoots @('%USERPROFILE%', $present, $missing, $unc)) | Set-Content -Encoding utf8NoBOM -NoNewline $cfg
             $got = Wait-Until { (Get-LogSince $n) -match "box drive: Box folder not found" } 15000
-            Check "25c Boxのフォルダーがないとログに書く" $got
+            Check "25c Boxのフォルダーが空だとログに書く" $got
             $opened = Open-Launcher
             if ($opened) {
                 Clear-Input
                 $n = (Get-Log).Length
                 [E2E]::Type("bx ")
                 Start-Sleep -Milliseconds 1200
-                Save-Screen "25c bx (Boxのフォルダーなし)" | Out-Null
+                Save-Screen "25c bx (Boxのフォルダーが空)" | Out-Null
                 Check "25c bx の1行目はBox Drive was not found" ((Get-LogSince $n) -match 'mode box rows 1 [^\r\n]*top "Box Drive was not found"')
-                # 25d Boxのフォルダーができたあと, bx を打つと確かめ直す(前の確認から10秒あける. K115).
+                # 25d Boxのフォルダーに中身ができたあと(サインインしたとき), bx を打つと確かめ直す(前の確認から10秒あける. K115, K116).
                 # sync.dbは空なので読めず, could notの行が出れば確かめ直したと分かる
-                New-Item -ItemType Directory -Force -Path (Join-Path $base "nobox") | Out-Null
+                New-Item -ItemType Directory -Force -Path (Join-Path $base "nobox\All Files") | Out-Null
                 Start-Sleep -Seconds 11
                 $n = (Get-Log).Length
                 [E2E]::Type("a")
