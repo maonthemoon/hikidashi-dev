@@ -75,6 +75,40 @@ jobs:
           cp app/target/x86_64-pc-windows-gnu/release/hikidashi.exe out/Hikidashi.exe
           cp app/data/SKK-JISYO.L out/
           cp app/docs/manual.html out/docs/
+      # 試し版(版に-が付く. v1の試し版の名前Hikidashi-v1で動く. X8)を別に作り, out/preview/に置く(ケースv54, v55).
+      # 版をCargo.tomlの[workspace.package]とCargo.lockのワークスペースのクレートだけ1.0.0-e2eに書き換えて, --lockedのままビルドする.
+      # 書き換えるのはこの作業用のチェックアウトだけ(commitしない). ふつうのexeは上のCollectでout/に写してあるので上書きされない
+      - name: Build the preview Hikidashi.exe (1.0.0-e2e)
+        working-directory: app
+        run: |
+          python3 - <<'EOF'
+          import pathlib, re
+          new = "1.0.0-e2e"
+          toml = pathlib.Path("Cargo.toml")
+          text = toml.read_text(encoding="utf-8")
+          sec = re.search(r'(?ms)^\[workspace\.package\][ \t]*\r?\n(.*?)(?=^\[|\Z)', text)
+          ver = re.search(r'(?m)^version[ \t]*=[ \t]*"([^"]+)"', sec.group(1)) if sec else None
+          if not ver:
+              raise SystemExit("Cargo.tomlの[workspace.package]にversionがない")
+          old = ver.group(1)
+          start = sec.start(1) + ver.start(0)
+          text = text[:start] + f'version = "{new}"' + text[sec.start(1) + ver.end(0):]
+          toml.write_text(text, encoding="utf-8")
+          # Cargo.lockでは, ワークスペースのクレート(sourceの行がない[[package]])の版を書き換える
+          lock = pathlib.Path("Cargo.lock")
+          ltext = lock.read_text(encoding="utf-8")
+          pat = re.compile(r'(\[\[package\]\]\r?\nname = "[^"]+"\r?\nversion = )"' + re.escape(old) + r'"(?=\r?\n(?!source = ))')
+          ltext, n = pat.subn(r'\1"' + new + '"', ltext)
+          if n == 0:
+              raise SystemExit("Cargo.lockにワークスペースのクレートの版がない")
+          lock.write_text(ltext, encoding="utf-8")
+          print(f"version {old} -> {new} (Cargo.lock: {n} packages)")
+          EOF
+          cargo build --release --locked --target x86_64-pc-windows-gnu -p hikidashi
+          mkdir -p ../out/preview/docs
+          cp target/x86_64-pc-windows-gnu/release/hikidashi.exe ../out/preview/Hikidashi.exe
+          cp ../out/SKK-JISYO.L ../out/preview/
+          cp ../out/docs/manual.html ../out/preview/docs/
       - uses: actions/upload-artifact@v7
         with:
           name: exe
@@ -96,6 +130,8 @@ jobs:
           E2E_SCREENS: ${{ runner.temp }}\e2e-screens
           E2E_CASES: ${{ inputs.cases }}
           E2E_SCRIPT: ${{ inputs.script || 'e2e.ps1' }}
+          # 試し版(1.0.0-e2e)のexe. e2e.ps1のケースv54, v55が使う
+          E2E_PREVIEW_EXE: out\preview\Hikidashi.exe
         run: |
           & "./tests/e2e/$env:E2E_SCRIPT" -Exe out/Hikidashi.exe -Cases "$env:E2E_CASES"
       - uses: actions/upload-artifact@v7

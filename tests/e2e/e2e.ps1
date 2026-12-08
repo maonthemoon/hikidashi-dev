@@ -2,6 +2,7 @@
 #   pwsh -File tests\e2e\e2e.ps1 -Exe out\Hikidashi.exe [-Cases "2,5,14"]
 # %APPDATA%\Hikidashiを消して書き換え, キーとマウスを動かすので, 自分のPCでは動かさない.
 # -Cases: 空なら外のサービスに頼るケース(6, 23 ChatGPT)を除いて全部, allなら全部, 番号を並べればその番号だけ(K97)
+# 環境変数E2E_PREVIEW_EXE: 試し版(版を1.0.0-e2eにしたビルド)のexe. ケースv54, v55が使う. なければ-Exeと同じフォルダーのpreview\Hikidashi.exe
 param([string]$Exe = "out\Hikidashi.exe", [string]$Cases = "")
 
 . (Join-Path $PSScriptRoot "e2e-lib.ps1")
@@ -3386,9 +3387,257 @@ export function paste(row) { return { clipboardHistory: { paste: Number(row.id) 
         Remove-Item -Recurse -Force $base -ErrorAction SilentlyContinue
         Check "25 落ちない" (-not $script:E2EProc.HasExited)
     } $reset
+
+    # ---- v1の11章の9(試し版の置き場と同時起動, 初回に写す. X8)で使う道具 ----
+    # 試し版のexe: workflowが版を1.0.0-e2eに書き換えたビルドを別のフォルダーに作り, E2E_PREVIEW_EXEで場所を渡す
+    $pvExe = if ($env:E2E_PREVIEW_EXE) { $env:E2E_PREVIEW_EXE } else { Join-Path (Split-Path $Exe) "preview\Hikidashi.exe" }
+    $pvExe = if (Test-Path $pvExe) { (Resolve-Path $pvExe).Path } else { "" }
+    $mainExe = (Resolve-Path $Exe).Path
+    $pvDir = Join-Path $env:APPDATA "Hikidashi-v1"
+    $pvLocal = Join-Path $env:LOCALAPPDATA "Hikidashi-v1"
+    $pvLog = Join-Path $pvDir "hikidashi.log"
+    # T2のケースで%APPDATA%\Hikidashiを控えておく場所
+    $pvBak = Join-Path $env:TEMP "e2e-hikidashi-appdata-backup"
+    function Get-PvLog { if (Test-Path $pvLog) { Get-Content $pvLog -Raw } else { "" } }
+    function Get-PvLogSince([int]$n) { $l = Get-PvLog; if ($l.Length -gt $n) { $l.Substring($n) } else { "" } }
+    function Show-PvLog([string]$l) { Write-Host ("  試し版のログ: " + ((($l -split "`r?`n") | Where-Object { $_ -match "preview:|taking over|hotkey \d|config error" } | ForEach-Object { $_.Trim() }) -join " / ")) }
+    # 試し版のプロセス(置いた場所のexeで見分ける. v0.2系と同じHikidashiの名前なので)
+    function Get-PvProcs { @(Get-Process Hikidashi -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $pvExe }) }
+    # 試し版を終わらせる. 窓に終わりの知らせ(WM_APP_QUIT. 別の場所のexeが前のものを終わらせるときと同じ)を送り, 終わらなければ止める.
+    # 返す値: none(動いていない), quit(知らせで終わった), killed(止めた)
+    function Stop-Preview {
+        $procs = Get-PvProcs
+        if ($procs.Count -eq 0) { return "none" }
+        $posted = $false
+        foreach ($p in $procs) { if ([E2E]::Post([E2E]::FindTop("Hikidashi-v1Window", $p.Id), 0x8003)) { $posted = $true } }
+        if ($posted -and (Wait-Until { (Get-PvProcs).Count -eq 0 } 10000)) { return "quit" }
+        Get-PvProcs | Stop-Process -Force -ErrorAction SilentlyContinue
+        Wait-Until { (Get-PvProcs).Count -eq 0 } 5000 | Out-Null
+        return "killed"
+    }
+    # 試し版のデータを消し, 初めての起動の質問を出さないようstate.txtだけを書く(既存のケースがv0.2系にしているのと同じ形).
+    # ホットキーはv0.2系(Ctrl+F12)と別のCtrl+F11
+    function Reset-PvData {
+        Stop-Preview | Out-Null
+        Remove-Item $pvDir -Recurse -Force -ErrorAction SilentlyContinue
+        Remove-Item $pvLocal -Recurse -Force -ErrorAction SilentlyContinue
+        New-Item -ItemType Directory -Force -Path $pvDir | Out-Null
+        "hotkey = Ctrl+F11`nautostart_asked = true`n" | Set-Content -Encoding utf8NoBOM (Join-Path $pvDir "state.txt")
+    }
+    function Start-Preview([string[]]$Arguments = @()) {
+        $p = @{ FilePath = $pvExe; PassThru = $true }
+        if ($Arguments.Count -gt 0) { $p.ArgumentList = $Arguments }
+        Start-Process @p
+    }
+    # v0.2系(ふつうのビルド)が動いているようにする. 止まっていれば起動し直す(前のケースや試し版が終わらせていたとき)
+    function Ensure-MainApp {
+        if ($script:E2EProc -and -not $script:E2EProc.HasExited) { return }
+        $m = (Get-Log).Length
+        Start-App $Exe -ReadyWhen { (Get-LogSince $m) -match "hotkey 1 registered" } | Out-Null
+    }
+    # 試し版のランチャーの窓を出す($script:E2EProcを試し版にしてから呼ぶ. ホットキーはCtrl+F11)
+    function Open-PvLauncher {
+        if (Get-Launcher) { [E2E]::Press($VK.Esc); Wait-Until { -not (Get-Launcher) } 3000 | Out-Null }
+        for ($i = 0; $i -lt 3; $i++) {
+            [E2E]::Press($VK.F11, $VK.Ctrl)
+            if (Wait-Until { [bool](Get-Launcher) } 3000) { return $true }
+        }
+        return $false
+    }
+    # その窓の入力欄(子の窓のEdit)の中身. 窓がなければ$null
+    function Get-InputText([IntPtr]$Window) { if ($Window -eq [IntPtr]::Zero) { $null } else { [E2E]::Text([E2E]::Child($Window, "Edit")) } }
+    function Get-FileHashOrNull([string]$Path) { try { (Get-FileHash $Path -ErrorAction Stop).Hash } catch { $null } }
+    # フォルダーの中のファイルの一覧(相対パス. 並べたもの)
+    function Get-FileList([string]$Dir) { if (Test-Path $Dir) { (@(Get-ChildItem $Dir -Recurse -File -Force | ForEach-Object { $_.FullName.Substring($Dir.Length) }) | Sort-Object) -join "|" } else { "" } }
+
+    # X8(v1の11章の9. T1): 試し版(版に-が付く)は名前をHikidashi-v1に分け, v0.2系と同時に動く.
+    # --queryは自分と同じ版の窓(試し版はHikidashi-v1Window, v0.2系はHikidashiWindow)にだけ渡す. 試し版を終わらせてもv0.2系は動いたまま
+    Invoke-Case "v54 試し版とv0.2系を同時に動かす" {
+        if (-not $pvExe) { Check "v54 試し版のexeがある(E2E_PREVIEW_EXE)" $false; return }
+        Reset-PvData
+        Ensure-MainApp
+        $main = $script:E2EProc
+        # v0.2系の窓を出し, 入力欄を空にしておく
+        $opened = Open-Launcher
+        Check "v54a v0.2系の窓が開く" $opened
+        if (-not $opened) { return }
+        Clear-Input
+        $pv = Start-Preview
+        $ready = Wait-Until { (Get-PvLog) -match "hotkey 1 registered" } 20000
+        Show-PvLog (Get-PvLog)
+        Check "v54a 試し版の準備ができる(試し版のログにhotkey 1 registered)" $ready
+        $running = "(?m)^\d+ " + [regex]::Escape("preview: running as Hikidashi-v1 (version 1.0.0-e2e)") + "\r?$"
+        Check "v54a 試し版のログに preview: running as Hikidashi-v1 (version 1.0.0-e2e)" (Wait-Until { (Get-PvLog) -match $running } 5000)
+        # 起きないことを見るので, 少し待ってから見る
+        Start-Sleep -Milliseconds 1500
+        Check "v54a 試し版のプロセスが残る" (-not $pv.HasExited)
+        Check "v54a v0.2系のプロセスが残る" (-not $main.HasExited)
+        Check "v54a v0.2系のログには preview: running as の行が出ない" (-not ((Get-E2EFullLog) -match [regex]::Escape("preview: running as")))
+        Save-Screen "v54a 試し版を起動した" | Out-Null
+        if ($pv.HasExited -or $main.HasExited) { return }
+
+        # v54b 試し版のexeに--query: 試し版の入力欄に入り, v0.2系の入力欄は変わらない
+        $pvWin = [E2E]::FindTop("Hikidashi-v1Window", $pv.Id)
+        $mainWin = [E2E]::FindTop("HikidashiWindow", $main.Id)
+        Check "v54b 試し版の窓のクラスはHikidashi-v1Window" ($pvWin -ne [IntPtr]::Zero)
+        Check "v54b v0.2系の窓のクラスはHikidashiWindow" ($mainWin -ne [IntPtr]::Zero)
+        if ($pvWin -eq [IntPtr]::Zero -or $mainWin -eq [IntPtr]::Zero) { return }
+        $mainBefore = Get-InputText $mainWin
+        $s = Start-Preview @("--query", "preview-q")
+        Wait-Until { $s.HasExited } 10000 | Out-Null
+        $got = Wait-Until { (Get-InputText $pvWin) -ceq "preview-q" } 5000
+        Write-Host ("  試し版の入力欄: '" + (Get-InputText $pvWin) + "' / v0.2系の入力欄: '" + (Get-InputText $mainWin) + "'")
+        Check "v54b 試し版の入力欄に preview-q が入る" $got
+        Check "v54b 試し版の窓(Hikidashi-v1Window)が出る" (Wait-Until { @([E2E]::Windows($pv.Id) | Where-Object { $_.ClassName -eq "Hikidashi-v1Window" }).Count -gt 0 } 3000)
+        Check "v54b v0.2系の入力欄は変わらない" ((Get-InputText $mainWin) -ceq $mainBefore)
+        Save-Screen "v54b 試し版に--query preview-q" | Out-Null
+
+        # v54c v0.2系のexeに--query: その逆
+        $pvBefore = Get-InputText $pvWin
+        $s = Start-Process -FilePath $mainExe -ArgumentList "--query", "main-q" -PassThru
+        Wait-Until { $s.HasExited } 10000 | Out-Null
+        $got = Wait-Until { (Get-InputText $mainWin) -ceq "main-q" } 5000
+        Write-Host ("  v0.2系の入力欄: '" + (Get-InputText $mainWin) + "' / 試し版の入力欄: '" + (Get-InputText $pvWin) + "'")
+        Check "v54c v0.2系の入力欄に main-q が入る" $got
+        Check "v54c v0.2系の窓(HikidashiWindow)が出る" (Wait-Until { @([E2E]::Windows($main.Id) | Where-Object { $_.ClassName -eq "HikidashiWindow" }).Count -gt 0 } 3000)
+        Check "v54c 試し版の入力欄は変わらない" ((Get-InputText $pvWin) -ceq $pvBefore)
+        Check "v54c 両方のプロセスが残る" ((-not $pv.HasExited) -and (-not $main.HasExited))
+        Save-Screen "v54c v0.2系に--query main-q" | Out-Null
+
+        # v54d 試し版を終わらせたあとも, v0.2系は動いている
+        $how = Stop-Preview
+        Write-Host "  試し版の終わり方: $how"
+        Check "v54d 試し版が終わる" ((Get-PvProcs).Count -eq 0)
+        Start-Sleep -Milliseconds 1500
+        Check "v54d 試し版を終わらせたあともv0.2系は動いている" (-not $main.HasExited)
+    } { & $script:reset; Stop-Preview | Out-Null; Ensure-MainApp }
+
+    # X8(v1の11章の9. T2): 試し版を初めて起動したとき(%APPDATA%\Hikidashi-v1\config.tomlがない), v0.2系の設定などを一方向に写す.
+    # 写したあとは, 試し版で設定を保存してもv0.2系の設定は変わらない. 起動し直しても写さない
+    Invoke-Case "v55 試し版の初回に写す" {
+        if (-not $pvExe) { Check "v55 試し版のexeがある(E2E_PREVIEW_EXE)" $false; return }
+        # v0.2系を止め, %APPDATA%\Hikidashiを控えて, 写すもののうちconfig.toml, learn.tsv, extensionsだけを置いた状態にする.
+        # 前のケースが残したhistory.txt, snapshots.json, scriptsがあると, 写したものの一覧が変わるため. 終わったら控えを戻す
+        Reset-PvData
+        Get-Process Hikidashi -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+        Wait-Until { @(Get-Process Hikidashi -ErrorAction SilentlyContinue).Count -eq 0 } 5000 | Out-Null
+        Start-Sleep -Milliseconds 500
+        Remove-Item $pvBak -Recurse -Force -ErrorAction SilentlyContinue
+        Move-Item $cfgDir $pvBak
+        New-Item -ItemType Directory -Force -Path (Join-Path $cfgDir "extensions") | Out-Null
+        $srcCfg = Join-Path $cfgDir "config.toml"
+        # [debug] search_logは, 試し版の検索の1行目をログで見るため
+        @'
+# e2e (v55): v0.2系の設定. 試し版を初めて起動したときに写る
+[hotkeys]
+selection = "Ctrl+Alt+Space"
+
+[[command]]
+name = "e2epv"
+run = "notepad.exe"
+
+[debug]
+search_log = true
+'@ | Set-Content -Encoding utf8NoBOM $srcCfg
+        "# Hikidashi learn v1`n" | Set-Content -Encoding utf8NoBOM -NoNewline (Join-Path $cfgDir "learn.tsv")
+        @'
+export const meta = { api: 1, title: "E2E preview copy", keyword: "pvcopy" };
+export function search(q) { return [{ title: "E2E preview copy " + q }]; }
+'@ | Set-Content -Encoding utf8NoBOM (Join-Path $cfgDir "extensions\e2epv.js")
+        $srcText = Get-Content $srcCfg -Raw
+        $srcHash = Get-FileHashOrNull $srcCfg
+        $srcFiles = Get-FileList $cfgDir
+        $pvCfg = Join-Path $pvDir "config.toml"
+        Check "v55a 試し版のconfig.tomlがない状態から始める" (-not (Test-Path $pvCfg))
+
+        $pv = Start-Preview
+        $script:E2EProc = $pv
+        $ready = Wait-Until { (Get-PvLog) -match "hotkey 1 registered" } 20000
+        Show-PvLog (Get-PvLog)
+        Check "v55a 試し版の準備ができる(試し版のログにhotkey 1 registered)" $ready
+        $copied = "(?m)^\d+ " + [regex]::Escape("preview: copied config.toml, learn.tsv, extensions from $cfgDir") + "\r?$"
+        Check "v55a 試し版のログに preview: copied config.toml, learn.tsv, extensions from $cfgDir" (Wait-Until { (Get-PvLog) -match $copied } 5000)
+        Check "v55a 試し版のconfig.tomlはv0.2系と同じ中身" ((Test-Path $pvCfg) -and (Get-FileHashOrNull $pvCfg) -eq $srcHash)
+        Check "v55a learn.tsvとextensions\e2epv.jsも写る" ((Test-Path (Join-Path $pvDir "learn.tsv")) -and (Test-Path (Join-Path $pvDir "extensions\e2epv.js")))
+        if (-not $ready) { return }
+
+        # v55b 試し版の窓でe2epvを打つと, エイリアスの行が出る
+        $opened = Open-PvLauncher
+        Check "v55b 試し版の窓が開く" $opened
+        if (-not $opened) { return }
+        Clear-Input
+        $n = (Get-PvLog).Length
+        [E2E]::Type("e2epv")
+        $got = Wait-Until { (Get-PvLogSince $n) -match 'search: "e2epv" [^\r\n]*top "e2epv"' } 3000
+        Write-Host ("  " + ((((Get-PvLogSince $n) -split "`n") | Where-Object { $_ -match 'search: "' } | Select-Object -Last 1) -join ""))
+        Check "v55b e2epvを打つとエイリアスの行(1行目)" $got
+        Save-Screen "v55b 試し版でe2epv" | Out-Null
+
+        # v55c 試し版の設定画面で項目を1つ(SearchのShow recent items)変えて保存しても, v0.2系のconfig.tomlは変わらない
+        Clear-Input
+        [E2E]::Type("hikidashi settings")
+        Start-Sleep -Milliseconds 800
+        [E2E]::Press($VK.Enter)
+        $shown = Wait-Until { [bool](Get-AppWindows | Where-Object { $_.ClassName -eq "HikidashiSettings" }) } 6000
+        Check "v55c 試し版の設定画面が出る" $shown
+        if (-not $shown) { return }
+        $w = Get-AppWindows | Where-Object { $_.ClassName -eq "HikidashiSettings" } | Select-Object -First 1
+        Start-Sleep -Milliseconds 800
+        # 左の区分の1つ目をクリックしてから, Searchの区分(4つ目)へ(ケース4と同じ)
+        [E2E]::Click($w.X + 60, $w.Y + 70, $false)
+        Start-Sleep -Milliseconds 300
+        [E2E]::Press(0x24) # Home
+        foreach ($i in 1..3) { [E2E]::Press($VK.Down); Start-Sleep -Milliseconds 150 }
+        Start-Sleep -Milliseconds 800
+        $cb = [E2E]::ChildByText($w.Handle, "Button", [string[]]@("Show recent items", "最近使ったものを表示"))
+        Check "v55c Show recent itemsのチェックボックスがある" ($cb -ne [IntPtr]::Zero)
+        if ($cb -eq [IntPtr]::Zero) { return }
+        $before = Get-FileHashOrNull $pvCfg
+        $changed = { $h = Get-FileHashOrNull $pvCfg; [bool]($h -and $h -ne $before) }
+        $r = [E2E]::Rect($cb)
+        [E2E]::Click($r[0] + 12, $r[1] + [int]($r[3] / 2), $false)
+        $saved = Wait-Until $changed 3000
+        if (-not $saved) {
+            # クリックが届かなかったとき(前面でないなど)は, ボタンにBM_CLICKを送る
+            Write-Host "  クリックで保存されないので, BM_CLICKを送る"
+            [E2E]::Send($cb, 0x00F5) | Out-Null
+            $saved = Wait-Until $changed 3000
+        }
+        Save-Screen "v55c 試し版の設定画面(Search)" | Out-Null
+        Check "v55c 試し版の設定を保存した(Hikidashi-v1\config.tomlが変わる)" $saved
+        Check "v55c v0.2系のconfig.tomlは変わらない" ((Get-Content $srcCfg -Raw) -ceq $srcText)
+        Check "v55c v0.2系のフォルダーのファイルは増えも減りもしない" ((Get-FileList $cfgDir) -eq $srcFiles)
+        [E2E]::Post($w.Handle, 0x0010) | Out-Null # WM_CLOSE
+        Wait-Until { -not (Get-AppWindows | Where-Object { $_.ClassName -eq "HikidashiSettings" }) } 3000 | Out-Null
+
+        # v55d 試し版を終わらせて起動し直しても, preview: copiedの行はもう出ない
+        $how = Stop-Preview
+        Write-Host "  試し版の終わり方: $how"
+        $n = (Get-PvLog).Length
+        $pv = Start-Preview
+        $script:E2EProc = $pv
+        $ready = Wait-Until { (Get-PvLogSince $n) -match "hotkey 1 registered" } 20000
+        Show-PvLog (Get-PvLogSince $n)
+        Check "v55d 起動し直した試し版の準備ができる" $ready
+        Check "v55d 起動し直したら preview: copied の行は出ない" ($ready -and -not ((Get-PvLogSince $n) -match "preview: copied"))
+        Check "v55d v0.2系のconfig.tomlは変わらない" ((Get-Content $srcCfg -Raw) -ceq $srcText)
+        Check "v55 落ちない" (-not $pv.HasExited)
+    } {
+        & $script:reset
+        Stop-Preview | Out-Null
+        # v0.2系の%APPDATA%\Hikidashiを控えから戻し, v0.2系を起動し直す(後のケースの前提を崩さないため)
+        Get-Process Hikidashi -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+        Wait-Until { @(Get-Process Hikidashi -ErrorAction SilentlyContinue).Count -eq 0 } 5000 | Out-Null
+        if (Test-Path $pvBak) {
+            Start-Sleep -Milliseconds 500
+            Remove-Item $cfgDir -Recurse -Force -ErrorAction SilentlyContinue
+            Move-Item $pvBak $cfgDir
+        }
+        Ensure-MainApp
+    }
 }
 catch {
     Check "例外: $_" $false
 }
 
-Complete-E2E -Logs @($log, (Join-Path $cfgDir "config.toml"))
+Complete-E2E -Logs @($log, (Join-Path $cfgDir "config.toml"), (Join-Path $env:APPDATA "Hikidashi-v1\hikidashi.log"))

@@ -41,6 +41,11 @@ public static class E2E
     [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
     [DllImport("user32.dll")] static extern int GetSystemMetrics(int index);
+    [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr parent, EnumProc cb, IntPtr lParam);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string cls, string title);
+    [DllImport("user32.dll")] static extern bool PostMessage(IntPtr h, uint msg, IntPtr w, IntPtr l);
+    [DllImport("user32.dll", EntryPoint = "SendMessageTimeoutW")] static extern IntPtr SendMessageTimeoutPtr(IntPtr h, uint msg, IntPtr w, IntPtr l, uint flags, uint timeout, out IntPtr result);
+    [DllImport("user32.dll", EntryPoint = "SendMessageTimeoutW", CharSet = CharSet.Unicode)] static extern IntPtr SendMessageTimeoutText(IntPtr h, uint msg, IntPtr w, StringBuilder l, uint flags, uint timeout, out IntPtr result);
     delegate bool EnumProc(IntPtr h, IntPtr lParam);
 
     [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
@@ -146,6 +151,81 @@ public static class E2E
     }
 
     public static bool Focus(IntPtr h) { return SetForegroundWindow(h); }
+
+    static string ClassOf(IntPtr h)
+    {
+        StringBuilder cls = new StringBuilder(256);
+        GetClassName(h, cls, 256);
+        return cls.ToString();
+    }
+
+    // そのクラス名の最上位の窓(見えていないものも). pidが0ならどのプロセスでも. なければIntPtr.Zero
+    public static IntPtr FindTop(string cls, int pid)
+    {
+        IntPtr found = IntPtr.Zero;
+        EnumWindows(delegate(IntPtr h, IntPtr l)
+        {
+            uint p;
+            GetWindowThreadProcessId(h, out p);
+            if ((pid != 0 && p != pid) || !string.Equals(ClassOf(h), cls, StringComparison.Ordinal)) return true;
+            found = h;
+            return false;
+        }, IntPtr.Zero);
+        return found;
+    }
+
+    // 子の窓の1つ目(クラス名で). なければIntPtr.Zero
+    public static IntPtr Child(IntPtr parent, string cls)
+    {
+        if (parent == IntPtr.Zero) return IntPtr.Zero;
+        return FindWindowEx(parent, IntPtr.Zero, cls, null);
+    }
+
+    // 窓の文字(入力欄なら中身, ボタンなら表示の文字). 別のプロセスの窓でも読めるようWM_GETTEXTを送る. 読めなければnull
+    public static string Text(IntPtr h)
+    {
+        if (h == IntPtr.Zero) return null;
+        IntPtr len;
+        if (SendMessageTimeoutPtr(h, 0x000E, IntPtr.Zero, IntPtr.Zero, 2, 2000, out len) == IntPtr.Zero) return null;
+        StringBuilder sb = new StringBuilder(len.ToInt32() + 1);
+        IntPtr got;
+        if (SendMessageTimeoutText(h, 0x000D, (IntPtr)sb.Capacity, sb, 2, 2000, out got) == IntPtr.Zero) return null;
+        return sb.ToString();
+    }
+
+    // 子孫の窓のうち, クラス名が同じで文字がtextsのどれかと同じもの. なければIntPtr.Zero
+    public static IntPtr ChildByText(IntPtr parent, string cls, string[] texts)
+    {
+        IntPtr found = IntPtr.Zero;
+        if (parent == IntPtr.Zero) return found;
+        EnumChildWindows(parent, delegate(IntPtr h, IntPtr l)
+        {
+            if (!string.Equals(ClassOf(h), cls, StringComparison.OrdinalIgnoreCase)) return true;
+            string t = Text(h);
+            if (t == null || Array.IndexOf(texts, t) < 0) return true;
+            found = h;
+            return false;
+        }, IntPtr.Zero);
+        return found;
+    }
+
+    // 窓の位置と大きさ: x, y, 幅, 高さ
+    public static int[] Rect(IntPtr h)
+    {
+        RECT r;
+        GetWindowRect(h, out r);
+        return new int[] { r.Left, r.Top, r.Right - r.Left, r.Bottom - r.Top };
+    }
+
+    // メッセージを送る(待たない)
+    public static bool Post(IntPtr h, uint msg) { return h != IntPtr.Zero && PostMessage(h, msg, IntPtr.Zero, IntPtr.Zero); }
+
+    // メッセージを送って, 処理が済むまで待つ(2秒まで). 例: BM_CLICK(0x00F5)
+    public static bool Send(IntPtr h, uint msg)
+    {
+        IntPtr r;
+        return h != IntPtr.Zero && SendMessageTimeoutPtr(h, msg, IntPtr.Zero, IntPtr.Zero, 2, 2000, out r) != IntPtr.Zero;
+    }
 
     // 全モニターを合わせた範囲: x, y, 幅, 高さ
     public static int[] VirtualScreen()
