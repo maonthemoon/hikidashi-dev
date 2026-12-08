@@ -2,6 +2,7 @@
 
 use crate::run::prepare_command;
 use crate::{ExtMeta, LogRedactions, RunCommand, RunError, RunResult, RunSpec};
+use hikidashi_core::router::Mode;
 use rquickjs::{function::Opt, Ctx, Exception, Function, Object, Value};
 use serde_json::{json, Value as Json};
 use std::cell::RefCell;
@@ -67,6 +68,11 @@ pub trait Services: Send + Sync {
     fn calendar_events(&self, range: CalendarRange) -> Vec<CalendarEvent>;
     fn calendar_status(&self) -> CalendarStatus;
     fn processes(&self) -> Vec<Process>;
+
+    /// 窓の列挙順をPIDをまたいで復元するため, 各タイトルの位置も返す.
+    fn processes_in_window_order(&self) -> Vec<(Process, Vec<usize>)> {
+        self.processes().into_iter().map(|process| (process, vec![])).collect()
+    }
     fn run(&self, command: &RunCommand, deadline: Instant, cancel: &AtomicBool) -> Result<RunResult, RunError>;
 
     /// 現地時間をUTCとみなした今のUNIX秒.
@@ -145,9 +151,15 @@ impl ServiceSource {
         json!({ "readAt": status.read_at, "reading": status.reading, "error": status.error })
     }
 
-    fn processes(&self, snapshot: &mut BTreeMap<u32, (String, Option<u64>)>) -> Json {
+    fn processes(&self, snapshot: &mut BTreeMap<u32, (String, Option<u64>)>, window_order: bool) -> Json {
         match self {
-            Self::Host(host) => Json::Array(host.iter().flat_map(|host| host.processes()).map(|p| {
+            Self::Host(host) => Json::Array(host.iter().flat_map(|host| {
+                if window_order {
+                    host.processes_in_window_order()
+                } else {
+                    host.processes().into_iter().map(|process| (process, vec![])).collect()
+                }
+            }).map(|(p, order)| {
                 snapshot.entry(p.pid).or_insert_with(|| (p.name.clone(), p.started_at));
                 let mut entry = json!({
                     "pid": p.pid, "name": p.name, "path": p.path,
@@ -158,6 +170,9 @@ impl ServiceSource {
                     entry["explorer"] = p.explorer.map_or(Json::Null, |explorer| json!({
                         "action": explorer.action, "folders": explorer.folders,
                     }));
+                }
+                if !order.is_empty() {
+                    entry["windowOrder"] = json!(order);
                 }
                 entry
             }).collect()),
@@ -212,7 +227,10 @@ impl ServiceCall {
             Ok(call.source.calendar_events(calendar_range(&call.source, opts)?))
         })?;
         self.bind(object, uses, "calendarStatus", "calendar", |call, _| Ok(call.source.calendar_status()))?;
-        self.bind(object, uses, "processes", "processes", |call, _| Ok(call.source.processes(&mut call.processes.borrow_mut())))
+        let window_order = Mode::Kill.extension_name() == Some(meta.name.as_str());
+        self.bind(object, uses, "processes", "processes", move |call, _| {
+            Ok(call.source.processes(&mut call.processes.borrow_mut(), window_order))
+        })
     }
 
     pub fn take_processes(&self) -> Option<ProcessSnapshot> {

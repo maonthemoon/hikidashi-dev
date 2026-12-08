@@ -91,6 +91,7 @@ pub fn ring_items(cfg: &Config, box_found: bool, outlook_found: bool) -> Vec<Rin
         if (entry.mode == Mode::Box && !box_found)
             || (entry.mode == Mode::Calendar && !outlook_found)
             || (entry.prefix)(&cfg.prefix).is_empty()
+            || !cfg.mode_enabled(entry.mode)
         {
             continue;
         }

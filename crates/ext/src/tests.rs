@@ -38,10 +38,11 @@ fn 見本の拡張を読んで行が返る() {
     assert!(h.errors().is_empty());
     assert_eq!(load_warnings(&h), [("mipi".into(), "meta.api is missing. Add api: 1 to meta.".into())]);
     let l = h.list();
-    assert_eq!(l.len(), 1);
-    assert_eq!(l[0].keyword, "mipi");
-    assert_eq!(l[0].title, "MIPI RFFE");
-    assert!(l[0].clipboard);
+    assert_eq!(l.len(), 2);
+    let mipi = l.iter().find(|meta| meta.name == "mipi").unwrap();
+    assert_eq!(mipi.keyword, "mipi");
+    assert_eq!(mipi.title, "MIPI RFFE");
+    assert!(mipi.clipboard);
     let rows = run(&h, "mipi", "6 w 1C 38", None);
     assert_eq!(rows[0].copy, "1001100101110010011100000");
 }

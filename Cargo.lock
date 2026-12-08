@@ -97,6 +97,7 @@ dependencies = [
 name = "hikidashi-ext"
 version = "0.2.31"
 dependencies = [
+ "hikidashi-core",
  "rquickjs",
  "serde_json",
 ]

@@ -1,6 +1,48 @@
 //! 拡張の行と操作を表示するときの決まり.
 
-use crate::{ExtMeta, ExtRow, PermissionChanges, SettingKind, SettingValues, missing_setting};
+use crate::{ExtItem, ExtMeta, ExtRow, ItemKind, ItemWord, PermissionChanges, RowIcon, RowStyle, SettingKind, SettingValues, missing_setting};
+use hikidashi_core::catalog::Kind;
+use hikidashi_core::router::{Icon, Row, RowKind, RowTag};
+use hikidashi_core::scripts::ListEntry;
+
+pub fn list_entry(row: &ExtItem) -> ListEntry {
+    let kind = match row.kind {
+        ItemKind::File => RowKind::File,
+        ItemKind::Folder => RowKind::Folder,
+        ItemKind::App => RowKind::App,
+        ItemKind::Url => RowKind::Url,
+        ItemKind::Text => RowKind::Text,
+    };
+    ListEntry { id: row.id.clone(), title: row.title.clone(), subtitle: row.subtitle.clone(),
+        words: row.words.iter().map(|word| word.text().to_string()).collect(),
+        word_subtitles: row.words.iter().filter_map(|word| match word {
+            ItemWord::Text(_) => None,
+            ItemWord::WithSubtitle { word, subtitle } => Some((word.clone(), subtitle.clone())),
+        }).collect(),
+        subtitle_bold: row.style.subtitle_bold.clone(), target: Some((kind, row.value.clone())), ..Default::default() }
+}
+
+pub fn apply_style(row: &mut Row, style: &RowStyle) {
+    if let Some(icon) = &style.icon {
+        row.icon = match icon {
+            RowIcon::Calendar => Icon::Calendar,
+            RowIcon::Clipboard => Icon::Clip,
+            RowIcon::Calc => Icon::Calc,
+            RowIcon::File(path) => Icon::Path(path.clone()),
+        };
+    }
+    if let Some(tag) = &style.tag {
+        row.tag = RowTag::Custom(tag.text.clone());
+        row.warn = tag.warn;
+    }
+}
+
+pub fn apply_list_style(row: &mut Row, style: &RowStyle, processes: bool) {
+    apply_style(row, style);
+    if processes && matches!(&row.icon, Icon::Path(path) if path.is_empty()) {
+        row.icon = Icon::Kind(Kind::Process);
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ExtensionStatus {

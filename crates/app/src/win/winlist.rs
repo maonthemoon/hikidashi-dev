@@ -268,15 +268,24 @@ pub fn process_items(wins: &[Win], descriptions: &mut HashMap<String, Option<Str
 }
 
 /// killの対象をPIDごとに返す. 窓の順序はkillの一覧に使う列挙順.
-pub fn extension_processes(own_window: isize, descriptions: &mut HashMap<String, Option<String>>) -> Vec<hikidashi_ext::Process> {
+pub fn extension_processes(own_window: isize, descriptions: &mut HashMap<String, Option<String>>,
+    kill_list: bool) -> Vec<(hikidashi_ext::Process, Vec<usize>)> {
     let entries = process_entries().unwrap_or_default();
     let explorer_pids = explorer_pids(&entries).unwrap_or_default();
     let explorer = explorer_state(&explorer_pids);
     let action = explorer.action();
-    let mut titles = HashMap::<u32, Vec<String>>::new();
-    for win in visible_windows(own_window) {
-        titles.entry(win.pid).or_default().push(win.title);
+    let mut titles = HashMap::<u32, Vec<(usize, String)>>::new();
+    for (index, win) in visible_windows(own_window).into_iter().enumerate() {
+        if !kill_list || !explorer_pids.contains(&win.pid) {
+            titles.entry(win.pid).or_default().push((index, win.title));
+        }
     }
+    if kill_list {
+        for (index, folder) in explorer.folders.iter().enumerate() {
+            titles.entry(folder.pid).or_default().push((index, folder.title.clone()));
+        }
+    }
+    let explorer_image = kill_list.then(|| explorer_path().unwrap_or_default());
     let own = std::process::id();
     entries.into_iter().filter_map(|(pid, name)| {
         let is_explorer = name.eq_ignore_ascii_case(EXPLORER_EXE);
@@ -289,14 +298,15 @@ pub fn extension_processes(own_window: isize, descriptions: &mut HashMap<String,
             let started_at = process_start(&handle, &path, &name);
             (path, started_at)
         });
+        let path = explorer_image.as_ref().filter(|_| is_explorer).cloned().unwrap_or(path);
         let description = kill::description(&path, |path| cached_description(descriptions, path, file_description))
             .unwrap_or_default();
         let explorer = action.filter(|_| is_explorer).map(|action| hikidashi_ext::ExplorerProcess {
             action: action.tag(), folders: explorer.folders.len(),
         });
-        Some(hikidashi_ext::Process {
-            pid, name, path, titles: titles.remove(&pid).unwrap_or_default(), description, explorer, started_at,
-        })
+        let (order, titles) = titles.remove(&pid).unwrap_or_default().into_iter().unzip();
+        Some((hikidashi_ext::Process { pid, name, path, titles, description, explorer, started_at },
+            if kill_list { order } else { vec![] }))
     }).collect()
 }
 

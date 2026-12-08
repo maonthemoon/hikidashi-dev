@@ -88,7 +88,13 @@ impl Services for WindowsServices {
 
     fn processes(&self) -> Vec<Process> {
         let hwnd = self.launcher.as_ref().map_or(0, |launcher| launcher.hwnd);
-        winlist::extension_processes(hwnd, &mut self.descriptions.lock().unwrap())
+        winlist::extension_processes(hwnd, &mut self.descriptions.lock().unwrap(), false)
+            .into_iter().map(|(process, _)| process).collect()
+    }
+
+    fn processes_in_window_order(&self) -> Vec<(Process, Vec<usize>)> {
+        let hwnd = self.launcher.as_ref().map_or(0, |launcher| launcher.hwnd);
+        winlist::extension_processes(hwnd, &mut self.descriptions.lock().unwrap(), true)
     }
 
     fn run(&self, command: &RunCommand, deadline: Instant, cancel: &AtomicBool) -> Result<RunResult, RunError> {

@@ -1,9 +1,10 @@
 //! スクリプトと拡張の一覧を裏で読み, 読み直し中も前の結果を使う.
 
 use super::{clipboard, ext, scripts, storage, App, HWND, LPARAM, WPARAM, SearchFiles};
-use hikidashi_core::router::{Row, RowKind};
+use hikidashi_core::router::{Mode, Row};
 use hikidashi_core::scripts::{self as cscripts, ListCache, ListEntry, Script, TIMEOUT_SECS};
-use hikidashi_ext::{Access, ActionRow, ExtHost, ExtItem, ExtMeta, ItemKind, ItemWord, ListOptions, LogRedactions, RowStyle};
+use hikidashi_ext::{Access, ActionRow, ExtHost, ExtMeta, ListOptions, LogRedactions, RowStyle};
+use hikidashi_ext::presentation::{apply_list_style, list_entry};
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
@@ -51,6 +52,10 @@ impl Target {
             Self::Script(s) => s.refresh_secs,
             Self::Extension(m) => m.refresh_secs,
         }
+    }
+
+    fn is_process_list(&self) -> bool {
+        matches!(self, Self::Extension(meta) if Mode::Kill.extension_name() == Some(meta.name.as_str()))
     }
 
     fn key_prefix(&self) -> String {
@@ -208,7 +213,12 @@ impl Request {
     }
 
     fn cache(&self, rows: Vec<ListEntry>, actions: Vec<ItemAction>, options: ListOptions, log_redactions: LogRedactions) -> CachedList {
-        CachedList { rows: Arc::new(ListCache::new(rows, &self.target.key_prefix())), actions, options, log_redactions }
+        let rows = if self.target.is_process_list() {
+            ListCache::for_processes(rows)
+        } else {
+            ListCache::new(rows, &self.target.key_prefix())
+        };
+        CachedList { rows: Arc::new(rows), actions, options, log_redactions }
     }
 
     fn read_ext(&self, meta: &ExtMeta) -> Result<(CachedList, Duration), String> {
@@ -226,29 +236,12 @@ impl Request {
             storage::log(&format!("ext: {} {warning}", meta.name));
         }
         let items = result.rows?;
-        let rows = items.iter().map(ext_list_entry).collect();
+        let rows = items.iter().map(list_entry).collect();
         let actions = items.into_iter().map(|item| ItemAction {
             row: ActionRow::from(&item), enter_action: item.enter_runs_action(), style: item.style,
         }).collect();
         Ok((self.cache(rows, actions, result.options, result.log_redactions), result.elapsed))
     }
-}
-
-pub(super) fn ext_list_entry(row: &ExtItem) -> ListEntry {
-    let kind = match row.kind {
-        ItemKind::File => RowKind::File,
-        ItemKind::Folder => RowKind::Folder,
-        ItemKind::App => RowKind::App,
-        ItemKind::Url => RowKind::Url,
-        ItemKind::Text => RowKind::Text,
-    };
-    ListEntry { id: row.id.clone(), title: row.title.clone(), subtitle: row.subtitle.clone(),
-        words: row.words.iter().map(|word| word.text().to_string()).collect(),
-        word_subtitles: row.words.iter().filter_map(|word| match word {
-            ItemWord::Text(_) => None,
-            ItemWord::WithSubtitle { word, subtitle } => Some((word.clone(), subtitle.clone())),
-        }).collect(),
-        subtitle_bold: row.style.subtitle_bold.clone(), target: Some((kind, row.value.clone())), ..Default::default() }
 }
 
 fn read_script(s: &Script) -> Result<Vec<ListEntry>, String> {
@@ -349,6 +342,7 @@ impl App {
     pub(super) fn list_rows(&mut self) -> Option<Vec<Row>> {
         let view = self.list_view.as_ref().filter(|_| !self.script_view)?;
         let state = self.lists.state(&view.target);
+        let processes = view.target.is_process_list();
         let (cache, error) = {
             let st = state.lock().unwrap();
             (st.cache.clone(), if st.running { None } else { st.error.clone() })
@@ -362,7 +356,7 @@ impl App {
                 if matches!(view.target, Target::Extension(_)) {
                     let (indices, rows) = cache.rows.rows_with_indices(&view.query, self.dicts(), &boost, path_exists)
                         .into_iter().map(|(index, mut row)| {
-                            ext::apply_style(&mut row, &cache.actions[index].style);
+                            apply_list_style(&mut row, &cache.actions[index].style, processes);
                             (index, row)
                         }).unzip();
                     self.list_view.as_mut().unwrap().displayed = Some((cache, indices));
@@ -402,6 +396,10 @@ impl App {
         let Target::Extension(meta) = &view.target else { return None };
         let (cache, _) = view.displayed.as_ref()?;
         Some((meta, &cache.options, view.query.trim().is_empty()))
+    }
+
+    pub(super) fn is_process_list(&self) -> bool {
+        self.list_view.as_ref().is_some_and(|view| view.target.is_process_list())
     }
 
     pub(super) fn list_log_redactions(&self) -> Option<&LogRedactions> {

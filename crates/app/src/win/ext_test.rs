@@ -1,6 +1,6 @@
 //! 窓を作らずに拡張を試し, 呼び出し元へ結果を返す.
 
-use super::{ext_services::WindowsServices, lists, net, secrets, storage, util};
+use super::{ext_services::WindowsServices, net, secrets, storage, util};
 use hikidashi_core::{config::Config, ext_test, learn::Learn, scripts::ListCache};
 use hikidashi_ext::{test_extension, ExtItem, TestOptions, TestReport};
 use std::io::Write;
@@ -53,7 +53,7 @@ pub(super) fn test_offline(path: &Path) -> TestReport {
 }
 
 fn filter_items(query: &str, rows: &[ExtItem]) -> Vec<usize> {
-    let entries = rows.iter().map(lists::ext_list_entry).collect();
+    let entries = rows.iter().map(hikidashi_ext::presentation::list_entry).collect();
     ListCache::new(entries, "ext-test").rows_with_indices(query, Default::default(),
         &Learn::default().for_query(query, 0), |_| true).into_iter().map(|(index, _)| index).collect()
 }

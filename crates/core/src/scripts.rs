@@ -5,7 +5,7 @@ use crate::argflow::quoted_word;
 use crate::catalog::{Catalog, Item, Kind};
 use crate::learn::LearnBoost;
 use crate::router::{Action, Icon, Row, RowKind, ScoreParts, MAX_ROWS};
-use crate::search::Prepared;
+use crate::search::{match_rank, Prepared};
 
 /// 見出しを探す行数
 pub const HEADER_LINES: usize = 30;
@@ -621,17 +621,27 @@ pub fn list_menu(row: &Row, in_list: bool, exists: impl Fn(&str) -> bool) -> Lis
 pub struct ListCache {
     pub entries: Vec<ListEntry>,
     catalog: Catalog,
+    processes: bool,
 }
 
 impl ListCache {
     pub fn new(entries: Vec<ListEntry>, key_prefix: &str) -> ListCache {
+        Self::build(entries, key_prefix, false)
+    }
+
+    pub fn for_processes(entries: Vec<ListEntry>) -> ListCache {
+        Self::build(entries, Kind::Process.key_prefix(), true)
+    }
+
+    fn build(entries: Vec<ListEntry>, key_prefix: &str, processes: bool) -> ListCache {
         let items = entries.iter().map(|e| {
             let id = if e.id.is_empty() { &e.title } else { &e.id };
-            let mut item = Item::new(Kind::Command, e.title.clone(), e.subtitle.clone(), format!("{key_prefix}:{id}"));
+            let key = if processes { format!("{key_prefix}:{}", id.to_lowercase()) } else { format!("{key_prefix}:{id}") };
+            let mut item = Item::new(Kind::Command, e.title.clone(), e.subtitle.clone(), key);
             item.keys.clone_from(&e.words);
             item
         }).collect();
-        ListCache { catalog: Catalog::new(items), entries }
+        ListCache { catalog: Catalog::new(items), entries, processes }
     }
 
     /// `query`で絞った行(点数順). 空なら先頭から
@@ -643,11 +653,15 @@ impl ListCache {
     pub fn rows_with_indices(&self, query: &str, dict: crate::migemo::Dicts<'_>, boost: &LearnBoost<'_>, exists: impl Fn(&str) -> bool) -> Vec<(usize, Row)> {
         let q = query.trim();
         let order: Vec<_> = if q.is_empty() {
-            (0..self.entries.len().min(MAX_ROWS)).map(|i| (i, vec![], None, ScoreParts::default())).collect()
+            let len = if self.processes { self.entries.len() } else { self.entries.len().min(MAX_ROWS) };
+            (0..len).map(|i| (i, vec![], None, ScoreParts::default())).collect()
         } else {
             let p = Prepared::new(q, dict);
-            self.catalog.search_with_learning(&p, MAX_ROWS, |_| true, |item| boost.boost(&item.target))
-                .into_iter().map(|(h, learn)| (h.index, h.positions, h.via, ScoreParts { matched: h.score, learn, ..Default::default() })).collect()
+            let mut hits = self.catalog.search_with_learning(&p, MAX_ROWS, |_| true, |item| boost.boost(&item.target));
+            if self.processes {
+                hits.sort_by_key(|(h, learn)| (std::cmp::Reverse(match_rank(h.tier, h.score + learn, *learn)), self.entries[h.index].title.len()));
+            }
+            hits.into_iter().map(|(h, learn)| (h.index, h.positions, h.via, ScoreParts { matched: h.score, learn, ..Default::default() })).collect()
         };
         order
             .into_iter()
@@ -659,9 +673,18 @@ impl ListCache {
                     RowKind::File | RowKind::Folder | RowKind::App => (kind.as_str(), Icon::Path(value.into())),
                     RowKind::Text => ("copy", Icon::Calc),
                 };
-                let (sub, sub_bold) = match via.as_deref().and_then(|via| e.word_subtitles.iter().find(|(word, _)| word == via)) {
+                let exe = self.processes.then(|| e.words.first()).flatten();
+                let (sub, sub_bold) = match via.as_deref().filter(|via| exe.is_none_or(|exe| exe != via))
+                    .and_then(|via| e.word_subtitles.iter().find(|(word, _)| word == via)) {
                     Some((word, subtitle)) => {
-                        let bold = subtitle.find(word).filter(|_| !word.is_empty()).map(|byte| {
+                        // killではexe名の後ろにある, 先頭の窓のタイトルを太字にする.
+                        let title_start = exe.and_then(|exe| {
+                            let tail = subtitle.strip_prefix(exe)?;
+                            let (_, title) = tail.split_once(" · ")?;
+                            Some(subtitle.len() - title.len())
+                        }).unwrap_or(0);
+                        let bold = subtitle[title_start..].find(word).filter(|_| !word.is_empty()).map(|byte| {
+                            let byte = title_start + byte;
                             let start = subtitle[..byte].chars().count() as u32;
                             (start, start + word.chars().count() as u32)
                         });

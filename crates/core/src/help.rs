@@ -165,7 +165,7 @@ fn keyword_entries(cfg: &Config) -> Vec<Entry> {
     KEYWORDS.iter()
         .filter_map(|mode| {
             let keyword = (mode.prefix)(&cfg.prefix);
-            if keyword.is_empty() {
+            if keyword.is_empty() || !cfg.mode_enabled(mode.mode) {
                 return None;
             }
             let mut entry = help_row(keyword, mode.name, mode.desc, "keyword");

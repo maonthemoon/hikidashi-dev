@@ -45,7 +45,18 @@ pub enum Mode {
     Dict,
 }
 
+const MODE_EXTENSIONS: &[(Mode, &str)] = &[(Mode::Kill, "kill")];
+
 impl Mode {
+    /// 一覧を受け取る拡張の名前. 接頭辞は設定から取る.
+    pub fn extension_name(self) -> Option<&'static str> {
+        MODE_EXTENSIONS.iter().find(|(mode, _)| *mode == self).map(|(_, name)| *name)
+    }
+
+    pub fn from_extension_name(name: &str) -> Option<Self> {
+        MODE_EXTENSIONS.iter().find(|(_, extension)| *extension == name).map(|(mode, _)| *mode)
+    }
+
     /// 入力欄の左に出す印(英語. K1)
     pub fn label(self) -> &'static str {
         match self {
@@ -2286,6 +2297,18 @@ mod tests {
         assert_eq!(parse("bxreport", &p), (Mode::All, "bxreport"));
         assert_eq!(parse("会議", &p), (Mode::All, "会議"));
         assert_eq!(parse("é x", &p), (Mode::All, "é x"));
+    }
+
+    #[test]
+    fn changed_kill_prefix_opens_the_kill_extension_mode() {
+        let cfg = Config::parse("[prefix]\nkill = \"pk\"\n").unwrap();
+        let (mode, text) = parse("pk note", &cfg.prefixes());
+        assert_eq!((mode, text, mode.extension_name()), (Mode::Kill, "note", Some("kill")));
+        // 拡張の`meta.keyword`(`k`)ではモードに入らない.
+        assert_eq!(parse("k note", &cfg.prefixes()), (Mode::All, "k note"));
+        // 設定画面でkillの拡張をオフにしたら, 接頭辞を打ってもふつうの検索になる.
+        let off = Config::parse("[prefix]\nkill = \"pk\"\n[extensions]\noff = [\"kill\"]\n").unwrap();
+        assert_eq!(parse("pk note", &off.prefixes()), (Mode::All, "pk note"));
     }
 
     #[test]

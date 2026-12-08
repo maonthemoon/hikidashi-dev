@@ -4,10 +4,10 @@
 use super::{clipboard, ext_permission::{Permissions, Prompt}, net, secrets, storage};
 use hikidashi_core::ext_view::wait_remaining;
 use hikidashi_core::help;
-use hikidashi_core::router::{Action, Icon, Row, RowKind, RowTag, Sym};
+use hikidashi_core::router::{Action, Icon, Mode, Row, RowKind, Sym};
 use hikidashi_core::scripts as cscripts;
-use hikidashi_ext::presentation::enter_runs_action;
-use hikidashi_ext::{missing_setting, Access, ActionRow, ExtCopy, ExtHost, ExtMeta, ExtRow, GuidePart, HttpLog, ListOptions, LogRedactions, Options, PermissionChanges, RowIcon, RowStyle, SearchResult, Seg, retained_selection};
+use hikidashi_ext::presentation::{apply_style, enter_runs_action};
+use hikidashi_ext::{missing_setting, Access, ActionRow, ExtCopy, ExtHost, ExtMeta, ExtRow, GuidePart, HttpLog, ListOptions, LogRedactions, Options, PermissionChanges, RowStyle, SearchResult, Seg, retained_selection};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -21,7 +21,10 @@ pub const WM_APP_EXT_RELOAD: u32 = 0x8000 + 52;
 pub(super) const TIMER_SEARCH: usize = 10;
 
 /// exeに埋め込んで配る拡張(ファイル名, 中身)
-const BUNDLED: &[(&str, &str)] = &[("mipi.js", include_str!("../../../../extensions/mipi.js"))];
+const BUNDLED: &[(&str, &str)] = &[
+    ("mipi.js", include_str!("../../../../extensions/mipi.js")),
+    ("kill.js", include_str!("../../../../extensions/kill.js")),
+];
 
 /// 利用者の拡張のフォルダー(作らない)
 pub(super) fn user_dir() -> PathBuf {
@@ -263,9 +266,10 @@ impl Ext {
     }
 
     /// 読み込みを待つので, 起動を遅らせないよう裏のスレッドで始める
-    pub fn start(&self, services: Arc<dyn hikidashi_ext::Services>) {
+    pub fn start(&self, hwnd: HWND, services: Arc<dyn hikidashi_ext::Services>) {
         let settings = self.settings.clone();
         let logged = self.logged.clone();
+        let window = hwnd.0 as isize;
         let _ = std::thread::Builder::new().name("ext-start".into()).spawn(move || {
             write_agents();
             write_bundled();
@@ -281,6 +285,7 @@ impl Ext {
             host.set_secrets(secrets.get_or_insert_with(secrets::load).clone());
             *settings.host.lock().unwrap() = Some(host.clone());
             settings.permissions.log_off(host.list());
+            unsafe { let _ = PostMessageW(Some(HWND(window as *mut _)), WM_APP_EXT_RELOAD, WPARAM(0), LPARAM(0)); }
         });
     }
 
@@ -378,7 +383,14 @@ impl Ext {
 
     pub(super) fn enabled_list(&self) -> Vec<ExtMeta> {
         let Some(host) = self.host() else { return vec![] };
-        host.list().into_iter().filter(|meta| self.settings.permissions.enabled(&meta.name)).collect()
+        host.list().into_iter().filter(|meta| {
+            Mode::from_extension_name(&meta.name).is_none() && self.settings.permissions.enabled(&meta.name)
+        }).collect()
+    }
+
+    pub(super) fn for_mode(&self, mode: Mode) -> Option<ExtMeta> {
+        let name = mode.extension_name()?;
+        self.host()?.list().into_iter().find(|meta| meta.name == name)
     }
 
     pub(super) fn access(&self, meta: &ExtMeta) -> Option<Access> {
@@ -418,7 +430,7 @@ impl Ext {
         log_load_messages(&h, &self.logged);
         for m in h.list() {
             let kw = m.keyword.to_lowercase();
-            if taken.contains(&kw) {
+            if Mode::from_extension_name(&m.name).is_none() && taken.contains(&kw) {
                 log_once(&self.logged, format!("ext: {} keyword \"{}\" is ignored (a prefix or a script uses it)", m.name, kw));
             }
         }
@@ -692,21 +704,6 @@ fn make_row(r: &ExtRow) -> Row {
     };
     apply_style(&mut row, &r.style);
     row
-}
-
-pub(super) fn apply_style(row: &mut Row, style: &RowStyle) {
-    if let Some(icon) = &style.icon {
-        row.icon = match icon {
-            RowIcon::Calendar => Icon::Calendar,
-            RowIcon::Clipboard => Icon::Clip,
-            RowIcon::Calc => Icon::Calc,
-            RowIcon::File(path) => Icon::Path(path.clone()),
-        };
-    }
-    if let Some(tag) = &style.tag {
-        row.tag = RowTag::Custom(tag.text.clone());
-        row.warn = tag.warn;
-    }
 }
 
 #[cfg(test)]

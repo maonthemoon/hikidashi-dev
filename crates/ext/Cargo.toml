@@ -6,5 +6,6 @@ license.workspace = true
 description = "HikidashiのJavaScript拡張を動かす(Windowsに依存しない)"
 
 [dependencies]
+hikidashi-core = { path = "../core" }
 rquickjs = "0.14.0"
 serde_json = "1.0.154"

@@ -379,7 +379,7 @@ impl App {
         if self.ext_actions.kill.is_none() {
             return false;
         }
-        if repeat || !by_keyboard {
+        if repeat || (!by_keyboard && !self.is_process_list()) {
             return true;
         }
         let job = self.ext_actions.kill.take().unwrap();
@@ -410,7 +410,11 @@ impl App {
         let failed = total - ended;
         storage::log(&format!("ext: kill {} ended {ended} failed {failed}", meta.name));
         if close && failed == 0 {
-            self.hide();
+            if self.is_process_list() {
+                self.finish(self.rows.get(self.sel).and_then(|row| row.learn_key.clone()));
+            } else {
+                self.hide();
+            }
             return;
         }
         let unit = if ended == 1 { "process" } else { "processes" };

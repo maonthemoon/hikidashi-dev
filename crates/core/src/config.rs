@@ -978,12 +978,17 @@ impl Config {
     /// 接頭辞とその種類. 長いものから試す
     pub fn prefixes(&self) -> Vec<(String, crate::router::Mode)> {
         let mut v: Vec<_> = crate::help::KEYWORDS.iter()
+            .filter(|entry| self.mode_enabled(entry.mode))
             .map(|entry| ((entry.prefix)(&self.prefix), entry.mode))
             .filter(|(p, _)| !p.is_empty())
             .map(|(p, mode)| (p.to_string(), mode))
             .collect();
         v.sort_by_key(|(p, _)| std::cmp::Reverse(p.len()));
         v
+    }
+
+    pub fn mode_enabled(&self, mode: crate::router::Mode) -> bool {
+        mode.extension_name().is_none_or(|name| !self.extensions.off.iter().any(|off| off == name))
     }
 }
 

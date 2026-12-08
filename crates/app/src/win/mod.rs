@@ -560,6 +560,11 @@ impl App {
         self.ext.begin_refresh();
         let previous_list = self.list_view.take();
         let ext_top = self.ext_top.take();
+        if !self.config.mode_enabled(self.mode) {
+            let input = self.input();
+            self.mode = Mode::All;
+            self.set_edit_text(&input);
+        }
         if let Some(row) = self.ai_offer_row() {
             self.kind_actions.inline = None;
             self.kind_actions.candidates = None;
@@ -775,6 +780,9 @@ impl App {
         if self.mode == Mode::Clipboard {
             return Some(clip_rows(&self.clips.lock().unwrap(), text));
         }
+        if self.mode.extension_name().is_some() {
+            return self.ext_rows(text, previous_list);
+        }
         // 保存した結果: 開いているときは保存した行, そうでなければ一覧
         if self.mode == Mode::Snapshot {
             if let Some(e) = self.snap_view.as_deref().and_then(|i| self.snaps.get_key(i)) {
@@ -864,6 +872,10 @@ impl App {
             let keep = selected_row_index(self.user_moved.then(|| self.rows.get(self.sel)).flatten(), &rows);
             self.set_ext_rows_at(rows, meta.name.clone(), options.clone(), select_applies, keep);
         } else {
+            if self.is_process_list() {
+                self.unpicked_view = true;
+                self.user_moved = false;
+            }
             self.set_rows(rows, vec![]);
         }
     }
@@ -1633,7 +1645,8 @@ impl App {
     fn reload_config(&mut self) {
         let (cfg, err) = storage::load_config();
         self.sync_tray_tip(false);
-        if cfg.ui.mode_buttons != self.config.ui.mode_buttons || cfg.prefix != self.config.prefix {
+        if cfg.ui.mode_buttons != self.config.ui.mode_buttons || cfg.prefix != self.config.prefix
+            || cfg.extensions != self.config.extensions {
             self.remove_mode_ring();
         }
         log_config(&cfg, err.as_ref());
@@ -3051,6 +3064,12 @@ impl App {
 
     /// 行が指すパス(ファイル, フォルダー, アプリのショートカット)
     fn row_path(&self, row: &Row) -> Option<String> {
+        if self.is_process_list() && self.is_list_row(row) {
+            return match &row.icon {
+                router::Icon::Path(path) if !path.is_empty() => Some(path.clone()),
+                _ => None,
+            };
+        }
         match row.kind {
             // 探すフォルダーなどの項目は, Enterで項目のパスを開く.
             Some(RowKind::File | RowKind::Folder) if !matches!(&row.action, Action::Item { .. }) => router::row_value(row, self),
@@ -3332,13 +3351,16 @@ impl App {
                 }
                 return;
             }
-            if self.list_enter_runs_action(self.sel) && by_keyboard {
+            if self.list_enter_runs_action(self.sel) {
                 if !repeat {
                     self.log_search_event(SearchEvent::Enter { index: self.sel, row: &row }, &self.rows);
                     self.run_ext_action(self.sel, 0);
                 }
                 return;
             }
+        }
+        if self.is_process_list() && (self.list_ext_row(self.sel).is_none() || self.list_enter_runs_action(self.sel)) {
+            return;
         }
         self.run_row(&row, admin);
     }
@@ -3621,8 +3643,15 @@ impl App {
         let mi = |label: &str, glyph: char, act: MenuAct| MenuItem { label: label.into(), key: String::new(), glyph, act };
         let mut items = Vec::new();
         use cscripts::ListMenu;
-        let list_menu = cscripts::list_menu(&row, self.is_list_row(&row), lists::path_exists);
+        let process_list = self.is_process_list() && self.is_list_row(&row);
+        let list_menu = cscripts::list_menu(&row, !process_list && self.is_list_row(&row), lists::path_exists);
         match (row.kind, &row.action) {
+            (_, _) if process_list => {
+                if self.row_path(&row).is_some() {
+                    items.push(mi("Open file location", g::FOLDER, MenuAct::Reveal));
+                    items.push(mi("Copy path", g::COPY, MenuAct::CopyPath));
+                }
+            }
             (_, _) if list_menu == ListMenu::RefreshOnly => {}
             // 拡張の行: コピー項目. URLがあれば Open in browser と Copy URL も出す.
             (_, _) if self.ext.view => {
@@ -3782,11 +3811,18 @@ impl App {
             let open = if meta.items { items.iter().position(|item| item.act == MenuAct::Open) } else { None };
             hikidashi_ext::presentation::insert_row_actions(
                 &mut items, open,
-                ext_row.actions.iter().enumerate().map(|(i, action)| mi(&action.title, g::CODE, MenuAct::ExtAction(i))),
+                ext_row.actions.iter().enumerate().map(|(i, action)| {
+                    let (title, glyph) = if process_list && i == 0 && action.title == "End" {
+                        ("Kill", g::KILL)
+                    } else {
+                        (action.title.as_str(), g::CODE)
+                    };
+                    mi(title, glyph, MenuAct::ExtAction(i))
+                }),
             );
         }
         let first_action = items.len();
-        if let Some(kind) = row.kind.filter(|_| list_menu != ListMenu::RefreshOnly) {
+        if let Some(kind) = row.kind.filter(|_| !process_list && list_menu != ListMenu::RefreshOnly) {
             let value = (kind == RowKind::File).then(|| router::row_value(&row, self)).flatten();
             let ext = value.as_deref().and_then(|p| Path::new(p).extension()?.to_str());
             for action in actions_for(kind, ext, &self.scripts, &self.config) {
@@ -4570,13 +4606,21 @@ impl App {
 
     /// `keyword `で始まる入力なら拡張の行を出す
     fn ext_rows(&mut self, text: &str, previous_list: Option<&lists::View>) -> Option<Vec<Row>> {
-        let taken = self.ext_taken();
         let (hwnd, gen) = (self.hwnd, self.gen);
-        let calc = self.mode == Mode::Calc;
-        let (meta, rest) = self.ext.find(text, &taken, calc)?;
+        let (meta, rest) = if self.mode.extension_name().is_some() {
+            let Some(meta) = self.ext.for_mode(self.mode) else {
+                self.unpicked_view = true;
+                let row = if self.ext.host().is_none() { cscripts::loading_row() }
+                    else { cscripts::error_row("Extension is unavailable") };
+                return Some(vec![row]);
+            };
+            (meta, text.to_string())
+        } else {
+            self.ext.find(text, &self.ext_taken(), self.mode == Mode::Calc)?
+        };
         match self.ext.access(&meta)? {
             hikidashi_ext::Access::Allowed => {}
-            hikidashi_ext::Access::Off => return None,
+            hikidashi_ext::Access::Off => return Some(vec![]),
             hikidashi_ext::Access::NeedsPermission(changes) => {
                 return Some(vec![self.ext.ask_permission(meta, &changes, hwnd)]);
             }
@@ -4597,7 +4641,8 @@ impl App {
 
     /// 拡張の結果が届いた. 今の入力の結果なら出す
     fn on_ext(&mut self) {
-        if !self.visible() || self.composing() || self.entering_action() || !matches!(self.mode, Mode::All | Mode::Calc) {
+        if !self.visible() || self.composing() || self.entering_action()
+            || !(matches!(self.mode, Mode::All | Mode::Calc) || self.mode.extension_name().is_some()) {
             return;
         }
         let was_pending = self.ext.pending().is_some();
@@ -4759,7 +4804,12 @@ fn wndproc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESUL
                 Some(LRESULT(0))
             }
             ext::WM_APP_EXT_RELOAD => {
-                if app.visible() && !app.composing() && !app.entering_action() && matches!(app.mode, Mode::All | Mode::Calc) {
+                if app.visible() && !app.composing() && !app.entering_action()
+                    && (matches!(app.mode, Mode::All | Mode::Calc) || app.mode.extension_name().is_some()) {
+                    if let Some(name) = app.mode.extension_name() {
+                        app.lists.invalidate_extension(name);
+                        app.list_view = None;
+                    }
                     app.refresh();
                 }
                 Some(LRESULT(0))
@@ -5633,7 +5683,7 @@ pub fn run() {
         indexer::start(&app.shared, hwnd);
         app.ext.settings.set_options(&app.config.ext);
         app.ext.settings.set_off(&app.config.extensions.off);
-        app.ext.start(Arc::new(ext_services::WindowsServices::launcher(
+        app.ext.start(hwnd, Arc::new(ext_services::WindowsServices::launcher(
             hwnd, app.clips.clone(), app.cal.clone(), app.outlook_installed,
         )));
         diag::start(hwnd);
