@@ -17,21 +17,19 @@ struct Launcher {
 
 pub(super) struct WindowsServices {
     launcher: Option<Launcher>,
-    outlook_installed: bool,
     descriptions: Mutex<HashMap<String, Option<String>>>,
 }
 
 impl WindowsServices {
-    pub fn launcher(hwnd: HWND, clips: Arc<Mutex<ClipHistory>>, cal: Arc<Mutex<outlook::Cal>>, outlook_installed: bool) -> Self {
+    pub fn launcher(hwnd: HWND, clips: Arc<Mutex<ClipHistory>>, cal: Arc<Mutex<outlook::Cal>>) -> Self {
         Self {
             launcher: Some(Launcher { hwnd: hwnd.0 as isize, clips, cal }),
-            outlook_installed,
             descriptions: Mutex::default(),
         }
     }
 
     pub fn command_line() -> Self {
-        Self { launcher: None, outlook_installed: outlook::installed(), descriptions: Mutex::default() }
+        Self { launcher: None, descriptions: Mutex::default() }
     }
 }
 
@@ -44,10 +42,8 @@ impl Services for WindowsServices {
         Vec::new()
     }
 
+    // Outlookが入っているかは見ない(今までの`cal`と同じ). 前の予定を出して読みに行き, 失敗は読んだときの理由で出す.
     fn calendar_events(&self, range: CalendarRange) -> Vec<CalendarEvent> {
-        if !self.outlook_installed {
-            return Vec::new();
-        }
         let cache = match &self.launcher {
             Some(launcher) => {
                 let mut cal = launcher.cal.lock().unwrap();
@@ -73,13 +69,12 @@ impl Services for WindowsServices {
         if let Some(launcher) = &self.launcher {
             let mut cal = launcher.cal.lock().unwrap();
             cal.load_cache();
-            if self.outlook_installed {
-                cal.refresh_for_extension(HWND(launcher.hwnd as *mut _));
-            }
+            cal.refresh_for_extension(HWND(launcher.hwnd as *mut _));
+            let error = cal.error.clone().unwrap_or_default();
             return CalendarStatus {
                 read_at: cal.cache.as_ref().map_or(0, |cache| cache.read_at),
                 reading: cal.running,
-                error: cal.error.clone().unwrap_or_default(),
+                error,
             };
         }
         let read_at = storage::load_calendar().map_or(0, |cache| cache.read_at);
@@ -104,6 +99,10 @@ impl Services for WindowsServices {
 
     fn local_now(&self) -> i64 {
         calendar::local_now(util::now_secs(), util::tz_offset_secs())
+    }
+
+    fn utc_offset(&self) -> i64 {
+        util::tz_offset_secs()
     }
 }
 

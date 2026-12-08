@@ -166,7 +166,6 @@ impl World {
             sources: Sources {
                 apps: &self.apps,
                 bookmarks: &self.bookmarks,
-                processes: &self.empty,
                 settings: &self.settings,
                 system: &self.system,
                 commands: &self.commands,

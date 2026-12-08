@@ -35,10 +35,10 @@ fn next_gen() -> u64 {
 #[test]
 fn 見本の拡張を読んで行が返る() {
     let h = mipi_host();
-    assert!(h.errors().is_empty());
+    assert!(h.errors().is_empty(), "{:?}", h.errors());
     assert_eq!(load_warnings(&h), [("mipi".into(), "meta.api is missing. Add api: 1 to meta.".into())]);
     let l = h.list();
-    assert_eq!(l.len(), 2);
+    assert_eq!(l.len(), 4);
     let mipi = l.iter().find(|meta| meta.name == "mipi").unwrap();
     assert_eq!(mipi.keyword, "mipi");
     assert_eq!(mipi.title, "MIPI RFFE");
@@ -2548,7 +2548,7 @@ export function search() {
     assert_eq!(position(true, Some("deleted")), (0, Some(0)));
     assert_eq!(position(false, Some("sent")), (0, Some(0)));
     assert_eq!(position(true, None), (0, Some(0)));
-    assert_eq!(ListOptions { select: Selection::Index(1), top: Some(9), status: None }
+    assert_eq!(ListOptions { select: Selection::Index(1), top: Some(9), ..ListOptions::default() }
         .position(4, 2, true, None), (1, Some(1)));
 }
 

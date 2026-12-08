@@ -77,6 +77,11 @@ pub trait Services: Send + Sync {
 
     /// 現地時間をUTCとみなした今のUNIX秒.
     fn local_now(&self) -> i64;
+
+    /// 現地時間とUTCの差(秒). `local_now`から引くとUTCのUNIX秒になる.
+    fn utc_offset(&self) -> i64 {
+        0
+    }
 }
 
 #[derive(Default)]
@@ -86,6 +91,7 @@ pub(super) struct ExampleServices {
     pub calendar_status: Option<Json>,
     pub processes: Vec<Json>,
     pub local_today: Option<i64>,
+    pub utc_offset: Option<i64>,
     pub number: usize,
     pub run: BTreeMap<String, RunResult>,
     pub missing_run: Mutex<Option<String>>,
@@ -187,6 +193,19 @@ impl ServiceSource {
         }
     }
 
+    /// (UTCのUNIX秒, 現地時間とUTCの差)
+    fn now(&self) -> (i64, i64) {
+        let system = || SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs() as i64;
+        match self {
+            Self::Host(Some(host)) => {
+                let offset = host.utc_offset();
+                (host.local_now() - offset, offset)
+            }
+            Self::Example(e) => (system(), e.utc_offset.unwrap_or(0)),
+            Self::Host(None) => (system(), 0),
+        }
+    }
+
     fn local_today(&self) -> i64 {
         let now = match self {
             Self::Host(Some(host)) => host.local_now(),
@@ -219,6 +238,7 @@ impl ServiceCall {
 
     pub fn install<'js>(self: &Rc<Self>, object: &Object<'js>, meta: &ExtMeta, action: bool) -> rquickjs::Result<()> {
         self.bind_run(object, meta, action)?;
+        self.bind_now(object)?;
         let uses = &meta.uses;
         self.bind(object, uses, "clipboardHistory", "clipboard-history", |call, opts| {
             Ok(call.source.clipboard_history(clip_limit(opts)?))
@@ -236,6 +256,16 @@ impl ServiceCall {
     pub fn take_processes(&self) -> Option<ProcessSnapshot> {
         let snapshot = self.processes.take();
         (!snapshot.is_empty()).then(|| Arc::new(snapshot))
+    }
+
+    /// 時刻は許可なしで読める. 日付の範囲や経過時間の文を作るのに使う.
+    fn bind_now<'js>(self: &Rc<Self>, object: &Object<'js>) -> rquickjs::Result<()> {
+        let call = Rc::downgrade(self);
+        object.set("now", Function::new(object.ctx().clone(), move |ctx: Ctx<'js>| -> rquickjs::Result<Value<'js>> {
+            let call = call.upgrade().ok_or_else(|| Exception::throw_message(&ctx, "now is not available"))?;
+            let (time, offset) = call.source.now();
+            ctx.json_parse(json!({ "time": time, "utcOffset": offset }).to_string())
+        })?)
     }
 
     fn bind_run<'js>(self: &Rc<Self>, object: &Object<'js>, meta: &ExtMeta, action: bool) -> rquickjs::Result<()> {

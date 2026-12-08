@@ -2,7 +2,7 @@
 
 use super::util::{from_wide, WStr};
 use hikidashi_core::catalog::{Item, Kind};
-use hikidashi_core::kill::{self, ExplorerFolder, Proc, WinInfo, EXPLORER_EXE};
+use hikidashi_core::kill::{self, ExplorerFolder, EXPLORER_EXE};
 use std::collections::HashMap;
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use windows::core::{w, BOOL, PCWSTR};
@@ -245,26 +245,6 @@ fn explorer_state(pids: &[u32]) -> ExplorerState {
 
 pub(super) fn current_explorer_action() -> Result<kill::ExplorerAction, String> {
     explorer_state(&explorer_processes()?).action().ok_or_else(|| "No Explorer windows to end.".into())
-}
-
-fn process_paths(entries: impl Iterator<Item = (u32, String)>, wins: &[Win]) -> Vec<Proc> {
-    let paths: HashMap<_, _> = wins.iter().map(|w| (w.pid, &w.exe)).collect();
-    entries.map(|(pid, exe)| {
-        let path = paths.get(&pid).map_or_else(|| process_path(pid), |p| (*p).clone());
-        Proc { pid, exe, path }
-    }).collect()
-}
-
-/// ToolhelpのプロセスとAlt+Tabの窓からkillの一覧を作る.
-pub fn process_items(wins: &[Win], descriptions: &mut HashMap<String, Option<String>>) -> Vec<Item> {
-    let entries = process_entries().unwrap_or_default();
-    let explorer = explorer_state(&explorer_pids(&entries).unwrap_or_default());
-    let procs = process_paths(entries.into_iter(), wins);
-    let wins = wins.iter().map(|w| WinInfo { pid: w.pid, title: w.title.clone() }).collect();
-    let mut describe = |path: &str| cached_description(descriptions, path, file_description);
-    let mut items = kill::items(procs, wins, std::process::id(), &mut describe);
-    kill::add_explorer(&mut items, &explorer.folders, explorer.taskbar_pid, explorer.taskbar_hung, explorer_path().unwrap_or_default(), describe);
-    items
 }
 
 /// killの対象をPIDごとに返す. 窓の順序はkillの一覧に使う列挙順.

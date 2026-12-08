@@ -421,7 +421,6 @@ mod tests {
         assert!(!rows.is_empty());
         rows.extend([
             crate::scripts::loading_row(),
-            crate::calendar::reading_row(),
             router::notice_row("Type a name to search", "Searches files and folders"),
             router::catalog_row(Source::System, 0, &Lookup.item(Source::System, 0).unwrap()),
         ]);

@@ -140,6 +140,8 @@ pub struct ListOptions {
     pub select: Selection,
     pub top: Option<usize>,
     pub status: Option<String>,
+    /// 下の帯を警告の色で出す(`status: { text, warn: true }`)
+    pub status_warn: bool,
 }
 
 pub(super) const LIST_FIELDS: [&str; 3] = ["select", "top", "status"];
@@ -155,8 +157,20 @@ impl ListOptions {
             Some(value) => Selection::Index(index(value).ok_or("select must be a nonnegative integer or null")?),
         };
         let top = value.get("top").map(|value| index(value).ok_or("top must be a nonnegative integer")).transpose()?;
-        let status = value.get("status").map(|value| value.as_str().ok_or("status must be a string")).transpose()?;
-        Ok(Self { select, top, status: status.filter(|text| !text.is_empty()).map(|text| text.replace(['\r', '\n'], " ")) })
+        let (status, status_warn) = match value.get("status") {
+            None => (None, false),
+            Some(Value::String(text)) => (Some(text.as_str()), false),
+            Some(status) => {
+                let text = status.get("text").and_then(Value::as_str);
+                let warn = status.get("warn").map_or(Some(false), Value::as_bool);
+                match (text, warn) {
+                    (Some(text), Some(warn)) => (Some(text), warn),
+                    _ => return Err("status must be a string or { text, warn? }".into()),
+                }
+            }
+        };
+        let status = status.filter(|text| !text.is_empty()).map(|text| text.replace(['\r', '\n'], " "));
+        Ok(Self { select, top, status_warn: status_warn && status.is_some(), status })
     }
 
     pub fn logs_position(&self) -> bool {

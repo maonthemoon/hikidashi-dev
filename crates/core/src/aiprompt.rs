@@ -56,7 +56,7 @@ Both row types accept these optional fields.
 
 In items, each entry in words is a string or `{ word, subtitle }`. If an alias with a subtitle wins the match, its subtitle is displayed and the first exact occurrence of word in it is bold. Use strings for aliases that keep the row's usual subtitle.
 
-Both search and items can return an array or `{ rows, select?, top?, status? }`. Search shows up to 200 rows. Select and top are zero-based indices into the displayed list. Select defaults to the first row and null leaves all rows unselected. In items, select applies to an empty query. A nonempty query starts on the first match. Top sets the uppermost visible row and moves as needed to keep the selection visible. Indices beyond the end use the last row. Status is a line below the list. Use a stable nonempty id to keep a manually selected search result when the same query is refreshed.
+Both search and items can return an array or `{ rows, select?, top?, status? }`. Search shows up to 200 rows. Select and top are zero-based indices into the displayed list. Select defaults to the first row and null leaves all rows unselected. In items, select applies to an empty query. A nonempty query starts on the first match. Top sets the uppermost visible row and moves as needed to keep the selection visible. Indices beyond the end use the last row. Status is a line below the list, given as a string or `{ text, warn? }`. Use warn: true to show it in the warning color. Use a stable nonempty id to keep a manually selected search result when the same query is refreshed.
 
 ### Examples and list loading
 
@@ -64,7 +64,7 @@ In `meta.examples`, use input strings or `{ input, expect?, settings?, http?, se
 
 Use items for lists you can collect in advance, such as article titles, tasks, or people. The launcher filters these lists locally as the user types. Set `meta.itemsRefresh: "open"` to call items each time the user enters the list and show a loading row until that read finishes. Limit network requests in search to data that is unavailable locally.
 
-An extension file named `kill.js` supplies the built-in End a process mode. The launcher opens it using `[prefix].kill` or the mode button and keeps its keyword out of extension keyword searches and help. To replace the bundled list, use the lowercase executable filename as each row's id to preserve learned rankings.
+Extension files named `kill.js`, `calendar.js`, and `clipboard.js` supply the built-in End a process, Calendar, and Clipboard history modes. The launcher opens each one using its `[prefix]` entry (`kill`, `calendar`, or `clipboard`) or the mode button and keeps its keyword out of extension keyword searches and help. To replace the bundled process list, use the lowercase executable filename as each row's id to preserve learned rankings. In these modes, the right-arrow menu omits the title copy. In `clipboard.js`, it also omits a first action titled Paste because Enter runs it.
 
 The launcher loads a separate copy of the module for search, for detail, and for items and actions together. These three groups run independently and do not share top-level variables. When the user edits the query and starts another search in the same extension, the launcher cancels the running search.
 
@@ -75,6 +75,8 @@ Declare each allowed URL prefix in meta.net. Use HTTPS, or HTTP on localhost or 
 Declare launcher services in meta.uses as an array of names: "chatgpt", "clipboard-history", "calendar", "processes", or "kill". ChatGPT needs no permission. Clipboard history, Outlook calendar, the list of running programs, and ending programs need permission. The launcher asks each time before ending programs.
 
 The following service functions are synchronous and are available in search, items, detail, and actions. If you call one without declaring its service, it throws an Error such as `Add "clipboard-history" to meta.uses.`
+
+- `ctx.now()` needs no declaration. It returns `{ time, utcOffset }`, where time is the current Unix time in seconds and utcOffset is the local time minus UTC in seconds. Add them to get local time for dates and relative times. Offline examples use the real clock with the PC's offset.
 
 - `ctx.clipboardHistory({ limit? })` requires "clipboard-history". It returns `[{ id, available, text, files, at }]` newest first. id is a numeric history item ID that stays stable while the item is in the history. available is true for text and for file entries whose paths are still available. Text entries have an empty files array and file entries have an empty text string. at is a Unix timestamp in seconds. Images are omitted. limit defaults to 20 and is capped at 200.
 - `ctx.calendarEvents({ from?, to? })` requires "calendar". Pass local dates as YYYY-MM-DD. The range starts at midnight on from and includes all of to. from defaults to today and to defaults to six days after from. Ranges longer than 31 days throw `calendarEvents: the range must be 31 days or less`. The result is `[{ id, subject, location, start, end, allDay }]` ordered by start. id is the Outlook entry ID and start and end use local YYYY-MM-DDTHH:MM. The launcher returns cached appointments and requests a refresh in the background when the cache is stale. It returns an empty array if Outlook is unavailable or has never returned appointments.

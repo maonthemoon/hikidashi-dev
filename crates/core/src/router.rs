@@ -34,18 +34,18 @@ pub enum Mode {
     Google,
     /// ChatGPT(K24). 画面はすぐ長い質問の窓にする. 窓を作れないときだけ, この1行を出す
     ChatGpt,
-    /// クリップボードの履歴(`cb `). 行は画面の側が`clip::rows`で作る
+    /// クリップボードの履歴(`cb `). 行は同梱の拡張`clipboard.js`が作る
     Clipboard,
     /// 計算(`= 0x1F`, `= 10dBm`, `= (12+3)*4`). 計算の行はこのときだけ出す(2026-11-25)
     Calc,
     /// 保存した結果(K62. `snap `). 行は画面の側が作る
     Snapshot,
-    /// Outlookの予定(K62. `cal `). 行は画面の側が作る
+    /// Outlookの予定(K62. `cal `). 行は同梱の拡張`calendar.js`が作る
     Calendar,
     Dict,
 }
 
-const MODE_EXTENSIONS: &[(Mode, &str)] = &[(Mode::Kill, "kill")];
+const MODE_EXTENSIONS: &[(Mode, &str)] = &[(Mode::Kill, "kill"), (Mode::Calendar, "calendar"), (Mode::Clipboard, "clipboard")];
 
 impl Mode {
     /// 一覧を受け取る拡張の名前. 接頭辞は設定から取る.
@@ -130,7 +130,6 @@ pub fn file_scope(mode: Mode, input: &str, text: &str) -> Option<FileScope> {
 pub enum Source {
     Apps,
     Bookmarks,
-    Processes,
     Settings,
     System,
     Commands,
@@ -393,7 +392,6 @@ pub trait Env {
 pub struct Sources<'a> {
     pub apps: &'a Catalog,
     pub bookmarks: &'a Catalog,
-    pub processes: &'a Catalog,
     pub settings: &'a Catalog,
     pub system: &'a Catalog,
     pub commands: &'a Catalog,
@@ -405,7 +403,6 @@ impl<'a> Sources<'a> {
         match s {
             Source::Apps => self.apps,
             Source::Bookmarks => self.bookmarks,
-            Source::Processes => self.processes,
             Source::Settings => self.settings,
             Source::System => self.system,
             Source::Commands => self.commands,
@@ -472,16 +469,12 @@ pub(crate) fn catalog_row(src: Source, index: usize, it: &Item) -> Row {
         sub: it.sub.clone(),
         sub_bold: vec![],
         sub_full_path: None,
-        tag: (if it.kind == Kind::Process {
-            crate::kill::ExplorerAction::from_target(&it.target).map_or(it.kind.tag(), crate::kill::ExplorerAction::tag)
-        } else {
-            it.kind.tag()
-        }).into(),
+        tag: it.kind.tag().into(),
         positions: vec![],
         action: if alias_path { Action::Path(it.target.clone()) } else { Action::Item { source: src, index } },
         kind: item_row_kind(it),
         learn_key: Some(it.learn_key()),
-        warn: it.kind == Kind::Process,
+        warn: false,
         icon: item_icon(it),
         score: 0,
         parts: Default::default(),
@@ -498,15 +491,7 @@ fn item_row(src: Source, it: &Item, hit: &Hit, learn: i32, query: &str) -> Row {
     };
     row.score = row.parts.total();
     row.positions.clone_from(&hit.positions);
-    if it.kind == Kind::Process {
-        if crate::kill::ExplorerAction::from_target(&it.target).is_none() {
-            if let Some((exe, titles)) = it.keys.split_first() {
-                let (sub, bold) = crate::kill::sub_line(exe, it.data as usize, titles, hit.via.as_deref());
-                row.sub = sub;
-                row.sub_bold.extend(bold);
-            }
-        }
-    } else if let Some(v) = hit.via.as_ref().filter(|v| it.args != ALIAS_ARG && !v.eq_ignore_ascii_case(&it.name)) {
+    if let Some(v) = hit.via.as_ref().filter(|v| it.args != ALIAS_ARG && !v.eq_ignore_ascii_case(&it.name)) {
         // 別名で一致したときは2行目にその語を出す(なぜ出たかがわかるように)
         row.sub = if it.sub.is_empty() { v.clone() } else { format!("{} · {}", v, it.sub) };
     }
@@ -1164,9 +1149,6 @@ fn build_normal(mode: Mode, text: &str, ctx: &Ctx, prep: &Prepared, file_hits: &
         return calc::evaluate(text_trim).map(|c| calc_rows(&c)).unwrap_or_default();
     }
     if text_trim.is_empty() {
-        if mode == Mode::Kill {
-            return ctx.sources.processes.items.iter().enumerate().map(|(i, it)| catalog_row(Source::Processes, i, it)).collect();
-        }
         return search_notice(mode, text_trim, true).into_iter().collect();
     }
     if let Some(words) = help::filter_words(mode, text_trim) {
@@ -1263,9 +1245,9 @@ fn ranked_rows(
         Mode::All => &[Source::Apps, Source::Bookmarks, Source::Settings, Source::System, Source::Commands, Source::Folders],
         Mode::App => &[Source::Apps],
         Mode::Bookmark => &[Source::Bookmarks],
-        Mode::Kill => &[Source::Processes],
         Mode::File => &[Source::Folders],
-        Mode::Wsl | Mode::Box | Mode::Google | Mode::ChatGpt | Mode::Clipboard | Mode::Calc | Mode::Snapshot | Mode::Calendar | Mode::Dict => &[],
+        // killの行は同梱の拡張(`kill.js`)が作る
+        Mode::Kill | Mode::Wsl | Mode::Box | Mode::Google | Mode::ChatGpt | Mode::Clipboard | Mode::Calc | Mode::Snapshot | Mode::Calendar | Mode::Dict => &[],
     };
     let boost = ctx.learn.for_query(text, ctx.now);
     let learn = |it: &Item| {
@@ -1389,7 +1371,6 @@ mod tests {
         assert_eq!(snap[0].name, "Saved calculations");
     }
     use crate::builtin;
-    use crate::kill::{self, ExplorerFolder, Proc, WinInfo};
     use std::sync::atomic::AtomicBool;
 
     struct FakeEnv;
@@ -1423,7 +1404,6 @@ mod tests {
         cfg: Config,
         apps: Catalog,
         bms: Catalog,
-        procs: Catalog,
         sets: Catalog,
         sys: Catalog,
         cmds: Catalog,
@@ -1434,7 +1414,7 @@ mod tests {
 
     impl World {
         fn sources(&self) -> Sources<'_> {
-            Sources { apps: &self.apps, bookmarks: &self.bms, processes: &self.procs, settings: &self.sets, system: &self.sys, commands: &self.cmds, folders: &self.folders }
+            Sources { apps: &self.apps, bookmarks: &self.bms, settings: &self.sets, system: &self.sys, commands: &self.cmds, folders: &self.folders }
         }
     }
 
@@ -1469,7 +1449,6 @@ mod tests {
         World {
             apps: Catalog::new(apps),
             bms: Catalog::new(vec![Item::new(Kind::Bookmark, "Project board", "Bookmarks bar", "https://example.com/board")]),
-            procs: Catalog::new(kill::items(vec![process(5, "chrome.exe", "")], vec![], 0, |_| None)),
             sets: Catalog::new(builtin::settings_items()),
             sys: Catalog::new(builtin::system_items()),
             cmds: Catalog::new(command_items(&cfg)),
@@ -1680,14 +1659,11 @@ mod tests {
 
     #[test]
     fn row_value_handles_text_and_unavailable_values() {
-        use crate::{clip, scripts};
+        use crate::scripts;
 
         let w = world();
-        let mut history = clip::ClipHistory::default();
-        history.add(clip::ClipKind::Text("行1\n行2".into()), 0).unwrap();
-        let clips = clip::rows(&history, "", 0, 0, |_| false);
-        assert_eq!(clips[0].kind, Some(RowKind::Text));
-        assert_eq!(row_value(&clips[0], &w).as_deref(), Some("行1\n行2"));
+        let clip = Row { action: Action::Clip(1), kind: Some(RowKind::Text), ..notice_row("行1", "") };
+        assert_eq!(row_value(&clip, &w).as_deref(), Some("行1\n行2"));
 
         let output = scripts::RunOutcome { exit_code: Some(0), stdout: "行1\n行2".into(), ..Default::default() };
         let (lines, _) = scripts::outcome_rows("Example", &output);
@@ -2075,91 +2051,6 @@ mod tests {
         assert!(rows[0].parts.matched > rows[1].parts.matched);
     }
 
-    fn process(pid: u32, exe: &str, path: &str) -> Proc {
-        Proc { pid, exe: exe.into(), path: path.into() }
-    }
-
-    fn excel_world() -> World {
-        let mut w = world();
-        let procs = vec![process(5, "EXCEL.EXE", r"C:\EXCEL.EXE"), process(6, "excel.exe", "")];
-        let wins = ["見積.xlsx - Excel", "請求.xlsx - Excel", "明細.xlsx - Excel"]
-            .into_iter().map(|title| WinInfo { pid: 5, title: title.into() }).collect();
-        w.procs = Catalog::new(kill::items(procs, wins, 0, |_| Some("Microsoft Excel".into())));
-        w
-    }
-
-    #[test]
-    fn empty_kill_query_shows_all_process_rows() {
-        let mut w = world();
-        let procs = (0..MAX_ROWS + 10).map(|i| process(5 + i as u32, &format!("app{i:03}.exe"), "")).collect();
-        let wins = vec![WinInfo { pid: 5 + MAX_ROWS as u32, title: "App with window".into() }];
-        w.procs = Catalog::new(kill::items(procs, wins, 0, |_| None));
-        let (mode, rows) = run(&w, "k ");
-        assert_eq!(mode, Mode::Kill);
-        assert_eq!(rows.len(), MAX_ROWS + 10);
-        assert_eq!(rows[0].name, format!("app{MAX_ROWS:03}.exe"));
-        assert_eq!(rows[1].name, "app000.exe");
-        assert_eq!(rows.last().unwrap().name, format!("app{:03}.exe", MAX_ROWS + 9));
-        assert_eq!(rows[0].icon, Icon::Kind(Kind::Process));
-    }
-
-    #[test]
-    fn kill_title_match_moves_title_and_marks_it_bold() {
-        let (_, rows) = run(&excel_world(), "k 明細");
-        assert_eq!(rows.len(), 1);
-        assert_eq!(rows[0].name, "Microsoft Excel");
-        assert_eq!(rows[0].sub, "EXCEL.EXE ×2 · 明細.xlsx - Excel, 見積.xlsx - Excel +1");
-        assert_eq!(rows[0].sub_bold, [(15, 30)]);
-        assert_eq!(rows[0].icon, Icon::Path(r"C:\EXCEL.EXE".into()));
-    }
-
-    #[test]
-    fn kill_exe_match_keeps_subtitle() {
-        let w = excel_world();
-        let (_, rows) = run(&w, "k excel.exe");
-        assert_eq!(rows.len(), 1);
-        assert_eq!(rows[0].sub, "EXCEL.EXE ×2 · 見積.xlsx - Excel, 請求.xlsx - Excel +1");
-        assert!(rows[0].sub_bold.is_empty());
-    }
-
-    #[test]
-    fn explorer_kill_row_keeps_its_action_tag_and_subtitle_when_searching() {
-        let path = r"C:\Windows\explorer.exe";
-        for (hung, taskbar_pid, tag, subtitle) in [
-            (false, 10, "close", "Closes 1 folder window · desktop and taskbar stay"),
-            (true, 10, "kill", "Not responding · ends folder windows only · desktop and taskbar stay"),
-            (true, 11, "restart", "Not responding · restarts Explorer · desktop and taskbar disappear for a few seconds"),
-        ] {
-            let mut w = world();
-            let folders = [ExplorerFolder { pid: 11, title: "ダウンロード".into(), hung }];
-            let mut items = Vec::new();
-            kill::add_explorer(&mut items, &folders, Some(taskbar_pid), false, path.into(), |_| Some("エクスプローラー".into()));
-            w.procs = Catalog::new(items);
-            for query in ["k ", "k ダウンロード", "k explorer.exe"] {
-                let (mode, rows) = run(&w, query);
-                assert_eq!(mode, Mode::Kill);
-                assert_eq!(rows.len(), 1);
-                let row = &rows[0];
-                assert_eq!(row.name, "エクスプローラー");
-                assert_eq!(row.tag(), tag);
-                assert!(row.warn);
-                assert_eq!(row.sub, subtitle);
-                assert!(row.sub_bold.is_empty());
-                assert_eq!(row.icon, Icon::Path(path.into()));
-                assert_eq!(row.action, Action::Item { source: Source::Processes, index: 0 });
-            }
-        }
-    }
-
-    #[test]
-    fn kill_search_keeps_different_exes_with_the_same_description() {
-        let mut w = world();
-        let procs = vec![process(5, "first.exe", r"C:\first.exe"), process(6, "second.exe", r"C:\second.exe")];
-        w.procs = Catalog::new(kill::items(procs, vec![], 0, |_| Some("Editor".into())));
-        let (_, rows) = run(&w, "k editor");
-        assert_eq!(names(&rows), ["Editor", "Editor"]);
-    }
-
     #[test]
     fn google_and_chatgpt_modes_keep_their_own_rows() {
         let w = world();
@@ -2451,8 +2342,8 @@ mod tests {
         let w = world();
         let (m, rows) = run(&w, "k chr");
         assert_eq!(m, Mode::Kill);
-        assert_eq!(rows[0].tag(), "kill");
-        assert!(rows[0].warn);
+        // killの行は同梱の拡張(`kill.js`)が作る. ふだんの検索の結果は混ぜない
+        assert!(rows.is_empty(), "{:?}", names(&rows));
         // `w `はWSLのファイルだけ(K24. どの索引を渡すかは画面の側). 窓の切り替えはもうない
         let (m, rows) = run(&w, "w prop");
         assert_eq!(m, Mode::Wsl);
@@ -2955,7 +2846,7 @@ mod tests {
         let w = world();
         let (m, rows) = run(&w, "cb report");
         assert_eq!(m, Mode::Clipboard);
-        // 行は画面の側が`clip::rows`で作る. ふだんの検索の結果は混ぜない
+        // 行は同梱の拡張`clipboard.js`が作る. ふだんの検索の結果は混ぜない
         assert!(rows.is_empty());
         assert_eq!(Mode::Clipboard.label(), "clipboard");
         // `c `(ChatGPT)とは別

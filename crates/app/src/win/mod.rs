@@ -41,7 +41,6 @@ mod util;
 mod winlist;
 
 use hikidashi_core::builtin::{self, SysAction};
-use hikidashi_core::calendar;
 use hikidashi_core::chatgpt;
 use hikidashi_core::clip::{ClipHistory, ClipKind};
 use hikidashi_core::snapshot::{self, SnapRow, Snapshots};
@@ -56,7 +55,6 @@ use hikidashi_core::ext_view::centered_width;
 use hikidashi_core::help;
 use hikidashi_core::hotkey::{tray_tip, Hotkey, State, MOD_ALT, MOD_CONTROL, MOD_SHIFT, MOD_WIN};
 use hikidashi_core::kind_actions::{actions_for, KindActionType};
-use hikidashi_core::kill::{self, ExplorerAction};
 use hikidashi_core::learn::{History, Learn};
 use hikidashi_core::migemo::{Dict, Dicts};
 use hikidashi_core::modering::{self, RingKeyAction, RingKind};
@@ -68,7 +66,6 @@ use hikidashi_core::searchlog::{self, Event as SearchEvent, Files as SearchFiles
 use indexer::Shared;
 use searcher::{Job, Searcher};
 use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant, SystemTime};
@@ -155,7 +152,6 @@ pub enum MenuAct {
     SnapOpen(String),
     /// 保存した結果を消す(入力)
     SnapDelete(String),
-    Kill,
     ChatGpt,
     Google,
     DictLookup(Row),
@@ -203,9 +199,6 @@ pub struct App {
     /// ChromeとEdgeのBookmarksの更新日時(変わったときだけ読み直す)
     bookmarks_mtime: Vec<Option<SystemTime>>,
     windows: Catalog,
-    processes: Catalog,
-    processes_fresh: bool,
-    process_descriptions: HashMap<String, Option<String>>,
     settings: Catalog,
     system: Catalog,
     commands: Catalog,
@@ -292,8 +285,7 @@ pub struct App {
     /// Outlookの予定(`cal `. K62)
     cal: Arc<std::sync::Mutex<outlook::Cal>>,
     outlook_installed: bool,
-    /// `cal`の一覧を開いているときの, 最初に見せる行. 行が少なくてもここまでスクロールできる.
-    calendar_top: Option<usize>,
+    /// 拡張が`top`で決めた, 最初に見せる行. 行が少なくてもここまでスクロールできる.
     ext_top: Option<usize>,
     /// 窓を出す前に前面にあった窓. 窓が出ているときに選んだ文字を読むとき, ここへ戻す
     prev_fg: isize,
@@ -422,11 +414,6 @@ impl Env for WinEnv<'_> {
     }
 }
 
-/// `cb `の一覧(履歴を, 打った語で絞って新しい順に). ファイルが今もあるかも見る(共有フォルダーは見に行かない)
-fn clip_rows(h: &ClipHistory, query: &str) -> Vec<Row> {
-    hikidashi_core::clip::rows(h, query, util::now_secs(), util::tz_offset_secs(), clipboard::path_available)
-}
-
 fn scale(v: i32, dpi: u32) -> i32 {
     (v as i64 * dpi as i64 / 96) as i32
 }
@@ -499,7 +486,6 @@ impl App {
             sources: Sources {
                 apps: &self.apps,
                 bookmarks: &self.bookmarks,
-                processes: &self.processes,
                 settings: &self.settings,
                 system: &self.system,
                 commands: &self.commands,
@@ -570,7 +556,6 @@ impl App {
             self.kind_actions.candidates = None;
             self.searcher.cancel();
             self.pending = None;
-            self.calendar_top = None;
             self.log_search_results(&self.edit_text(), self.mode, SearchFiles::NotSearched, std::slice::from_ref(&row));
             self.set_rows(vec![row], vec![]);
             return;
@@ -580,7 +565,6 @@ impl App {
         let text = self.edit_text();
         if !self.capture && !self.composing() && self.update_inline_arguments(&text) {
             self.pending = None;
-            self.calendar_top = None;
             self.rows.clear();
             self.sel = 0;
             self.top = 0;
@@ -597,9 +581,6 @@ impl App {
         self.kind_actions.inline = None;
         self.kind_actions.candidates = None;
         let query = self.search_query(&input, &text);
-        if self.mode != Mode::Calendar || text.trim() == ":stats" {
-            self.calendar_top = None;
-        }
         if text.trim() == ":stats" {
             self.rows = self.stats_rows();
             self.log_search_results(&text, query.0, SearchFiles::NotSearched, &self.rows);
@@ -607,21 +588,6 @@ impl App {
             self.top = 0;
             self.pending = None;
             self.layout();
-            return;
-        }
-        if self.mode == Mode::Calendar {
-            let opening = self.calendar_top.is_none();
-            self.searcher.cancel();
-            self.pending = None;
-            let read = {
-                let mut cal = self.cal.lock().unwrap();
-                cal.load_cache();
-                cal.begin_read(opening)
-            };
-            self.show_calendar_rows(&text, opening);
-            if read {
-                self.cal.lock().unwrap().read_in_background(self.hwnd);
-            }
             return;
         }
         // ヘルプ, 履歴, 最近のもの, スクリプトの一覧は, ファイルの検索を使わず, すぐ出す
@@ -641,15 +607,6 @@ impl App {
                 self.set_list_rows(rows);
             }
             return;
-        }
-        if self.mode == Mode::Kill && !self.processes_fresh {
-            let wins = winlist::windows(self.hwnd.0 as isize);
-            self.processes = Catalog::new(winlist::process_items(&wins, &mut self.process_descriptions));
-            self.processes_fresh = true;
-        }
-        // `k `だけのときは先頭を選ばない. `Enter`では何も終わらせず, ↓かクリックで選んでから終わらせる(K87)
-        if self.mode == Mode::Kill && text.trim().is_empty() {
-            self.unpicked_view = true;
         }
         // WSLは`w `のときと, WSLのパスを貼ったのにWSLのホームがまだ分からないときに読んでもらう(K24)
         if self.mode == Mode::Wsl || (matches!(pathlike::detect(&input), Some(pathlike::Pasted::WslPath(_))) && self.wsl_root().is_none()) {
@@ -777,9 +734,6 @@ impl App {
         if !available {
             return router::search_notice(self.mode, text, false).map(|row| vec![row]);
         }
-        if self.mode == Mode::Clipboard {
-            return Some(clip_rows(&self.clips.lock().unwrap(), text));
-        }
         if self.mode.extension_name().is_some() {
             return self.ext_rows(text, previous_list);
         }
@@ -813,50 +767,6 @@ impl App {
         let rest = rest.to_string();
         let path = self.scripts.get(i)?.path.clone();
         Some(self.load_keyword_list(&path, rest))
-    }
-
-    fn show_calendar_rows(&mut self, text: &str, log: bool) {
-        let (now, tz) = (util::now_secs(), util::tz_offset_secs());
-        let (cache, running, error) = {
-            let cal = self.cal.lock().unwrap();
-            (cal.cache.clone(), cal.running, cal.error.clone())
-        };
-        let events = cache.as_ref().map_or(&[][..], |cache| cache.events.as_slice());
-        let rows = if !events.is_empty() || (!running && error.is_none()) {
-            calendar::rows(events, text, now, tz)
-        } else if running {
-            vec![calendar::reading_row()]
-        } else {
-            vec![calendar::error_row(error.as_deref().unwrap_or_default())]
-        };
-        let (top, selected) = if text.trim().is_empty() { calendar::initial_position(&rows, now, tz, router::VISIBLE_ROWS) } else { (0, 0) };
-        // 同じシリーズの別の回を選ばないよう, 始まりの時刻も照合する.
-        let keep = if self.user_moved {
-            match self.rows.get(self.sel).map(|r| &r.action) {
-                Some(Action::Appointment { entry_id, start, .. }) => rows.iter().position(|r| {
-                    matches!(&r.action, Action::Appointment { entry_id: id, start: t, .. } if id == entry_id && t == start)
-                }),
-                _ => None,
-            }
-        } else {
-            None
-        };
-        self.log_search_results(text, Mode::Calendar, SearchFiles::NotSearched, &rows);
-        self.rows = rows;
-        self.tables.clear();
-        self.calendar_top = Some(top);
-        if let Some(i) = keep {
-            self.sel = i;
-            self.ensure_visible();
-        } else {
-            self.user_moved = false;
-            self.sel = selected;
-            self.top = top;
-        }
-        if log {
-            storage::log(&format!("calendar: showing {} rows (top {}, selected {})", self.rows.len(), self.top, self.sel));
-        }
-        self.layout();
     }
 
     /// 新しい行にする. 選んでいた項目がまだあれば選んだままにする
@@ -1027,26 +937,18 @@ impl App {
             return Some((updating, false));
         }
         if self.menu.is_none() && !self.script_view {
-            let options = self.ext.display_options().map(|(_, opts)| opts)
-                .or_else(|| self.list_display_options().map(|(_, opts, _)| opts));
-            if let Some(status) = options.and_then(|opts| opts.status.as_ref()) {
-                return Some((status.clone(), false));
+            let options = self.ext.display_options()
+                .or_else(|| self.list_display_options().map(|(meta, opts, _)| (meta, opts)));
+            if let Some((meta, opts)) = options {
+                if let Some(status) = &opts.status {
+                    // 本体のモードの拡張の文は, 本体が出していたときと同じく訳す.
+                    let status = if Mode::from_extension_name(&meta.name).is_some() { i18n::tr(status) } else { status.clone() };
+                    return Some((status, opts.status_warn));
+                }
             }
         }
         if let Some(error) = self.dict_line_error() {
             return Some((error.skipped_message(), true));
-        }
-        if self.calendar_top.is_some() && self.menu.is_none() {
-            let cal = self.cal.lock().unwrap();
-            if let Some(cache) = cal.cache.as_ref().filter(|cache| !cache.events.is_empty()) {
-                if cal.running {
-                    return Some((i18n::tr("Updating from Outlook…"), false));
-                }
-                if cal.error.is_some() {
-                    let time = outlook::read_time_label(cache.read_at).unwrap_or_else(|| "unknown time".into());
-                    return Some((i18n::tr(&format!("Could not read Outlook · showing appointments read at {time}")), true));
-                }
-            }
         }
         if !self.capture && self.compose.is_some() && self.drafts.has_draft() && self.mode == Mode::All && self.edit_text().is_empty() {
             let k = self.config.keys.label(KeyAction::Write);
@@ -1424,10 +1326,9 @@ impl App {
             let y = wa.top + (wa.bottom - wa.top) * 22 / 100;
             let _ = SetWindowPos(self.hwnd, Some(HWND_TOPMOST), x, y, w, scale(theme::INPUT_H, dx), SWP_NOACTIVATE);
         }
-        // 窓の一覧は出すたびに取り直す(H4). プロセスはkillのときだけ取る
+        // 窓の一覧は出すたびに取り直す(H4). プロセスはkillの拡張が読むたびに取る
         let wins = winlist::windows(self.hwnd.0 as isize);
         self.windows = Catalog::new(winlist::window_items(&wins));
-        self.processes_fresh = false;
         self.reload_bookmarks();
         self.check_scripts();
         self.reload_ext();
@@ -1493,7 +1394,6 @@ impl App {
         }
         self.script_view = false;
         self.snap_view = None;
-        self.calendar_top = None;
         self.ext.cancel_delayed_search(self.hwnd);
         self.ext.reset();
         self.ext_detail.reset(self.hwnd);
@@ -1824,7 +1724,7 @@ impl App {
     }
 
     fn max_top(&self) -> usize {
-        self.rows.len().saturating_sub(router::VISIBLE_ROWS).max(self.calendar_top.or(self.ext_top).unwrap_or(0))
+        self.rows.len().saturating_sub(router::VISIBLE_ROWS).max(self.ext_top.unwrap_or(0))
     }
 
     /// 選んでいる行が見えるようにスクロールする
@@ -1840,7 +1740,7 @@ impl App {
         self.top = self.top.min(self.max_top());
         if self.top != old_top {
             self.hide_path_tip();
-            if (self.calendar_top.is_some() || self.ext_top.is_some()) && self.visible_rows() != old_visible {
+            if self.ext_top.is_some() && self.visible_rows() != old_visible {
                 self.layout();
             }
         }
@@ -2165,7 +2065,8 @@ impl App {
             let n = self.rows.len() as i32;
             if n > 0 {
                 let selected = ((self.sel as i32 + delta).rem_euclid(n)) as usize;
-                self.user_moved |= selected != self.sel || self.calendar_top.is_none();
+                // 開いたときの位置を拡張が決めた一覧(予定など)では, 選びが変わったときだけ動かしたとみなす.
+                self.user_moved |= selected != self.sel || self.ext_top.is_none();
                 let changed = self.sel != selected;
                 self.sel = selected;
                 self.ensure_visible();
@@ -2478,7 +2379,6 @@ impl App {
         self.ext_actions.cancel_kill();
         self.message = None;
         self.mode = Mode::All;
-        self.calendar_top = None;
         self.searcher.cancel();
         self.pending = None;
         self.ext.cancel_delayed_search(self.hwnd);
@@ -2908,7 +2808,6 @@ impl App {
         self.capture_sel = selection;
         self.capture = true;
         self.mode = Mode::All;
-        self.calendar_top = None;
         self.set_edit_text("");
         self.rows.clear();
         self.top = 0;
@@ -3031,20 +2930,6 @@ impl App {
         self.layout();
     }
 
-    fn kill_processes(&mut self, item: &Item) -> Result<(), String> {
-        self.processes_fresh = false;
-        if let Some(action) = ExplorerAction::from_target(&item.target) {
-            return actions::act_on_explorer(action);
-        }
-        let pids: Vec<u32> = item.target.split(',').filter_map(|p| p.parse().ok()).collect();
-        actions::kill(&pids)?;
-        let exe = item.keys.first().unwrap_or(&item.name);
-        let count = pids.len();
-        let unit = if count == 1 { "process" } else { "processes" };
-        storage::log(&format!("kill: {exe} {count} {unit}"));
-        Ok(())
-    }
-
     fn item(&self, src: Source, index: usize) -> Option<Item> {
         self.item_ref(src, index).cloned()
     }
@@ -3053,7 +2938,6 @@ impl App {
         let c = match src {
             Source::Apps => &self.apps,
             Source::Bookmarks => &self.bookmarks,
-            Source::Processes => &self.processes,
             Source::Settings => &self.settings,
             Source::System => &self.system,
             Source::Commands => &self.commands,
@@ -3419,19 +3303,6 @@ impl App {
             }
             return;
         }
-        if let Some(it) = item.as_ref() {
-            if self.confirm.as_deref() != Some(it.target.as_str()) && kill::confirmation(it).is_some() {
-                self.confirm = Some(it.target.clone());
-                let exe = it.keys.first().unwrap_or(&it.name);
-                let count = it.data;
-                let unit = if count == 1 { "process" } else { "processes" };
-                storage::log(&format!("kill: confirm {exe} {count} {unit}"));
-                unsafe {
-                    let _ = InvalidateRect(Some(self.hwnd), None, false);
-                }
-                return;
-            }
-        }
         self.confirm = None;
         log_pick(self);
         let cfg = self.config.clone();
@@ -3490,7 +3361,6 @@ impl App {
                         }
                     }
                     Kind::Bookmark => actions::open_url_with(&it.target, &cfg, actions::Browser::from_key(&it.args)),
-                    Kind::Process => self.kill_processes(&it),
                     Kind::Setting => {
                         if admin && !it.target.contains(':') {
                             actions::run_as_admin(&it.target, &it.args)
@@ -3518,8 +3388,9 @@ impl App {
                     }
                     Kind::File | Kind::Folder if !admin => actions::open_from_enter(&it.target, &cfg, Some(it.kind == Kind::Folder)),
                     Kind::File | Kind::Folder => actions::open_path(&it.target, &cfg, Some(it.kind == Kind::Folder)),
-                    // 窓の一覧は起動中のアプリを前に出すのにだけ使う(K24. 窓の行は出さない)
-                    Kind::Window => Ok(()),
+                    // 窓の一覧は起動中のアプリを前に出すのにだけ使う(K24. 窓の行は出さない).
+                    // プロセスの行は同梱の拡張(`kill.js`)が作るので, 本体の一覧にはない.
+                    Kind::Window | Kind::Process => Ok(()),
                 }
             }
             Action::Path(p) if row.kind == Some(RowKind::App) => {
@@ -3630,7 +3501,7 @@ impl App {
         if self.nothing_selected() {
             return;
         }
-        let Some(row) = self.rows.get(self.sel).cloned() else { return };
+        let Some(mut row) = self.rows.get(self.sel).cloned() else { return };
         if self.saved_path_missing(&row) {
             return;
         }
@@ -3639,12 +3510,18 @@ impl App {
             self.open_dict_menu(row, menu);
             return;
         }
+        // 履歴のモードの行は, 種類ごとの操作に履歴の全文を渡す(ファイルの項目は値なし).
+        if let Some((meta, ext_row)) = self.ext_row(self.sel) {
+            hikidashi_ext::presentation::history_menu_row(&meta.name, &ext_row.id, &mut row, self);
+        }
         use icons::glyph as g;
         let mi = |label: &str, glyph: char, act: MenuAct| MenuItem { label: label.into(), key: String::new(), glyph, act };
         let mut items = Vec::new();
         use cscripts::ListMenu;
         let process_list = self.is_process_list() && self.is_list_row(&row);
         let list_menu = cscripts::list_menu(&row, !process_list && self.is_list_row(&row), lists::path_exists);
+        // 予定と履歴のモードの拡張は, 本体が行を作っていたときと同じメニューにする.
+        let mode_menu = self.ext_row(self.sel).map_or((true, true), |(meta, _)| hikidashi_ext::presentation::menu_extras(&meta.name));
         match (row.kind, &row.action) {
             (_, _) if process_list => {
                 if self.row_path(&row).is_some() {
@@ -3657,7 +3534,7 @@ impl App {
             (_, _) if self.ext.view => {
                 if let Some(copies) = self.ext.copies.get(self.sel).filter(|copies| !copies.is_empty()) {
                     items.extend(copies.iter().map(|c| mi(&c.label, g::COPY, MenuAct::CopyText(c.text.clone()))));
-                } else if let Some(c) = self.ext.enter_copies.get(self.sel).filter(|c| !c.is_empty()) {
+                } else if let Some(c) = self.ext.enter_copies.get(self.sel).filter(|c| mode_menu.0 && !c.is_empty()) {
                     items.push(mi("Copy", g::COPY, MenuAct::CopyText(c.clone())));
                 }
                 if let Action::OpenUrl(u) = &row.action {
@@ -3743,13 +3620,6 @@ impl App {
                         items.push(mi("Open", g::GLOBE, MenuAct::Open));
                         items.push(mi("Copy URL", g::COPY, MenuAct::CopyText(it.target.clone())));
                     }
-                    Kind::Process => {
-                        items.push(mi("Kill", g::KILL, MenuAct::Kill));
-                        if self.row_path(&row).is_some() {
-                            items.push(mi("Open file location", g::FOLDER, MenuAct::Reveal));
-                            items.push(mi("Copy path", g::COPY, MenuAct::CopyPath));
-                        }
-                    }
                     Kind::Setting => {
                         items.push(mi("Open", g::SETTING, MenuAct::Open));
                         if !it.target.contains(':') {
@@ -3811,18 +3681,21 @@ impl App {
             let open = if meta.items { items.iter().position(|item| item.act == MenuAct::Open) } else { None };
             hikidashi_ext::presentation::insert_row_actions(
                 &mut items, open,
-                ext_row.actions.iter().enumerate().map(|(i, action)| {
-                    let (title, glyph) = if process_list && i == 0 && action.title == "End" {
-                        ("Kill", g::KILL)
-                    } else {
-                        (action.title.as_str(), g::CODE)
+                ext_row.actions.iter().enumerate().filter_map(|(i, action)| {
+                    use hikidashi_ext::presentation::{menu_action, MenuGlyph};
+                    let (title, glyph) = menu_action(&meta.name, i, &action.title)?;
+                    let glyph = match glyph {
+                        MenuGlyph::Code => g::CODE,
+                        MenuGlyph::Kill => g::KILL,
+                        MenuGlyph::Calendar => g::CALENDAR,
+                        MenuGlyph::Copy => g::COPY,
                     };
-                    mi(title, glyph, MenuAct::ExtAction(i))
+                    Some(mi(title, glyph, MenuAct::ExtAction(i)))
                 }),
             );
         }
         let first_action = items.len();
-        if let Some(kind) = row.kind.filter(|_| !process_list && list_menu != ListMenu::RefreshOnly) {
+        if let Some(kind) = row.kind.filter(|_| !process_list && list_menu != ListMenu::RefreshOnly && mode_menu.1) {
             let value = (kind == RowKind::File).then(|| router::row_value(&row, self)).flatten();
             let ext = value.as_deref().and_then(|p| Path::new(p).extension()?.to_str());
             for action in actions_for(kind, ext, &self.scripts, &self.config) {
@@ -4003,10 +3876,6 @@ impl App {
                 None => Ok(()),
             },
             MenuAct::ClipDelete(_) | MenuAct::SnapOpen(_) | MenuAct::SnapDelete(_) | MenuAct::EditAliases => Ok(()),
-            MenuAct::Kill => match &item {
-                Some(it) => self.kill_processes(it),
-                None => Ok(()),
-            },
             MenuAct::ChatGpt => {
                 let q = self.edit_text();
                 self.chatgpt_preload.ask_chatgpt(hwnd, q.trim(), &cfg)
@@ -4538,7 +4407,6 @@ impl App {
         self.pending = None;
         self.searcher.cancel();
         self.ext.reset();
-        self.calendar_top = None;
         self.ext_top = None;
         self.press_row = None;
         self.menu = None;
@@ -4676,20 +4544,12 @@ impl App {
 
     /// Outlookの結果を受け取り, 一覧を開いていれば表示に反映する.
     fn on_calendar(&mut self) {
-        let refresh_rows = {
-            let mut cal = self.cal.lock().unwrap();
-            cal.finish() || cal.cache.as_ref().is_none_or(|cache| cache.events.is_empty())
-        };
+        self.cal.lock().unwrap().finish();
         if !self.visible() || self.entering_action() {
             return;
         }
-        if self.calendar_top.is_some() {
-            if refresh_rows {
-                self.show_calendar_rows(&self.edit_text(), true);
-            } else {
-                self.layout();
-            }
-        } else if let Some(name) = self.ext.calendar_search(self.gen) {
+        // 読み直し中か失敗かの帯も拡張が出すので, 予定が変わらなくても検索し直す.
+        if let Some(name) = self.ext.calendar_search(self.gen) {
             storage::log(&format!("ext: rerun {name} after calendar"));
             self.ext.cancel_delayed_search(self.hwnd);
             self.refresh();
@@ -5586,7 +5446,6 @@ pub fn run() {
         clip_ignore: None,
         cal: Default::default(),
         outlook_installed: outlook::installed(),
-        calendar_top: None,
         ext_top: None,
         prev_fg: 0,
         selection_wait: None,
@@ -5617,9 +5476,6 @@ pub fn run() {
         bookmarks: Catalog::new(vec![]),
         bookmarks_mtime: vec![],
         windows: Catalog::new(vec![]),
-        processes: Catalog::new(vec![]),
-        processes_fresh: false,
-        process_descriptions: HashMap::new(),
         settings: Catalog::new(builtin::settings_items()),
         system: Catalog::new(builtin::system_items()),
         learn: Arc::new(storage::load_learn()),
@@ -5684,7 +5540,7 @@ pub fn run() {
         app.ext.settings.set_options(&app.config.ext);
         app.ext.settings.set_off(&app.config.extensions.off);
         app.ext.start(hwnd, Arc::new(ext_services::WindowsServices::launcher(
-            hwnd, app.clips.clone(), app.cal.clone(), app.outlook_installed,
+            hwnd, app.clips.clone(), app.cal.clone(),
         )));
         diag::start(hwnd);
         app.icons.start(hwnd);

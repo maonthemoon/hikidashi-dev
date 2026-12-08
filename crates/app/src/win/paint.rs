@@ -8,7 +8,6 @@ use super::{App, StatusText};
 use hikidashi_core::builtin::SysAction;
 use hikidashi_core::catalog::Kind;
 use hikidashi_core::help;
-use hikidashi_core::kill;
 use hikidashi_core::router::{split_display_name, Action, Icon, Mode, Row, Source, Sym};
 use hikidashi_ext::GuidePart;
 use std::borrow::Cow;
@@ -1109,11 +1108,7 @@ fn draw_row(hdc: HDC, app: &mut App, row: &Row, index: Option<usize>, selected: 
     let tx = if let Some((kw, space)) = help::keyword_chip(row) {
         draw_keyword_chip(hdc, app, kw, space, w - pad - s(12, d), y, rh, selected)
     } else {
-        let counted = match row.action {
-            Action::Item { source: Source::Processes, index } => app.item_ref(Source::Processes, index).and_then(kill::counted_tag),
-            _ => None,
-        };
-        let tag = counted.as_deref().unwrap_or_else(|| row.tag());
+        let tag = row.tag();
         let tx = row_tag_left(hdc, app, tag, pad, w);
         let mut trc = RECT { left: tx, top: y, right: w - pad - s(12, d), bottom: y + rh };
         draw_text(hdc, app.fonts.tag, tag, if row.warn || confirm { pal().accent_text } else { pal().text_tertiary }, &mut trc, DT_VCENTER | DT_RIGHT);
@@ -1123,8 +1118,7 @@ fn draw_row(hdc: HDC, app: &mut App, row: &Row, index: Option<usize>, selected: 
     let nx = row_text_left(pad, d);
     let max_w = tx - s(12, d) - nx;
     let name_h = text_height(hdc, app.fonts.name);
-    let dim = matches!(row.action, Action::Appointment { ended: true, .. })
-        || index.and_then(|i| app.ext.row_style(i).or_else(|| app.list_item_style(i))).is_some_and(|style| style.dim);
+    let dim = index.and_then(|i| app.ext.row_style(i).or_else(|| app.list_item_style(i))).is_some_and(|style| style.dim);
     let p = pal();
     let (name, sub, color) = if let Some((name, sub)) = &confirmation {
         (*name, sub.as_ref(), p.accent_text)
@@ -1178,7 +1172,6 @@ fn row_confirm<'a>(app: &App, row: &'a Row, selected: bool) -> Option<(&'a str, 
     }
     match source {
         Source::System => Some((SysAction::from_id(target)?.confirm_text(), "Esc to cancel".into())),
-        Source::Processes => Some((&row.name, kill::confirmation(item)?)),
         _ => None,
     }
 }

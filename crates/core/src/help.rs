@@ -401,7 +401,6 @@ mod tests {
             sources: Sources {
                 apps: &empty,
                 bookmarks: &empty,
-                processes: &empty,
                 settings: &empty,
                 system: &system,
                 commands: &empty,

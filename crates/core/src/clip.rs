@@ -1,15 +1,12 @@
 //! クリップボードの履歴(`cb `). メモリにだけ置く. 読み書きと監視は画面の側(アプリ)が行い,
-//! ここは履歴の持ち方, 絞り込み, 行の文字(時刻の表示など)だけ.
+//! ここは履歴の持ち方, 絞り込み, 時刻の表示だけ. `cb`の行は同梱の拡張`clipboard.js`が作る.
 
-use crate::router::{Action, Icon, Row, RowKind, MAX_ROWS};
 use serde::Deserialize;
 
 /// 覚える件数の上限
 pub const MAX_ENTRIES: usize = 200;
 /// これを超える文字は残さない(バイト)
 pub const MAX_TEXT_BYTES: usize = 1024 * 1024;
-/// 1行目の文字数の上限(越えたら`…`)
-const NAME_CHARS: usize = 100;
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 pub enum ClipKind {
@@ -146,59 +143,6 @@ pub fn ago(now: u64, at: u64, tz: i64) -> String {
     }
 }
 
-/// 1行目に出す文字: 最初の空でない行. 長ければ省略
-fn first_line(text: &str) -> String {
-    let line = text.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or("");
-    let mut chars = line.chars();
-    let head: String = chars.by_ref().take(NAME_CHARS).collect();
-    if chars.next().is_some() {
-        format!("{head}…")
-    } else {
-        head
-    }
-}
-
-/// 行(行の数が2以上なら`N lines`)
-fn line_count(text: &str) -> usize {
-    text.trim().lines().count()
-}
-
-/// パスの(名前, 親フォルダー)
-fn split(path: &str) -> (&str, &str) {
-    let p = path.trim_end_matches(['\\', '/']);
-    match p.rfind(['\\', '/']) {
-        Some(i) => (&p[i + 1..], &p[..i]),
-        None => (p, ""),
-    }
-}
-
-/// `cb `のあとの語で絞った行. `exists`でファイルが今もあるか確かめる. 新しい順
-pub fn rows(h: &ClipHistory, query: &str, now: u64, tz: i64, exists: impl Fn(&str) -> bool) -> Vec<Row> {
-    h.filter(query)
-        .into_iter()
-        .take(MAX_ROWS)
-        .map(|e| {
-            let when = ago(now, e.at, tz);
-            let (name, sub, icon) = match &e.kind {
-                ClipKind::Text(t) => {
-                    let n = line_count(t);
-                    let lines = if n > 1 { format!(" · {n} lines") } else { String::new() };
-                    (first_line(t), format!("Text · {when}{lines}"), Icon::Clip)
-                }
-                ClipKind::Files(f) => {
-                    let (first, parent) = split(&f[0]);
-                    let name = if f.len() > 1 { format!("{first} +{}", f.len() - 1) } else { first.to_string() };
-                    let here = f.iter().all(|p| exists(p));
-                    let head = if here { "File" } else { "Unavailable" };
-                    let icon = if here { Icon::Path(f[0].clone()) } else { Icon::Clip };
-                    (name, format!("{head} · {when} · {parent}"), icon)
-                }
-            };
-            Row { name, sub, sub_bold: vec![], sub_full_path: None, tag: "paste".into(), positions: vec![], action: Action::Clip(e.id), kind: Some(RowKind::Text), learn_key: None, warn: false, icon, score: 0, parts: Default::default() }
-        })
-        .collect()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -281,28 +225,5 @@ mod tests {
     fn civil_dates() {
         assert_eq!(civil(0), (1970, 1, 1));
         assert_eq!(civil(20_781), (2026, 11, 24));
-    }
-
-    #[test]
-    fn row_text() {
-        let mut h = ClipHistory::default();
-        h.add(t("first line\nsecond"), 100);
-        h.add(ClipKind::Files(vec![r"C:\work\見積.xlsx".into(), r"C:\work\b.txt".into(), r"C:\work\c.txt".into()]), 100);
-        h.add(ClipKind::Files(vec![r"C:\gone\x.txt".into()]), 100);
-        h.add(t(&format!("\n  {}", "あ".repeat(150))), 100);
-        let r = rows(&h, "", 100 + 3 * 60, 0, |p| !p.contains("gone"));
-        assert_eq!(r.len(), 4);
-        // 新しい順. 先頭は長い1行の文字(前の空行は数えない)
-        assert_eq!(r[0].name.chars().count(), NAME_CHARS + 1);
-        assert!(r[0].name.ends_with('…'));
-        assert_eq!(r[0].sub, "Text · 3 min ago");
-        assert_eq!(r[0].tag(), "paste");
-        assert_eq!(r[1].name, "x.txt");
-        assert_eq!(r[1].sub, r"Unavailable · 3 min ago · C:\gone");
-        assert_eq!(r[2].name, "見積.xlsx +2");
-        assert_eq!(r[2].sub, r"File · 3 min ago · C:\work");
-        assert_eq!(r[3].name, "first line");
-        assert_eq!(r[3].sub, "Text · 3 min ago · 2 lines");
-        assert!(matches!(r[3].action, Action::Clip(_)));
     }
 }

@@ -402,7 +402,6 @@ impl App {
                 pids.push(pid);
             }
         }
-        self.processes_fresh = false;
         let mut ended = actions::kill_counted(&pids);
         if explorers > 0 && winlist::current_explorer_action().and_then(actions::act_on_explorer).is_ok() {
             ended += explorers;

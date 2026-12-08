@@ -128,7 +128,7 @@ mod tests {
         let ctx = Ctx {
             user_dict: None,
             config: &cfg,
-            sources: Sources { apps: &apps, bookmarks: &bms, processes: &empty, settings: &empty, system: &empty, commands: &empty, folders: &empty },
+            sources: Sources { apps: &apps, bookmarks: &bms, settings: &empty, system: &empty, commands: &empty, folders: &empty },
             tables: &[],
             learn: &l,
             now: 100,
@@ -158,7 +158,7 @@ mod tests {
         let ctx = Ctx {
             user_dict: None,
             config: &cfg,
-            sources: Sources { apps: &apps, bookmarks: &empty, processes: &empty, settings: &empty, system: &empty, commands: &empty, folders: &empty },
+            sources: Sources { apps: &apps, bookmarks: &empty, settings: &empty, system: &empty, commands: &empty, folders: &empty },
             tables: &[],
             learn: &l,
             now: 100,

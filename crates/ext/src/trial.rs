@@ -25,6 +25,8 @@ pub struct TestOptions<'a> {
     pub services: Option<Arc<dyn Services>>,
     /// 現地日付のUNIX日番号. オフライン試しの省略日付に使う.
     pub local_today: Option<i64>,
+    /// 現地時間とUTCの差(秒). オフライン試しの`ctx.now()`に使う.
+    pub utc_offset: Option<i64>,
     pub settings: SettingValues,
     pub secrets: SettingValues,
     pub filter_items: Option<&'a ItemFilter<'a>>,
@@ -401,6 +403,7 @@ pub fn test_extension(path: &Path, opts: &TestOptions<'_>) -> TestReport {
             } else {
                 let mut example = std::mem::take(&mut config.services);
                 example.local_today = opts.local_today;
+                example.utc_offset = opts.utc_offset;
                 example.number = number;
                 ServiceSource::Example(Arc::new(example))
             };

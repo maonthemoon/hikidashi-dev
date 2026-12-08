@@ -24,6 +24,7 @@ pub(super) fn run() -> Option<i32> {
     let mut opts = TestOptions {
         inputs: args.inputs, online: args.online, filter_items: Some(&filter_items),
         local_today: Some(hikidashi_core::calendar::local_now(util::now_secs(), util::tz_offset_secs()).div_euclid(86_400)),
+        utc_offset: Some(util::tz_offset_secs()),
         ..TestOptions::default()
     };
     if opts.online {
@@ -48,6 +49,7 @@ pub(super) fn test_offline(path: &Path) -> TestReport {
     test_extension(path, &TestOptions {
         filter_items: Some(&filter_items),
         local_today: Some(hikidashi_core::calendar::local_now(util::now_secs(), util::tz_offset_secs()).div_euclid(86_400)),
+        utc_offset: Some(util::tz_offset_secs()),
         ..TestOptions::default()
     })
 }

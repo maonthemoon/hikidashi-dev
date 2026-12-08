@@ -24,6 +24,8 @@ pub(super) const TIMER_SEARCH: usize = 10;
 const BUNDLED: &[(&str, &str)] = &[
     ("mipi.js", include_str!("../../../../extensions/mipi.js")),
     ("kill.js", include_str!("../../../../extensions/kill.js")),
+    ("calendar.js", include_str!("../../../../extensions/calendar.js")),
+    ("clipboard.js", include_str!("../../../../extensions/clipboard.js")),
 ];
 
 /// 利用者の拡張のフォルダー(作らない)

@@ -16,7 +16,6 @@ use windows::Win32::System::Com::{
 };
 use windows::Win32::System::Ole::DISPID_PROPERTYPUT;
 use windows::Win32::System::Registry::{RegGetValueW, HKEY_CLASSES_ROOT, RRF_RT_REG_SZ};
-use windows::Win32::System::SystemInformation::GetLocalTime;
 use windows::Win32::System::Time::SystemTimeToTzSpecificLocalTimeEx;
 use windows::Win32::System::Variant::{VariantChangeType, VariantClear, VAR_CHANGE_FLAGS, VARENUM, VARIANT, VT_BOOL, VT_BSTR, VT_DATE, VT_DISPATCH, VT_I4};
 use windows::Win32::UI::WindowsAndMessaging::{AllowSetForegroundWindow, PostMessageW, ASFW_ANY};
@@ -162,16 +161,6 @@ fn local_read_at(read_at: u64) -> Option<SYSTEMTIME> {
     Some(local)
 }
 
-pub fn read_time_label(read_at: u64) -> Option<String> {
-    let t = local_read_at(read_at)?;
-    let now = unsafe { GetLocalTime() };
-    let hm = format!("{:02}:{:02}", t.wHour, t.wMinute);
-    if (t.wYear, t.wMonth, t.wDay) == (now.wYear, now.wMonth, now.wDay) {
-        Some(hm)
-    } else {
-        Some(format!("{}/{} {hm}", t.wMonth, t.wDay))
-    }
-}
 
 /// 予定をOutlookで開く(裏のスレッドで). 繰り返しの予定はシリーズが開く
 pub fn open(entry_id: &str) {

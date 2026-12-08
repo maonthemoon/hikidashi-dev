@@ -2,7 +2,7 @@
 
 use crate::{ExtItem, ExtMeta, ExtRow, ItemKind, ItemWord, PermissionChanges, RowIcon, RowStyle, SettingKind, SettingValues, missing_setting};
 use hikidashi_core::catalog::Kind;
-use hikidashi_core::router::{Icon, Row, RowKind, RowTag};
+use hikidashi_core::router::{Action, Icon, Mode, Row, RowKind, RowLookup, RowTag};
 use hikidashi_core::scripts::ListEntry;
 
 pub fn list_entry(row: &ExtItem) -> ListEntry {
@@ -89,6 +89,54 @@ pub fn enter_runs_action(row: &ExtRow) -> bool {
 pub fn insert_row_actions<T>(menu: &mut Vec<T>, open: Option<usize>, actions: impl IntoIterator<Item = T>) {
     let at = open.map_or(0, |i| i + 1);
     menu.splice(at..at, actions);
+}
+
+/// →のメニューの項目の印
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MenuGlyph {
+    Code,
+    Kill,
+    Calendar,
+    Copy,
+}
+
+/// 拡張の操作を→のメニューに出す名前と印. 本体のモード(`kill`, `calendar`, `clipboard`)の拡張では,
+/// 本体が行を作っていたときと同じ名前と印にし, Enterと同じ貼り付けは出さない. Noneならメニューに出さない.
+pub fn menu_action<'a>(extension: &str, index: usize, title: &'a str) -> Option<(&'a str, MenuGlyph)> {
+    match (Mode::from_extension_name(extension), index, title) {
+        (Some(Mode::Kill), 0, "End") => Some(("Kill", MenuGlyph::Kill)),
+        (Some(Mode::Clipboard), 0, "Paste") => None,
+        (Some(Mode::Clipboard), _, "Copy") => Some((title, MenuGlyph::Copy)),
+        (Some(Mode::Clipboard), _, "Delete from history") => Some((title, MenuGlyph::Kill)),
+        (Some(Mode::Calendar), _, "Open in Outlook") => Some((title, MenuGlyph::Calendar)),
+        _ => Some((title, MenuGlyph::Code)),
+    }
+}
+
+/// 拡張の行の→のメニューに, 行の文字のコピー(Enterで操作が動く行の題名)と種類ごとの操作を足すか.
+/// 予定と履歴のモードは, 本体が行を作っていたときと同じく題名のコピーを出さず, 予定は種類ごとの操作も出さない.
+pub fn menu_extras(extension: &str) -> (bool, bool) {
+    match Mode::from_extension_name(extension) {
+        Some(Mode::Calendar) => (false, false),
+        Some(Mode::Clipboard) => (false, true),
+        _ => (true, true),
+    }
+}
+
+/// 履歴のモード(同梱の`clipboard`の拡張)の行で, →のメニューの種類ごとの操作に渡す値を,
+/// 行の`id`から本体の履歴の項目を引いて取るように行を替える(本体が行を作っていたときと同じく全文).
+/// ファイルの項目と, 履歴にもう無いidは値なしにする(種類ごとの操作を出さない). ほかの拡張の行は変えない.
+pub fn history_menu_row(extension: &str, id: &str, row: &mut Row, lookup: &dyn RowLookup) {
+    if Mode::from_extension_name(extension) != Some(Mode::Clipboard) {
+        return;
+    }
+    match id.parse::<u64>().ok().filter(|&id| lookup.clip_text(id).is_some()) {
+        Some(id) => {
+            row.action = Action::Clip(id);
+            row.kind = Some(RowKind::Text);
+        }
+        None => row.kind = None,
+    }
 }
 
 pub fn action_status(title: &str, result: Result<&str, &str>) -> String {
