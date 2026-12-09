@@ -6,6 +6,7 @@ pub mod fuzzy;
 pub mod calc;
 pub mod pathlike;
 pub mod netpath;
+pub mod file_open;
 pub mod prompt;
 pub mod manual;
 pub mod migemo;

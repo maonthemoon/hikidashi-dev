@@ -15,6 +15,7 @@ mod ext_permission;
 mod ext_run;
 mod ext_services;
 mod ext_test;
+mod file_open;
 mod icons;
 mod i18n;
 mod indexer;
@@ -178,6 +179,14 @@ pub struct Menu {
 }
 
 #[derive(Default)]
+struct FileMenu {
+    is_dir: bool,
+    terminal: Option<String>,
+    open_with: Vec<config::OpenWith>,
+    mail: bool,
+}
+
+#[derive(Default)]
 pub struct Stats {
     pub last_search_ms: f64,
     pub last_show_ms: f64,
@@ -249,8 +258,9 @@ pub struct App {
     pending: Option<(u64, Vec<Row>)>,
     pub menu: Option<Menu>,
     kind_actions: kind_actions::State,
+    file_open: file_open::State,
     /// 「プログラムから開く」の一覧(メニューの`AssocInvoke`の番号で引く)
-    assoc: Vec<shellmenu::Handler>,
+    assoc: Vec<shellmenu::AppChoice>,
     pub confirm: Option<String>,
     pub capture: bool,
     pub message: Option<(String, bool)>,
@@ -974,6 +984,9 @@ impl App {
         if let Some(m) = &self.message {
             return Some(m.clone());
         }
+        if let Some(name) = self.file_open.opening_name() {
+            return Some((format!("Opening {name}…"), false));
+        }
         if self.composing() || self.ai_offer.showing {
             return None;
         }
@@ -1064,6 +1077,9 @@ impl App {
                 hints.insert(0, ("Tab", Cow::Borrowed("Complete")));
             }
             return Some(StatusText::Shortcuts(hints));
+        }
+        if self.file_open.opening_name().is_some() || self.message.as_ref().is_some_and(|(_, error)| *error) {
+            return self.status_message().map(|(text, error)| StatusText::Message(text, error));
         }
         if !self.composing() && !self.ai_offer.showing && self.menu.is_none() && !self.capture && !self.script_view {
             if let Some((title, frame)) = self.ext.searching() {
@@ -1458,6 +1474,7 @@ impl App {
     }
 
     fn hide(&mut self) {
+        self.file_open.display_id = self.file_open.display_id.wrapping_add(1);
         self.kind_actions.inline = None;
         self.kind_actions.candidates = None;
         self.kind_actions.scans = argrows::Scans::default();
@@ -2997,15 +3014,23 @@ impl App {
 
     fn finish(&mut self, learn_key: Option<String>) {
         let input = self.input();
-        if let Some(k) = learn_key {
-            let edit_text = self.edit_text();
-            let (_, text) = self.search_query(&input, &edit_text);
-            Arc::make_mut(&mut self.learn).record(text, &k, util::now_secs());
+        let edit_text = self.edit_text();
+        let (_, text) = self.search_query(&input, &edit_text);
+        self.finish_input(&input, text, learn_key);
+    }
+
+    fn finish_input(&mut self, input: &str, query: &str, learn_key: Option<String>) {
+        self.save_finished_input(input, query, learn_key);
+        self.hide();
+    }
+
+    pub(super) fn save_finished_input(&mut self, input: &str, query: &str, learn_key: Option<String>) {
+        if let Some(key) = learn_key {
+            Arc::make_mut(&mut self.learn).record(query, &key, util::now_secs());
             storage::save_learn(&self.learn);
         }
-        self.history.push(&input);
+        self.history.push(input);
         storage::save_history(&self.history);
-        self.hide();
     }
 
     fn finish_row(&mut self, row: &Row) {
@@ -3069,20 +3094,18 @@ impl App {
         self.row_path(row)
     }
 
-    /// 一覧を出してから消えたパスも, 操作の直前に確かめる.
-    fn saved_path_missing(&self, row: &Row) -> bool {
-        self.snap_view.is_some() && cscripts::list_path_missing(row, |path| Path::new(path).exists())
+    /// 一覧を出してから消えたパスを, 操作するときに調べ直す.
+    fn recheck_row_path(&self, row: &Row) -> bool {
+        (self.snap_view.is_some() || self.is_list_row(row))
+            && cscripts::list_path_missing(row, |_| false)
     }
 
-    /// 行がフォルダーか(ファイルやフォルダーの行だけ)
-    fn row_is_dir(&self, row: &Row) -> bool {
-        match &row.action {
-            // UNCやWSLのパスは種類を推定しているため, 実体を調べる.
-            Action::Path(p) if self.snap_view.is_none() => Path::new(p).is_dir(),
-            _ => match row.kind {
-                Some(RowKind::Folder) => true,
-                _ => false,
-            },
+    /// 入力したパスは種類を推定しているため, 開くときはワーカーで実体を調べる.
+    fn row_dir_hint(&self, row: &Row) -> Option<bool> {
+        if matches!(row.action, Action::Path(_)) && self.snap_view.is_none() {
+            None
+        } else {
+            Some(row.kind == Some(RowKind::Folder) || row.tag() == "folder")
         }
     }
 
@@ -3125,7 +3148,11 @@ impl App {
         } else if matches!(self.mode, Mode::Calc | Mode::Clipboard | Mode::Google | Mode::Snapshot) || self.script_view {
             None
         } else {
-            let is_dir = self.row_is_dir(&row) || row.tag() == "folder";
+            let is_dir = self.row_dir_hint(&row).unwrap_or_else(|| {
+                self.row_path(&row).is_some_and(|path| {
+                    self.net_listing().check_for_listing(&path, Path::is_dir).unwrap_or(row.kind == Some(RowKind::Folder))
+                })
+            });
             let path = match &row.action {
                 Action::File { .. } | Action::Path(_) => self.row_path(&row),
                 _ => None,
@@ -3158,9 +3185,6 @@ impl App {
         }
         self.wait_pending();
         let Some(row) = self.rows.get(self.sel).cloned() else { return };
-        if self.saved_path_missing(&row) || (self.is_list_row(&row) && cscripts::list_path_missing(&row, lists::action_path_exists)) {
-            return;
-        }
         let file_like = match &row.action {
             Action::File { .. } | Action::Path(_) | Action::BoxUrl { local: Some(_), .. } => true,
             Action::Item { source, index } => self.item(*source, *index).is_some_and(|it| matches!(it.kind, Kind::File | Kind::Folder)),
@@ -3168,14 +3192,15 @@ impl App {
         };
         let Some(p) = self.row_path(&row).filter(|_| file_like) else { return };
         self.log_search_event(SearchEvent::Enter { index: self.sel, row: &row }, &self.rows);
-        let r = match actions::terminal(&self.config) {
-            Some(t) => actions::open_with(&t, &p, self.row_is_dir(&row), true),
-            None => Err("No terminal found. Install WezTerm or Windows Terminal, or add one in Settings > Apps".into()),
-        };
-        match r {
-            Ok(()) => self.finish_row(&row),
-            Err(e) => self.fail(e),
-        }
+        let cfg = self.config.clone();
+        let hint = self.row_dir_hint(&row);
+        let recheck = self.recheck_row_path(&row);
+        self.open_file(p, Some(&row), recheck, move |path| {
+            let terminal = actions::terminal(&cfg)
+                .ok_or_else(|| "No terminal found. Install WezTerm or Windows Terminal, or add one in Settings > Apps".to_string())?;
+            let is_dir = hint.unwrap_or_else(|| Path::new(path).is_dir());
+            actions::open_with(&terminal, path, is_dir, true)
+        });
     }
 
     /// Enter(修飾キーなし)と, 修飾キーを足したEnter. キーの割り当ては設定の`[keys]`と`[[fallback]]`で決める
@@ -3342,9 +3367,6 @@ impl App {
 
     fn run_row(&mut self, row: &Row, admin: bool) {
         let in_list = self.is_list_row(row);
-        if self.saved_path_missing(row) || (in_list && cscripts::list_path_missing(row, lists::action_path_exists)) {
-            return;
-        }
         if let Action::Dict(entry) = &row.action {
             self.open_dict_menu(row.clone(), entry.lookup_menu(&self.config));
             return;
@@ -3474,11 +3496,16 @@ impl App {
                         if it.args == "url" {
                             actions::open_url(&config::fill_query(&it.target, ""), &cfg)
                         } else {
-                            actions::run_command(&config::fill_query(&it.target, ""))
+                            return self.run_row_command(row, config::fill_query(&it.target, ""));
                         }
                     }
-                    Kind::File | Kind::Folder if !admin => actions::open_from_enter(&it.target, &cfg, Some(it.kind == Kind::Folder)),
-                    Kind::File | Kind::Folder => actions::open_path(&it.target, &cfg, Some(it.kind == Kind::Folder)),
+                    Kind::File | Kind::Folder => {
+                        let folder = it.kind == Kind::Folder;
+                        self.open_file(it.target, Some(row), false, move |path| {
+                            if admin { actions::open_path(path) } else { actions::open_from_enter(path, &cfg, Some(folder)) }
+                        });
+                        return;
+                    }
                     // 窓の一覧は起動中のアプリを前に出すのにだけ使う(K24. 窓の行は出さない).
                     // プロセスの行は同梱の拡張(`kill.js`)が作るので, 本体の一覧にはない.
                     Kind::Window | Kind::Process => Ok(()),
@@ -3507,23 +3534,27 @@ impl App {
                     Action::Path(p) => (p.clone(), self.snap_view.as_ref().map(|_| row.kind == Some(RowKind::Folder))),
                     _ => unreachable!(),
                 };
-                if !Path::new(&p).exists() && !actions::is_wsl_path(&p) {
-                    self.fail(format!("Not found: {p}"));
-                    return;
-                }
-                if admin {
-                    actions::run_as_admin(&p, "")
-                } else {
-                    actions::open_from_enter(&p, &cfg, is_dir)
-                }
+                let recheck = self.recheck_row_path(row) || !actions::is_wsl_path(&p);
+                self.open_file(p, Some(row), recheck, move |path| {
+                    if admin {
+                        file_open::execute(path, "runas", "", file_open::parent(path), false)
+                    } else {
+                        actions::open_from_enter(path, &cfg, is_dir)
+                    }
+                });
+                return;
             }
-            // BoxのURL: Box Driveの手元のファイルに引けたら既定のアプリ(Excelなど)で開く(K18). 引けなければブラウザー
+            // Box Driveで引けたURLは既定のアプリで開く(K18).
             Action::BoxUrl { local: Some(p), folder, .. } => {
-                if admin {
-                    actions::run_as_admin(p, "")
-                } else {
-                    actions::open_from_enter(p, &cfg, Some(*folder))
-                }
+                let folder = *folder;
+                self.open_file(p.clone(), Some(row), false, move |path| {
+                    if admin {
+                        file_open::execute(path, "runas", "", file_open::parent(path), false)
+                    } else {
+                        actions::open_from_enter(path, &cfg, Some(folder))
+                    }
+                });
+                return;
             }
             Action::BoxUrl { url, .. } => actions::open_url(url, &cfg),
             Action::Copy(s) | Action::ScriptLine(s) => actions::copy_text(hwnd, s),
@@ -3533,11 +3564,28 @@ impl App {
                 Ok(())
             }
             Action::ChatGpt(_) | Action::Google { .. } | Action::OpenUrl(_) => self.open_search(action, row.fallback_name(), &cfg),
-            Action::Run(c) => actions::run_command(c),
+            Action::Run(c) => return self.run_row_command(row, c.clone()),
         };
         match r {
             Ok(()) => self.finish_row(row),
             Err(e) => self.fail(e),
+        }
+    }
+
+    fn run_row_command(&mut self, row: &Row, command: String) {
+        if let Some(path) = pathlike::command_target(&command) {
+            self.open_file(storage::expand(&path), Some(row), false, move |path| {
+                if actions::is_wsl_path(path) || path.starts_with("\\\\") || Path::new(path).exists() {
+                    actions::open_path(path)
+                } else {
+                    actions::run_command(&command).map_err(Into::into)
+                }
+            });
+        } else {
+            match actions::run_command(&command) {
+                Ok(()) => self.finish_row(row),
+                Err(error) => self.fail(error),
+            }
         }
     }
 
@@ -3593,9 +3641,6 @@ impl App {
             return;
         }
         let Some(mut row) = self.rows.get(self.sel).cloned() else { return };
-        if self.saved_path_missing(&row) {
-            return;
-        }
         if let Action::Dict(entry) = &row.action {
             let menu = entry.lookup_menu(&self.config);
             self.open_dict_menu(row, menu);
@@ -3605,13 +3650,71 @@ impl App {
         if let Some((meta, ext_row)) = self.ext_row(self.sel) {
             hikidashi_ext::presentation::history_menu_row(&meta.name, &ext_row.id, &mut row, self);
         }
+        let process_list = self.is_process_list() && self.is_list_row(&row);
+        let in_list = !process_list && self.is_list_row(&row);
+        let list_menu = if in_list { cscripts::ListMenu::WithRefresh } else { cscripts::ListMenu::Standard };
+        let file_menu = matches!((row.kind, &row.action), (Some(RowKind::File | RowKind::Folder), _))
+            && !matches!((row.kind, &row.action), (Some(RowKind::File), Action::Item { .. }))
+            && !process_list && !self.ext.view;
+        if !file_menu {
+            self.build_row_menu(row, list_menu, FileMenu::default());
+            return;
+        }
+
+        let path = self.menu_row_path(&row);
+        let hint = self.row_dir_hint(&row);
+        let recheck = self.recheck_row_path(&row);
+        let cfg = self.config.clone();
+        let menu_kind = row.kind.unwrap();
+        let guard = self.menu_context();
+        if let Err(error) = self.run_file_worker(move || {
+            let mut info = FileMenu { is_dir: hint.unwrap_or(menu_kind == RowKind::Folder), ..Default::default() };
+            if let Some(path) = &path {
+                if netprobe::check_for_open(path).is_ok() {
+                    if recheck && !Path::new(path).exists() {
+                        if !in_list {
+                            return None;
+                        }
+                        return Some((cscripts::ListMenu::RefreshOnly, info));
+                    }
+                    if hint.is_none() {
+                        info.is_dir = Path::new(path).is_dir();
+                    }
+                }
+            }
+            let kind = if info.is_dir { RowKind::Folder } else { RowKind::File };
+            if cfg.menu.has(kind, "open_with") && config::menu_item_fits(kind, "open_with") {
+                info.terminal = actions::terminal(&cfg).map(|t| t.name);
+                info.open_with = actions::installed_open_with(&cfg);
+            }
+            info.mail = path.is_some() && cfg.menu.has(kind, "mail") && config::menu_item_fits(kind, "mail")
+                && shellmenu::outlook_exe().is_some();
+            Some((list_menu, info))
+        }, move |app, result| {
+            if app.is_menu_context(&guard) {
+                if let Some((list_menu, info)) = result {
+                    app.build_row_menu(row, list_menu, info);
+                }
+            }
+        }) {
+            self.fail(format!("Could not start file worker: {error}"));
+        }
+    }
+
+    fn menu_context(&self) -> (u64, u64, usize, String) {
+        (self.file_open.display_id, self.gen, self.sel, self.input())
+    }
+
+    fn is_menu_context(&self, guard: &(u64, u64, usize, String)) -> bool {
+        self.visible() && self.menu.is_none() && self.menu_context() == *guard
+    }
+
+    fn build_row_menu(&mut self, row: Row, list_menu: cscripts::ListMenu, file: FileMenu) {
         use icons::glyph as g;
+        use cscripts::ListMenu;
         let mi = |label: &str, glyph: char, act: MenuAct| MenuItem { label: label.into(), key: String::new(), glyph, act };
         let mut items = Vec::new();
-        use cscripts::ListMenu;
         let process_list = self.is_process_list() && self.is_list_row(&row);
-        let listing = self.net_listing();
-        let list_menu = cscripts::list_menu(&row, !process_list && self.is_list_row(&row), |path| lists::path_exists(&listing, path));
         // 予定と履歴のモードの拡張は, 本体が行を作っていたときと同じメニューにする.
         let mode_menu = self.ext_row(self.sel).map_or((true, true), |(meta, _)| hikidashi_ext::presentation::menu_extras(&meta.name));
         match (row.kind, &row.action) {
@@ -3637,7 +3740,7 @@ impl App {
             (Some(RowKind::File), Action::Item { .. }) => {}
             (Some(kind @ (RowKind::File | RowKind::Folder)), _) => {
                 let path = self.menu_row_path(&row);
-                let is_dir = self.row_is_dir(&row);
+                let is_dir = file.is_dir;
                 // 出すものは設定の`[menu]`で種類ごとに選ぶ(K24). Copy WSL pathはWSLが入っているときだけ
                 let kind = if matches!(&row.action, Action::Path(_)) {
                     if is_dir { RowKind::Folder } else { RowKind::File }
@@ -3663,13 +3766,11 @@ impl App {
                     items.push(mi("Open in Explorer", g::FOLDER, MenuAct::Explorer));
                 }
                 // 入っているものだけ(Q5). ターミナルは`Alt+Enter`と同じ(Q6)
-                let term = actions::terminal(&self.config).map(|t| t.name);
-                let open_with = if on("open_with") { actions::installed_open_with(&self.config) } else { vec![] };
-                for ow in open_with {
+                for ow in file.open_with {
                     let kind = hikidashi_core::openwith::ToolKind::of(&ow);
                     let glyph = if kind == hikidashi_core::openwith::ToolKind::VsCode { g::CODE } else if kind.is_terminal() { g::COMMAND } else { g::OPEN };
                     let key = self.config.keys.label(KeyAction::Terminal);
-                    let label = if term.as_deref() == Some(ow.name.as_str()) && !key.is_empty() { format!("Open in {}  ({key})", ow.name) } else { format!("Open in {}", ow.name) };
+                    let label = if file.terminal.as_deref() == Some(ow.name.as_str()) && !key.is_empty() { format!("Open in {}  ({key})", ow.name) } else { format!("Open in {}", ow.name) };
                     items.push(MenuItem { label, key: String::new(), glyph, act: MenuAct::OpenWith(ow) });
                 }
                 if on("reveal") {
@@ -3685,7 +3786,7 @@ impl App {
                     items.push(mi("Run as administrator", g::ADMIN, MenuAct::Admin));
                 }
                 // Outlookが見つからないときは出さない
-                if on("mail") && path.is_some() && shellmenu::outlook_exe().is_some() {
+                if file.mail {
                     items.push(mi("Attach to new mail", g::FILE, MenuAct::Mail));
                 }
             }
@@ -3849,16 +3950,42 @@ impl App {
             self.close_menu_to_list();
             return;
         }
-        if self.saved_path_missing(row) || (self.is_list_row(row) && cscripts::list_path_missing(row, lists::action_path_exists)) {
-            self.close_menu_to_list();
-            return;
-        }
+        let recheck = self.recheck_row_path(row);
         // 一覧に替えるだけは, 窓を閉じない
         if let MenuAct::OpenWithList = act {
             let path = self.row_path(row);
-            self.show_open_with_list(menu, path);
+            self.check_open_with_menu(menu, path, recheck);
             return;
         }
+        if recheck && !matches!(act, MenuAct::AssocInvoke(_) | MenuAct::ChooseApp | MenuAct::Mail
+            | MenuAct::Reveal | MenuAct::Explorer | MenuAct::OpenWith(_) | MenuAct::Admin)
+        {
+            let Action::Path(path) = &row.action else { return };
+            let path = path.clone();
+            let guard = self.menu_context();
+            let act = act.clone();
+            if let Err(error) = self.run_file_worker(move || {
+                netprobe::check_for_open(&path).and_then(|()| file_open::require_path(&path))
+            }, move |app, result| {
+                if app.is_menu_context(&guard) {
+                    match result {
+                        Ok(()) => app.run_checked_menu(menu, &act, false),
+                        Err(error) => {
+                            app.close_menu_to_list();
+                            app.fail(error.message());
+                        }
+                    }
+                }
+            }) {
+                self.fail(format!("Could not start file worker: {error}"));
+            }
+            return;
+        }
+        self.run_checked_menu(menu, act, recheck);
+    }
+
+    fn run_checked_menu(&mut self, menu: Menu, act: &MenuAct, recheck: bool) {
+        let row = &menu.row;
         self.log_search_event(SearchEvent::Enter { index: menu.row_index, row }, &menu.search_top);
         if let MenuAct::KindAction(action) = act {
             self.run_kind_action(menu, action);
@@ -3898,21 +4025,28 @@ impl App {
         };
         let r: Result<(), String> = match act {
             MenuAct::OpenWithList | MenuAct::KindAction(_) | MenuAct::ExtAction(_) | MenuAct::DictLookup(_) | MenuAct::RefreshList => Ok(()),
-            MenuAct::AssocInvoke(i) => match (self.assoc.get(*i), &path) {
-                (Some(h), Some(p)) => {
-                    storage::log(&format!("open with {}: {p}", h.name));
-                    shellmenu::invoke_handler(&h.handler, p)
+            MenuAct::AssocInvoke(i) => {
+                if let (Some(choice), Some(path)) = (self.assoc.get(*i).cloned(), path) {
+                    self.open_file(path, Some(row), recheck, move |path| {
+                        storage::log(&format!("open with {}: {path}", choice.name));
+                        shellmenu::invoke_handler(&choice, path).map_err(Into::into)
+                    });
                 }
-                _ => Ok(()),
-            },
-            MenuAct::ChooseApp => match &path {
-                Some(p) => shellmenu::choose_another_app(hwnd, p),
-                None => Ok(()),
-            },
-            MenuAct::Mail => match &path {
-                Some(p) => shellmenu::attach_to_new_mail(p),
-                None => Ok(()),
-            },
+                return;
+            }
+            MenuAct::ChooseApp | MenuAct::Mail => {
+                if let Some(path) = path {
+                    let choose = *act == MenuAct::ChooseApp;
+                    self.open_file(path, Some(row), recheck, move |path| {
+                        if choose {
+                            shellmenu::choose_another_app(path).map_err(Into::into)
+                        } else {
+                            shellmenu::attach_to_new_mail(path)
+                        }
+                    });
+                }
+                return;
+            }
             MenuAct::Open => match (&row.action, &item) {
                 (Action::OpenUrl(url), _) => Self::open_url(url, row.fallback_name(), &cfg),
                 (Action::BoxUrl { url, .. }, _) => actions::open_url(url, &cfg),
@@ -3931,11 +4065,16 @@ impl App {
                     None => Ok(()),
                 },
             },
-            MenuAct::Reveal => match (&item, &path) {
-                (Some(it), _) if it.kind == Kind::App && !it.args.is_empty() && it.args != "store" => actions::reveal(&it.args),
-                (_, Some(p)) => actions::reveal(p),
-                _ => Ok(()),
-            },
+            MenuAct::Reveal => {
+                let target = item.as_ref().filter(|it| it.kind == Kind::App && !it.args.is_empty() && it.args != "store")
+                    .map(|it| it.args.clone()).or(path);
+                if let Some(path) = target {
+                    self.open_file(path, Some(row), recheck, move |path| {
+                        actions::reveal(path)
+                    });
+                }
+                return;
+            }
             MenuAct::CopyPath => match &path {
                 Some(p) => actions::copy_text(hwnd, p),
                 None => Ok(()),
@@ -3944,20 +4083,29 @@ impl App {
                 Some(p) => actions::copy_text(hwnd, &pathlike::to_wsl(p).unwrap_or_else(|| p.clone())),
                 None => Ok(()),
             },
-            MenuAct::Explorer => match &path {
-                Some(p) => actions::open_path(p, &cfg, Some(true)),
+            MenuAct::Admin if item.as_ref().is_some_and(|it| matches!(it.kind, Kind::Setting | Kind::App)) => {
+                let it = item.as_ref().unwrap();
+                actions::run_as_admin(&it.target, if it.kind == Kind::Setting { &it.args } else { "" })
+            }
+            MenuAct::Admin if row.kind == Some(RowKind::App) => match &path {
+                Some(path) => actions::run_as_admin(path, ""),
                 None => Ok(()),
             },
-            MenuAct::OpenWith(ow) => match &path {
-                Some(p) => actions::open_with(ow, p, self.row_is_dir(row), false),
-                None => Ok(()),
-            },
-            MenuAct::Admin => match (&item, &path) {
-                (Some(it), _) if it.kind == Kind::Setting => actions::run_as_admin(&it.target, &it.args),
-                (Some(it), _) if it.kind == Kind::App => actions::run_as_admin(&it.target, ""),
-                (_, Some(p)) => actions::run_as_admin(p, ""),
-                _ => Ok(()),
-            },
+            MenuAct::Explorer | MenuAct::OpenWith(_) | MenuAct::Admin => {
+                if let Some(path) = path {
+                    let act = act.clone();
+                    let hint = self.row_dir_hint(row);
+                    self.open_file(path, Some(row), recheck, move |path| {
+                        match act {
+                            MenuAct::Explorer => actions::open_path(path),
+                            MenuAct::OpenWith(ow) => actions::open_with(&ow, path, hint.unwrap_or_else(|| Path::new(path).is_dir()), false),
+                            MenuAct::Admin => file_open::execute(path, "runas", "", file_open::parent(path), false),
+                            _ => unreachable!(),
+                        }
+                    });
+                }
+                return;
+            }
             MenuAct::CopyText(s) => actions::copy_text(hwnd, s),
             MenuAct::CopyFile => match &path {
                 Some(p) => clipboard::set_files(hwnd, std::slice::from_ref(p)),
@@ -3994,17 +4142,30 @@ impl App {
     }
 
     /// メニューの中身を, そのファイルの拡張子に関連付いたアプリの一覧にする.
-    /// 既定のアプリが先頭, おすすめが続き, 最後に`Choose another app…`
-    fn show_open_with_list(&mut self, mut menu: Menu, path: Option<String>) {
-        use icons::glyph as g;
-        let Some(p) = path else { return };
-        let list = match shellmenu::open_with_handlers(&p) {
-            Ok(l) => l,
-            Err(e) => {
-                self.fail(e);
-                return;
+    fn check_open_with_menu(&mut self, menu: Menu, path: Option<String>, recheck: bool) {
+        let Some(path) = path else { return };
+        let guard = self.menu_context();
+        if let Err(error) = self.run_file_worker(move || {
+            netprobe::check_for_open(&path)?;
+            if recheck {
+                file_open::require_path(&path)?;
             }
-        };
+            file_open::in_sta(|| shellmenu::open_with_choices(&path).map_err(Into::into))
+        }, move |app, result| {
+            if app.is_menu_context(&guard) {
+                match result {
+                    Ok(list) => app.show_open_with_list(menu, list),
+                    Err(error) => app.fail(error.message()),
+                }
+            }
+        }) {
+            self.fail(format!("Could not start file worker: {error}"));
+        }
+    }
+
+    /// 既定のアプリが先頭, おすすめが続き, 最後に Choose another app…を出す.
+    fn show_open_with_list(&mut self, mut menu: Menu, list: Vec<shellmenu::AppChoice>) {
+        use icons::glyph as g;
         let mut items: Vec<MenuItem> = list.iter().enumerate().map(|(i, h)| MenuItem { label: h.name.clone(), key: String::new(), glyph: g::OPEN, act: MenuAct::AssocInvoke(i) }).collect();
         items.push(MenuItem { label: "Choose another app…".into(), key: String::new(), glyph: g::SETTING, act: MenuAct::ChooseApp });
         self.assoc = list;
@@ -4428,12 +4589,49 @@ impl App {
     /// 履歴の1件を貼る: 窓を閉じ, クリップボードに入れ, 前のアプリが前面に戻ってからShift+Insertを送る
     fn paste_clip(&mut self, id: u64) {
         let Some(e) = self.clip_entry(id) else { return };
-        match clipboard::set_kind_for_paste(self.hwnd, &e.kind) {
-            Ok(true) => {
-                self.finish(None);
-                selection::paste_when_back(self.hwnd.0 as isize);
+        match e.kind {
+            ClipKind::Files(files) => {
+                let display_id = self.file_open.display_id;
+                let previous = self.prev_fg;
+                if let Err(error) = self.run_file_worker(move || {
+                    let available = clipboard::check_files_for_paste(&files);
+                    (ClipKind::Files(files), available)
+                }, move |app, (kind, result)| {
+                    if app.visible() && app.file_open.display_id == display_id {
+                        match result {
+                            Ok(true) => app.paste_clip_kind(&kind, Some(previous)),
+                            Ok(false) => {}
+                            Err(error) => app.fail(error.message()),
+                        }
+                    } else if let Err(error) = result {
+                        storage::log(&format!("error: {}", error.message()));
+                    }
+                }) {
+                    self.fail(format!("Could not start file worker: {error}"));
+                }
             }
-            Ok(false) => {}
+            kind => self.paste_clip_kind(&kind, None),
+        }
+    }
+
+    fn paste_clip_kind(&mut self, kind: &ClipKind, previous: Option<isize>) {
+        if let Some(previous) = previous {
+            if !unsafe { IsWindow(Some(HWND(previous as *mut _))) }.as_bool() {
+                self.fail("No previous window to paste into.".into());
+                return;
+            }
+        }
+        match clipboard::set_kind(self.hwnd, kind) {
+            Ok(()) => {
+                let sequence = clipboard::sequence();
+                self.finish(None);
+                if let Some(previous) = previous {
+                    actions::set_foreground(HWND(previous as *mut _));
+                    selection::paste_when_back_to(self.hwnd.0 as isize, previous, sequence);
+                } else {
+                    selection::paste_when_back(self.hwnd.0 as isize);
+                }
+            }
             Err(msg) => self.fail(msg),
         }
     }
@@ -4785,6 +4983,10 @@ fn wndproc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESUL
                 app.on_list();
                 Some(LRESULT(0))
             }
+            file_open::WM_APP_FILE_OPEN => {
+                app.on_file_open_ready();
+                Some(LRESULT(0))
+            }
             netprobe::WM_APP_NETPROBE => {
                 app.on_netprobe();
                 Some(LRESULT(0))
@@ -4803,6 +5005,7 @@ fn wndproc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESUL
                 let to = if to.is_invalid() { unsafe { GetForegroundWindow() } } else { to };
                 if activation == WA_INACTIVE && !app.composing() && app.visible()
                     && app.kind_actions.hide_at.is_none()
+                    && app.file_open.opening_name().is_none()
                     && !app.mode_ring.as_ref().is_some_and(|ring| to == ring.hwnd)
                 {
                     // 検索の窓は, ほかの窓をクリックしたら隠す(A3)
@@ -5606,6 +5809,7 @@ pub fn run() {
         assoc: Vec::new(),
         confirm: None,
         kind_actions: kind_actions::State::default(),
+        file_open: file_open::State::default(),
         capture: false,
         message: None,
         hotkey: None,

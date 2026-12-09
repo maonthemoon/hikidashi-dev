@@ -49,6 +49,18 @@ pub fn smb_server(server: &str) -> Option<&str> {
     }
 }
 
+/// 切断されたSMBドライブで, ドライブのリンク先から共有のサーバー名を取る.
+pub fn smb_device_server(device: &str) -> Option<&str> {
+    let (prefix, target) = device.rsplit_once(';')?;
+    if !prefix.eq_ignore_ascii_case(r"\Device\LanmanRedirector\")
+        && !prefix.eq_ignore_ascii_case(r"\Device\Mup\;LanmanRedirector\")
+    {
+        return None;
+    }
+    let (_, unc) = target.split_once('\\')?;
+    smb_server(unc.split('\\').next()?)
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub enum ListingCheck<'a> {
     Windows,
@@ -123,6 +135,13 @@ mod tests {
         assert_eq!(prefix(r"\\?\z:\x"), Prefix::Drive('Z'));
         assert_eq!(prefix(r"\\?\Volume{guid}\x"), Prefix::Other);
         assert_eq!(prefix(r"folder\file.txt"), Prefix::Other);
+    }
+
+    #[test]
+    fn disconnected_smb_drive_recovers_the_host_from_its_device_link() {
+        assert_eq!(smb_device_server(r"\Device\LanmanRedirector\;Z:0000000000012345\Nas\media"), Some("Nas"));
+        assert_eq!(smb_device_server(r"\Device\Mup\;LanmanRedirector\;Z:0000000000012345\Nas\media"), Some("Nas"));
+        assert_eq!(smb_device_server(r"\Device\HarddiskVolume4"), None);
     }
 
     #[test]

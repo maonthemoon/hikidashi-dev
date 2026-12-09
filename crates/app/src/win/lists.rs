@@ -266,13 +266,6 @@ pub(super) fn path_exists(listing: &super::netprobe::Listing, path: &str) -> boo
     listing.check_for_listing(path, Path::exists).unwrap_or(true)
 }
 
-pub(super) fn action_path_exists(path: &str) -> bool {
-    if path.starts_with("\\\\") {
-        return true;
-    }
-    Path::new(path).exists()
-}
-
 pub(super) enum ArgumentList {
     Available { cache: Option<Arc<ListCache>>, status: Option<String> },
     NotTrusted,
