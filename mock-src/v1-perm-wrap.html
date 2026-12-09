@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="ja">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>許可の箱の折り返しのモック(X44)</title>
+<meta name="claude:search" content="ランチャーの拡張の許可の箱で, 長いコマンドやパスを折り返す見せ方を比べるモック. 折り返し方, 長すぎるときの出し方, スクリプトの確認の箱の3つの軸でA/B/Cを選び, 場面ごとの画面をその場で見比べる. 明るい色の架空のデスクトップの上にランチャーのウィンドウを描く.">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700&family=Noto+Serif+JP:wght@700&display=swap">
+<link rel="stylesheet" href="mock-kit.css">
+<style>
+  /* 画面の中: 架空のデスクトップとHikidashiのウィンドウ(大きさはtheme.rsの値: 幅680, 入力欄60, 行52, 上下の余白6, 下の行30, スクリプトの中身の行19, 余白8) */
+  .mk-layer--over { z-index: 10; }
+  .desk { position: absolute; inset: 0; background: var(--sc-wall); }
+  .bar { position: absolute; left: 0; right: 0; bottom: 0; height: 40px; background: #f3efe7; border-top: 1px solid #dcd8ce; }
+  .hk { position: absolute; left: 160px; top: 20px; width: 680px; background: var(--app-bg); border: 1px solid var(--app-border); border-radius: 10px; overflow: hidden; color: var(--app-text); box-shadow: 0 12px 32px rgba(20,20,19,.22); }
+  .hk__input { height: 60px; display: flex; align-items: center; padding: 0 20px; gap: 10px; font-size: 20px; border-bottom: 1px solid var(--app-border-faint); }
+  .caret { display: inline-block; width: 1.5px; height: 24px; background: var(--app-text); vertical-align: -5px; margin-left: 1px; }
+  .chip { height: 26px; padding: 0 8px; border-radius: 6px; font-size: 13px; display: inline-flex; align-items: center; gap: 6px; flex: none; white-space: nowrap; border: 1px solid #b8b4aa; color: var(--app-text2); }
+  .chip i { font-style: normal; color: var(--app-text3); }
+  .list { padding: 6px 0; }
+  .row { height: 52px; display: flex; align-items: center; padding: 0 20px; gap: 12px; position: relative; }
+  .row.is-sel { background: #e8e6dc; }
+  .row.is-sel::before { content: ""; position: absolute; left: 6px; top: 10px; bottom: 10px; width: 3px; border-radius: 2px; background: var(--app-accent); }
+  .row.ask .nm b, .row.ask .nm small { color: var(--app-accent-text, #c96442); }
+  .ico { width: 28px; height: 28px; border-radius: 6px; display: grid; place-items: center; font-size: 13px; color: #5e5d59; flex: none; }
+  .ico svg { width: 20px; height: 20px; fill: none; stroke: #5e5d59; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
+  .ico.err { background: #f6e1dc; color: #b53333; font-weight: 700; }
+  .ico.ok { background: #e3eedf; color: #3f7a3f; font-weight: 700; }
+  .ico.spin { border: 2px solid #d8d4ca; border-top-color: var(--app-accent); border-radius: 50%; width: 18px; height: 18px; margin: 5px; }
+  .nm { flex: 1; min-width: 0; }
+  .nm b { display: block; font-size: 15px; font-weight: 400; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .nm b .m { font-weight: 700; }
+  .nm small { display: block; font-size: 13px; color: var(--app-text3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .kind { font-size: 13px; color: var(--app-text3); white-space: nowrap; }
+  .status { height: 30px; background: var(--app-subtle); display: flex; align-items: center; padding: 0 20px; font-size: 13px; color: var(--app-text3); white-space: nowrap; overflow: hidden; gap: 14px; }
+  .status .k { color: var(--app-text2); }
+  .status .ok { color: #3f7a3f; }
+  .status .ng { color: #b53333; }
+  /* 許可とスクリプトの中身の箱(paint.rsのdraw_script_previewと同じ形) */
+  .pv { padding: 8px 20px 12px; }
+  .pv__path { font-family: Consolas, "Cascadia Mono", monospace; font-size: 13px; color: #c96442; height: 19px; line-height: 19px; margin-bottom: 8px; }
+  .pv__box { background: var(--app-subtle); border-radius: 6px; padding: 8px; font-size: 13.5px; line-height: 19px; }
+  .pv__box.mono { font-family: Consolas, "Cascadia Mono", monospace; font-size: 13px; white-space: pre; overflow: hidden; }
+  .pv__box div { min-height: 19px; }
+  .pv__box .new { background: #f7e3d5; border-radius: 3px; }
+  .pv__box .new::after { content: " New"; color: #c96442; font-size: 12px; font-weight: 700; }
+  .pv__box code { font-family: Consolas, "Cascadia Mono", monospace; font-size: 12.5px; }
+  .pv__box .dim { color: var(--app-text3); }
+  .fixed { margin: 0; padding-left: 1.2em; color: var(--pg-text2); }
+  .fixed li { margin: 4px 0; }
+  section.box2 { background: var(--pg-surface); border: 1px solid var(--pg-line); border-radius: 10px; padding: 14px 18px; min-width: 0; overflow: hidden; }
+  section.box2 h2 { margin: 0 0 6px; font-size: 16px; }
+  section.box2 pre { margin: 6px 0; font-size: 12.5px; overflow-x: auto; max-width: 100%; white-space: pre; }
+  .row.warn .nm b { color: #b53333; }
+  .pv__box .red { color: #b53333; font-weight: 700; }
+  .pv__box .ln { display: grid; grid-template-columns: auto 1fr auto; column-gap: 0; align-items: start; }
+  .pv__box .ln.new { padding: 0 3px; margin: 0 -3px; }
+  .pv__box .ln.new::after { content: "New"; color: #c96442; font-size: 12px; font-weight: 700; padding-left: 6px; }
+  .pv__box .ln code { white-space: pre-wrap; overflow-wrap: anywhere; }
+  .pv__box .edge { word-break: break-all; }
+  .pv__box .edge code { white-space: pre-wrap; }
+  .pv__box .one { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .pv__box .args code { display: block; white-space: pre; overflow-wrap: normal; }
+  .pv__box .args code span { display: block; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .pv__box .args code span + span { padding-left: 2ch; }
+  .pv__box.clip .runs { max-height: 76px; overflow: hidden; }
+  .pv__box .more { color: #c96442; font-size: 12.5px; }
+  .pv__box.scroll .runs { max-height: 76px; overflow: hidden; position: relative; padding-right: 10px; }
+  .pv__box.scroll .runs::after { content: ""; position: absolute; right: 1px; top: 2px; width: 4px; height: 30px; border-radius: 2px; background: #b8b4aa; }
+  .pv__box.mono.wrap { white-space: normal; }
+  .pv__box.mono.wrap div { white-space: pre-wrap; overflow-wrap: anywhere; padding-left: 4ch; text-indent: -4ch; }
+  .pv__box.mono.cut div { white-space: pre; overflow: hidden; text-overflow: ellipsis; }
+</style>
+
+<main class="mk-page">
+  <header class="mk-head">
+    <h1>許可の箱の折り返しのモック(X44)</h1>
+    <p>拡張の許可の箱(<code>Allow …?</code>)で, 長い絶対パスや引数の多いコマンドが1行で省かれ, 許可する前に末尾が見えない件です. 折り返すこと(X44の(1)でB)は決まっているので, 折り返し方と, 長すぎるときの出し方を決めます. 画面の中の拡張, パス, サーバーの名前は架空です. 軸の欄で A/B/C を押すと, その軸の場面の画面が切り替わります. 選んだら, 一番下の「回答をコピー」で貼ってください.</p>
+  </header>
+  <div id="mock"></div>
+  <section class="box2">
+    <h2>決まっていること(このモックの前提)</h2>
+    <ul class="fixed">
+      <li>今は1行に収まらない部分を <code>…</code> で省いている(<code>paint.rs</code>の<code>draw_permission_preview</code>). 折り返すと, 行の数だけ箱とウィンドウが縦に伸びる.</li>
+      <li>折り返すのは, 許可の箱の<code>Runs …</code>(動かすプログラム), <code>Sends what you type to …</code>(送り先), <code>Asks for …</code>などの全部の行. 箱の上の拡張のファイルの場所(<code>%APPDATA%\Hikidashi\extensions\…</code>)は短いので今のまま.</li>
+      <li>字の大きさ, 色, 余白, <code>New</code>の印は今のまま. 変えるのは行の折り返しと箱の高さだけ.</li>
+      <li>許可してから動くもの, 許可の保存(<code>ext-allowed.json</code>)は変えない.</li>
+    </ul>
+  </section>
+</main>
+
+<script src="mock-kit.js"></script>
+<script>
+(() => {
+  const { parts, esc } = Mock;
+  const groups = [
+    { key: "wrap", title: "1. 長いコマンドの折り返し方", scenes: [0, 1], mark: "", options: [
+      { value: "hang", label: "A 区切り(空白と \\ の後ろ)で折り返し, 続きを Runs の後ろにそろえる(おすすめ)", note: "どこからがコマンドかが左端で分かる. パスの途中の語が切れにくい. 1行に入る字は少し減る." },
+      { value: "edge", label: "B 右端で文字の途中でも折り返し, 続きは左端から", note: "行の数が一番少ない. Runs とコマンドの境目と, 語の切れ目が分かりにくい." },
+      { value: "args", label: "C - で始まる引数の前で改行し, 引数を1行ずつ並べる", note: "どの引数に何を渡すかが読みやすい. 行の数が一番多くなり, 引数の少ないコマンドでも縦に伸びる." },
+    ] },
+    { key: "tall", title: "2. 折り返しても長すぎるとき(5行を超えるとき)", scenes: [1], mark: "", options: [
+      { value: "all", label: "A 全部出す. ウィンドウが画面の下に届くときだけ, 箱の中をホイールで送れるようにする(おすすめ)", note: "許可する前に全部が読める. 宣言の多い拡張では, ウィンドウが大きく伸びる." },
+      { value: "clip", label: "B 4行まで出し, 残りは … 3 more lines · Ctrl+C copies all", note: "ウィンドウがあまり伸びない. 残りを読むには, コピーしてどこかに貼る手間がかかる." },
+      { value: "scroll", label: "C 4行の高さで止め, 箱の中をホイールで送る", note: "ウィンドウの高さが決まる. 送らないと残りに気づかないことがある." },
+    ] },
+    { key: "script", title: "3. スクリプトの初回の確認の箱(中身の先頭12行)も折り返すか", scenes: [2], mark: "", options: [
+      { value: "wrap", label: "A 同じく折り返す. 続きの行は4文字下げる(おすすめ)", note: "動かす前に長い行の末尾(コピー先, ログの場所など)まで読める. 行の数だけ伸びる." },
+      { value: "cut", label: "B 今のまま(1行で … で省く)", note: "許可の箱とは別のものとして, 先頭の12行の形を保つ. 長い行の末尾は見えない." },
+    ] },
+  ];
+
+  const SHIELD = '<svg viewBox="0 0 20 20"><path d="M10 2.8l5.5 2v4.4c0 3.6-2.4 6.1-5.5 7.3-3.1-1.2-5.5-3.7-5.5-7.3V4.8z"/><path d="M7.6 10l1.7 1.7 3.2-3.4"/></svg>';
+  const SCRIPT = '<svg viewBox="0 0 20 20"><path d="M5 3h7l3 3v11H5z"/><path d="M8 9l-2 2 2 2M12 9l2 2-2 2"/></svg>';
+
+  const CMD1 = ['"C:\\Program Files\\Example Labs\\SimRunner 4\\bin\\simrunner.exe"', "--config", "{file}", "--out", '"D:\\work\\simulation results\\{name}.csv"', "--threads", "8", "--quiet"];
+  const CMD2 = ["C:\\Tools\\Exporter\\exporter.exe", "--source", '"\\\\fileserver01\\share\\measurements\\2026\\RF team\\raw"', "--dest", "{folder}", "--format", "csv", "--columns", "freq,s11,s21,s12,s22,vswr,gain,nf", "--from", "{from}", "--to", "{to}", "--timezone", "+09:00", "--overwrite", "--log", '"C:\\Users\\me\\AppData\\Local\\Exporter\\export.log"', "--retry", "3", "--timeout", "120"];
+  const SCRIPT_LINES = [
+    "# @hikidashi.title Sync measurements",
+    "# @hikidashi.keyword sync",
+    "param([string]$Query)",
+    '$src = "\\\\fileserver01\\share\\measurements\\2026\\RF team\\raw"',
+    'robocopy $src "D:\\work\\measurements\\raw" /MIR /R:2 /W:5 /XD "~snapshot" ".tmp" /LOG+:"C:\\Users\\me\\AppData\\Local\\sync\\robocopy.log" /NP',
+    'Write-Output "Synced to D:\\work\\measurements\\raw"',
+  ];
+
+  // 区切り(空白と \ の後ろ)で折れるように, 折ってよい所に<wbr>を入れる
+  // 引数の中の - では折らない(語を切らないため). 区切りの間だけで折る
+  const breakable = (s) => s.split(" ").map((tok) => tok.split(/(?<=\\)/).map((p) => `<span style="white-space:nowrap">${esc(p)}</span>`).join("<wbr>")).join(" ");
+  function runsLine(cmd, c, extra) {
+    const suffix = extra ? ` <span class="dim">${esc(extra)}</span>` : "";
+    if (c.wrap === "edge") return `<div class="edge">Runs <code>${esc(cmd.join(" "))}</code>${suffix}</div>`;
+    if (c.wrap === "args") {
+      const groupsOf = [];
+      for (const a of cmd) {
+        if (groupsOf.length === 0 || a.startsWith("-")) groupsOf.push([a]);
+        else if (groupsOf.length === 1) groupsOf.push([a]);
+        else groupsOf[groupsOf.length - 1].push(a);
+      }
+      return `<div class="ln args"><span>Runs&nbsp;</span><code>${groupsOf.map((g) => `<span>${breakable(g.join(" "))}</span>`).join("")}</code></div>${extra ? `<div class="dim">${esc(extra)}</div>` : ""}`;
+    }
+    return `<div class="ln"><span>Runs&nbsp;</span><code>${breakable(cmd.join(" "))}</code></div>${extra ? `<div class="dim">${esc(extra)}</div>` : ""}`;
+  }
+
+  const initial = () => ({ scene: "sim", key: "" });
+  const steps = [
+    { caption: "<strong>同僚にもらったシミュレーションの拡張 <code>sim-run.js</code> を初めて使う: <code>sim</code>.</strong> 動かすプログラムが長い絶対パスで, 今は <code>--out \"D:\\work\\simul…</code> で切れて, 結果をどこに書くかが見えない(1.).", apply(S) { S.scene = "sim"; } },
+    { caption: "<strong>測定データを書き出す拡張 <code>export.js</code> を初めて使う: <code>exp</code>.</strong> 引数が多く, 折り返すと5行を超える(1., 2.).", apply(S) { S.scene = "exp"; } },
+    { caption: "<strong>キーワードのスクリプト <code>sync.ps1</code> を初めて動かす: <code>sync</code>.</strong> 確認の箱にスクリプトの先頭12行が出る. robocopyの行が長い(3.).", apply(S) { S.scene = "sync"; } },
+  ];
+
+  const row = (ico, name, sub, kind, o = {}) =>
+    `<div class="row${o.sel ? " is-sel" : ""}${o.ask ? " ask" : ""}"><span class="ico">${ico}</span><span class="nm"><b>${esc(name)}</b><small>${esc(sub)}</small></span><span class="kind">${esc(kind)}</span></div>`;
+  const band = (items) => `<div class="status">${items.map((x) => { const i = x.indexOf(" "); return `<span><span class="k">${esc(x.slice(0, i))}</span> ${esc(x.slice(i + 1))}</span>`; }).join("")}</div>`;
+  const frame = (chip, body, bandHtml) => `<div class="hk"><div class="hk__input">${chip}<span><span class="caret"></span></span></div>${body}${bandHtml}</div>`;
+  const chip = (t, k) => `<span class="chip">${esc(t)} <i>${esc(k)}</i></span>`;
+  const EXT = (f) => "%APPDATA%\\Hikidashi\\extensions\\" + f;
+  const ask = (name) => row(SHIELD, `Allow ${name}?`, "Press Enter to allow. Nothing is sent until you do.", "", { sel: true, ask: true });
+  const allowBand = band(["Enter Allow", "Esc Cancel"]);
+
+  function render(S, c) {
+    if (S.scene === "sim") {
+      const box = `<div class="pv"><div class="pv__path">${esc(EXT("sim-run.js"))}</div><div class="pv__box">${runsLine(CMD1, c, "{file} and {name} are filled by the extension. Each value is passed as one argument.")}<div class="dim">Can't read files or the clipboard.</div></div></div>`;
+      return frame(chip("Sim run", "sim"), `<div class="list">${ask("Sim run")}</div>${box}`, allowBand);
+    }
+    if (S.scene === "exp") {
+      const runs = `<div class="runs">${runsLine(CMD2, c, "")}</div>`;
+      const more = c.tall === "clip" ? `<div class="more">… 3 more lines · Ctrl+C copies all</div>` : "";
+      const cls = c.tall === "all" ? "" : c.tall;
+      const box = `<div class="pv"><div class="pv__path">${esc(EXT("export.js"))}</div><div class="pv__box ${cls}"><div>Sends what you type to https://lims.example.net/api/</div>${runs}${more}<div class="dim">{folder}, {from} and {to} are filled by the extension. Each value is passed as one argument.</div><div class="dim">Can't read files or the clipboard.</div></div></div>`;
+      return frame(chip("Export measurements", "exp"), `<div class="list">${ask("Export measurements")}</div>${box}`, allowBand);
+    }
+    const lines = SCRIPT_LINES.map((l) => `<div>${esc(l)}</div>`).join("");
+    const box = `<div class="pv"><div class="pv__path">${esc("%APPDATA%\\Hikidashi\\scripts\\sync.ps1")}</div><div class="pv__box mono ${c.script}">${lines}</div></div>`;
+    return frame(chip("Sync measurements", "sync"), `<div class="list">${row(SCRIPT, "Sync measurements", "Press Enter again to run it. This is the first time it runs.", "script", { sel: true, ask: true })}</div>${box}`, band(["Enter Run", "Esc Cancel"]));
+  }
+
+  Mock.page({
+    id: "hikidashi-v1-perm-wrap", title: "許可の箱の折り返しのモック", root: document.getElementById("mock"), W: 1000, H: 580, groups, steps, initial,
+    focus: (S, c, stage) => stage.querySelector(".hk"),
+    render(S, c, ctx) {
+      ctx.layer("app").innerHTML = `<div class="desk"></div><div class="bar"></div>` + render(S, c);
+      ctx.layer("over").innerHTML = parts.keycap(S.key);
+    },
+  });
+})();
+</script>

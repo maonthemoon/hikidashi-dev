@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>確認(最新) · v0.2.34</title>
-  <meta name="claude:search" content="Windows向けランチャーの実機確認チェックリストで, まだ確かめていない項目をひとまとめにしたもの. ChatGPTの先読み, MIPIの計算, オフラインのときのBox Driveを, 項目ごとにOK, NG, 気になる, 試せないで記録し, 結果をまとめてコピーできる.">
+  <title>確認(最新) · v0.2.35</title>
+  <meta name="claude:search" content="Windows向けランチャーの実機確認チェックリストで, まだ確かめていない項目をひとまとめにしたもの. ChatGPTの先読み(ウィンドウが見えないか), MIPIの計算, オフラインのときのBox Driveを, 項目ごとにOK, NG, 気になる, 試せないで記録し, 結果をまとめてコピーできる.">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;600;700&family=Noto+Serif+JP:wght@500;600;700&family=Noto+Sans+Mono:wght@400;700&display=swap">
@@ -58,11 +58,11 @@
 
   <main class="container" style="padding-block: var(--space-48) var(--space-32)">
     <header class="stack read" style="--stack: var(--space-16)">
-      <p class="eyebrow">確認(最新) · v0.2.34</p>
+      <p class="eyebrow">確認(最新) · v0.2.35</p>
       <h1>まだ確かめていない項目のまとめ</h1>
       <p class="lead"><strong>書いてあるとおりなら, 何も押さずに次へ進んでください.</strong> 違ったときだけ「NG」, 動くけれど引っかかるときは「気になる」を押すと, メモの欄が出ます. 試していない区分は「この区分は見ていない」を押します. 最後に「結果をコピー」の中身をチャットに貼ってください.</p>
       <ul class="prep">
-        <li>確認33(ChatGPT), 確認35(MIPI), 確認38(オフラインのときのBox)で結果をもらっていない項目を, 1つにまとめました. 番号は元のページと同じです. どれもv0.2.34で試せます.</li>
+        <li>確認33(ChatGPT), 確認35(MIPI), 確認38(オフラインのときのBox)で結果をもらっていない項目を, 1つにまとめました. 番号は元のページと同じです. どれもv0.2.35で試せます. v0.2.35では, ChatGPTを先に開くときにChromeのウィンドウが一瞬見えるのを直しました(G2).</li>
         <li>e2eでは, ChatGPTを見えないウィンドウで先に開いて貼ること, MIPIで確認34の値が読めること, Boxのフォルダーが空のときに<code>Box Drive was not found</code>が出ることを確かめました.</li>
         <li><code>git pull</code>してHikidashiを起動し直してから始めてください. ChatGPTとMIPIは社内につないだまま, Boxは次にオフラインで起動したときに試します. NGのときは, <code>%APPDATA%\Hikidashi\hikidashi.log</code>の終わりの方の行もメモに貼ってください.</li>
       </ul>
@@ -86,7 +86,7 @@
       var AREAS = [
         ["ChatGPT(確認33)", "設定の<code>Web</code>のブラウザーがChrome(<code>Windows default</code>なら既定のブラウザーがChrome)で, ChromeのChatGPTにログインしておきます. Hikidashiは, 書き始めたとき(一致がない文を打ったときも)にChatGPTを見えないウィンドウで開いておき, <kbd>Enter</kbd>でそのウィンドウを出して文を貼り, 入力欄に入ったのを確かめてから<kbd>Enter</kbd>を1回だけ押して送ります.", [
           ["G1", "日本語入力で" + c("Hikidashiの確かめです. 返事はOKだけでよい") + "を打ち(一致がない文), 打ち終わったら<kbd>Enter</kbd>", "ChatGPTのウィンドウが出て, 文が入り, 1回だけ送られる(同じ質問が2つ並ばない. 入力欄に文が残らない)"],
-          ["G2", c("c ") + "で書く窓を出し, すぐに日本語で2〜3行書く(<kbd>Shift</kbd>+<kbd>Enter</kbd>で改行). 書いている間, 画面の下のタスクバーも見る", "打った字が全部書く窓に入る. ChatGPTのウィンドウが一瞬見えることは分かっています. 見えたら「気になる」を押し, いつ(<code>c </code>を打ったとき, 1文字目を打ったときなど), どこに(ふだんのChromeの位置, 画面いっぱい, タスクバーのボタンだけなど), どれくらいの長さ見えたかをメモに書く"],
+          ["G2", c("c ") + "で書く窓を出し, すぐに日本語で2〜3行書く(<kbd>Shift</kbd>+<kbd>Enter</kbd>で改行). 書いている間, 画面の下のタスクバーも見る", "打った字が全部書く窓に入る. ChatGPTのウィンドウは画面にもタスクバーにも出ない(v0.2.35で, 出たらすぐ隠すように直しました). 一瞬でも見えたら「気になる」を押し, いつ(<code>c </code>を打ったとき, 1文字目を打ったときなど), どこに(ふだんのChromeの位置, 画面いっぱい, タスクバーのボタンだけなど), どれくらいの長さ見えたかをメモに書く"],
           ["G3", "G2の続きで<kbd>Enter</kbd>", "改行を含めて文が入り, 1回だけ送られる"],
           ["G4", c("OKだけ返して") + "をコピーしておき, " + c("c ") + "で書く窓を出して, すぐに<kbd>Ctrl</kbd>+<kbd>V</kbd>で貼り<kbd>Enter</kbd>(読み込みを待たない)", "ChatGPTのウィンドウがすぐ出て, 読み込みが済むと文が入り, 1回だけ送られる. 入るまで待たされると感じたら「気になる」"],
           ["G5", c("c ") + "で書く窓を出し, 何も書かずに<kbd>Esc</kbd>. 少し待ってから, ふだんのChromeのウィンドウを右上の×で全部閉じ, Chromeを開き直す", "Chromeはふだんどおり開く. 隠していたChatGPTのウィンドウが勝手に出てこない(何か変わったことが起きたらメモに)"],
@@ -98,7 +98,7 @@
           ["M1", "会社の資料の表で, データの列だけ(SCLKの列は入れない)をExcelでコピーして" + c("mipi ") + "を打つ. 確認34で試した表とは別の表(別のコマンド)でも試す", "2行目に資料と同じ内容のまとめ(種類, SA, Addr, Data)と<code>From the clipboard · 2 rows per bit</code>, <code>parity OK</code>. その行で<kbd>Enter</kbd>してどこかに貼ると, まとめの文が貼られる. 読めなかった表があれば, 写した値をメモに貼る"],
           ["M2", "M1の表で, 見出しの行とSCLKの列とデータの列をまとめてコピーして" + c("mipi ") + "を打つ(SCLKの列とデータの列が隣り合っていなければ「試せない」)", "データの列の名前の行に, M1と同じまとめと<code>parity OK</code>. 読めなければ, SCLKの列の見出しに書いてある語をメモに書く"]
         ]],
-        ["オフラインで起動したとき(確認38)", "確認37で, オフラインでも開けないBoxのファイルが出ていました(O3がNG). v0.2.34では, <code>C:\\Box</code>の中が空ならBoxを出さず, <code>bx </code>を打ったときか, 5分以上たってからHikidashiを開いたときに確かめ直します.", [
+        ["オフラインで起動したとき(確認38)", "確認37で, オフラインでも開けないBoxのファイルが出ていました(O3がNG). v0.2.35では, <code>C:\\Box</code>の中が空ならBoxを出さず, <code>bx </code>を打ったときか, 5分以上たってからHikidashiを開いたときに確かめ直します.", [
           ["O3", "オフラインで起動し, Hikidashiを開いて" + c("bx ") + "を打つ. 入力欄の左の印をクリックして, モードのボタンを見る", "<code>bx </code>は1行目が<code>Box Drive was not found</code>. モードのボタンに<code>Box</code>がない"],
           ["O4", "Hikidashiを起動し直さずに, 社内につないでBox Driveにサインインしてから" + c("bx ") + "に続けてBoxのファイルの名前の一部を打つ. 出なければ, 10秒ほど待ってから1文字消して打ち直す", "Boxのファイルが出る(Hikidashiを起動し直さなくてよい). 打ち直して出たときは「気になる」を押し, 何回目で出たかを書く"],
           ["O5", "検索するフォルダー(設定の<code>Search</code>の<code>Files and folders to search</code>)にネットワークドライブを入れている場合だけ: O4のあと, 社内につないでから5分以上たってHikidashiを開く. 少し待ってから, そのドライブのファイルの名前の一部を打つ(入れていなければ「試せない」)", "そのドライブのファイルが出る(Hikidashiを起動し直さなくてよい)"]
@@ -138,7 +138,7 @@
       }
       function summary() {
         var r = tally();
-        var out = ["【確認(最新) v0.2.34】OK " + r.ok + " / NG " + r.ng + " / 気になる " + r.hm + " / 試せない " + r.skip + " / 見ていない " + r.unseen + "(全" + r.total + "件)"];
+        var out = ["【確認(最新) v0.2.35】OK " + r.ok + " / NG " + r.ng + " / 気になる " + r.hm + " / 試せない " + r.skip + " / 見ていない " + r.unseen + "(全" + r.total + "件)"];
         if (r.areas.length) out.push("見ていない: " + r.areas.join(", "));
         return out.concat(r.lines).join("\n");
       }
