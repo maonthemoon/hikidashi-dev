@@ -87,6 +87,7 @@
       <li>折り返すのは, 許可の箱の<code>Runs …</code>(動かすプログラム), <code>Sends what you type to …</code>(送り先), <code>Asks for …</code>などの全部の行. 箱の上の拡張のファイルの場所(<code>%APPDATA%\Hikidashi\extensions\…</code>)は短いので今のまま.</li>
       <li>字の大きさ, 色, 余白, <code>New</code>の印は今のまま. 変えるのは行の折り返しと箱の高さだけ.</li>
       <li>許可してから動くもの, 許可の保存(<code>ext-allowed.json</code>)は変えない.</li>
+      <li>決めた案(X48. 2026-12-09): 1. A, 2. A, 3. A.</li>
     </ul>
   </section>
 </main>
@@ -179,6 +180,7 @@
 
   Mock.page({
     id: "hikidashi-v1-perm-wrap", title: "許可の箱の折り返しのモック", root: document.getElementById("mock"), W: 1000, H: 580, groups, steps, initial,
+    defaults: { wrap: "hang", tall: "all", script: "wrap" },
     focus: (S, c, stage) => stage.querySelector(".hk"),
     render(S, c, ctx) {
       ctx.layer("app").innerHTML = `<div class="desk"></div><div class="bar"></div>` + render(S, c);
