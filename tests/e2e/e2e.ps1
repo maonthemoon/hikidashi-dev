@@ -35,14 +35,7 @@ function Open-Launcher {
     return $false
 }
 # 入力欄を空にする(全選択して消す)
-# 入力欄の中身が空になるまで待つ(最長200ミリ秒. 入力欄が見つからなければ200ミリ秒待つ)
-function Clear-Input {
-    [E2E]::Press($VK.A, $VK.Ctrl); [E2E]::Press($VK.Back)
-    $w = Get-Launcher
-    $edit = if ($w) { [E2E]::Child($w.Handle, "Edit") } else { [IntPtr]::Zero }
-    if ($edit -eq [IntPtr]::Zero) { Start-Sleep -Milliseconds 200; return }
-    Wait-Until { [E2E]::Text($edit) -eq "" } 200 | Out-Null
-}
+function Clear-Input { [E2E]::Press($VK.A, $VK.Ctrl); [E2E]::Press($VK.Back); Start-Sleep -Milliseconds 200 }
 # ログのうち, n文字目から後(操作の前に(Get-Log).Lengthを覚えておき, そのあとに出た行だけを見る)
 function Get-LogSince([int]$n) { $l = Get-Log; if ($l.Length -gt $n) { $l.Substring($n) } else { "" } }
 # 決まった時間だけ待つ代わりに, 済んだと分かったら進む(e2eの時間を縮める. 2026-12-09). 済んだと分からなければ前と同じ$Msまで待つので,
