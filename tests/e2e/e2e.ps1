@@ -3496,6 +3496,54 @@ export function search(q, ctx) { return [{ title: "wrap " + q }]; }
         Check "25 落ちない" (-not $script:E2EProc.HasExited)
     } $reset
 
+    # K119: 左ボタンを押したまま動かすとウィンドウが動く(入力欄でも行でも). 離したあとも続けて打てる. 動かさずに押せば今どおり. 出し直すと元の位置
+    Invoke-Case "26 ウィンドウを動かす" {
+        $opened = Open-Launcher
+        Check "26 窓が開く" $opened
+        if (-not $opened) { return }
+        Clear-Input
+        [E2E]::Type("= ")
+        Start-Sleep -Milliseconds 300
+        [E2E]::Type("12.5*")
+        Start-Sleep -Milliseconds 600
+        $w0 = Get-Launcher
+        $near = { param($w, $x, $y) $w -and [Math]::Abs($w.X - $x) -le 3 -and [Math]::Abs($w.Y - $y) -le 3 }
+        # 26a 入力欄の文字の右を押したまま右下へ動かす
+        $n = (Get-Log).Length
+        [E2E]::Drag($w0.X + 450, $w0.Y + 30, $w0.X + 450 + 150, $w0.Y + 30 + 120)
+        Start-Sleep -Milliseconds 300
+        $w1 = Get-Launcher
+        Write-Host ("  before ($($w0.X), $($w0.Y)) after ($($w1.X), $($w1.Y)) / " + (((Get-LogSince $n) -split "`r?`n" | Where-Object { $_ -match "move:" }) -join " / "))
+        Check "26a 入力欄を押したまま動かすとウィンドウが動く" (& $near $w1 ($w0.X + 150) ($w0.Y + 120))
+        Check "26a ログにmove:" ((Get-LogSince $n) -match "move: the window moved to")
+        # 26b 離したあと, クリックし直さずに続きを打てる
+        [E2E]::Type("3.8")
+        Start-Sleep -Milliseconds 800
+        Save-Screen "26b 動かしてから3.8を打った" | Out-Null
+        # 26c 動かさずに入力欄を押しても, ウィンドウは動かない
+        [E2E]::Click($w1.X + 450, $w1.Y + 30, $false)
+        Start-Sleep -Milliseconds 300
+        Check "26c 動かさずに押すと動かない" (& $near (Get-Launcher) $w1.X $w1.Y)
+        # 26d 答えの行を押したまま左へ動かすと, 開かずに(隠れずに)ウィンドウが動く
+        Set-Clipboard -Value "e2e"
+        [E2E]::Drag($w1.X + 300, $w1.Y + 92, $w1.X + 300 - 100, $w1.Y + 92)
+        Start-Sleep -Milliseconds 400
+        $w2 = Get-Launcher
+        Check "26d 行を押したまま動かすとウィンドウが動く" (& $near $w2 ($w1.X - 100) $w1.Y)
+        Check "26d 行は開かない(コピーしない)" ((Get-Clipboard -Raw) -notmatch "47\.5")
+        # 26e Enterで答えをコピーする(打った12.5*3.8が入っている)
+        [E2E]::Press($VK.Enter)
+        Check "26e 続けて打った式の答えがコピーされる" (Wait-Until { (Get-Clipboard -Raw) -match "^47\.5" } 3000)
+        if (Get-Launcher) { [E2E]::Press($VK.Esc); Wait-Until { -not (Get-Launcher) } 3000 | Out-Null }
+        # 26f 出し直すと元の位置(動かした位置は覚えない)
+        $opened = Open-Launcher
+        Start-Sleep -Milliseconds 300
+        Check "26f 出し直すと元の位置" ($opened -and (& $near (Get-Launcher) $w0.X $w0.Y))
+        [E2E]::Press($VK.Esc)
+        Wait-Until { -not (Get-Launcher) } 3000 | Out-Null
+        Check "26 落ちない" (-not $script:E2EProc.HasExited)
+    } $reset
+
     # ---- v1の11章の9(試し版の置き場と同時起動, 初回に写す. X8)で使う道具 ----
     # 試し版のexe: workflowが版を1.0.0-e2eに書き換えたビルドを別のフォルダーに作り, E2E_PREVIEW_EXEで場所を渡す
     $pvExe = if ($env:E2E_PREVIEW_EXE) { $env:E2E_PREVIEW_EXE } else { Join-Path (Split-Path $Exe) "preview\Hikidashi.exe" }

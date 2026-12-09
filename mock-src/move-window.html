@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ウィンドウを動かすモック</title>
+<meta name="claude:search" content="ランチャーのウィンドウを左ボタンの長押しでつかんで動かす操作を比べるモック. つかめる所, つかみ始め, つかんでいる間の見た目, 画面の下からはみ出すときの動きを, 軸ごとにA/B/Cで選んで場面を再生できる.">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700&family=Noto+Serif+JP:wght@700&display=swap">
+<link rel="stylesheet" href="mock-kit.css">
+<style>
+  /* 画面の中: 架空のデスクトップとHikidashiの窓(大きさはtheme.rsの値: 幅680, 入力欄60, 行52, 上下の余白6, 下の帯30) */
+  .mk-layer--over { z-index: 10; }
+  .desk { position: absolute; inset: 0; background: var(--sc-wall); }
+  .bar { position: absolute; left: 0; right: 0; bottom: 0; height: 40px; background: #f3efe7; border-top: 1px solid #dcd8ce; }
+  /* 後ろの表(計算に使う数字) */
+  .sheet { position: absolute; left: 150px; top: 60px; width: 700px; height: 440px; background: #fff; border: 1px solid #c9c4b8; border-radius: 8px; overflow: hidden; box-shadow: 0 6px 20px rgba(0,0,0,.10); color: #1f1e1d; }
+  .sheet__t { height: 30px; background: #efede7; display: flex; align-items: center; padding: 0 12px; font-size: 13px; }
+  .sheet table { border-collapse: collapse; width: 100%; font-size: 14px; }
+  .sheet td, .sheet th { border: 1px solid #e3e0d8; height: 34px; padding: 0 10px; text-align: right; }
+  .sheet th { background: #f6f4ee; font-weight: 500; text-align: left; }
+  .sheet td.hl { background: #fff3c4; font-weight: 700; }
+  /* ランチャー */
+  .hk { position: absolute; width: 680px; background: var(--app-bg); border: 1px solid var(--app-border); border-radius: 10px; overflow: hidden; color: var(--app-text);
+        box-shadow: 0 12px 32px rgba(20,20,19,.22); }
+  .hk.is-clay { border: 2px solid var(--app-accent); }
+  .hk.is-thin { opacity: .72; }
+  .hk.is-lift { box-shadow: 0 22px 48px rgba(20,20,19,.34); }
+  .hk__input { height: 60px; display: flex; align-items: center; padding: 0 20px; gap: 10px; font-size: 20px; border-bottom: 1px solid var(--app-border-faint); position: relative; }
+  .hk__edit { flex: 1; height: 36px; display: flex; align-items: center; position: relative; }
+  .caret { display: inline-block; width: 1.5px; height: 24px; background: var(--app-text); vertical-align: -5px; margin-left: 1px; }
+  .chip { height: 26px; padding: 0 8px; border-radius: 6px; background: var(--app-muted); font-size: 13px; display: grid; place-items: center; flex: none; }
+  .list { padding: 6px 0; position: relative; }
+  .row { height: 52px; display: flex; align-items: center; padding: 0 20px; gap: 12px; }
+  .row.is-sel { background: #dcd8ca; }
+  .ico { width: 28px; height: 28px; border-radius: 6px; display: grid; place-items: center; font-size: 13px; font-weight: 700; color: #fff; flex: none; background: #8a7a64; }
+  .nm { flex: 1; min-width: 0; }
+  .nm b { display: block; font-size: 15px; font-weight: 400; }
+  .nm small { display: block; font-size: 13px; color: var(--app-text3); }
+  .kind { font-size: 13px; color: var(--app-accent-text); }
+  .status { height: 30px; background: var(--app-subtle); display: flex; align-items: center; padding: 0 20px; font-size: 13px; color: var(--app-text3); gap: 16px; position: relative; }
+  .status kbd { font-family: inherit; color: var(--app-text2); font-weight: 500; }
+  /* つかめる所(軸1の場面で重ねる) */
+  .zone { position: absolute; background: rgba(217,119,87,.20); outline: 2px dashed var(--app-accent); outline-offset: -2px; pointer-events: none; }
+  .zone-tag { position: absolute; right: 8px; top: 50%; transform: translateY(-50%); font-size: 12px; color: var(--app-accent-text); background: #fff; border-radius: 4px; padding: 1px 6px; }
+  .nozone { position: absolute; background: repeating-linear-gradient(45deg, rgba(0,0,0,.05) 0 6px, transparent 6px 12px); pointer-events: none; }
+  /* マウスポインター */
+  .ptr { position: absolute; width: 22px; height: 22px; pointer-events: none; z-index: 5; }
+  .hold { position: absolute; width: 34px; height: 34px; margin: -17px 0 0 -17px; border-radius: 50%; border: 3px solid rgba(217,119,87,.25); border-top-color: var(--app-accent); z-index: 4; }
+  .trail { position: absolute; border-top: 2px dashed rgba(255,255,255,.9); transform-origin: 0 0; z-index: 3; }
+  .ghost { position: absolute; width: 680px; border: 2px dashed var(--app-accent); border-radius: 10px; z-index: 2; }
+  .off { position: absolute; left: 0; right: 0; bottom: 0; height: 40px; z-index: 6; background: rgba(20,20,19,.0); }
+  .edge { position: absolute; left: 0; right: 0; top: 540px; border-top: 2px solid #c0392b; z-index: 6; }
+  .edge span { position: absolute; right: 10px; top: -22px; font-size: 12px; color: #fff; background: #c0392b; border-radius: 4px; padding: 1px 6px; }
+  .fixed { margin: 0; padding-left: 1.2em; color: var(--pg-text2); }
+  .fixed li { margin: 4px 0; }
+  section.box { background: var(--pg-surface); border: 1px solid var(--pg-line); border-radius: 10px; padding: 14px 18px; }
+  section.box h2 { margin: 0 0 6px; font-size: 16px; }
+</style>
+</head>
+<body>
+<main class="mk-page">
+  <header class="mk-head">
+    <h1>ウィンドウを動かすモック</h1>
+    <p>引き出しのウィンドウを左ボタンの長押しでつかんで動かす案です. 計算(<code>= </code>)をしている途中で, 後ろの表の数字がウィンドウに隠れたときに, 動かしてそのまま打ち続けるためのものです. 軸の欄でA/B/Cを押して比べ, 決めたら「回答をコピー」で貼り付けてください. 表の数字は架空です.</p>
+  </header>
+  <section class="box">
+    <h2>決まっていること(このモックの前提)</h2>
+    <ul class="fixed">
+      <li>左ボタンでつかんで動かす. 大きさは変えない(幅680pxのまま. 高さは今どおり行の数で決まる).</li>
+      <li>動かした位置は覚えない. 隠して次に出すと, 今どおりマウスカーソルのあるモニターの中央やや上(上から22%)に出る(場面6).</li>
+      <li>動かしている間も離したあとも, 入力欄に文字が入ったまま, カーソルも入力欄に残る. 離したらそのまま続きを打てる(場面5).</li>
+      <li>つかんだら, モードのボタンの円弧と, パスのツールチップは閉じる.</li>
+      <li>動かしても, ウィンドウが隠れる条件は今どおり(ほかのウィンドウをクリック, <code>Esc</code>, ホットキー).</li>
+      <li>書く窓(<code>Shift+Enter</code>)は今回は変えない(検索の窓だけ).</li>
+      <li>選んだ案(2026-12-09. K119): 1=A どこでも, 2=B 押して動かせばすぐ動く, 3=A カーソルの形だけ, 4=B 置いた位置のまま.</li>
+    </ul>
+  </section>
+  <div id="mock"></div>
+</main>
+
+<script src="mock-kit.js"></script>
+<script>
+(() => {
+  const { parts, esc } = Mock;
+  const groups = [
+    { key: "where", title: "1. どこを押すとつかめるか", scenes: [1], options: [
+      { value: "all", label: "A どこでも", note: "入力欄, 行, 下の帯のどこでも. 狙わなくてよい. 入力欄の中で長押しすると, 文字を選ぶ操作より先につかむ." },
+      { value: "notext", label: "B 入力欄の文字の所以外", note: "行, 左の印のまわりの余白, 下の帯. 入力欄の中は今どおり文字の位置と選択だけ." },
+      { value: "edge", label: "C 余白と下の帯だけ", note: "入力欄の左右の余白と下の帯(タイトルバーの代わり). 行は今どおりクリックだけ. 狙う所が細い." },
+    ] },
+    { key: "start", title: "2. つかみ始め", scenes: [2, 3], options: [
+      { value: "hold", label: "A 0.4秒押したままでつかむ", note: "押してから動かさずに0.4秒待つとつかむ. 待たずに動かすと今どおり(行は選ぶだけ, 入力欄は文字を選ぶ). 間違えてつかむことがない." },
+      { value: "move", label: "B 押して動かせばすぐ動く", note: "ふつうのタイトルバーと同じく, 押したまま少し(5px)動かすと動き出す. 待たなくてよいが, 入力欄の中では文字を選べなくなる(1でAなら)." },
+    ] },
+    { key: "look", title: "3. つかんでいる間の見た目", scenes: [3, 4], options: [
+      { value: "cursor", label: "A カーソルの形だけ", note: "マウスカーソルが上下左右の矢印(Windowsの移動の形)になる. ほかは変わらない." },
+      { value: "clay", label: "B カーソル + 枠をクレイ色", note: "つかんでいることがはっきり分かる. 離すと元の枠に戻る." },
+      { value: "thin", label: "C カーソル + 少し透かす", note: "動かしている間だけ透けるので, 後ろの数字を見ながら置き場所を決められる. 離すと元に戻る." },
+    ] },
+    { key: "edge", title: "4. 下の方へ動かしたあと, 行が増えて画面からはみ出すとき", scenes: [7], options: [
+      { value: "shift", label: "A 上へずらして画面に収める", note: "行が全部見える. ただし置いた位置から上へ動くので, また数字に重なることがある." },
+      { value: "stay", label: "B 置いた位置のまま", note: "置いた位置は動かない. はみ出した行は見えない(ふつうのウィンドウと同じ)." },
+    ] },
+  ];
+
+  // 後ろの表. 計算に使う数字(左上の数行がランチャーに隠れる)
+  const TABLE = [
+    ["項目", "電圧 (V)", "電流 (A)", "時間 (h)"],
+    ["装置A", "12.5", "3.8", "6"],
+    ["装置B", "5.0", "1.2", "8"],
+    ["装置C", "24.0", "0.75", "4"],
+    ["装置D", "3.3", "0.42", "12"],
+    ["装置E", "48.0", "2.1", "2"],
+    ["装置F", "9.0", "0.6", "10"],
+    ["装置G", "15.0", "1.6", "5"],
+    ["装置H", "1.8", "0.9", "24"],
+    ["装置I", "36.0", "0.3", "3"],
+    ["装置J", "6.0", "2.4", "7"],
+  ];
+  const HOME = { x: 160, y: 120 }; // 中央やや上(上から22%)
+
+  const initial = () => ({ text: "", shown: true, pos: { ...HOME }, ptr: null, phase: "", key: "", zones: false, rows: "none", from: null, edge: false });
+  const steps = [
+    { caption: "<strong>ホットキーで出し, <code>= 12.5*</code> と打つ.</strong> ウィンドウが表の上に出て, 次に使う装置Aの電流(3.8)が隠れる.",
+      apply(S) { S.key = "= 12.5*"; S.text = "12.5*"; } },
+    { caption: "<strong>どこを押すとつかめるか.</strong> クレイ色の点線がつかめる所, 斜線はつかめない所(今どおりの操作だけ). 案1で変わる.",
+      apply(S) { S.key = ""; S.zones = true; } },
+    { caption: "<strong>入力欄の右の何もない所で左ボタンを押す.</strong> 案2のAは, 動かさずに0.4秒待つ. Bは, 押したまま少し動かせばすぐ動き出す.",
+      apply(S) { S.zones = false; S.ptr = { x: 720, y: 150 }; S.phase = "press"; S.key = "左ボタンを押す"; } },
+    { caption: "<strong>つかんだ.</strong> カーソルが移動の形になる. 見た目は案3で変わる.",
+      apply(S) { S.phase = "grab"; S.key = ""; } },
+    { caption: "<strong>押したまま右下へ動かす.</strong> ウィンドウがついてきて, 表の装置Aの行が見えるようになる.",
+      apply(S) { S.from = { ...S.pos }; S.pos = { x: 300, y: 330 }; S.ptr = { x: 860, y: 360 }; S.phase = "drag"; S.key = "押したまま動かす"; } },
+    { caption: "<strong>離して, 続けて <code>3.8</code> と打つ.</strong> カーソルは入力欄に残っているので, クリックし直さずに打てる. 答えの行が出る.",
+      apply(S) { S.from = null; S.phase = ""; S.ptr = { x: 860, y: 360 }; S.key = "離す → 3.8"; S.text = "12.5*3.8"; S.rows = "calc"; } },
+    { caption: "<strong><code>Esc</code> で隠し, もう一度ホットキー.</strong> 動かした位置は覚えず, 中央やや上に出る.",
+      apply(S) { S.key = "Esc → ホットキー"; S.pos = { ...HOME }; S.ptr = null; S.text = "12.5*3.8"; S.rows = "calc"; } },
+    { caption: "<strong>画面の下の方まで動かしてから, <code>10dBm</code> と打ち直す.</strong> 答えの行が3行に増え, ウィンドウが下へ伸びる.",
+      apply(S) { S.key = "下へ動かす → 10dBm"; S.pos = { x: 300, y: 330 }; S.text = "10dBm"; S.rows = "dbm"; S.edge = true; } },
+  ];
+
+  const ROWS = {
+    none: [],
+    calc: [{ g: "=", b: "47.5", s: "12.5*3.8", k: "Copy" }],
+    dbm: [
+      { g: "=", b: "10 mW", s: "10 dBm", k: "Copy" },
+      { g: "=", b: "2.236 V (peak)", s: "into 50 Ω · 1.581 V rms · 4.472 Vpp", k: "Copy" },
+      { g: "=", b: "−20 dBW", s: "10 dBm", k: "Copy" },
+    ],
+  };
+
+  function winHeight(S) {
+    const n = ROWS[S.rows].length;
+    return 60 + (n ? 12 + n * 52 : 0) + 30;
+  }
+
+  function launcher(S, c) {
+    const h = winHeight(S);
+    let { x, y } = S.pos;
+    if (S.edge && c.edge === "shift") y = Math.min(y, 540 - h);
+    const cls = ["hk"];
+    const grabbing = S.phase === "grab" || S.phase === "drag";
+    if (grabbing && c.look === "clay") cls.push("is-clay");
+    if (grabbing && c.look === "thin") cls.push("is-thin");
+    if (grabbing) cls.push("is-lift");
+    const rows = ROWS[S.rows];
+    const body = esc(S.text) + `<span class="caret"></span>`;
+    const list = rows.length ? `<div class="list">${rows.map((r, i) => `<div class="row${i === 0 ? " is-sel" : ""}"><span class="ico">${r.g}</span><span class="nm"><b>${esc(r.b)}</b><small>${esc(r.s)}</small></span><span class="kind">calc</span></div>`).join("")}</div>` : "";
+    const status = `<div class="status"><span><kbd>Enter</kbd> Copy</span><span><kbd>Esc</kbd> Close</span></div>`;
+    let zones = "";
+    if (S.zones) {
+      const z = (l, t, w, hh, tag) => `<div class="zone" style="left:${l}px;top:${t}px;width:${w}px;height:${hh}px">${tag ? `<span class="zone-tag">${tag}</span>` : ""}</div>`;
+      const nz = (l, t, w, hh) => `<div class="nozone" style="left:${l}px;top:${t}px;width:${w}px;height:${hh}px"></div>`;
+      const listH = rows.length ? 12 + rows.length * 52 : 0;
+      const stTop = 60 + listH;
+      if (c.where === "all") zones = z(0, 0, 680, h, "どこでも");
+      else if (c.where === "notext") zones = z(0, 0, 680, 60) + nz(78, 12, 300, 36) + (listH ? z(0, 60, 680, listH) : "") + z(0, stTop, 680, 30, "下の帯");
+      else zones = z(0, 0, 76, 60) + z(400, 0, 280, 60, "余白") + nz(76, 0, 324, 60) + (listH ? nz(0, 60, 680, listH) : "") + z(0, stTop, 680, 30, "下の帯");
+    }
+    return `<div class="${cls.join(" ")}" style="left:${x}px;top:${y}px"><div class="hk__input"><span class="chip">calc</span><span class="hk__edit">${body}</span></div>${list}${status}${zones ? `<div style="position:absolute;inset:0">${zones}</div>` : ""}</div>`;
+  }
+
+  const ARROW = `<svg viewBox="0 0 22 22"><path d="M3 2 L3 18 L7.5 14 L10.5 20.5 L13 19.4 L10 13 L16 13 Z" fill="#fff" stroke="#000" stroke-width="1.2" stroke-linejoin="round"/></svg>`;
+  const MOVE = `<svg viewBox="0 0 22 22"><path d="M11 1 L14.5 5 L12 5 L12 10 L17 10 L17 7.5 L21 11 L17 14.5 L17 12 L12 12 L12 17 L14.5 17 L11 21 L7.5 17 L10 17 L10 12 L5 12 L5 14.5 L1 11 L5 7.5 L5 10 L10 10 L10 5 L7.5 5 Z" fill="#fff" stroke="#000" stroke-width="1.1" stroke-linejoin="round"/></svg>`;
+
+  function pointer(S, c) {
+    if (!S.ptr) return "";
+    const { x, y } = S.ptr;
+    let html = "";
+    const grabbing = S.phase === "grab" || S.phase === "drag";
+    if (S.phase === "press" && c.start === "hold") html += `<div class="hold" style="left:${x}px;top:${y}px"></div>`;
+    if (S.phase === "press" && c.start === "move") html += `<div class="trail" style="left:${x}px;top:${y}px;width:18px;transform:rotate(30deg)"></div>`;
+    const svg = grabbing ? MOVE : ARROW;
+    const off = grabbing ? -11 : 0;
+    html += `<div class="ptr" style="left:${x + off}px;top:${y + off}px">${svg}</div>`;
+    return html;
+  }
+
+  Mock.page({
+    id: "hikidashi-move-window", defaults: { where: "all", start: "move", look: "cursor", edge: "stay" }, title: "ウィンドウを動かすモック",
+    root: document.getElementById("mock"), W: 1000, H: 580, groups, steps, initial,
+    focus: (S, c, stage) => (S.from || S.edge) ? null : stage.querySelector(".hk"),
+    render(S, c, ctx) {
+      let html = `<div class="desk"></div><div class="bar"></div>`;
+      html += `<div class="sheet"><div class="sheet__t">電源の見積もり.xlsx</div><table>${TABLE.map((r, i) => `<tr>${r.map((v, j) => i === 0 || j === 0 ? `<th>${esc(v)}</th>` : `<td${i === 1 && j === 2 ? ' class="hl"' : ""}>${esc(v)}</td>`).join("")}</tr>`).join("")}</table></div>`;
+      if (S.from) html += `<div class="ghost" style="left:${S.from.x}px;top:${S.from.y}px;height:${winHeight(S)}px"></div>`;
+      if (S.shown) html += launcher(S, c);
+      if (S.edge) html += `<div class="edge"><span>画面の下の端(タスクバーの上)</span></div>`;
+      html += pointer(S, c);
+      ctx.layer("app").innerHTML = html;
+      ctx.layer("over").innerHTML = parts.keycap(S.key);
+    },
+  });
+})();
+</script>
+</body>
+</html>
