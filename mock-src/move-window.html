@@ -75,6 +75,7 @@
       <li>つかんだら, モードのボタンの円弧と, パスのツールチップは閉じる.</li>
       <li>動かしても, ウィンドウが隠れる条件は今どおり(ほかのウィンドウをクリック, <code>Esc</code>, ホットキー).</li>
       <li>書く窓(<code>Shift+Enter</code>)は今回は変えない(検索の窓だけ).</li>
+      <li>選んだ案(2026-12-09. K119): 1=A どこでも, 2=B 押して動かせばすぐ動く, 3=A カーソルの形だけ, 4=B 置いた位置のまま.</li>
     </ul>
   </section>
   <div id="mock"></div>
@@ -199,7 +200,7 @@
   }
 
   Mock.page({
-    id: "hikidashi-move-window", defaults: { where: "notext", start: "hold", look: "thin", edge: "stay" }, title: "ウィンドウを動かすモック",
+    id: "hikidashi-move-window", defaults: { where: "all", start: "move", look: "cursor", edge: "stay" }, title: "ウィンドウを動かすモック",
     root: document.getElementById("mock"), W: 1000, H: 580, groups, steps, initial,
     focus: (S, c, stage) => (S.from || S.edge) ? null : stage.querySelector(".hk"),
     render(S, c, ctx) {
