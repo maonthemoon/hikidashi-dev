@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>確認(最新) · v0.2.35</title>
+  <title>確認(最新) · v0.2.36</title>
   <meta name="claude:search" content="Windows向けランチャーの実機確認チェックリストで, まだ確かめていない項目をひとまとめにしたもの. ChatGPTの先読み(ウィンドウが見えないか), MIPIの計算, オフラインのときのBox Driveを, 項目ごとにOK, NG, 気になる, 試せないで記録し, 結果をまとめてコピーできる.">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -58,12 +58,12 @@
 
   <main class="container" style="padding-block: var(--space-48) var(--space-32)">
     <header class="stack read" style="--stack: var(--space-16)">
-      <p class="eyebrow">確認(最新) · v0.2.35</p>
+      <p class="eyebrow">確認(最新) · v0.2.36</p>
       <h1>まだ確かめていない項目のまとめ</h1>
       <p class="lead"><strong>書いてあるとおりなら, 何も押さずに次へ進んでください.</strong> 違ったときだけ「NG」, 動くけれど引っかかるときは「気になる」を押すと, メモの欄が出ます. 試していない区分は「この区分は見ていない」を押します. 最後に「結果をコピー」の中身をチャットに貼ってください.</p>
       <ul class="prep">
-        <li>確認33(ChatGPT), 確認35(MIPI), 確認38(オフラインのときのBox)で結果をもらっていない項目を, 1つにまとめました. 番号は元のページと同じです. どれもv0.2.35で試せます. v0.2.35では, ChatGPTを先に開くときにChromeのウィンドウが一瞬見えるのを直しました(G2).</li>
-        <li>e2eでは, ChatGPTを見えないウィンドウで先に開いて貼ること, MIPIで確認34の値が読めること, Boxのフォルダーが空のときに<code>Box Drive was not found</code>が出ることを確かめました.</li>
+        <li>確認33(ChatGPT), 確認35(MIPI), 確認38(オフラインのときのBox)で結果をもらっていない項目を, 1つにまとめました. 番号は元のページと同じです. どれもv0.2.36で試せます. v0.2.35では, ChatGPTを先に開くときにChromeのウィンドウが一瞬見えるのを直しました(G2). v0.2.36では, ウィンドウを左ボタンで押したまま動かせるようにしました(W1〜W3).</li>
+        <li>e2eでは, ChatGPTを見えないウィンドウで先に開いて貼ること, MIPIで確認34の値が読めること, Boxのフォルダーが空のときに<code>Box Drive was not found</code>が出ること, 入力欄や行を押したまま動かすとウィンドウが動き, 続けて打った式が計算され, 出し直すと元の位置に戻ることを確かめました.</li>
         <li><code>git pull</code>してHikidashiを起動し直してから始めてください. ChatGPTとMIPIは社内につないだまま, Boxは次にオフラインで起動したときに試します. NGのときは, <code>%APPDATA%\Hikidashi\hikidashi.log</code>の終わりの方の行もメモに貼ってください.</li>
       </ul>
     </header>
@@ -102,6 +102,11 @@
           ["O3", "オフラインで起動し, Hikidashiを開いて" + c("bx ") + "を打つ. 入力欄の左の印をクリックして, モードのボタンを見る", "<code>bx </code>は1行目が<code>Box Drive was not found</code>. モードのボタンに<code>Box</code>がない"],
           ["O4", "Hikidashiを起動し直さずに, 社内につないでBox Driveにサインインしてから" + c("bx ") + "に続けてBoxのファイルの名前の一部を打つ. 出なければ, 10秒ほど待ってから1文字消して打ち直す", "Boxのファイルが出る(Hikidashiを起動し直さなくてよい). 打ち直して出たときは「気になる」を押し, 何回目で出たかを書く"],
           ["O5", "検索するフォルダー(設定の<code>Search</code>の<code>Files and folders to search</code>)にネットワークドライブを入れている場合だけ: O4のあと, 社内につないでから5分以上たってHikidashiを開く. 少し待ってから, そのドライブのファイルの名前の一部を打つ(入れていなければ「試せない」)", "そのドライブのファイルが出る(Hikidashiを起動し直さなくてよい)"]
+        ]],
+        ["ウィンドウを動かす(K119)", "検索のウィンドウの入力欄, 行, 一番下の行のどこでも, 左ボタンを押したまま動かすとウィンドウがついて動きます. 次に出すときはいつもの位置に戻ります.", [
+          ["W1", "後ろに数字の書いてある表(Excelなど)を出しておき, その上でHikidashiを開いて" + c("= ") + "に続けて数字を打つ. 入力欄を押したまま動かして表の数字が見える所に置き, そのまま続きの式を打って答えを見る", "ウィンドウがマウスに遅れずについてくる. 離したあと, クリックし直さずに続きを打てる. 引っかかりや遅れを感じたら「気になる」"],
+          ["W2", "ふだんどおりに, 検索の行をクリックして開く(何回か)", "どれもクリックで開く. 開かずにウィンドウが少し動くだけのことがあれば「気になる」"],
+          ["W3", "モニターが2台あれば, ウィンドウをもう1台のモニターへ動かす(1台だけなら「試せない」)", "動かした先でも字の大きさと幅が崩れず, そのまま打てる"]
         ]]
       ];
       var V = { ng: "NG", hm: "気になる", skip: "試せない" };
@@ -138,7 +143,7 @@
       }
       function summary() {
         var r = tally();
-        var out = ["【確認(最新) v0.2.35】OK " + r.ok + " / NG " + r.ng + " / 気になる " + r.hm + " / 試せない " + r.skip + " / 見ていない " + r.unseen + "(全" + r.total + "件)"];
+        var out = ["【確認(最新) v0.2.36】OK " + r.ok + " / NG " + r.ng + " / 気になる " + r.hm + " / 試せない " + r.skip + " / 見ていない " + r.unseen + "(全" + r.total + "件)"];
         if (r.areas.length) out.push("見ていない: " + r.areas.join(", "));
         return out.concat(r.lines).join("\n");
       }
