@@ -1447,6 +1447,8 @@ try {
             [E2E]::Press($VK.Enter)
             Check "v26a Notepadで開く(ログ)" (Wait-Until { (Get-LogSince $n) -match 'open: with "Notepad"' } 3000)
             Check "v26a メモ帳が動く" (Wait-Until { @(Get-Process notepad -ErrorAction SilentlyContinue).Count -ge 1 } 8000)
+            # X42(T2): 開く処理は裏のスレッドで行い, 開き終わってから窓が隠れる. 消えるまで待つ
+            Check "v26a 開いたら窓が隠れる" (Wait-Until { -not (Get-Launcher) } 5000)
         } else { Check "v26a 窓が開く" $false }
         Get-Process notepad -ErrorAction SilentlyContinue | Stop-Process -Force
         Close-Launcher
@@ -3124,6 +3126,79 @@ export function search(q, ctx) { return [{ title: "wrap " + q }]; }
         Start-Sleep -Milliseconds 1000
         Check "v56 落ちない" (-not $script:E2EProc.HasExited)
     } $reset
+
+    # X42, X49(v1の11章の8の3. T2): ファイルとフォルダーを開く処理は使い捨てのスレッドで行う. 届かないサーバーのパスは開かずに
+    # 下の帯に赤字で Server not responding を出し, 窓は出したまま. 開いている間も入力欄に打てる. ローカルのファイルとフォルダーは今までどおり開いて窓が隠れる.
+    # 下の帯の字は画面から読めないので, 失敗のログ(理由は下の帯と同じ文)と画像で見る
+    function Close-V57Explorer { try { @((New-Object -ComObject Shell.Application).Windows()) | Where-Object { $_.LocationURL -like "*v57dir*" } | ForEach-Object { $_.Quit() } } catch { } }
+    Invoke-Case "v57 開く処理で画面が止まらない" {
+        $unc = "\\192.0.2.1\share\e2e.txt"
+        $base = "C:\e2e-roots\v57"
+        $file = Join-Path $base "v57file.txt"
+        $dir = Join-Path $base "v57dir"
+        New-Item -ItemType Directory -Force -Path $dir | Out-Null
+        "v57" | Set-Content $file
+        Get-Process notepad -ErrorAction SilentlyContinue | Stop-Process -Force
+        if (Open-Launcher) {
+            Clear-Input; [E2E]::Press($VK.Back); Start-Sleep -Milliseconds 200
+            [E2E]::Type($unc)
+            Start-Sleep -Milliseconds 500
+            $w = Get-Launcher
+            $edit = if ($w) { [E2E]::Child($w.Handle, "Edit") } else { [IntPtr]::Zero }
+            Write-Host ("  入力欄(Enterの前): " + $(if ($edit -ne [IntPtr]::Zero) { [E2E]::Text($edit) } else { "(入力欄が見つからない)" }))
+            $n = (Get-Log).Length
+            $sw = [Diagnostics.Stopwatch]::StartNew()
+            [E2E]::Press($VK.Enter)
+            # Enterを押してから1秒の間に x を打つ(画面のスレッドが止まっていれば, 入力欄に入らない)
+            Start-Sleep -Milliseconds 300
+            [E2E]::Type("x")
+            $typedMs = $sw.ElapsedMilliseconds
+            Check "v57b Enterから1秒の間に x を打った" ($typedMs -le 1000)
+            Start-Sleep -Milliseconds 200
+            Save-Screen "v57b 開いている間(下の帯に Opening e2e.txt…. 届かないと分かっていればすぐ失敗の帯)" | Out-Null
+            # 入力欄(主な窓の子のEdit)を読む. 止まっていればWM_GETTEXTが返らない. 待つのはログと同じEnterから3秒まで
+            $xok = ($edit -ne [IntPtr]::Zero) -and (Wait-Until { $t = [E2E]::Text($edit); ($null -ne $t) -and $t.StartsWith($unc) -and $t.EndsWith("x") } ([Math]::Max(1, 3000 - [int]$sw.ElapsedMilliseconds)))
+            $xMs = $sw.ElapsedMilliseconds
+            $failRe = 'open: failed "' + [regex]::Escape($unc) + '" \d+ms: ' + [regex]::Escape('Server not responding: \\192.0.2.1')
+            $failOk = Wait-Until { (Get-LogSince $n) -match $failRe } ([Math]::Max(1, 3000 - [int]$sw.ElapsedMilliseconds))
+            $failMs = $sw.ElapsedMilliseconds
+            $l = Get-LogSince $n
+            Write-Host ("  x: ${xMs}ms, 失敗のログ: ${failMs}ms, 入力欄: " + $(if ($edit -ne [IntPtr]::Zero) { [E2E]::Text($edit) } else { "" }))
+            Write-Host ("  " + ((($l -split "`n") | Where-Object { $_ -match "open: |error: |net: |stuck" } | ForEach-Object { $_.Trim() }) -join " / "))
+            Check "v57b Enterから1秒の間に打った x が入力欄の終わりに入る(画面が止まっていない)" $xok
+            Check "v57a 開き始めのログ" ($l -match ('open: start "' + [regex]::Escape($unc) + '"'))
+            Check "v57a 3秒以内に open: failed ... Server not responding: \\192.0.2.1 のログ" $failOk
+            Check "v57a Not found は出さない" (-not ($l -match "Not found: "))
+            Check "v57a 窓は出たまま" ([bool](Get-Launcher))
+            Start-Sleep -Milliseconds 300
+            Save-Screen "v57a 下の帯に赤字 Server not responding: \\192.0.2.1(窓は出たまま)" | Out-Null
+        } else { Check "v57a 窓が開く" $false }
+        Close-Launcher
+        Start-Sleep -Milliseconds 500
+        # ローカルのファイルとフォルダーは開いて窓が隠れる(開き終わってから隠れるので, 消えるまで待つ)
+        foreach ($p in @(@($file, "v57c ローカルのファイル"), @($dir, "v57d ローカルのフォルダー"))) {
+            $path = $p[0]; $name = $p[1]
+            if (-not (Open-Launcher)) { Check "$name 窓が開く" $false; continue }
+            Clear-Input; [E2E]::Press($VK.Back); Start-Sleep -Milliseconds 200
+            [E2E]::Type($path)
+            Start-Sleep -Milliseconds 1200
+            $n = (Get-Log).Length
+            [E2E]::Press($VK.Enter)
+            $e = [regex]::Escape('"' + $path + '"')
+            Check "$name を開く(open: done のログ)" (Wait-Until { (Get-LogSince $n) -match ('open: done ' + $e + ' \d+ms') } 10000)
+            Check "$name を開いたら窓が隠れる" (Wait-Until { -not (Get-Launcher) } 5000)
+            $l = Get-LogSince $n
+            Write-Host ("  " + ((($l -split "`n") | Where-Object { $_ -match "open: |error: " } | ForEach-Object { $_.Trim() }) -join " / "))
+            Check "$name 開き始めのログ" ($l -match ('open: start ' + $e))
+            # 開いたメモ帳とエクスプローラーの窓が出るのを待ってから閉じる(残すと次のケースの前に出る)
+            if ($path -eq $dir) { Wait-Until { @(@((New-Object -ComObject Shell.Application).Windows()) | Where-Object { $_.LocationURL -like "*v57dir*" }).Count -gt 0 } 5000 | Out-Null } else { Wait-Until { @(Get-Process notepad -ErrorAction SilentlyContinue).Count -ge 1 } 5000 | Out-Null }
+            Start-Sleep -Milliseconds 500
+            Get-Process notepad -ErrorAction SilentlyContinue | Stop-Process -Force
+            Close-V57Explorer
+            Close-Launcher
+        }
+        Check "v57 落ちない" (-not $script:E2EProc.HasExited)
+    } { & $script:reset; Get-Process notepad -ErrorAction SilentlyContinue | Stop-Process -Force; Close-V57Explorer }
 
     # K77: 検索の入力欄に画像を貼ると書く窓. 書く窓はほかの窓が前に出ても閉じず, Escで閉じ, 出し直すと文と画像を全部選んだ形
     Invoke-Case "8 書く窓はEscまで閉じない" {
