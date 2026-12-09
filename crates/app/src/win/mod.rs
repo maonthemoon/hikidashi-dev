@@ -3,6 +3,7 @@
 mod actions;
 mod ai_actions;
 mod apps;
+mod box_registry;
 mod clipboard;
 mod compose;
 mod dark;

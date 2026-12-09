@@ -486,7 +486,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
 ========================================================================
-rustyfiles (netprobe.rs and shell.rs, adapted from commit 0426584)  https://github.com/gelenmedya/rustyfiles
+rustyfiles (box_registry.rs, netprobe.rs, and shell.rs, adapted from commit 0426584)  https://github.com/gelenmedya/rustyfiles
 ========================================================================
 
 MIT License
