@@ -3,7 +3,7 @@
 # dependencies = []
 # ///
 """THIRD-PARTY-NOTICES.txt を作る. exeに入るクレート(Windows向けの通常の依存. マクロのクレートは除く)の
-ライセンス本文と, マニュアルと紹介のページに埋め込んだフォント, SQLite, 取ってくる辞書の表記をまとめる.
+ライセンス本文と, 取り込んだコード, マニュアルと紹介のページに埋め込んだフォント, SQLite, 取ってくる辞書の表記をまとめる.
 
 使い方: uv run tools/make-notices.py  (リポジトリの直下で. cargoが要る)
 """
@@ -20,6 +20,28 @@ OWN = {"hikidashi", "hikidashi-core", "hikidashi-ext"}
 # 2つ以上から選べるときはMITを選ぶ(本文が短く, 著作権者の行がある)
 PREFER = ["MIT", "Zlib", "Apache-2.0"]
 OFL = Path(os.environ.get("ANTHROPIC_HTML", Path.home() / ".claude/skills/anthropic-html")) / "assets/fonts/OFL.txt"
+
+RUSTYFILES_LICENSE = """MIT License
+
+Copyright (c) 2026 Özer Güzel (gelenmedya)
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE."""
 
 
 def cargo_metadata():
@@ -103,6 +125,12 @@ def main():
         out += [bar, "QuickJS (bundled through rquickjs-sys)  https://github.com/quickjs-ng/quickjs", bar, "", qjs.read_text(encoding="utf-8").strip(), ""]
 
     out += [
+        bar,
+        "rustyfiles (netprobe.rs, adapted from commit 0426584)  https://github.com/gelenmedya/rustyfiles",
+        bar,
+        "",
+        RUSTYFILES_LICENSE,
+        "",
         bar,
         "SQLite (bundled through libsqlite3-sys)  https://sqlite.org/",
         bar,

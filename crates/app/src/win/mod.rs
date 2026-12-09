@@ -24,6 +24,7 @@ mod lists;
 mod mode_ring;
 mod mode_slots;
 mod net;
+mod netprobe;
 mod outlook;
 mod paint;
 mod parts;
@@ -369,11 +370,16 @@ fn with_app<R>(f: impl FnOnce(&mut App) -> R) -> Option<R> {
 }
 
 struct WinEnv<'a> {
+    listing: netprobe::Listing,
     distro: &'a str,
     /// BoxのIDから手元のパスを引く表(K18)
     box_lookup: Option<Arc<indexer::BoxLookup>>,
     /// WSLのホーム(`/home/me`). `~/`を展開する
     home: Option<String>,
+}
+
+fn inferred_path_is_dir(path: &str) -> bool {
+    path.ends_with(['\\', '/']) || !pathlike::split_name(path).0.contains('.')
 }
 
 impl Env for WinEnv<'_> {
@@ -382,15 +388,12 @@ impl Env for WinEnv<'_> {
     }
     fn path_kind(&self, p: &str) -> PathKind {
         let _d = diag::doing(format!("check path {p}"));
-        // 共有フォルダーやWSLのパスは, 届かないと長く待たされるので見に行かず, 拡張子で決める
-        if p.starts_with("\\\\") {
-            let (name, _) = pathlike::split_name(p);
-            return if name.contains('.') { PathKind::File } else { PathKind::Dir };
-        }
-        match std::fs::metadata(p) {
-            Ok(m) if m.is_dir() => PathKind::Dir,
-            Ok(_) => PathKind::File,
-            Err(_) => PathKind::Missing,
+        match self.listing.check_for_listing(p, |path| path.metadata()) {
+            Some(Ok(m)) if m.is_dir() => PathKind::Dir,
+            Some(Ok(_)) => PathKind::File,
+            Some(Err(_)) => PathKind::Missing,
+            None if inferred_path_is_dir(p) => PathKind::Dir,
+            None => PathKind::File,
         }
     }
     fn box_path(&self, box_id: &str, folder: bool) -> Option<(String, bool)> {
@@ -403,28 +406,28 @@ impl Env for WinEnv<'_> {
         Some(pathlike::wsl_to_unc(p, self.distro, self.home.as_deref()))
     }
     fn resolve_path(&self, lower: &str) -> Option<(String, bool)> {
-        // 共有フォルダーやWSLは, 届かないと待たされるので最近のものには出さない
-        if lower.starts_with("\\\\") {
-            return None;
-        }
-        let m = std::fs::metadata(lower).ok()?;
-        // 学習の鍵は小文字なので, 実際の綴りに直す(GetLongPathNameWは各部分を実際の名前にする)
-        let w = WStr::new(lower);
-        let mut buf = vec![0u16; 1024];
-        let n = unsafe { windows::Win32::Storage::FileSystem::GetLongPathNameW(w.pcwstr(), Some(&mut buf)) } as usize;
-        let full = if n > 0 && n < buf.len() { from_wide(&buf[..n]) } else { lower.to_string() };
-        Some((full, m.is_dir()))
+        self.listing.check_for_listing(lower, |path| {
+            let m = path.metadata().ok()?;
+            // 学習の鍵は小文字なので, GetLongPathNameWで実際の綴りに直す.
+            let w = WStr::new(lower);
+            let mut buf = vec![0u16; 1024];
+            let n = unsafe { windows::Win32::Storage::FileSystem::GetLongPathNameW(w.pcwstr(), Some(&mut buf)) } as usize;
+            let full = if n > 0 && n < buf.len() { from_wide(&buf[..n]) } else { lower.to_string() };
+            Some((full, m.is_dir()))
+        }).unwrap_or_else(|| Some((lower.to_string(), inferred_path_is_dir(lower))))
     }
     fn list_dir(&self, dir: &str) -> Vec<(String, bool)> {
         let _d = diag::doing(format!("list folder {dir}"));
-        let Ok(rd) = std::fs::read_dir(dir) else { return vec![] };
-        rd.take(5000)
-            .filter_map(|e| e.ok())
-            .map(|e| {
-                let is_dir = e.file_type().map(|t| t.is_dir()).unwrap_or(false) || e.path().is_dir();
-                (e.file_name().to_string_lossy().into_owned(), is_dir)
-            })
-            .collect()
+        self.listing.check_for_listing(dir, |path| {
+            let Ok(rd) = path.read_dir() else { return vec![] };
+            rd.take(5000)
+                .filter_map(|e| e.ok())
+                .map(|e| {
+                    let is_dir = e.file_type().map(|t| t.is_dir()).unwrap_or(false) || e.path().is_dir();
+                    (e.file_name().to_string_lossy().into_owned(), is_dir)
+                })
+                .collect()
+        }).unwrap_or_default()
     }
 }
 
@@ -463,6 +466,28 @@ impl App {
         }
     }
 
+    fn net_listing(&self) -> netprobe::Listing {
+        netprobe::Listing::new(self.hwnd.0 as isize, self.input())
+    }
+
+    fn on_netprobe(&mut self) {
+        if !self.net_listing().take_ready()
+            || !self.visible() || self.composing() || self.menu.is_some() || self.script_view
+        {
+            return;
+        }
+        if let Some(view) = &self.kind_actions.candidates {
+            self.refresh_argument_rows(view.restored.clone());
+            self.layout();
+        } else if !self.entering_action() {
+            if self.list_view.is_some() {
+                self.on_list();
+            } else {
+                self.refresh();
+            }
+        }
+    }
+
     fn search_query<'a>(&self, input: &'a str, text: &'a str) -> (Mode, &'a str) {
         if self.ring_query {
             (self.mode, text)
@@ -492,7 +517,7 @@ impl App {
         let distro = self.wsl_distro();
         let home = self.wsl_root().and_then(|r| pathlike::to_wsl(&r));
         let box_lookup = self.shared.box_lookup.lock().unwrap().clone();
-        let env = WinEnv { distro: &distro, home, box_lookup };
+        let env = WinEnv { listing: self.net_listing(), distro: &distro, home, box_lookup };
         let refs: Vec<&FileTable> = tables.iter().map(|t| t.as_ref()).collect();
         let ctx = Ctx {
             config: &self.config,
@@ -758,7 +783,8 @@ impl App {
         // 保存した結果: 開いているときは保存した行, そうでなければ一覧
         if self.mode == Mode::Snapshot {
             if let Some(e) = self.snap_view.as_deref().and_then(|i| self.snaps.get_key(i)) {
-                return Some(snapshot::view_rows(e, |path| Path::new(path).exists()));
+                let listing = self.net_listing();
+                return Some(snapshot::view_rows(e, |path| lists::path_exists(&listing, path)));
             }
             self.snap_view = None;
             return Some(snapshot::rows(&self.snaps, text, &self.config.prefix.calc, util::now_secs(), util::tz_offset_secs()));
@@ -3132,7 +3158,7 @@ impl App {
         }
         self.wait_pending();
         let Some(row) = self.rows.get(self.sel).cloned() else { return };
-        if self.saved_path_missing(&row) || (self.is_list_row(&row) && cscripts::list_path_missing(&row, lists::path_exists)) {
+        if self.saved_path_missing(&row) || (self.is_list_row(&row) && cscripts::list_path_missing(&row, lists::action_path_exists)) {
             return;
         }
         let file_like = match &row.action {
@@ -3316,7 +3342,7 @@ impl App {
 
     fn run_row(&mut self, row: &Row, admin: bool) {
         let in_list = self.is_list_row(row);
-        if self.saved_path_missing(row) || (in_list && cscripts::list_path_missing(row, lists::path_exists)) {
+        if self.saved_path_missing(row) || (in_list && cscripts::list_path_missing(row, lists::action_path_exists)) {
             return;
         }
         if let Action::Dict(entry) = &row.action {
@@ -3584,7 +3610,8 @@ impl App {
         let mut items = Vec::new();
         use cscripts::ListMenu;
         let process_list = self.is_process_list() && self.is_list_row(&row);
-        let list_menu = cscripts::list_menu(&row, !process_list && self.is_list_row(&row), lists::path_exists);
+        let listing = self.net_listing();
+        let list_menu = cscripts::list_menu(&row, !process_list && self.is_list_row(&row), |path| lists::path_exists(&listing, path));
         // 予定と履歴のモードの拡張は, 本体が行を作っていたときと同じメニューにする.
         let mode_menu = self.ext_row(self.sel).map_or((true, true), |(meta, _)| hikidashi_ext::presentation::menu_extras(&meta.name));
         match (row.kind, &row.action) {
@@ -3822,7 +3849,7 @@ impl App {
             self.close_menu_to_list();
             return;
         }
-        if self.saved_path_missing(row) || (self.is_list_row(row) && cscripts::list_path_missing(row, lists::path_exists)) {
+        if self.saved_path_missing(row) || (self.is_list_row(row) && cscripts::list_path_missing(row, lists::action_path_exists)) {
             self.close_menu_to_list();
             return;
         }
@@ -4756,6 +4783,10 @@ fn wndproc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESUL
             lists::WM_APP_LIST => {
                 app.refresh_argument_source(msg);
                 app.on_list();
+                Some(LRESULT(0))
+            }
+            netprobe::WM_APP_NETPROBE => {
+                app.on_netprobe();
                 Some(LRESULT(0))
             }
             outlook::WM_APP_CALENDAR => {
