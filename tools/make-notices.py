@@ -126,7 +126,7 @@ def main():
 
     out += [
         bar,
-        "rustyfiles (box_registry.rs, netprobe.rs, and shell.rs, adapted from commit 0426584)  https://github.com/gelenmedya/rustyfiles",
+        "rustyfiles (netprobe.rs and shell.rs, adapted from commit 0426584)  https://github.com/gelenmedya/rustyfiles",
         bar,
         "",
         RUSTYFILES_LICENSE,

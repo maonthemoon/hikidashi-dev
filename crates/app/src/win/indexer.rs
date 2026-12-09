@@ -3,7 +3,6 @@
 //! できたら窓にメッセージを送る. 窓の側は`Shared`から最新のものを取る.
 
 use super::apps;
-use super::box_registry;
 use super::diag;
 use super::storage::{self, expand};
 use hikidashi_core::catalog::Item;
@@ -194,8 +193,9 @@ pub fn box_db_path(cfg: &Config) -> Option<PathBuf> {
 }
 
 /// `sync_root_folder.txt`に書かれたBox Driveの根. UTF-16で書かれていても読む
-fn sync_root_from_data(file: &Path) -> Option<PathBuf> {
-    let bytes = std::fs::read(file).ok()?;
+fn sync_root_from_data() -> Option<PathBuf> {
+    let f = find_shallow(&box_data_dir(), "sync_root_folder.txt", 2)?;
+    let bytes = std::fs::read(f).ok()?;
     let text = if bytes.len() >= 2 && bytes[0] == 0xFF && bytes[1] == 0xFE {
         let u: Vec<u16> = bytes[2..].chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
         String::from_utf16_lossy(&u)
@@ -206,42 +206,15 @@ fn sync_root_from_data(file: &Path) -> Option<PathBuf> {
     Some(PathBuf::from(expand(&line)))
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum BoxFolderSource {
-    Config,
-    Data,
-    Registry,
-    Default,
-}
-
-/// 設定, データファイル, レジストリの順にBoxの根を探す. 根のフォルダーには問い合わせない.
-fn box_folder_candidate(cfg: &Config) -> Option<(BoxFolderSource, PathBuf)> {
-    if !cfg.files.box_dir.trim().is_empty() {
-        return Some((BoxFolderSource::Config, PathBuf::from(expand(cfg.files.box_dir.trim()))));
-    }
-    if let Some(file) = find_shallow(&box_data_dir(), "sync_root_folder.txt", 2) {
-        // ファイルが空だったり読めなかったりしても, ファイルがあればレジストリは読まない.
-        return sync_root_from_data(&file).map(|path| (BoxFolderSource::Data, path));
-    }
-    box_registry::sync_root().map(|path| (BoxFolderSource::Registry, PathBuf::from(expand(&path))))
-}
-
-fn default_box_dir() -> PathBuf {
-    PathBuf::from(storage::env("USERPROFILE")).join("Box")
-}
-
-/// Boxの索引を作るスレッドでだけ, 根のフォルダーを確かめる(K114).
+/// Boxのフォルダー(手元の根). 設定の`box_dir`, なければ`sync_root_folder.txt`, なければ`%USERPROFILE%\Box`.
 /// フォルダーがあっても中が空なら, サインインしていない(オフラインなど)と見てNone.
 /// オフラインで起動するとBox Driveのフォルダーは空のまま残り, 開けないBoxのファイルを出していたため(K116)
-fn box_dir(cfg: &Config, last_source: &mut Option<BoxFolderSource>) -> Option<PathBuf> {
-    let (source, p) = box_folder_candidate(cfg)
-        .filter(|(source, path)| {
-            !matches!(source, BoxFolderSource::Data | BoxFolderSource::Registry) || path.is_dir()
-        })
-        .unwrap_or_else(|| (BoxFolderSource::Default, default_box_dir()));
-    if last_source.replace(source) != Some(source) && source == BoxFolderSource::Registry {
-        storage::log(&format!("box: folder from registry {}", p.display()));
-    }
+pub fn box_dir(cfg: &Config) -> Option<PathBuf> {
+    let p = if !cfg.files.box_dir.trim().is_empty() {
+        PathBuf::from(expand(cfg.files.box_dir.trim()))
+    } else {
+        sync_root_from_data().filter(|p| p.is_dir()).unwrap_or_else(|| PathBuf::from(storage::env("USERPROFILE")).join("Box"))
+    };
     let has_items = std::fs::read_dir(&p).is_ok_and(|mut r| r.next().is_some());
     has_items.then_some(p)
 }
@@ -249,8 +222,13 @@ fn box_dir(cfg: &Config, last_source: &mut Option<BoxFolderSource>) -> Option<Pa
 /// ユーザーフォルダーの巡回から外すBoxのフォルダー. Boxのフォルダーには問い合わせない(あるかも確かめない).
 /// オフラインで起動したとき, Box Driveのフォルダーが返事をせず, ユーザーフォルダーの索引ができなかったため(K114)
 pub(super) fn box_skip_dir(cfg: &Config) -> Option<PathBuf> {
-    box_folder_candidate(cfg).map(|(_, path)| path)
-        .or_else(|| box_data_dir().is_dir().then(default_box_dir))
+    if !cfg.files.box_dir.trim().is_empty() {
+        return Some(PathBuf::from(expand(cfg.files.box_dir.trim())));
+    }
+    if let Some(p) = sync_root_from_data() {
+        return Some(p);
+    }
+    box_data_dir().is_dir().then(|| PathBuf::from(storage::env("USERPROFILE")).join("Box"))
 }
 
 /// 場所で除くフォルダー(K16)
@@ -725,7 +703,6 @@ fn rusqlite_open(p: &Path) -> Result<hikidashi_core::boxdrive::Connection, Strin
 /// 1分ごとに`sync.db`の更新日時を見て, 変わっていれば読み直す. 読み直しは前回から5分空ける(K24で間隔の設定はなくした)
 fn box_loop(shared: Arc<Shared>, hwnd: Hwnd) {
     let mut last_rebuild = shared.rebuild.load(Ordering::Relaxed);
-    let mut last_source = None;
     let mut last_stamp: Option<(PathBuf, (Option<SystemTime>, Option<SystemTime>))> = None;
     let mut last_read: Option<Instant> = None;
     let mut last_error = String::new();
@@ -766,7 +743,7 @@ fn box_loop(shared: Arc<Shared>, hwnd: Hwnd) {
                     // Boxのフォルダーがあるか(Box Driveにサインインしているか). 問い合わせるのは, 読み直すときにこのスレッドだけ(K114)
                     let folder = {
                         let _g = diag::bg("check Box folder", Duration::from_secs(5));
-                        box_dir(&cfg, &mut last_source)
+                        box_dir(&cfg)
                     };
                     let available = folder.is_some();
                     let was = shared.box_available.lock().unwrap().replace(available);

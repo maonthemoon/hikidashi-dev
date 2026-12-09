@@ -9,21 +9,6 @@ pub use rusqlite::Connection;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::Path;
 
-/// Boxで始まる登録のうち, 今のユーザーの値がある最初のフォルダーを選ぶ.
-/// レジストリのキー名は大文字小文字を区別しない. フォルダーには問い合わせない.
-pub fn registry_sync_root(
-    ids: impl IntoIterator<Item = impl AsRef<str>>,
-    mut read_user_root: impl FnMut(&str) -> Option<String>,
-) -> Option<String> {
-    ids.into_iter().find_map(|id| {
-        let id = id.as_ref();
-        if !id.get(..3).is_some_and(|prefix| prefix.eq_ignore_ascii_case("Box")) {
-            return None;
-        }
-        read_user_root(id).filter(|path| !path.trim().is_empty())
-    })
-}
-
 /// 使う列. 選び方は`detect`の1か所にまとめる(列名が分かったらここを直す)
 #[derive(Debug, Clone, PartialEq)]
 pub struct Columns {
@@ -353,36 +338,6 @@ pub fn read_index(conn: &Connection, root: &str, excludes: &Excludes, skip_paths
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn registry_sync_root_selects_first_box_folder_for_current_user() {
-        let values = HashMap::from([
-            ("OneDrive!S-1-5-21-1!Personal", r"C:\Users\a\OneDrive"),
-            ("Box!S-1-5-21-1!Empty", "  "),
-            ("boxDrive!S-1-5-21-1!Work", r"D:\会社\Box"),
-            ("Box!S-1-5-21-1!Personal", r"C:\Users\a\Box"),
-        ]);
-        let ids = [
-            "OneDrive!S-1-5-21-1!Personal",
-            "Box!S-1-5-21-2!OtherUser",
-            "Box!S-1-5-21-1!Empty",
-            "boxDrive!S-1-5-21-1!Work",
-            "Box!S-1-5-21-1!Personal",
-        ];
-        let folder = registry_sync_root(ids, |id| values.get(id).map(|path| (*path).to_owned()));
-        assert_eq!(folder.as_deref(), Some(r"D:\会社\Box"));
-    }
-
-    #[test]
-    fn registry_sync_root_is_absent_without_a_box_value_for_current_user() {
-        let ids = ["Dropbox!S-1-5-21-1!Work", "Box!S-1-5-21-2!OtherUser", "Box"];
-        let folder = registry_sync_root(ids, |id| match id {
-            "Dropbox!S-1-5-21-1!Work" => Some(r"C:\Users\a\Dropbox".into()),
-            "Box" => Some(String::new()),
-            _ => None,
-        });
-        assert_eq!(folder, None);
-    }
 
     fn ex() -> Excludes {
         Excludes::new(&["node_modules".to_string()])
