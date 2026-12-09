@@ -3291,7 +3291,9 @@ export function search(q, ctx) { return [{ title: "wrap " + q }]; }
         Check "6a c で先読みを始める" (Wait-Until { (Get-LogSince $n) -match "chatgpt: preloading in a hidden window" } 3000)
         Check "6a 見えないウィンドウに隠す" (Wait-Until { (Get-LogSince $n) -match "chatgpt: hid the preloaded window after \d+ ms" } 10000)
         # ウィンドウが出た知らせで, 探す前に隠す(画面に一瞬見えないように. K117)
-        Check "6a 出たときに隠す" ((Get-LogSince $n) -match "chatgpt: hid the preloaded window after \d+ ms \(as it appeared\)")
+        Check "6a 出たときに隠す" ((Get-LogSince $n) -match "chatgpt: hid the preloaded window after \d+ ms \(as it appeared")
+        # 作られた知らせで, 出る前に画面の外へ動かす(隠すまでの間に黒いウィンドウが見えないように. K117の続き)
+        Check "6a 作られたときに画面の外へ動かす" ((Get-LogSince $n) -match "chatgpt: hid the preloaded window after \d+ ms \([^)]*moved off the screen as it was created\)")
         # ケース8の書きかけが残っていると`c `で書きかけが開き, 次の行に打った8文字が付く(貼る文は改行も1文字に数える)
         $draft = [regex]::Match((Get-LogSince $n), "compose: opened the draft \((\d+) chars\)")
         $want = 8 + $(if ($draft.Success) { [int]$draft.Groups[1].Value + 1 } else { 0 })
@@ -3308,6 +3310,9 @@ export function search(q, ctx) { return [{ title: "wrap " + q }]; }
         $l = Get-LogSince $n
         Show-GptLog $l
         Check "6c 読み込んだウィンドウを出す" ($l -match [regex]::Escape("chatgpt: showing the preloaded window (ready)"))
+        Check "6c 出す前に元の位置へ戻す" ($l -match "chatgpt: moved the preloaded window back to \(-?\d+, -?\d+\)")
+        $gw = @(Get-GptWindows | Where-Object { $_.Foreground })
+        Check "6c ChatGPTのウィンドウが画面の中にある" ($gw.Count -gt 0 -and $gw[0].X -gt -1000 -and $gw[0].Y -gt -1000)
         Check "6c 打った文字が全部入って貼る($want 文字)" ($l -match "chatgpt: pasted $want chars after \d+ ms")
         Check "6c 入力欄に入ったのを確かめる" ($l -match [regex]::Escape("chatgpt: the input box has the question ($want chars)"))
         Check "6c auto_send = falseなら貼るだけ" ($l -match [regex]::Escape("chatgpt: paste only (auto_send is off)"))
