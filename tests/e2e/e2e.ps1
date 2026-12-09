@@ -3157,15 +3157,18 @@ export function search(q, ctx) { return [{ title: "wrap " + q }]; }
             Start-Sleep -Milliseconds 200
             Save-Screen "v57b 開いている間(下の帯に Opening e2e.txt…. 届かないと分かっていればすぐ失敗の帯)" | Out-Null
             # 入力欄(主な窓の子のEdit)を読む. 止まっていればWM_GETTEXTが返らない. 待つのはログと同じEnterから3秒まで
-            $xok = ($edit -ne [IntPtr]::Zero) -and (Wait-Until { $t = [E2E]::Text($edit); ($null -ne $t) -and $t.StartsWith($unc) -and $t.EndsWith("x") } ([Math]::Max(1, 3000 - [int]$sw.ElapsedMilliseconds)))
-            $xMs = $sw.ElapsedMilliseconds
+            # 接続の確かめ(最長2秒)が画面のスレッドで動いていれば, x は失敗のログが出たあとに入る. x が入った時点で失敗のログがまだないことも見る
             $failRe = 'open: failed "' + [regex]::Escape($unc) + '" \d+ms: ' + [regex]::Escape('Server not responding: \\192.0.2.1')
+            $script:v57FailBeforeX = $null
+            $xok = ($edit -ne [IntPtr]::Zero) -and (Wait-Until { $t = [E2E]::Text($edit); $hit = ($null -ne $t) -and $t.StartsWith($unc) -and $t.EndsWith("x"); if ($hit) { $script:v57FailBeforeX = [bool]((Get-LogSince $n) -match $failRe) }; $hit } ([Math]::Max(1, 3000 - [int]$sw.ElapsedMilliseconds)))
+            $xMs = $sw.ElapsedMilliseconds
             $failOk = Wait-Until { (Get-LogSince $n) -match $failRe } ([Math]::Max(1, 3000 - [int]$sw.ElapsedMilliseconds))
             $failMs = $sw.ElapsedMilliseconds
             $l = Get-LogSince $n
             Write-Host ("  x: ${xMs}ms, 失敗のログ: ${failMs}ms, 入力欄: " + $(if ($edit -ne [IntPtr]::Zero) { [E2E]::Text($edit) } else { "" }))
             Write-Host ("  " + ((($l -split "`n") | Where-Object { $_ -match "open: |error: |net: |stuck" } | ForEach-Object { $_.Trim() }) -join " / "))
             Check "v57b Enterから1秒の間に打った x が入力欄の終わりに入る(画面が止まっていない)" $xok
+            Check "v57b x は開く処理の失敗のログより先に入力欄に入る(接続の確かめを画面のスレッドで待っていない)" ($xok -and ($script:v57FailBeforeX -eq $false))
             Check "v57a 開き始めのログ" ($l -match ('open: start "' + [regex]::Escape($unc) + '"'))
             Check "v57a 3秒以内に open: failed ... Server not responding: \\192.0.2.1 のログ" $failOk
             Check "v57a Not found は出さない" (-not ($l -match "Not found: "))
@@ -3191,7 +3194,11 @@ export function search(q, ctx) { return [{ title: "wrap " + q }]; }
             Write-Host ("  " + ((($l -split "`n") | Where-Object { $_ -match "open: |error: " } | ForEach-Object { $_.Trim() }) -join " / "))
             Check "$name 開き始めのログ" ($l -match ('open: start ' + $e))
             # 開いたメモ帳とエクスプローラーの窓が出るのを待ってから閉じる(残すと次のケースの前に出る)
-            if ($path -eq $dir) { Wait-Until { @(@((New-Object -ComObject Shell.Application).Windows()) | Where-Object { $_.LocationURL -like "*v57dir*" }).Count -gt 0 } 5000 | Out-Null } else { Wait-Until { @(Get-Process notepad -ErrorAction SilentlyContinue).Count -ge 1 } 5000 | Out-Null }
+            if ($path -eq $dir) {
+                Check "$name エクスプローラーが v57dir を開く" (Wait-Until { @(@((New-Object -ComObject Shell.Application).Windows()) | Where-Object { $_.LocationURL -like "*v57dir*" }).Count -gt 0 } 5000)
+            } else {
+                Check "$name メモ帳が v57file.txt を開く" (Wait-Until { @(Get-Process notepad -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle -like "*v57file*" }).Count -ge 1 } 5000)
+            }
             Start-Sleep -Milliseconds 500
             Get-Process notepad -ErrorAction SilentlyContinue | Stop-Process -Force
             Close-V57Explorer
