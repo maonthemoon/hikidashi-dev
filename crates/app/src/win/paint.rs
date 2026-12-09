@@ -818,63 +818,128 @@ pub(super) fn draw_argument_overlay(edit: HWND, text: &str, suffix: &str, hint: 
     }
 }
 
+/// 許可の箱とスクリプトの確認の箱の字の書き方(X48)
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum PreviewStyle {
+    Text,
+    Code,
+    Suffix,
+    Mono,
+}
+
+/// 折り返したあとの1行. `item`は元の行の番号(`New`の色を元の行ごとに塗るため)
+pub(super) struct PreviewLine {
+    pieces: Vec<hikidashi_core::wrap::Piece<PreviewStyle>>,
+    item: usize,
+    new: bool,
+}
+
+fn preview_font(app: &App, style: PreviewStyle) -> HFONT {
+    match style {
+        PreviewStyle::Text | PreviewStyle::Suffix => app.fonts.sub,
+        PreviewStyle::Code | PreviewStyle::Mono => app.fonts.mono,
+    }
+}
+
+/// 箱の中の字を置ける幅(窓の幅`w`から両側の余白を引く)
+pub(super) fn preview_text_width(app: &App, w: i32) -> i32 {
+    w - 2 * s(PAD_X, app.dpi) - 2 * s(SCRIPT_PREVIEW_PAD, app.dpi)
+}
+
+/// 箱の中身を, 区切り(空白と`\`の後ろ)で折り返す(X44, X48). 許可の箱の`Runs …`の続きは`Runs `の後ろに,
+/// スクリプトの中身の続きは4文字下げてそろえる
+pub(super) fn preview_lines(hdc: HDC, app: &App, w: i32) -> Vec<PreviewLine> {
+    let width = preview_text_width(app, w);
+    let measure = |t: &str, style: PreviewStyle| text_width(hdc, preview_font(app, style), t);
+    let mut out = vec![];
+    if let Some(confirm) = &app.kind_actions.confirmation {
+        let indent = measure("    ", PreviewStyle::Mono);
+        for (item, line) in confirm.preview.iter().enumerate() {
+            let text = line.replace('\t', "    ");
+            for pieces in hikidashi_core::wrap::wrap(&[(text.as_str(), PreviewStyle::Mono)], width, indent, measure) {
+                out.push(PreviewLine { pieces, item, new: false });
+            }
+        }
+    } else if let Some(prompt) = &app.ext.permission {
+        let new_width = text_width(hdc, app.fonts.sub_bold, "New") + s(6, app.dpi);
+        for (item, line) in prompt.lines.iter().enumerate() {
+            let segments: Vec<_> = [(line.text.as_str(), PreviewStyle::Text), (line.code.as_str(), PreviewStyle::Code), (line.suffix.as_str(), PreviewStyle::Suffix)]
+                .into_iter().filter(|(t, _)| !t.is_empty()).collect();
+            let indent = if line.code.is_empty() { 0 } else { measure(&line.text, PreviewStyle::Text) };
+            let room = if line.new { width - new_width } else { width };
+            for pieces in hikidashi_core::wrap::wrap(&segments, room, indent, measure) {
+                out.push(PreviewLine { pieces, item, new: line.new });
+            }
+        }
+    }
+    out
+}
+
 fn draw_script_preview(hdc: HDC, app: &App, confirm: &super::kind_actions::Confirmation, y: i32, w: i32) {
-    draw_preview(hdc, app, &confirm.path, confirm.preview.len(), y, w, |i, mut line| {
-        let text = confirm.preview[i].replace('\t', "    ");
-        draw_text(hdc, app.fonts.mono, &text, pal().text, &mut line, DT_VCENTER | DT_END_ELLIPSIS);
-    });
+    draw_preview(hdc, app, &confirm.path, y, w);
 }
 
 fn draw_permission_preview(hdc: HDC, app: &App, prompt: &super::ext_permission::Prompt, y: i32, w: i32) {
-    let p = pal();
-    draw_preview(hdc, app, &prompt.path, prompt.lines.len(), y, w, |i, mut rect| {
-        let line = &prompt.lines[i];
-        let text_width_px = text_width(hdc, app.fonts.sub, &line.text);
-        let code_width = text_width(hdc, app.fonts.mono, &line.code);
-        let suffix_width = text_width(hdc, app.fonts.sub, &line.suffix);
-        if line.new {
-            let bg = if is_dark() { mix(p.bg_subtle, p.accent, 0.2) } else { 0xF7E3D5 };
-            let x = s(3, app.dpi);
-            let highlight = RECT { left: rect.left - x, right: rect.right + x, ..rect };
-            round_fill(hdc, &highlight, x, bg);
-            let new_width = text_width(hdc, app.fonts.sub_bold, "New");
-            let gap = s(6, app.dpi);
-            let mut label = rect;
-            rect.right -= new_width + gap;
-            label.left = (rect.left + text_width_px + code_width + suffix_width).min(rect.right) + gap;
-            draw_text(hdc, app.fonts.sub_bold, "New", p.accent_text, &mut label, DT_VCENTER);
-        }
-        draw_text(hdc, app.fonts.sub, &line.text, p.text, &mut rect, DT_VCENTER | DT_END_ELLIPSIS);
-        rect.left += text_width_px;
-        if rect.left < rect.right && !line.code.is_empty() {
-            let mut command = RECT { right: (rect.right - suffix_width).max(rect.left), ..rect };
-            if command.left < command.right {
-                draw_text(hdc, app.fonts.mono, &line.code, p.text, &mut command, DT_VCENTER | DT_END_ELLIPSIS);
-            }
-            rect.left = (rect.left + code_width).min(command.right);
-        }
-        if rect.left < rect.right && !line.suffix.is_empty() {
-            draw_text(hdc, app.fonts.sub, &line.suffix, p.text_tertiary, &mut rect, DT_VCENTER | DT_END_ELLIPSIS);
-        }
-    });
+    draw_preview(hdc, app, &prompt.path, y, w);
 }
 
-fn draw_preview(hdc: HDC, app: &App, path: &str, count: usize, y: i32, w: i32, mut draw_line: impl FnMut(usize, RECT)) {
+/// 箱の上のパスと, 折り返した行のうち見える分(`app.preview_scroll`)を描く. 全部が入らないときは右に送りの印
+fn draw_preview(hdc: HDC, app: &App, path: &str, y: i32, w: i32) {
+    let p = pal();
     let d = app.dpi;
     let x = s(PAD_X, d);
     let pad = s(SCRIPT_PREVIEW_PAD, d);
     let line_h = s(SCRIPT_PREVIEW_LINE, d);
     let mut path_rect = RECT { left: x, top: y + pad, right: w - x, bottom: y + pad + line_h };
-    draw_text(hdc, app.fonts.mono, path, pal().accent_text, &mut path_rect, DT_VCENTER | DT_PATH_ELLIPSIS);
-    if count == 0 {
+    draw_text(hdc, app.fonts.mono, path, p.accent_text, &mut path_rect, DT_VCENTER | DT_PATH_ELLIPSIS);
+    let lines = preview_lines(hdc, app, w);
+    let view = &app.preview_scroll;
+    let first = view.top.min(lines.len());
+    let shown = view.shown.min(lines.len() - first);
+    if shown == 0 {
         return;
     }
     let top = path_rect.bottom + pad;
-    let block = RECT { left: x, top, right: w - x, bottom: top + 2 * pad + line_h * count as i32 };
-    round_fill(hdc, &block, s(6, d), pal().bg_subtle);
-    for i in 0..count {
-        let top = top + pad + i as i32 * line_h;
-        draw_line(i, RECT { left: x + pad, top, right: w - x - pad, bottom: top + line_h });
+    let block = RECT { left: x, top, right: w - x, bottom: top + 2 * pad + line_h * shown as i32 };
+    round_fill(hdc, &block, s(6, d), p.bg_subtle);
+    let left = x + pad;
+    let right = w - x - pad;
+    let visible = &lines[first..first + shown];
+    // 新しい許可の行は, 折り返した行をまとめて塗り, 元の行の1行目の終わりにNewを出す
+    let mut i = 0;
+    while i < visible.len() {
+        let item = visible[i].item;
+        let n = visible[i..].iter().take_while(|l| l.item == item).count();
+        if visible[i].new {
+            let bg = if is_dark() { mix(p.bg_subtle, p.accent, 0.2) } else { 0xF7E3D5 };
+            let r = s(3, d);
+            let line_top = top + pad + i as i32 * line_h;
+            round_fill(hdc, &RECT { left: left - r, top: line_top, right: right + r, bottom: line_top + n as i32 * line_h }, r, bg);
+            let starts_here = first + i == 0 || lines[first + i - 1].item != item;
+            if starts_here {
+                let end = visible[i].pieces.last().map_or(0, |piece| piece.x + text_width(hdc, preview_font(app, piece.style), &piece.text));
+                let mut label = RECT { left: left + end + s(6, d), top: line_top, right, bottom: line_top + line_h };
+                draw_text(hdc, app.fonts.sub_bold, "New", p.accent_text, &mut label, DT_VCENTER);
+            }
+        }
+        i += n;
+    }
+    for (i, line) in visible.iter().enumerate() {
+        let line_top = top + pad + i as i32 * line_h;
+        for piece in &line.pieces {
+            let color = if piece.style == PreviewStyle::Suffix { p.text_tertiary } else { p.text };
+            let mut rc = RECT { left: left + piece.x, top: line_top, right, bottom: line_top + line_h };
+            draw_text(hdc, preview_font(app, piece.style), &piece.text, color, &mut rc, DT_VCENTER | DT_NOPREFIX);
+        }
+    }
+    if shown < lines.len() {
+        // 送りの印: 箱の右の内側に, 見えている範囲の割合の細い棒
+        let track = block.bottom - block.top - 2 * pad;
+        let bar_h = (track * shown as i32 / lines.len() as i32).max(s(12, d));
+        let bar_top = block.top + pad + (track - bar_h) * first as i32 / (lines.len() - shown).max(1) as i32;
+        let bw = s(4, d);
+        let bar = RECT { left: block.right - bw - s(2, d), top: bar_top, right: block.right - s(2, d), bottom: bar_top + bar_h };
+        round_fill(hdc, &bar, bw / 2, p.border);
     }
 }
 

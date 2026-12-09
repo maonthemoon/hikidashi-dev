@@ -74,7 +74,7 @@ use util::{from_wide, hiword, loword, WStr};
 use windows::core::{w, PCWSTR};
 use windows::Win32::Foundation::{GetLastError, ERROR_ALREADY_EXISTS, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Dwm::DwmSetWindowAttribute;
-use windows::Win32::Graphics::Gdi::{InvalidateRect, MonitorFromPoint, MonitorFromWindow, GetMonitorInfoW, MONITORINFO, MONITOR_DEFAULTTONEAREST, HBRUSH};
+use windows::Win32::Graphics::Gdi::{InvalidateRect, GetDC, ReleaseDC, MonitorFromPoint, MonitorFromWindow, GetMonitorInfoW, MONITORINFO, MONITOR_DEFAULTTONEAREST, HBRUSH};
 use windows::Win32::System::Com::{CoInitializeEx, COINIT_APARTMENTTHREADED};
 use windows::Win32::System::DataExchange::COPYDATASTRUCT;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
@@ -185,6 +185,15 @@ pub struct Stats {
     shown_at: Option<Instant>,
 }
 
+/// 許可の箱とスクリプトの確認の箱の, 折り返した行の見えている範囲(X48). `key`は箱のパス(別の箱になったら先頭から)
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct PreviewScroll {
+    pub key: String,
+    pub top: usize,
+    pub shown: usize,
+    pub total: usize,
+}
+
 pub struct App {
     pub hwnd: HWND,
     pub edit: HWND,
@@ -220,6 +229,8 @@ pub struct App {
     menu_enter_held: bool,
     /// 見えている最初の行(9行目からのスクロール. C2)
     pub top: usize,
+    /// 許可の箱とスクリプトの確認の箱で, 折り返した行のうち見えている範囲(X48)
+    pub preview_scroll: PreviewScroll,
     /// マウスの最後の位置(画面の座標). 動いたときだけ選びを動かす
     last_mouse: (i32, i32),
     path_tip_tracking: bool,
@@ -1172,11 +1183,11 @@ impl App {
         if self.menu.as_ref().is_some_and(|m| m.refresh_start.is_some()) {
             h += theme::LIST_SEPARATOR_H;
         }
-        if let Some(confirm) = &self.kind_actions.confirmation {
-            h += theme::SCRIPT_PREVIEW_PAD * 4 + theme::SCRIPT_PREVIEW_LINE * (confirm.preview.len() as i32 + 1);
-        }
-        if let Some(prompt) = &self.ext.permission {
-            h += theme::SCRIPT_PREVIEW_PAD * 4 + theme::SCRIPT_PREVIEW_LINE * (prompt.lines.len() as i32 + 1);
+        // 箱の上のパスと余白. 折り返した行の分は, ほかの高さを足し終えてから足す(画面の下に届くかを見るため)
+        let preview_key = self.kind_actions.confirmation.as_ref().map(|c| c.path.clone())
+            .or_else(|| self.ext.permission.as_ref().map(|p| p.path.clone()));
+        if preview_key.is_some() {
+            h += theme::SCRIPT_PREVIEW_PAD * 4 + theme::SCRIPT_PREVIEW_LINE;
         }
         if self.kind_actions.inline.is_some() {
             h += theme::ARG_HEAD_H;
@@ -1190,10 +1201,46 @@ impl App {
         if self.status_text().is_some() && self.menu.is_none() {
             h += theme::STATUS_H;
         }
+        match preview_key {
+            Some(key) => h += self.fit_preview(key, scale(width, d), h),
+            None => self.preview_scroll = PreviewScroll::default(),
+        }
         self.resize_launcher(scale(width, d), scale(h, d));
         self.position_edit();
         unsafe { let _ = InvalidateRect(Some(self.hwnd), None, false); }
         self.restart_path_tip_tracking();
+    }
+
+    /// 許可の箱とスクリプトの確認の箱の行を折り返して数え, 見せる行数を決める(X48).
+    /// 全部を出すと窓が画面の作業領域の下に届くときだけ, 入る行数(少なくとも3行)にしてホイールで送る.
+    /// `h`はほかの部分の高さ(DPIを掛ける前). 足す高さを返す
+    fn fit_preview(&mut self, key: String, width_px: i32, h: i32) -> i32 {
+        let total = unsafe {
+            let hdc = GetDC(Some(self.hwnd));
+            let n = paint::preview_lines(hdc, self, width_px).len();
+            ReleaseDC(Some(self.hwnd), hdc);
+            n
+        };
+        let room = unsafe {
+            let mut rc = RECT::default();
+            let _ = GetWindowRect(self.hwnd, &mut rc);
+            let mon = MonitorFromWindow(self.hwnd, MONITOR_DEFAULTTONEAREST);
+            let mut mi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
+            if GetMonitorInfoW(mon, &mut mi).as_bool() {
+                let free = (mi.rcWork.bottom - rc.top) * 96 / self.dpi.max(1) as i32 - h;
+                (free / theme::SCRIPT_PREVIEW_LINE).max(3) as usize
+            } else {
+                usize::MAX
+            }
+        };
+        let shown = total.min(room);
+        let top = if self.preview_scroll.key == key { self.preview_scroll.top } else { 0 };
+        let next = PreviewScroll { key, top: top.min(total - shown), shown, total };
+        if (&next.key, next.total, next.shown) != (&self.preview_scroll.key, self.preview_scroll.total, self.preview_scroll.shown) {
+            storage::log(&format!("preview: {} lines, showing {}", next.total, next.shown));
+        }
+        self.preview_scroll = next;
+        theme::SCRIPT_PREVIEW_LINE * shown as i32
     }
 
     fn resize_launcher(&self, width: i32, height: i32) {
@@ -1778,6 +1825,16 @@ impl App {
 
     /// ホイールで見える範囲を動かす. 選びは見えている行の中に収める(C2)
     fn scroll(&mut self, lines: i32) {
+        // 許可の箱やスクリプトの確認の箱が窓に入りきらないときは, 箱の中を送る(X48)
+        let view = &mut self.preview_scroll;
+        if view.total > view.shown && (self.kind_actions.confirmation.is_some() || self.ext.permission.is_some()) {
+            let top = (view.top as i32 + lines).clamp(0, (view.total - view.shown) as i32) as usize;
+            if top != view.top {
+                view.top = top;
+                unsafe { let _ = InvalidateRect(Some(self.hwnd), None, false); }
+            }
+            return;
+        }
         if self.composing() || self.menu.is_some() || self.entering_action() || self.rows.is_empty() {
             return;
         }
@@ -5501,6 +5558,7 @@ pub fn run() {
         sel: 0,
         menu_enter_held: false,
         top: 0,
+        preview_scroll: PreviewScroll::default(),
         last_mouse: (i32::MIN, i32::MIN),
         path_tip_tracking: false,
         path_tip: None,

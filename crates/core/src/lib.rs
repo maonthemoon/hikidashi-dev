@@ -72,3 +72,4 @@ mod tests {
         assert_eq!(app_name("1.0.0-preview.1"), "Hikidashi-v1");
     }
 }
+pub mod wrap;
