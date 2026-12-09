@@ -1,8 +1,9 @@
 //! ファイルの操作メニュー(→)の, Windowsのシェルに頼る2つ: プログラムから開く, Outlookの新しいメールに添付(共有はK68で消した).
 
+use super::file_open;
+use hikidashi_core::file_open::Failure;
 use super::util::{from_wide, wide, WStr};
 use windows::core::{PCWSTR, PWSTR};
-use windows::Win32::Foundation::HWND;
 use windows::Win32::System::Com::{CoTaskMemFree, IBindCtx, IDataObject};
 use windows::Win32::System::Registry::{RegGetValueW, HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, REG_ROUTINE_FLAGS, RRF_RT_REG_EXPAND_SZ, RRF_RT_REG_SZ, RRF_SUBKEY_WOW6432KEY};
 use windows::Win32::UI::Shell::{
@@ -11,9 +12,19 @@ use windows::Win32::UI::Shell::{
 };
 
 /// 「プログラムから開く」の1件
-pub struct Handler {
+struct Handler {
+    choice: AppChoice,
+    handler: IAssocHandler,
+}
+
+#[derive(Clone, PartialEq, Eq)]
+pub struct AppChoice {
     pub name: String,
-    pub handler: IAssocHandler,
+    key: String,
+}
+
+pub fn open_with_choices(path: &str) -> Result<Vec<AppChoice>, String> {
+    Ok(open_with_handlers(path)?.into_iter().map(|handler| handler.choice).collect())
 }
 
 /// COMが返した文字列を取り出して解放する
@@ -27,7 +38,7 @@ unsafe fn take_pwstr(p: PWSTR) -> String {
 }
 
 /// 拡張子(`.pdf`など)に関連付いたおすすめのアプリ. 既定のアプリを先頭にする
-pub fn open_with_handlers(path: &str) -> Result<Vec<Handler>, String> {
+fn open_with_handlers(path: &str) -> Result<Vec<Handler>, String> {
     let ext = std::path::Path::new(path).extension().map(|e| format!(".{}", e.to_string_lossy())).ok_or("This file has no extension")?;
     let e = WStr::new(&ext);
     let mut out: Vec<Handler> = Vec::new();
@@ -48,12 +59,13 @@ pub fn open_with_handlers(path: &str) -> Result<Vec<Handler>, String> {
             if h.IsRecommended().0 != 0 {
                 continue;
             }
-            out.push(Handler { name, handler: h });
+            let key = take_pwstr(h.GetName().unwrap_or(PWSTR::null()));
+            out.push(Handler { choice: AppChoice { name, key }, handler: h });
         }
     }
     // 既定のアプリ(名前で比べる)を先頭へ
     if let Some(def) = default_app_name(&ext) {
-        if let Some(i) = out.iter().position(|h| h.name.eq_ignore_ascii_case(&def)) {
+        if let Some(i) = out.iter().position(|h| h.choice.name.eq_ignore_ascii_case(&def)) {
             let h = out.remove(i);
             out.insert(0, h);
         }
@@ -74,19 +86,23 @@ fn default_app_name(ext: &str) -> Option<String> {
 }
 
 /// 選んだアプリでファイルを開く. `Invoke`にはファイルの`IDataObject`を渡す
-pub fn invoke_handler(h: &IAssocHandler, path: &str) -> Result<(), String> {
+pub fn invoke_handler(choice: &AppChoice, path: &str) -> Result<(), String> {
+    // COMオブジェクトを別のSTAに持ち出さず, 選んだ項目をこのワーカーで引き直す.
+    let handler = open_with_handlers(path)?.into_iter()
+        .find(|handler| handler.choice == *choice)
+        .ok_or_else(|| format!("{} was not found", choice.name))?;
     unsafe {
         let item: IShellItem = SHCreateItemFromParsingName(WStr::new(path).pcwstr(), None::<&IBindCtx>).map_err(|e| format!("Could not open {path}: {e}"))?;
         let data: IDataObject = item.BindToHandler(None::<&IBindCtx>, &BHID_DataObject).map_err(|e| format!("Could not read {path}: {e}"))?;
-        h.Invoke(&data).map_err(|e| format!("Could not open with the app: {e}"))
+        handler.handler.Invoke(&data).map_err(|e| format!("Could not open with the app: {e}"))
     }
 }
 
 /// Windowsの「別のアプリを選ぶ」画面で開く
-pub fn choose_another_app(hwnd: HWND, path: &str) -> Result<(), String> {
+pub fn choose_another_app(path: &str) -> Result<(), String> {
     let p = wide(path);
     let info = OPENASINFO { pcszFile: PCWSTR(p.as_ptr()), pcszClass: PCWSTR::null(), oaifInFlags: OAIF_EXEC };
-    unsafe { SHOpenWithDialog(Some(hwnd), &info) }.map_err(|e| format!("Could not show the app list: {e}"))
+    unsafe { SHOpenWithDialog(None, &info) }.map_err(|e| format!("Could not show the app list: {e}"))
 }
 
 /// `App Paths\OUTLOOK.EXE`の既定値(HKLMとHKCU, 32ビット側も)からOutlookのexeを探す
@@ -118,9 +134,8 @@ fn reg_default(root: HKEY, key: &WStr, wow: u32) -> Option<String> {
 }
 
 /// Outlookの新しいメールにファイルを付けて開く(`outlook.exe /a "<パス>"`)
-pub fn attach_to_new_mail(path: &str) -> Result<(), String> {
-    use std::os::windows::process::CommandExt;
-    let exe = outlook_exe().ok_or("Outlook was not found")?;
+pub fn attach_to_new_mail(path: &str) -> Result<(), Failure> {
+    let exe = outlook_exe().ok_or_else(|| "Outlook was not found".to_string())?;
     super::storage::log(&format!("attach to new mail: {exe} {path}"));
-    std::process::Command::new(&exe).raw_arg(format!("/a \"{path}\"")).spawn().map(|_| ()).map_err(|e| format!("Could not start Outlook: {e}"))
+    file_open::execute(&exe, "open", &format!("/a \"{path}\""), file_open::parent(path), false)
 }

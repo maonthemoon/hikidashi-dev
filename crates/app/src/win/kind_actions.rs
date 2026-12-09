@@ -962,10 +962,14 @@ impl App {
             if clicked {
                 match notice.target {
                     Some(NoticeTarget::AiOffer(seq)) => self.open_ai_offer(seq),
-                    Some(NoticeTarget::Path(path)) if path.is_file() || path.is_dir() => {
-                        if let Err(err) = actions::open_path(&path.to_string_lossy(), &self.config, None) {
-                            storage::log(&format!("error: {err}"));
-                        }
+                    Some(NoticeTarget::Path(path)) => {
+                        self.open_file(path.to_string_lossy().into_owned(), None, false, |path| {
+                            let target = Path::new(path);
+                            if !target.is_file() && !target.is_dir() {
+                                return Err(hikidashi_core::file_open::Failure::NotFound(path.into()));
+                            }
+                            actions::open_path(path)
+                        });
                     }
                     _ => {}
                 }

@@ -1,6 +1,6 @@
 //! スクリプトの引数の候補を索引と一覧から取る.
 
-use super::{indexer, lists, searcher, storage, App};
+use super::{indexer, lists, netprobe, searcher, storage, App};
 use hikidashi_core::argrows::{self, RowFilter, Rows, Selection};
 use hikidashi_core::files::{self, Excludes, FileTable};
 use hikidashi_core::pathlike;
@@ -190,8 +190,9 @@ impl App {
         let rows = match &view.source {
             Source::Catalog { filter, wsl } => {
                 if view.text.trim().is_empty() && !recent.is_empty() {
+                    let listing = self.net_listing();
                     view.recent = recent.iter().filter(|value| !value.is_empty() && filter.allows(filter.kind, value))
-                        .filter_map(|value| self.recent_argument_row(filter.kind, value, *wsl)).collect();
+                        .filter_map(|value| self.recent_argument_row(&listing, filter.kind, value, *wsl)).collect();
                 }
                 let prep = Prepared::new(view.text.trim(), self.dicts());
                 let mut rows = self.with_ctx(tables, |ctx| router::argument_rows(&view.text, ctx, &prep, hits, filter, *wsl));
@@ -216,10 +217,12 @@ impl App {
                 };
                 view.status = status;
                 let boost = self.learn.for_query(view.text.trim(), super::util::now_secs());
+                let listing = self.net_listing();
+                let exists = |path: &str| lists::path_exists(&listing, path);
                 if view.text.trim().is_empty() {
                     view.recent = recent.iter().filter(|value| !value.is_empty()).filter(|value| {
                         cache.as_ref().and_then(|cache| cache.entries.iter().find(|e| e.kind_value().1 == *value))
-                            .is_none_or(|entry| !matches!(entry.kind_value().0, RowKind::File | RowKind::Folder) || lists::path_exists(value))
+                            .is_none_or(|entry| !matches!(entry.kind_value().0, RowKind::File | RowKind::Folder) || exists(value))
                     }).map(|value| {
                         let mut row = argrows::value_row(RowKind::Text, value);
                         if let Some(entry) = cache.as_ref().and_then(|cache| cache.entries.iter().find(|e| e.kind_value().1 == value)) {
@@ -231,7 +234,7 @@ impl App {
                     }).collect();
                 }
                 cache.map_or_else(Vec::new, |cache| {
-                    let mut rows = cache.rows(&view.text, self.dicts(), &boost, lists::path_exists);
+                    let mut rows = cache.rows(&view.text, self.dicts(), &boost, exists);
                     rows.retain_mut(|row| {
                         let Some(value) = router::row_value(row, self) else { return false };
                         row.action = Action::Copy(if value.is_empty() { row.name.clone() } else { value });
@@ -265,14 +268,15 @@ impl App {
         row.action = Action::Copy(value.to_owned());
     }
 
-    fn recent_argument_row(&self, kind: RowKind, value: &str, wsl: bool) -> Option<Row> {
+    fn recent_argument_row(&self, listing: &netprobe::Listing, kind: RowKind, value: &str, wsl: bool) -> Option<Row> {
         if matches!(kind, RowKind::File | RowKind::Folder) {
             let unc;
             let path = if wsl {
                 unc = pathlike::wsl_to_unc(value, &self.wsl_distro(), None);
-                Path::new(&unc)
-            } else { Path::new(value) };
-            if if kind == RowKind::Folder { !path.is_dir() } else { !path.is_file() } {
+                &unc
+            } else { value };
+            let check = if kind == RowKind::Folder { Path::is_dir } else { Path::is_file };
+            if !listing.check_for_listing(path, check).unwrap_or(true) {
                 return None;
             }
         }

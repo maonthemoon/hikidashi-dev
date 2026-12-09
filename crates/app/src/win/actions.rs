@@ -1,11 +1,12 @@
 //! 開く, コピー, kill などの実際の操作.
 
-use super::{clipboard, dark, selection, winlist};
+use super::{clipboard, dark, file_open, selection, winlist};
 use super::storage::{env, expand, log};
 use super::util::{wide, WStr};
 use hikidashi_core::builtin::SysAction;
 use hikidashi_core::chatgpt::{can_preload, input_matches_question, is_preload_window, normalize_input, question_url};
 use hikidashi_core::config::{Config, OpenWith};
+use hikidashi_core::file_open::Failure;
 use hikidashi_core::kill::{explorer_can_start, explorer_folder_pids, explorer_taskbar_returned, ExplorerAction};
 use hikidashi_core::manual;
 use hikidashi_core::openwith::{self, Target, ToolKind};
@@ -102,28 +103,25 @@ fn default_browser_exe() -> Option<OsString> {
     Path::new(&exe).is_absolute().then_some(exe)
 }
 
-/// 既定のアプリで開く(フォルダーはExplorer. D7). `is_dir`は一覧から分かっていれば渡す
-/// (WSLのパスは調べるとアクセスで失敗することがあるため. B2)
-pub fn open_path(path: &str, cfg: &Config, is_dir: Option<bool>) -> Result<(), String> {
-    if !is_wsl_path(path) {
-        return shell("open", path, "", "", false);
+/// 既定のアプリで開く(フォルダーはExplorer. D7).
+pub fn open_path(path: &str) -> Result<(), Failure> {
+    if is_wsl_path(path) {
+        open_wsl(path)
+    } else {
+        file_open::execute(path, "open", "", file_open::parent(path), false)
     }
-    // WSLのフォルダーもExplorerで開く. ターミナルで入るのはAlt+Enter(Q6)
-    let _ = (cfg, is_dir);
-    open_wsl(path)
 }
 
 /// Enterで開くソフトを設定に指定していれば使う.
-pub fn open_from_enter(path: &str, cfg: &Config, is_dir: Option<bool>) -> Result<(), String> {
-    if cfg.open.folder.is_empty() && cfg.open.ext.is_empty() {
-        return open_path(path, cfg, is_dir);
+pub fn open_from_enter(path: &str, cfg: &Config, is_dir: Option<bool>) -> Result<(), Failure> {
+    if !cfg.open.folder.is_empty() || !cfg.open.ext.is_empty() {
+        let directory = is_dir.unwrap_or_else(|| Path::new(path).is_dir());
+        if let Some(app) = openwith::enter_app(cfg, path, directory) {
+            super::storage::log(&format!("open: with \"{}\"", app.name));
+            return open_with(app, path, directory, false);
+        }
     }
-    let directory = is_dir.unwrap_or_else(|| Path::new(path).is_dir());
-    if let Some(app) = openwith::enter_app(cfg, path, directory) {
-        super::storage::log(&format!("open: with \"{}\"", app.name));
-        return open_with(app, path, directory, false);
-    }
-    open_path(path, cfg, is_dir)
+    open_path(path)
 }
 
 /// `\\wsl.localhost\…`を`\\wsl$\…`の形にする
@@ -138,17 +136,18 @@ fn wsl_dollar(path: &str) -> String {
 
 /// WSLのファイルを開く. 会社PCでShellExecuteが`error 5`(アクセス拒否)になったので,
 /// `\\wsl$\`の形でもう一度, それでもだめならExplorerに渡す(B2)
-fn open_wsl(path: &str) -> Result<(), String> {
-    let first = match shell("open", path, "", "", false) {
+fn open_wsl(path: &str) -> Result<(), Failure> {
+    let first = match file_open::execute(path, "open", "", file_open::parent(path), false) {
         Ok(()) => return Ok(()),
-        Err(e) => e,
+        Err(error) => error,
     };
-    super::storage::log(&format!("open retry: {first}"));
+    super::storage::log(&format!("open retry: {}", first.message()));
     let alt = wsl_dollar(path);
-    if alt != path && shell("open", &alt, "", "", false).is_ok() {
+    if alt != path && file_open::execute(&alt, "open", "", file_open::parent(&alt), false).is_ok() {
         return Ok(());
     }
-    std::process::Command::new("explorer.exe").arg(path).spawn().map(|_| ()).map_err(|e| format!("{first}; explorer: {e}"))
+    file_open::execute("explorer.exe", "open", &openwith::quote(path), None, false)
+        .map_err(|error| Failure::Other(format!("{}; explorer: {}", first.message(), error.message())))
 }
 
 /// アプリを起動する. ストアのアプリ(`shell:AppsFolder\…`)はExplorerに渡す
@@ -171,8 +170,8 @@ pub fn run_as_admin(path: &str, args: &str) -> Result<(), String> {
 }
 
 /// 入っているフォルダーを開き, そのファイルを選んだ状態にする(D7)
-pub fn reveal(path: &str) -> Result<(), String> {
-    shell("open", "explorer.exe", &format!("/select,\"{path}\""), "", false)
+pub fn reveal(path: &str) -> Result<(), Failure> {
+    file_open::execute("explorer.exe", "open", &format!("/select,\"{path}\""), file_open::parent(path), false)
 }
 
 pub fn copy_text(hwnd: HWND, text: &str) -> Result<(), String> {
@@ -877,17 +876,6 @@ pub fn google(q: &str, cfg: &Config) -> Result<(), String> {
 
 /// 自作コマンドの実行(H2). cmd.exeに渡す(窓は出さない)
 pub fn run_command(cmd: &str) -> Result<(), String> {
-    // ファイルやフォルダーを開くだけなら, 検索の結果と同じように直接開く(速い)
-    if let Some(p) = hikidashi_core::pathlike::command_target(cmd) {
-        let p = expand(&p);
-        if is_wsl_path(&p) {
-            return open_wsl(&p);
-        }
-        // ネットワークのパスは, ないときに調べると待たされるので, そのまま開く
-        if p.starts_with("\\\\") || std::path::Path::new(&p).exists() {
-            return shell("open", &p, "", "", false);
-        }
-    }
     std::process::Command::new("cmd.exe")
         .raw_arg(format!("/c {cmd}"))
         .creation_flags(CREATE_NO_WINDOW)
@@ -947,22 +935,16 @@ fn on_path(name: &str) -> Option<PathBuf> {
 }
 
 /// 「〜で開く」で開く(Q5). `folder_only`ならファイルでもそのフォルダー(ターミナルで入るとき. Q6)
-pub fn open_with(ow: &OpenWith, path: &str, is_dir: bool, folder_only: bool) -> Result<(), String> {
+pub fn open_with(ow: &OpenWith, path: &str, is_dir: bool, folder_only: bool) -> Result<(), Failure> {
     let exe = find_exe(ow).ok_or_else(|| format!("{} was not found", ow.name))?;
     let t = Target::new(path, is_dir);
     let args = openwith::command_line(ow, &t, folder_only);
     super::storage::log(&format!("open with {}: {} {}", ow.name, exe.display(), args));
-    let mut c = std::process::Command::new(&exe);
-    c.raw_arg(&args);
-    // VS Codeの`code.cmd`などは黒い窓を出さない
-    if exe.extension().is_some_and(|e| e.eq_ignore_ascii_case("cmd") || e.eq_ignore_ascii_case("bat")) {
-        c.creation_flags(CREATE_NO_WINDOW);
-    }
-    // フォルダーで起こす(ターミナルの初めの場所. WSLのパスはWindowsの側では使えないので付けない)
-    if t.wsl.is_none() && Path::new(&t.dir).is_dir() {
-        c.current_dir(&t.dir);
-    }
-    c.spawn().map(|_| ()).map_err(|e| format!("Could not open {}: {e}", ow.name))
+    // VS Codeのコード起動用バッチは黒い窓を出さない.
+    let hidden = exe.extension().is_some_and(|e| e.eq_ignore_ascii_case("cmd") || e.eq_ignore_ascii_case("bat"));
+    // ターミナルは対象のフォルダーで起こす. WSLのパスはWindows側の作業フォルダーに使わない.
+    let directory = (t.wsl.is_none() && Path::new(&t.dir).is_dir()).then_some(t.dir.as_str());
+    file_open::execute(&exe.to_string_lossy(), "open", &args, directory, hidden)
 }
 
 /// 入っている「〜で開く」の一覧(メニューの順)

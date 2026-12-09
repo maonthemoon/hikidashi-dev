@@ -262,11 +262,8 @@ fn read_script(s: &Script) -> Result<Vec<ListEntry>, String> {
     Err(error)
 }
 
-pub fn path_exists(path: &str) -> bool {
-    if path.starts_with("\\\\") {
-        return true;
-    }
-    Path::new(path).exists()
+pub(super) fn path_exists(listing: &super::netprobe::Listing, path: &str) -> bool {
+    listing.check_for_listing(path, Path::exists).unwrap_or(true)
 }
 
 pub(super) enum ArgumentList {
@@ -353,8 +350,10 @@ impl App {
                 let text = self.edit_text();
                 let (_, query) = self.search_query(&input, &text);
                 let boost = self.learn.for_query(query, super::util::now_secs());
+                let listing = super::netprobe::Listing::new(self.hwnd.0 as isize, input);
+                let exists = |path: &str| path_exists(&listing, path);
                 if matches!(view.target, Target::Extension(_)) {
-                    let (indices, rows) = cache.rows.rows_with_indices(&view.query, self.dicts(), &boost, path_exists)
+                    let (indices, rows) = cache.rows.rows_with_indices(&view.query, self.dicts(), &boost, exists)
                         .into_iter().map(|(index, mut row)| {
                             apply_list_style(&mut row, &cache.actions[index].style, processes);
                             (index, row)
@@ -362,7 +361,7 @@ impl App {
                     self.list_view.as_mut().unwrap().displayed = Some((cache, indices));
                     rows
                 } else {
-                    cache.rows.rows(&view.query, self.dicts(), &boost, path_exists)
+                    cache.rows.rows(&view.query, self.dicts(), &boost, exists)
                 }
             }
             (None, Some(error)) => vec![cscripts::error_row(&error)],

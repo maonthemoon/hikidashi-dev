@@ -685,7 +685,7 @@ pub struct Files {
     pub exclude: Vec<String>,
     /// 除くフォルダー(場所で指定. K16). `%USERPROFILE%\Documents\old`など
     pub skip_dirs: Vec<String>,
-    /// Boxのフォルダー(D2). 空ならBox Driveのデータ(`sync_root_folder.txt`)から自動で決める(K18).
+    /// Boxのフォルダー(D2). 空なら`sync_root_folder.txt`, レジストリ, `%USERPROFILE%\Box`から自動で決める.
     /// ユーザーフォルダーの走査からは外し, 中身は`sync.db`から読む
     pub box_dir: String,
     /// Box Driveのデータ(`sync.db`)の場所(K18). 空なら`%LOCALAPPDATA%\Box\Box\data`の下を探す

@@ -1,7 +1,7 @@
 //! 拡張の操作を依頼し, UIのスレッドで結果を受け取る.
 
 use super::{actions, clipboard, ext, outlook, selection, storage, winlist, App};
-use hikidashi_core::{builtin::SysAction, kill::{self, EXPLORER_EXE}};
+use hikidashi_core::{builtin::SysAction, clip::ClipKind, file_open::Failure, kill::{self, EXPLORER_EXE}};
 use hikidashi_ext::presentation::action_status;
 use hikidashi_ext::{ActionEffect, ActionResult, ActionRow, ClipboardHistoryEffect, ExtMeta, LogRedactions, ProcessSnapshot, SystemEffect};
 use std::borrow::Cow;
@@ -185,7 +185,37 @@ impl App {
     }
 
     fn finish_ext_action(&mut self, job: Running, result: ActionResult) {
+        let paste = result.result.as_ref().ok().and_then(|outcome| match &outcome.effect {
+            Some(ActionEffect::ClipboardHistory(ClipboardHistoryEffect::Paste(id))) => self.clip_entry(*id),
+            _ => None,
+        });
+        if let Some(ClipKind::Files(files)) = paste.map(|entry| entry.kind) {
+            let display_id = self.file_open.display_id;
+            let title = job.log_title.clone();
+            let name = job.meta.name.clone();
+            let ms = result.elapsed.as_millis();
+            if let Err(error) = self.run_file_worker(move || clipboard::check_files_for_paste(&files), move |app, checked| {
+                if app.file_open.display_id == display_id {
+                    app.finish_checked_ext_action(job, result, checked);
+                } else if let Err(error) = checked {
+                    let reason = job.log_redactions.redact(&error.message()).replace(['\r', '\n'], " ");
+                    storage::log(&format!("ext: action {:?} {:?} failed: {reason} {ms}ms", job.meta.name, job.log_title));
+                }
+            }) {
+                let reason = format!("Could not start file worker: {error}");
+                storage::log(&format!("ext: action {name:?} {title:?} failed: {reason} {ms}ms"));
+                if self.visible() {
+                    self.fail(reason);
+                }
+            }
+        } else {
+            self.finish_checked_ext_action(job, result, Ok(true));
+        }
+    }
+
+    fn finish_checked_ext_action(&mut self, job: Running, result: ActionResult, file_check: Result<bool, Failure>) {
         ext::log_http(result.http);
+        let server_failed = matches!(file_check, Err(Failure::ServerNotResponding(_)));
         let ms = result.elapsed.as_millis();
         let (meta, title) = (&job.meta, &job.log_title);
         let mut closed_for_effect = false;
@@ -198,7 +228,7 @@ impl App {
                     let was_visible = self.visible();
                     let effect_result = match effect {
                         ActionEffect::Kill(pids) => self.prepare_ext_kill(&job, &pids, outcome.process_snapshot.as_ref(), outcome.close),
-                        ActionEffect::ClipboardHistory(action) => self.apply_ext_clipboard_history(&job, action),
+                        ActionEffect::ClipboardHistory(action) => self.apply_ext_clipboard_history(&job, action, file_check),
                         effect => self.apply_ext_effect(&job, effect, &result.log_redactions),
                     };
                     match effect_result {
@@ -232,7 +262,11 @@ impl App {
         storage::log(&format!("ext: action {:?} {title:?} failed: {reason} {ms}ms", meta.name));
         let title = job.log_redactions.redact(&meta.title);
         if self.visible() {
-            self.ext_actions.result = Some(Status::Error(action_status(&title, Err(&reason))));
+            if server_failed {
+                self.fail(reason);
+            } else {
+                self.ext_actions.result = Some(Status::Error(action_status(&title, Err(&reason))));
+            }
         } else if closed_for_effect {
             self.action_notice(title, reason, None);
         }
@@ -253,7 +287,7 @@ impl App {
         }
     }
 
-    fn apply_ext_clipboard_history(&mut self, job: &Running, action: ClipboardHistoryEffect) -> Result<(), String> {
+    fn apply_ext_clipboard_history(&mut self, job: &Running, action: ClipboardHistoryEffect, file_check: Result<bool, Failure>) -> Result<(), String> {
         let id = action.id();
         let missing = "That item is no longer in the clipboard history.";
         match action {
@@ -282,9 +316,10 @@ impl App {
                 if !unsafe { IsWindow(Some(previous)) }.as_bool() {
                     return Err("No previous window to paste into.".into());
                 }
-                if !clipboard::set_kind_for_paste(self.hwnd, &entry.kind)? {
+                if !file_check.map_err(|error| error.message())? {
                     return Ok(());
                 }
+                clipboard::set_kind(self.hwnd, &entry.kind)?;
                 let sequence = clipboard::sequence();
                 if self.visible() && self.ext_actions.display_id == job.display_id {
                     self.finish(None);

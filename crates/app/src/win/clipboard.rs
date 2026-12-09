@@ -412,9 +412,13 @@ pub(super) fn path_available(path: &str) -> bool {
     path.starts_with("\\\\") || std::path::Path::new(path).exists()
 }
 
-pub(super) fn set_kind_for_paste(hwnd: HWND, kind: &ClipKind) -> Result<bool, String> {
-    if matches!(kind, ClipKind::Files(files) if !files.iter().all(|path| path_available(path))) {
-        return Ok(false);
+/// ファイルの貼り付け前にワーカーで調べる. クリップボードの書き換えは結果を受けた画面側で行う.
+pub(super) fn check_files_for_paste(files: &[String]) -> Result<bool, hikidashi_core::file_open::Failure> {
+    for path in files {
+        super::netprobe::check_for_open(path)?;
+        if !path_available(path) {
+            return Ok(false);
+        }
     }
-    set_kind(hwnd, kind).map(|()| true)
+    Ok(true)
 }
