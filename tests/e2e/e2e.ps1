@@ -22,15 +22,25 @@ Set-E2ELog $log
 function Get-Log { Get-CaseLog }
 # ケースの中で開いたブラウザーは, ケースの終わりに閉じる(残ると次のケースの先読みが新しい窓を見つけられない. v1-fallbackの8c)
 Set-E2ECaseCleanup -Processes @("msedge", "chrome")
+# Actionsのマシンでは, 最初に起動するpowershell.exeが15秒近くかかることがある(v24cの一時的な失敗). ケースの待ちに入らないよう, 先に1回起動しておく
+Start-Process powershell.exe -ArgumentList "-NoProfile", "-Command", "exit" -WindowStyle Hidden -Wait -ErrorAction SilentlyContinue
 
 # ランチャーの窓(見えているもの). 設定画面などはタイトルで分ける. パスの吹き出し(K102)は窓の種類で除く
 function Get-Launcher { Get-AppWindows | Where-Object { $_.Width -ge 300 -and $_.ClassName -ne "tooltips_class32" -and $_.Title -notlike "*settings*" -and $_.Title -notlike "*設定*" -and $_.Title -notlike "*mode buttons*" } | Select-Object -First 1 }
 function Open-Launcher {
     # 起動した直後は窓が出ている(自動起動でないとき). そのままホットキーを押すと閉じるので, 先にEscで閉じる
-    if (Get-Launcher) { [E2E]::Press($VK.Esc); Wait-Until { -not (Get-Launcher) } 3000 | Out-Null }
+    $esc = $false
+    if (Get-Launcher) { [E2E]::Press($VK.Esc); $esc = $true; Wait-Until { -not (Get-Launcher) } 3000 | Out-Null }
+    # 窓がEscとは別の理由(前の操作の終わり)で隠れたとき, 送ったEscが入力の列に残り, ホットキーで出した窓をすぐ閉じることがある(24dの一時的な失敗).
+    # Escを送ったときは, 先に処理させてからホットキーを押し, 出たあとも閉じていないかを確かめる
+    if ($esc) { Start-Sleep -Milliseconds 300 }
     for ($i = 0; $i -lt 3; $i++) {
         [E2E]::Press($VK.F12, $VK.Ctrl)
-        if (Wait-Until { [bool](Get-Launcher) } 3000) { return $true }
+        if (Wait-Until { [bool](Get-Launcher) } 3000) {
+            if (-not $esc) { return $true }
+            Start-Sleep -Milliseconds 250
+            if (Get-Launcher) { return $true }
+        }
     }
     return $false
 }
@@ -1329,7 +1339,8 @@ try {
             Check "v24b まだ動かない" (-not (Test-Path $out))
             [E2E]::Press($VK.Enter)
             Check "v24c もう一度Enterで動く" (Wait-Until { (Get-LogSince $n) -match 'action: run "E2E act" wait=output args=0' } 3000)
-            Check "v24c 書かれたファイル" (Wait-Until { Test-Path $out } 10000)
+            # 初めて動かすpowershell.exeは, Actionsのマシンで15秒近くかかることがある(v24cの一時的な失敗)
+            Check "v24c 書かれたファイル" (Wait-Until { Test-Path $out } 30000)
             if (Test-Path $out) {
                 $c = (Get-Content $out -Raw).Trim()
                 Write-Host "  act-out: $c"
@@ -1382,7 +1393,7 @@ try {
             Save-Screen "v25b to" | Out-Null
             [E2E]::Press($VK.Enter)
             Check "v25c 動く" (Wait-Until { (Get-LogSince $n) -match 'action: run "E2E args" wait=output args=1' } 3000)
-            Check "v25c 書かれたファイル" (Wait-Until { Test-Path $out } 10000)
+            Check "v25c 書かれたファイル" (Wait-Until { Test-Path $out } 30000)
             if (Test-Path $out) {
                 $c = (Get-Content $out -Raw).Trim()
                 Write-Host "  args-out: $c"
@@ -2624,7 +2635,7 @@ export function search(q) { return [{ title: "Row " + q }]; }
             Save-Screen "v45a This is the first time it runs と中身" | Out-Null
             [E2E]::Press($VK.Enter)
             Check "v45b もう一度Enterで覚える" (Wait-Until { (Get-LogSince $n) -match 'scripts: trusted "E2E kwc"' } 3000)
-            Check "v45b 動く" (Wait-Until { Test-Path $out } 10000)
+            Check "v45b 動く" (Wait-Until { Test-Path $out } 30000)
         } else { Check "v45a 窓が開く" $false }
         Close-Launcher
         Remove-Item $out -Force -ErrorAction SilentlyContinue
