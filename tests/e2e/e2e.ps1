@@ -3730,12 +3730,12 @@ export function open(row, ctx) {
             Start-Process notepad.exe $memo
             Start-Process explorer.exe $wsDir
             $okN = Wait-Until { [bool](Get-NotepadWindow "*e2ews-memo*") } 10000
-            $okE = Wait-Until { (Get-ShellWindows "*e2ews-dir*").Count -gt 0 } 10000
+            $okE = Wait-Until { @(Get-ShellWindows "*e2ews-dir*").Count -gt 0 } 10000
             Check "v61 メモ帳とエクスプローラーが開く" ($okN -and $okE)
             if (-not ($okN -and $okE)) { return }
             # 保存した位置に戻ったと分かるよう, 決めた位置に置いておく
             $npw = Get-NotepadWindow "*e2ews-memo*"
-            $exh = [IntPtr][long](Get-ShellWindows "*e2ews-dir*")[0].HWND
+            $exh = [IntPtr][long]@(Get-ShellWindows "*e2ews-dir*")[0].HWND
             [E2E]::Move($npw.Handle, 60, 70, 520, 360) | Out-Null
             [E2E]::Move($exh, 420, 180, 560, 420) | Out-Null
             Wait-Until { (Test-Rect ([E2E]::Rect($npw.Handle)) @(60, 70, 520, 360) 0) -and (Test-Rect ([E2E]::Rect($exh)) @(420, 180, 560, 420) 0) } 3000 | Out-Null
@@ -3767,7 +3767,7 @@ export function open(row, ctx) {
             # 両方を閉じてから, ws の一覧で e2e朝 を選んでEnter
             Get-Process notepad -ErrorAction SilentlyContinue | Stop-Process -Force
             Close-ShellWindows "*e2ews-dir*"
-            Wait-Until { -not (Get-NotepadWindow "*e2ews-memo*") -and (Get-ShellWindows "*e2ews-dir*").Count -eq 0 } 5000 | Out-Null
+            Wait-Until { -not (Get-NotepadWindow "*e2ews-memo*") -and @(Get-ShellWindows "*e2ews-dir*").Count -eq 0 } 5000 | Out-Null
             if ($saved -and (Open-Launcher)) {
                 $l = Search-Text "ws " 3000
                 Check "v61b ws の一覧の1行目は e2e朝" ($l -match 'top "e2e朝"')
@@ -3780,7 +3780,7 @@ export function open(row, ctx) {
                 Write-Host ("  " + ((($l -split "`n") | Where-Object { $_ -match "windows: " } | ForEach-Object { $_.Trim() }) -join " / "))
                 Check "v61b ログ windows: arrange done 2/2" ($done -and $l -match 'windows: arrange done 2/2 \d+ms')
                 Check "v61b メモ帳がそのファイルで開く" (Wait-Until { [bool](Get-NotepadWindow "*e2ews-memo*") } 5000)
-                Check "v61b エクスプローラーがそのフォルダーで開く" (Wait-Until { (Get-ShellWindows "*e2ews-dir*").Count -gt 0 } 5000)
+                Check "v61b エクスプローラーがそのフォルダーで開く" (Wait-Until { @(Get-ShellWindows "*e2ews-dir*").Count -gt 0 } 5000)
                 $np = Get-NotepadWindow "*e2ews-memo*"
                 $sw = @(Get-ShellWindows "*e2ews-dir*") | Select-Object -First 1
                 $r1 = if ($np) { [E2E]::Rect($np.Handle) } else { $null }
