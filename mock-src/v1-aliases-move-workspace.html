@@ -1,0 +1,414 @@
+<title>エイリアスの整理, 設定の持ち出し, ワークスペースのモック(v1)</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700&family=Noto+Serif+JP:wght@700&display=swap">
+<link rel="stylesheet" href="mock-kit.css">
+<style>
+  /* 画面の中: 架空のデスクトップとHikidashi(大きさはtheme.rsの値: 幅680, 入力欄60, 行52, 下の行30). 設定画面はv1-ext-trust.htmlと同じ形 */
+  .mk-layer--over { z-index: 10; }
+  .desk { position: absolute; inset: 0; background: var(--sc-wall); }
+  .bar { position: absolute; left: 0; right: 0; bottom: 0; height: 40px; background: #f3efe7; border-top: 1px solid #dcd8ce; }
+  .hk { position: absolute; left: 160px; top: 20px; width: 680px; background: var(--app-bg); border: 1px solid var(--app-border); border-radius: 10px; overflow: hidden; color: var(--app-text); box-shadow: 0 12px 32px rgba(20,20,19,.22); z-index: 5; }
+  .hk.wide { left: 40px; width: 920px; }
+  .hk__input { height: 60px; display: flex; align-items: center; padding: 0 20px; gap: 10px; font-size: 20px; border-bottom: 1px solid var(--app-border-faint); }
+  .caret { display: inline-block; width: 1.5px; height: 24px; background: var(--app-text); vertical-align: -5px; margin-left: 1px; }
+  .chip { height: 26px; padding: 0 8px; border-radius: 6px; font-size: 13px; display: inline-flex; align-items: center; gap: 6px; flex: none; white-space: nowrap; border: 1px solid #b8b4aa; color: var(--app-text2); }
+  .chip i { font-style: normal; color: var(--app-text3); }
+  .hk__body { display: flex; }
+  .list { padding: 6px 0; flex: 1; min-width: 0; }
+  .row { height: 52px; display: flex; align-items: center; padding: 0 20px; gap: 12px; position: relative; }
+  .row.is-sel { background: #e8e6dc; }
+  .row.is-sel::before { content: ""; position: absolute; left: 6px; top: 10px; bottom: 10px; width: 3px; border-radius: 2px; background: var(--app-accent); }
+  .row.dim .nm b, .row.dim .nm small { color: #a19f97; }
+  .ico { width: 28px; height: 28px; border-radius: 6px; display: grid; place-items: center; font-size: 13px; color: #5e5d59; flex: none; }
+  .ico svg { width: 20px; height: 20px; fill: none; stroke: #5e5d59; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
+  .nm { flex: 1; min-width: 0; }
+  .nm b { display: block; font-size: 15px; font-weight: 400; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .nm b .m { font-weight: 700; }
+  .nm small { display: block; font-size: 13px; color: var(--app-text3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .kind { font-size: 13px; color: var(--app-text3); white-space: nowrap; }
+  .tick { width: 16px; height: 16px; border: 1px solid #8f8c84; border-radius: 3px; background: #fff; display: inline-grid; place-items: center; font-size: 11px; color: #fff; flex: none; }
+  .tick.on { background: var(--app-accent); border-color: var(--app-accent); }
+  .side { width: 300px; border-left: 1px solid var(--app-border-faint); padding: 12px 16px; font-size: 13px; color: var(--app-text2); line-height: 1.75; }
+  .side h6 { margin: 0 0 6px; font-size: 14px; color: var(--app-text); }
+  .side .it { display: flex; gap: 8px; align-items: baseline; }
+  .side .it span:first-child { color: var(--app-text3); width: 58px; flex: none; font-size: 12px; }
+  .status { height: 30px; background: var(--app-subtle); display: flex; align-items: center; padding: 0 20px; font-size: 13px; color: var(--app-text3); white-space: nowrap; overflow: hidden; gap: 14px; }
+  .status .k { color: var(--app-text2); }
+  .status .ok { color: #3f7a3f; }
+  /* 設定画面 */
+  .set { position: absolute; left: 70px; top: 14px; width: 860px; height: 510px; background: var(--app-bg); border: 1px solid var(--app-border); border-radius: 10px; overflow: hidden; color: var(--app-text); box-shadow: 0 12px 32px rgba(20,20,19,.22); display: flex; flex-direction: column; }
+  .set__title { height: 34px; display: flex; align-items: center; padding: 0 16px; font-size: 13px; color: var(--app-text3); border-bottom: 1px solid var(--app-border-faint); }
+  .set__main { flex: 1; display: flex; min-height: 0; }
+  .set__nav { width: 150px; border-right: 1px solid var(--app-border-faint); padding: 8px 0; font-size: 14px; }
+  .set__nav div { height: 30px; display: flex; align-items: center; padding: 0 18px; color: var(--app-text2); }
+  .set__nav div.on { background: #e8e6dc; color: var(--app-text); font-weight: 700; }
+  .set__nav div.sub { padding-left: 32px; font-size: 13px; height: 26px; }
+  .set__nav div.sub.on { font-weight: 700; }
+  .set__pane { flex: 1; padding: 14px 24px; overflow: hidden; font-size: 14px; position: relative; }
+  .set__pane h3 { margin: 0 0 2px; font-size: 18px; font-family: "Noto Serif JP", serif; }
+  .set__foot { height: 44px; border-top: 1px solid var(--app-border-faint); display: flex; align-items: center; padding: 0 16px; gap: 14px; font-size: 13px; }
+  .set__foot .lnk { color: #a9472a; text-decoration: underline; text-underline-offset: 2px; }
+  .set__foot .btn { margin-left: auto; }
+  .note { color: var(--app-text3); font-size: 12.5px; margin: 2px 0 8px; }
+  .btn { height: 26px; padding: 0 12px; border: 1px solid var(--app-border); border-radius: 4px; background: #fff; font-size: 13px; display: inline-flex; align-items: center; white-space: nowrap; color: var(--app-text); }
+  .btn.pri { background: var(--app-accent); border-color: var(--app-accent); color: #fff; }
+  .inline { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--app-border); margin: 8px 0 0; }
+  .tabs span { height: 30px; padding: 0 12px; display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--app-text2); border-bottom: 2px solid transparent; margin-bottom: -1px; }
+  .tabs span i { font-style: normal; color: var(--app-text3); font-size: 12px; }
+  .tabs span.on { color: var(--app-text); font-weight: 700; border-bottom-color: var(--app-accent); }
+  .grps { display: flex; gap: 6px; margin: 8px 0 0; flex-wrap: wrap; }
+  .grps span { height: 24px; padding: 0 10px; border-radius: 12px; border: 1px solid var(--app-border); background: #fff; font-size: 12.5px; display: inline-flex; align-items: center; gap: 5px; }
+  .grps span i { font-style: normal; color: var(--app-text3); }
+  .grps span.on { background: #e8e6dc; border-color: #b8b4aa; font-weight: 700; }
+  .tbl { border: 1px solid var(--app-border-faint); border-radius: 6px; margin: 8px 0 6px; background: #fff; font-size: 13px; }
+  .tbl > div { height: 26px; display: flex; align-items: center; padding: 0 10px; gap: 10px; border-bottom: 1px solid var(--app-border-faint); }
+  .tbl > div:last-child { border-bottom: 0; }
+  .tbl .hd { color: var(--app-text3); font-size: 12px; background: var(--app-subtle); }
+  .tbl .gh { background: #f6f4ee; font-weight: 700; font-size: 12.5px; }
+  .tbl .gh i { font-style: normal; font-weight: 400; color: var(--app-text3); }
+  .tbl .on { background: #e8e6dc; }
+  .tbl .w { width: 110px; font-family: Consolas, "Cascadia Mono", monospace; font-size: 12.5px; }
+  .tbl .g { width: 80px; color: var(--app-text2); }
+  .tbl .k { width: 80px; color: var(--app-text3); }
+  .tbl .o { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--app-text2); }
+  .card { border: 1px solid var(--app-border-faint); border-radius: 8px; background: #fff; padding: 10px 14px; margin-top: 12px; font-size: 13px; }
+  .card h5 { margin: 0 0 4px; font-size: 14px; }
+  .fld { display: grid; grid-template-columns: 170px 1fr; align-items: center; gap: 10px; margin: 6px 0; font-size: 13.5px; }
+  .fld label { color: var(--app-text2); }
+  .box { height: 28px; border: 1px solid var(--app-border); background: #fff; border-radius: 4px; display: flex; align-items: center; padding: 0 8px; font-size: 13.5px; gap: 8px; }
+  /* ダイアログ */
+  .dlg { position: absolute; left: 230px; top: 70px; width: 540px; background: var(--app-bg); border: 1px solid var(--app-border); border-radius: 8px; box-shadow: 0 16px 40px rgba(20,20,19,.3); padding: 16px 20px; font-size: 13.5px; color: var(--app-text); }
+  .dlg h4 { margin: 0 0 8px; font-size: 15px; }
+  .dlg p { margin: 6px 0; color: var(--app-text2); font-size: 12.5px; }
+  .dlg .btns { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
+  .dlg .ln { display: flex; gap: 8px; align-items: center; padding: 3px 0; }
+  .dlg .ln small { color: var(--app-text3); font-size: 12px; }
+  .dlg .ln .plus { color: #3f7a3f; } .dlg .ln .chg { color: #a9472a; }
+  .dlg hr { border: 0; border-top: 1px solid var(--app-border-faint); margin: 8px 0; }
+  /* エクスプローラー */
+  .exp { position: absolute; left: 150px; top: 40px; width: 700px; height: 440px; background: #fff; border: 1px solid #d6d3cb; border-radius: 8px; box-shadow: 0 8px 24px rgba(0,0,0,.14); overflow: hidden; font-size: 13px; color: #2b2b2b; }
+  .exp__bar { height: 34px; background: #f3f3f3; border-bottom: 1px solid #e2e2e2; display: flex; align-items: center; padding: 0 12px; color: #555; font-size: 12.5px; gap: 10px; }
+  .exp__row { height: 30px; display: flex; align-items: center; gap: 10px; padding: 0 16px; border-bottom: 1px solid #f0f0f0; }
+  .exp__row.on { background: #e5f0fb; }
+  .exp__row .fi { width: 18px; text-align: center; }
+  .exp__row .nmx { flex: 1; }
+  .exp__row .sz { width: 90px; color: #777; text-align: right; }
+  .exp__row.in { padding-left: 44px; color: #555; }
+  /* 画面(ディスプレイ)とウィンドウ */
+  .mons { position: absolute; left: 0; right: 0; top: 0; bottom: 40px; display: flex; gap: 14px; padding: 16px 20px; }
+  .mon { position: relative; flex: 1; border: 2px solid #b9b5ab; border-radius: 6px; background: #e7e3d8; overflow: hidden; }
+  .mon > b { position: absolute; right: 8px; bottom: 6px; font-size: 11px; color: #8a877e; font-weight: 400; }
+  .win { position: absolute; background: #fff; border: 1px solid #b9b6ae; border-radius: 4px; box-shadow: 0 2px 6px rgba(0,0,0,.12); overflow: hidden; font-size: 11.5px; }
+  .win > div { height: 18px; background: var(--c, #ddd); color: #fff; display: flex; align-items: center; padding: 0 6px; font-weight: 700; font-size: 11px; white-space: nowrap; overflow: hidden; }
+  .win > p { margin: 4px 6px; color: #777; font-size: 10.5px; }
+  .win .tag { position: absolute; right: 4px; bottom: 3px; font-size: 10px; padding: 0 5px; border-radius: 3px; background: #f0eee6; color: #5e5d59; }
+  .win .tag.new { background: #e3eedf; color: #3f7a3f; }
+  .win .tag.dup { background: #fbeeea; color: #b53333; }
+  .win.msg { opacity: .55; }
+  .fixed { margin: 0; padding-left: 1.2em; color: var(--pg-text2); }
+  .fixed li { margin: 4px 0; }
+  section.box2 { background: var(--pg-surface); border: 1px solid var(--pg-line); border-radius: 10px; padding: 14px 18px; min-width: 0; overflow: hidden; }
+  section.box2 h2 { margin: 0 0 6px; font-size: 16px; }
+  section.box2 h3 { margin: 12px 0 4px; font-size: 14px; }
+  section.box2 pre { margin: 6px 0; font-size: 12.5px; overflow-x: auto; max-width: 100%; white-space: pre; }
+</style>
+
+<main class="mk-page">
+  <header class="mk-head">
+    <h1>エイリアスの整理, 設定の持ち出し, ワークスペースのモック(v1)</h1>
+    <p>v1に足す3つの機能の見た目と動きを決めます. (1)エイリアスを種類のタブとグループで整理する. (2)設定を1つにまとめて書き出し, 別のPCで読み込む. (3)ワークスペース(決めたソフトを開き, ウィンドウの位置と大きさを再現する. 今の配置を保存する)を同梱の拡張で作る(X51). 画面の中の名前, フォルダー, 予定は架空です. 軸の欄でA/B/Cを押すと, その軸に関係する場面の画面がその場で切り替わります. 場面の番号を押すと, 下の「通しで見る」でその場面から流れを追えます. 選んだら, 一番下の「回答をコピー」で貼ってください.</p>
+  </header>
+  <div id="mock"></div>
+  <section class="box2">
+    <h2>決まっていること(このモックの前提)</h2>
+    <ul class="fixed">
+      <li>エイリアスの種類は今の5つ(App, Web page, Command, File, Folder). タブの初めは<code>All</code>(今の一覧と同じ, 全部).</li>
+      <li>グループは, エイリアスを足す・直す画面の<code>Group</code>の欄で選ぶか, 新しい名前を打って作る. 空ならグループなし. グループは種類ごとに分かれる(フォルダーの「案件A」とWebページの「案件A」は別).</li>
+      <li>書き出したファイルに, 拡張の秘密(APIのトークンなど)は入れない. そのPCでしか解けない形で暗号化しているため. 読み込んだあと, その拡張は<code>Needs setup</code>になり, 入れ直す.</li>
+      <li>書き出すとき, <code>C:\Users\&lt;名前&gt;</code>で始まるパスは<code>%USERPROFILE%</code>に直す. 読み込むPCでユーザー名が違っても開けるため.</li>
+      <li>ワークスペースは同梱の拡張(JS. キーワード<code>ws</code>)で書き, 本体は部品(<code>ctx.windows()</code>, <code>ctx.displays()</code>, 操作の戻り値の<code>{ arrange }</code>)だけを持つ(X51). 保存したワークスペースは拡張の保存先に置き, 設定の書き出しにも入る.</li>
+      <li>ウィンドウの一覧を読むので, 初めて<code>ws</code>を使うときに許可を聞く(X33と同じ). 管理者として動くソフトのウィンドウは動かせない(Windowsの制限). そのときは帯に名前を出す.</li>
+    </ul>
+    <details><summary>ワークスペースの拡張が使う部品(案)</summary>
+    <pre>export const meta = { api: 1, title: "Workspaces", keyword: "ws", uses: ["windows"] };
+// 読む: 出ているウィンドウと画面
+ctx.windows()   // [{ id, exe: "C:\\…\\OUTLOOK.EXE", title, x, y, w, h, state: "normal"|"max"|"min", display: 1 }]
+ctx.displays()  // [{ id: 1, x, y, w, h, workArea: {…}, scale: 1.5, primary: true }]
+// 書く: 操作の戻り値
+return { arrange: [
+  { exe: "C:\\…\\OUTLOOK.EXE", x: 0, y: 0, w: 1280, h: 1400, state: "normal",
+    open: true },                        // なければ開き, 新しいウィンドウを待ってから置く
+  { open: "C:\\Users\\me\\Documents\\見積.xlsx", x: 1280, y: 0, w: 1280, h: 700 },
+] };</pre></details>
+  </section>
+</main>
+
+<script src="mock-kit.js"></script>
+<script>
+(() => {
+  const { parts, esc } = Mock;
+  const groups = [
+    { key: "tabs", title: "1. エイリアスの種類の分け方", scenes: [0], options: [
+      { value: "tabs", label: "A 一覧の上にタブ(All, Apps, Web pages, Commands, Files, Folders と件数)", note: "Aliasesの中で切り替えるので, ほかの区分の並びは今のまま. タブが6つ並ぶ." },
+      { value: "nav", label: "B 左の区分の Aliases の下に種類を並べる", note: "種類ごとに左から直接開ける. 左の区分が5行伸び, Extensions が下に押される." },
+    ] },
+    { key: "group", title: "2. 種類の中のグループの見せ方(例: Folders の中の 案件A, 共有)", scenes: [1], options: [
+      { value: "head", label: "A 一覧の中に見出しの行(▾ 案件A 3). 見出しを押すと畳める", note: "全部を1つの一覧で見ながら, グループで区切れる. グループが多いと一覧が長くなる." },
+      { value: "chips", label: "B タブの下にグループの小さなボタン(All, 案件A, 共有, No group)", note: "1つのグループだけに絞って見られる. 絞ると, ほかのグループのエイリアスは見えない." },
+      { value: "col", label: "C 一覧に Group の列を足し, グループの順に並べる", note: "今の一覧に列が1つ増えるだけ. 区切りの線がないので, 境目が分かりにくい." },
+    ] },
+    { key: "ingroup", title: "3. グループを引き出しでも使うか(Q1)", scenes: [2], options: [
+      { value: "settings", label: "A 設定画面の整理だけ. 引き出しはグループ名を探さない", note: "引き出しの動きは今のまま. 案件A と打つと, 名前に案件Aを含むファイルやフォルダーが出る(今と同じ)." },
+      { value: "launch", label: "B グループ名を打つと, 一番上にそのグループのエイリアスが並ぶ", note: "案件の始めにまとめて開くときに速い. グループ名とファイル名が同じだと, ファイルが下に押される." },
+    ] },
+    { key: "where", title: "4. 書き出しと読み込みのボタンの置き場", scenes: [3], options: [
+      { value: "foot", label: "A 下の帯の Open config file の隣に Export settings…, Import settings…", note: "どの区分を開いていても押せる. 下の帯のリンクが4つになる." },
+      { value: "general", label: "B General の一番下に「Move to another PC」の欄(説明と2つのボタン)", note: "何が書き出されるかの説明を一緒に読める. General を開かないと見つからない." },
+    ] },
+    { key: "what", title: "5. 書き出すもの(Q2)", scenes: [4], options: [
+      { value: "settings", label: "A 設定まわりだけ(設定, エイリアス, キーワード, 拡張とその設定, スクリプト, 辞書, ワークスペース)", note: "同僚に渡しても, 自分の使い方(並び順, 履歴)が混ざらない. PCを替えたとき, 学習した並び順は初めからになる." },
+      { value: "all", label: "B 全部(Aに, 学習した並び順, 入力の履歴, snap を足す)", note: "PCを替えても今と同じに使える. 同僚に渡すと, 自分の履歴まで渡る." },
+      { value: "pick", label: "C 書き出す画面でチェックで選ぶ(初めは全部にチェック)", note: "PCを替えるときはそのまま, 同僚に渡すときは履歴などを外す. 1画面増える." },
+    ] },
+    { key: "form", title: "6. 書き出したものの形(Q3)", scenes: [5], options: [
+      { value: "zip", label: "A 1つの .zip", note: "Windowsで開いて中を見られる. 作るのにクレート zip を足す(依存が増える. 了承が要る)." },
+      { value: "text", label: "B 1つのテキストのファイル(.hikidashi. 中は設定とファイルを並べた独自の形)", note: "依存が増えない. メールやTeamsで1つ送ればよい. 中を見るにはメモ帳で開く(長い)." },
+      { value: "folder", label: "C フォルダー(中に config.toml, extensions, scripts, dict)", note: "中がそのまま見える. 送るときは自分でzipにまとめる手間がある." },
+    ] },
+    { key: "import", title: "7. 読み込むとき(Q4)", scenes: [6], options: [
+      { value: "replace", label: "A 今の設定を全部置き換える(前の設定は控えに残す)", note: "PCを替えたときは一番速い. 同僚の設定を足したいときには使えない." },
+      { value: "add", label: "B 足す(エイリアス, キーワード, 拡張, スクリプト, ワークスペースは足し, 同じ名前は読み込んだ方. ほかの設定は今のまま)", note: "同僚にもらったエイリアスを足すのに向く. PCを替えたときは, ホットキーなどの設定が移らない." },
+      { value: "pick", label: "C 違いを見せ, 区分ごとに選んで読み込む", note: "どちらの使い方にも合う. 読み込む前に1画面増える." },
+    ] },
+    { key: "content", title: "8. ワークスペースで何まで再現するか(Q7)", scenes: [7], options: [
+      { value: "apps", label: "A ソフトだけ(開いて, 位置と大きさを戻す)", note: "決まりが単純. Excelのブックやエクスプローラーのフォルダーは自分で開く." },
+      { value: "items", label: "B ソフトに加えて, ファイル(Excelのブック, PDF), フォルダー(エクスプローラー), URL(Chromeで開いたページ)も開く", note: "朝に1回Enterで仕事の形になる. ファイルやURLは, 保存するときのウィンドウのタイトルから引くので, 引けないもの(Outlookの中のメールなど)はソフトだけになる." },
+    ] },
+    { key: "save", title: "9. 今の配置を保存する", scenes: [8], options: [
+      { value: "name", label: "A 名前を打ってEnter. 今出ているウィンドウを全部保存する", note: "一番速い. たまたま開いていたメモ帳なども入る(あとで外す)." },
+      { value: "check", label: "B 今のウィンドウがチェックの一覧で並ぶ(初めは全部にチェック). 外してから名前を打ってEnter", note: "いらないウィンドウを保存の前に外せる. 全部でよければAと同じ手数." },
+    ] },
+    { key: "running", title: "10. 再現するとき, そのソフトがもう開いていたら(Q5)", scenes: [9], options: [
+      { value: "move", label: "A 今あるウィンドウを動かす(なければ開く)", note: "同じソフトが2つ並ばない. 開いていた作業(書きかけのメールなど)の上に置き直すだけ." },
+      { value: "new", label: "B いつも新しく開く(Teamsのように2つ目を開けないソフトは動かす)", note: "保存したときと同じ物が必ず開く. 開いていたものはそのまま残り, 同じソフトが2つ並ぶ." },
+    ] },
+    { key: "displays", title: "11. 画面の数が保存したときと違うとき(Q6. 例: 家でノートPCだけ)", scenes: [10], options: [
+      { value: "split", label: "A 画面の構成ごとに別のワークスペースにする. 合わないものは薄く出し, Enterで使えない", note: "画面ごとに思った通りに置ける. 家用と会社用を別に保存する手間がある." },
+      { value: "fold", label: "B どのワークスペースも使える. ない画面に置くものは主の画面に寄せる(大きさは画面に収める)", note: "保存は1つで済む. 寄せたウィンドウが重なる." },
+    ] },
+  ];
+
+  const FOLDER = '<svg viewBox="0 0 20 20"><path d="M3 6.5V15a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8a1 1 0 0 0-1-1H9.5L8 5H4a1 1 0 0 0-1 1.5z"/></svg>';
+  const LAYOUT = '<svg viewBox="0 0 20 20"><rect x="3" y="4" width="14" height="12" rx="1.5"/><path d="M10 4v12M10 10h7"/></svg>';
+  const PLUS = '<svg viewBox="0 0 20 20"><path d="M10 5v10M5 10h10"/></svg>';
+  const FILE = '<svg viewBox="0 0 20 20"><path d="M5.5 3h6l3 3v11h-9z"/><path d="M11.5 3v3h3"/></svg>';
+
+  // エイリアス(架空)
+  const AL = [
+    { w: "ppt", k: "App", o: "PowerPoint", g: "" }, { w: "xl", k: "App", o: "Excel", g: "" }, { w: "nb", k: "App", o: "メモ帳", g: "" },
+    { w: "wiki", k: "Web page", o: "https://wiki.example.net/search?q={q}", g: "" }, { w: "tr", k: "Web page", o: "https://tracker.example.net/browse/{q}", g: "" },
+    { w: "dot", k: "Command", o: 'code "%USERPROFILE%\\dotfile"', g: "" },
+    { w: "mitsumori", k: "File", o: "%USERPROFILE%\\Documents\\見積.xlsx", g: "" },
+    { w: "aa-data", k: "Folder", o: "W:\\案件A\\測定データ", g: "案件A" }, { w: "aa-doc", k: "Folder", o: "W:\\案件A\\資料", g: "案件A" }, { w: "aa-box", k: "Folder", o: "%USERPROFILE%\\Box\\案件A", g: "案件A" },
+    { w: "rf-share", k: "Folder", o: "\\\\fs01\\rf\\共有", g: "共有" }, { w: "tmpl", k: "Folder", o: "\\\\fs01\\rf\\ひな形", g: "共有" },
+    { w: "dl", k: "Folder", o: "%USERPROFILE%\\Downloads", g: "" }, { w: "desk", k: "Folder", o: "%USERPROFILE%\\Desktop", g: "" },
+  ];
+  const KINDS = [["All", null], ["Apps", "App"], ["Web pages", "Web page"], ["Commands", "Command"], ["Files", "File"], ["Folders", "Folder"]];
+  const count = (k) => k ? AL.filter((a) => a.k === k).length : AL.length;
+
+  const initial = () => ({ part: "aliases", tab: "All", key: "", text: "", dlg: "", ws: "", place: "" });
+  const steps = [
+    { caption: "<strong>設定画面の Aliases.</strong> 種類ごとに分かれる(1.). 今は全部が1つの一覧に混ざっている.",
+      apply(S) { S.part = "aliases"; S.tab = "All"; } },
+    { caption: "<strong>Folders を開く.</strong> 案件A, 共有のグループで分かれる(2.). グループはエイリアスを足すときに選ぶ.",
+      apply(S) { S.tab = "Folders"; } },
+    { caption: "<strong>引き出しで <code>案件A</code> と打つ.</strong> グループを引き出しでも使うか(3.).",
+      apply(S) { S.part = "launch"; S.text = "案件A"; } },
+    { caption: "<strong>設定画面で, 書き出しのボタンを探す.</strong> 置き場(4.).",
+      apply(S) { S.part = "aliases"; S.tab = "All"; S.text = ""; S.part = "general"; } },
+    { caption: "<strong>Export settings… を押した.</strong> 何を書き出すか(5.). 秘密は入れない(決まっていること).",
+      apply(S) { S.dlg = "export"; } },
+    { caption: "<strong>デスクトップに書き出した.</strong> できたものの形(6.). これをメールやTeamsで新しいPCへ送る.",
+      apply(S) { S.dlg = ""; S.part = "explorer"; } },
+    { caption: "<strong>新しいPCで Import settings… を押し, 送ったものを選んだ.</strong> 今の設定をどうするか(7.).",
+      apply(S) { S.part = "general"; S.dlg = "import"; } },
+    { caption: "<strong>会社で <code>ws</code> と打つ.</strong> 保存したワークスペースが並び, 選んだものの中身が右に出る(8.).",
+      apply(S) { S.dlg = ""; S.part = "ws"; S.text = ""; S.ws = "list"; } },
+    { caption: "<strong>一番下の <code>Save current layout…</code> を選んでEnter.</strong> 今の配置を保存する(9.).",
+      apply(S) { S.ws = "save"; S.text = "午後の会議"; } },
+    { caption: "<strong>次の朝. Outlook と Teams だけ開いている状態で, <code>朝の仕事</code> を選んでEnter.</strong> 開いていたものをどうするか(10.).",
+      apply(S) { S.part = "restore"; S.ws = ""; S.text = ""; } },
+    { caption: "<strong>家でノートPCだけのとき, <code>ws</code> と打ち, 2画面で保存した <code>朝の仕事</code> を選んでEnter.</strong> Aは使えない(薄い)のでノート用を選ぶ. Bは主の画面に寄せて再現する(11.).",
+      apply(S) { S.part = "home"; } },
+  ];
+
+  const row = (ico, name, sub, kind, o = {}) =>
+    `<div class="row${o.sel ? " is-sel" : ""}${o.dim ? " dim" : ""}"><span class="ico">${ico}</span><span class="nm"><b>${name}</b><small>${esc(sub)}</small></span><span class="kind">${esc(kind)}</span></div>`;
+  const band = (items) => `<div class="status">${items.map((x) => {
+    if (typeof x === "object") return `<span class="${x.cls}">${esc(x.t)}</span>`;
+    const i = x.indexOf(" ");
+    return `<span><span class="k">${esc(x.slice(0, i))}</span> ${esc(x.slice(i + 1))}</span>`;
+  }).join("")}</div>`;
+  const frame = (chip, text, body, bandHtml, wide) =>
+    `<div class="hk${wide ? " wide" : ""}"><div class="hk__input">${chip}<span>${esc(text)}<span class="caret"></span></span></div>${body}${bandHtml}</div>`;
+
+  // 設定画面
+  const NAV = ["General", "Hotkeys", "Keywords", "Search", "Apps", "Actions", "Web", "Aliases", "Extensions"];
+  function settings(S, c, pane) {
+    let nav = "";
+    NAV.forEach((n) => {
+      const on = (n === "Aliases" && (S.part === "aliases") && !(c.tabs === "nav")) || (n === "General" && S.part === "general");
+      nav += `<div class="${on ? "on" : ""}">${n}</div>`;
+      if (n === "Aliases" && c.tabs === "nav") nav += KINDS.slice(1).map(([t]) => `<div class="sub${S.part === "aliases" && S.tab === t ? " on" : ""}">${t}</div>`).join("");
+    });
+    if (c.tabs === "nav" && S.part === "aliases" && S.tab === "All") nav = nav.replace('<div class="">Aliases</div>', '<div class="on">Aliases</div>');
+    const links = c.where === "foot" ? `<span class="lnk">Export settings…</span><span class="lnk">Import settings…</span>` : "";
+    return `<div class="set"><div class="set__title">Hikidashi Settings</div><div class="set__main"><div class="set__nav">${nav}</div><div class="set__pane">${pane}</div></div>
+      <div class="set__foot"><span class="lnk">Open config file</span><span class="lnk">Copy setup prompt</span>${links}<span class="btn">Close</span></div></div>`;
+  }
+  function aliasPane(S, c) {
+    const kind = (KINDS.find(([t]) => t === S.tab) || KINDS[0])[1];
+    const tabs = c.tabs === "tabs" ? `<div class="tabs">${KINDS.map(([t, k]) => `<span class="${t === S.tab ? "on" : ""}">${t} <i>${count(k)}</i></span>`).join("")}</div>` : "";
+    let items = AL.filter((a) => !kind || a.k === kind);
+    const grouped = kind === "Folder";
+    let chips = "";
+    if (grouped && c.group === "chips") {
+      chips = `<div class="grps"><span class="on">All <i>${items.length}</i></span><span>案件A <i>3</i></span><span>共有 <i>2</i></span><span>No group <i>2</i></span><span>＋</span></div>`;
+    }
+    const line = (a, sel) => `<div class="${sel ? "on" : ""}"><span class="w">${esc(a.w)}</span>${grouped && c.group === "col" ? `<span class="g">${esc(a.g || "—")}</span>` : ""}${kind ? "" : `<span class="k">${esc(a.k)}</span>`}<span class="o">${esc(a.o)}</span></div>`;
+    let body = `<div class="hd"><span class="w">Word</span>${grouped && c.group === "col" ? '<span class="g">Group</span>' : ""}${kind ? "" : '<span class="k">Kind</span>'}<span class="o">Opens</span></div>`;
+    if (grouped && c.group === "head") {
+      const gs = [["案件A", "案件A"], ["共有", "共有"], ["No group", ""]];
+      gs.forEach(([t, g]) => {
+        const xs = items.filter((a) => a.g === g);
+        body += `<div class="gh">▾ ${t} <i>${xs.length}</i></div>` + xs.map((a, i) => line(a, g === "案件A" && i === 0)).join("");
+      });
+    } else {
+      if (grouped) items = [...items].sort((a, b) => (a.g || "~").localeCompare(b.g || "~"));
+      body += items.slice(0, 13).map((a, i) => line(a, i === 0)).join("");
+    }
+    const title = c.tabs === "nav" && S.tab !== "All" ? `Aliases › ${S.tab}` : "Aliases";
+    return `<h3>${title}</h3><p class="note">Short words that open an app, a web page, a command, a file or a folder.</p>${tabs}${chips}<div class="tbl">${body}</div><div class="inline"><span class="btn">Add</span><span class="btn">Edit</span><span class="btn">Remove</span></div>`;
+  }
+  function generalPane(c) {
+    let h = `<h3>General</h3><div class="fld"><label>Language</label><div class="box">English</div></div><div class="fld"><label>Theme</label><div class="box">Same as Windows</div></div><div class="fld"><label>Start with Windows</label><div class="box">On</div></div>`;
+    if (c.where === "general") h += `<div class="card"><h5>Move to another PC</h5><p class="note" style="margin:0 0 8px">Save your settings, aliases, extensions, scripts and workspaces to one place, then import them on the other PC. Secrets such as API tokens are not saved.</p><div class="inline"><span class="btn">Export settings…</span><span class="btn">Import settings…</span></div></div>`;
+    return h;
+  }
+  function exportDlg(c) {
+    const base = [["Settings, aliases and keywords", "config.toml"], ["Extensions and their settings", "6 extensions · secrets are not included"], ["Scripts", "4 scripts"], ["Dictionaries", "2 files"], ["Workspaces", "3 workspaces"]];
+    const mine = [["Learned order", "what you usually pick first"], ["Typing history", "↑ in an empty box"], ["Snapshots", "snap"]];
+    const ln = (x, on, box) => `<div class="ln">${box ? `<span class="tick${on ? " on" : ""}">${on ? "✓" : ""}</span>` : "·"} ${esc(x[0])} <small>${esc(x[1])}</small></div>`;
+    let list;
+    if (c.what === "settings") list = base.map((x) => ln(x, true, false)).join("");
+    else if (c.what === "all") list = base.concat(mine).map((x) => ln(x, true, false)).join("");
+    else list = base.map((x) => ln(x, true, true)).join("") + "<hr>" + mine.map((x) => ln(x, true, true)).join("") + `<p>Uncheck these when you share with someone else.</p>`;
+    return `<div class="dlg"><h4>Export settings</h4><p>These are saved:</p>${list}<p>Paths in your user folder are saved as %USERPROFILE%. Secrets such as API tokens are not saved; enter them again after importing.</p><div class="btns"><span class="btn">Cancel</span><span class="btn pri">Export…</span></div></div>`;
+  }
+  function explorer(c) {
+    const name = "Hikidashi-settings-2026-12-10";
+    let rows = `<div class="exp__row"><span class="fi">📄</span><span class="nmx">議事録メモ.docx</span><span class="sz">24 KB</span></div>`;
+    if (c.form === "zip") rows += `<div class="exp__row on"><span class="fi">🗜</span><span class="nmx">${name}.zip</span><span class="sz">86 KB</span></div>`;
+    else if (c.form === "text") rows += `<div class="exp__row on"><span class="fi">📄</span><span class="nmx">${name}.hikidashi</span><span class="sz">212 KB</span></div>`;
+    else rows += `<div class="exp__row on"><span class="fi">📁</span><span class="nmx">${name}</span><span class="sz"></span></div>` + ["config.toml", "learn.tsv", "extensions", "scripts", "dict", "workspaces.json"].map((f) => `<div class="exp__row in"><span class="fi">${f.includes(".") ? "📄" : "📁"}</span><span class="nmx">${f}</span><span class="sz"></span></div>`).join("");
+    rows += `<div class="exp__row"><span class="fi">📁</span><span class="nmx">測定まとめ</span><span class="sz"></span></div>`;
+    return `<div class="exp"><div class="exp__bar">← → ↑  ›  Desktop</div>${rows}</div>`;
+  }
+  function importDlg(c) {
+    if (c.import === "replace") return `<div class="dlg"><h4>Import settings</h4><p>From Hikidashi-settings-2026-12-10 (exported 12/10 on another PC).</p><div class="ln">Your current settings are replaced with the imported ones.</div><div class="ln"><small>A copy of the current settings is kept as config.toml.bak-import.</small></div><div class="ln"><small>Confluence and Asana tasks need their API tokens again.</small></div><div class="btns"><span class="btn">Cancel</span><span class="btn pri">Replace</span></div></div>`;
+    if (c.import === "add") return `<div class="dlg"><h4>Import settings</h4><p>From Hikidashi-settings-2026-12-10.</p><div class="ln"><span class="plus">+18</span> aliases <small>2 with the same word: the imported ones are used</small></div><div class="ln"><span class="plus">+3</span> keywords, <span class="plus">+4</span> extensions, <span class="plus">+4</span> scripts, <span class="plus">+3</span> workspaces</div><div class="ln"><small>Hotkeys, search folders and other settings stay as they are.</small></div><div class="btns"><span class="btn">Cancel</span><span class="btn pri">Add</span></div></div>`;
+    const l = (on, t, d) => `<div class="ln"><span class="tick${on ? " on" : ""}">${on ? "✓" : ""}</span> ${t} <small>${d}</small></div>`;
+    return `<div class="dlg"><h4>Import settings</h4><p>From Hikidashi-settings-2026-12-10. Choose what to bring in.</p>${l(true, "Hotkeys", '<span class="chg">Alt+Space → Ctrl+Space</span>')}${l(true, "Search folders", '<span class="plus">+2</span> W:\\案件A, \\\\fs01\\rf')}${l(true, "Aliases", '<span class="plus">+18</span> · 2 replace yours')}${l(true, "Extensions and scripts", '<span class="plus">+4</span> · <span class="plus">+4</span>')}${l(true, "Workspaces", '<span class="plus">+3</span>')}${l(false, "Learned order and history", "replace yours")}<div class="btns"><span class="btn">Cancel</span><span class="btn pri">Import</span></div></div>`;
+  }
+
+  // 引き出し: 案件A
+  function launchGroup(c) {
+    const chip = "";
+    const files = [["<span class=\"m\">案件A</span>_見積_v3.xlsx", "File · W:\\案件A\\資料", "file", FILE], ["<span class=\"m\">案件A</span>", "Folder · %USERPROFILE%\\Box", "folder", FOLDER]];
+    let rows = "";
+    if (c.ingroup === "launch") {
+      rows += row(FOLDER, "aa-data", "Alias · 案件A · W:\\案件A\\測定データ", "alias", { sel: true }) + row(FOLDER, "aa-doc", "Alias · 案件A · W:\\案件A\\資料", "alias") + row(FOLDER, "aa-box", "Alias · 案件A · %USERPROFILE%\\Box\\案件A", "alias");
+      rows += row(files[0][3], files[0][0], files[0][1], files[0][2]);
+    } else {
+      rows += files.map((f, i) => row(f[3], f[0], f[1], f[2], { sel: i === 0 })).join("") + row(FOLDER, "<span class=\"m\">案件A</span>_旧", "Folder · W:\\過去", "folder");
+    }
+    return frame(chip, "案件A", `<div class="list">${rows}</div>`, band(["Enter Open", "→ Actions"]));
+  }
+
+  // ワークスペース
+  const WS = [
+    { n: "朝の仕事", d: 2, apps: ["Outlook", "Teams", "Excel", "Explorer", "Chrome"], items: [["Outlook", "Inbox"], ["Teams", "Chat"], ["Excel", "見積.xlsx"], ["Explorer", "W:\\案件A\\資料"], ["Chrome", "wiki.example.net/…/週報"]], at: "12/9" },
+    { n: "測定の日", d: 2, apps: ["Excel", "Explorer", "Hikidashi"], items: [["Excel", "測定まとめ.xlsx"], ["Explorer", "W:\\案件A\\測定データ"], ["Explorer", "\\\\fs01\\rf\\ひな形"]], at: "12/4" },
+    { n: "ノートで作業", d: 1, apps: ["Outlook", "Excel"], items: [["Outlook", "Inbox"], ["Excel", "見積.xlsx"]], at: "12/1" },
+  ];
+  function wsList(S, c, home) {
+    const chip = `<span class="chip">Workspaces <i>ws</i></span>`;
+    let rows = WS.map((w, i) => {
+      const off = home && c.displays === "split" && w.d === 2;
+      const sub = `${w.items.length} windows · ${w.d} display${w.d > 1 ? "s" : ""} · saved ${w.at}` + (off ? " · this PC has 1 display" : "") + (home && c.displays === "fold" && w.d === 2 ? " · display 2 goes to this display" : "");
+      return row(LAYOUT, esc(w.n), sub, "workspace", { sel: home ? (c.displays === "split" ? i === 2 : i === 0) : i === 0, dim: off });
+    }).join("");
+    rows += row(PLUS, "Save current layout…", "Save the windows that are open now", "");
+    const w = home ? (c.displays === "split" ? WS[2] : WS[0]) : WS[0];
+    const items = c.content === "apps" ? w.apps.map((a) => `<div class="it"><span>app</span><span>${esc(a)}</span></div>`).join("") : w.items.map(([a, t]) => `<div class="it"><span>${esc(a)}</span><span>${esc(t)}</span></div>`).join("");
+    const side = `<div class="side"><h6>${esc(w.n)}</h6>${items}<p class="note" style="margin-top:8px">${c.content === "apps" ? "Opens the apps and puts each window back." : "Opens the files, folders and pages too."}</p></div>`;
+    return frame(chip, "", `<div class="hk__body"><div class="list">${rows}</div>${side}</div>`, band(["Enter Restore", "→ Actions", "Ctrl+S Save"]), true);
+  }
+  const OPEN = [["Outlook", "Inbox - me@example.com", 1], ["Teams", "Chat", 1], ["Excel", "見積.xlsx", 1], ["メモ帳", "無題 - メモ帳", 1], ["Explorer", "資料", 2], ["Chrome", "週報 - Team wiki", 2]];
+  function wsSave(S, c) {
+    const chip = `<span class="chip">Save layout <i>ws</i></span>`;
+    if (c.save === "name") {
+      const body = `<div class="list">${row(PLUS, "Save as “午後の会議”", "6 windows on 2 displays: Outlook, Teams, Excel, メモ帳, Explorer, Chrome", "", { sel: true })}</div>`;
+      return frame(chip, S.text, body, band(["Enter Save", "Esc Back"]));
+    }
+    const rows = OPEN.map(([a, t, d], i) => `<div class="row${i === 0 ? " is-sel" : ""}"><span class="tick${a === "メモ帳" ? "" : " on"}">${a === "メモ帳" ? "" : "✓"}</span><span class="nm"><b>${esc(a)}</b><small>${esc(t)} · display ${d}</small></span></div>`).join("");
+    return frame(chip, S.text, `<div class="list">${rows}</div>`, band(["Space Check", "Enter Save 5 windows", "Esc Back"]));
+  }
+  // 画面とウィンドウ
+  const win = (x, y, w, h, color, name, title, tag, cls) =>
+    `<div class="win${cls ? " " + cls : ""}" style="left:${x}%;top:${y}%;width:${w}%;height:${h}%;--c:${color}"><div>${esc(name)}</div><p>${esc(title)}</p>${tag ? `<span class="tag ${tag[0]}">${esc(tag[1])}</span>` : ""}</div>`;
+  const COL = { Outlook: "#3b6ea8", Teams: "#5b5fa8", Excel: "#2f7a4a", Explorer: "#b08a2e", Chrome: "#5e5d59" };
+  function restore(c) {
+    const moved = ["", "moved"], opened = ["new", "opened"];
+    let m1, m2;
+    if (c.running === "move") {
+      m1 = win(1, 2, 48, 92, COL.Outlook, "Outlook", "Inbox", moved) + win(50, 2, 49, 45, COL.Teams, "Teams", "Chat", moved) + win(50, 49, 49, 45, COL.Excel, "Excel", "見積.xlsx", opened);
+      m2 = win(1, 2, 45, 92, COL.Explorer, "Explorer", "W:\\案件A\\資料", opened) + win(47, 2, 52, 92, COL.Chrome, "Chrome", "週報 - Team wiki", opened);
+    } else {
+      m1 = win(8, 14, 40, 52, COL.Outlook, "Outlook", "書きかけのメール", ["", "was open"], "msg") + win(1, 2, 48, 92, COL.Outlook, "Outlook", "Inbox", ["dup", "2nd window"]) + win(50, 2, 49, 45, COL.Teams, "Teams", "Chat", moved) + win(50, 49, 49, 45, COL.Excel, "Excel", "見積.xlsx", opened);
+      m2 = win(1, 2, 45, 92, COL.Explorer, "Explorer", "W:\\案件A\\資料", opened) + win(47, 2, 52, 92, COL.Chrome, "Chrome", "週報 - Team wiki", opened);
+    }
+    const note = c.running === "move" ? "Restored 朝の仕事 · moved 2 · opened 3" : "Restored 朝の仕事 · opened 4 · moved Teams (only one window)";
+    return `<div class="mons"><div class="mon">${m1}<b>display 1</b></div><div class="mon">${m2}<b>display 2</b></div></div>` +
+      `<div style="position:absolute;left:20px;right:20px;bottom:46px;height:30px;border-radius:6px;overflow:hidden;box-shadow:0 4px 12px rgba(0,0,0,.12)">${band([{ cls: "ok", t: note }])}</div>`;
+  }
+  function home(c) {
+    let h = `<div class="mons" style="padding:16px 230px"><div class="mon">${win(4, 4, 92, 88, COL.Outlook, "Outlook", "Inbox", null)}<b>display 1 (laptop)</b></div></div>`;
+    if (c.displays === "fold") {
+      h = `<div class="mons" style="padding:16px 230px"><div class="mon">${win(1, 2, 48, 92, COL.Outlook, "Outlook", "Inbox", ["", "moved"])}${win(50, 2, 49, 45, COL.Teams, "Teams", "Chat", ["", "moved"])}${win(50, 49, 49, 45, COL.Excel, "Excel", "見積.xlsx", ["new", "opened"])}${win(20, 20, 60, 70, COL.Explorer, "Explorer", "W:\\案件A\\資料", ["new", "from display 2"])}${win(30, 28, 66, 68, COL.Chrome, "Chrome", "週報 - Team wiki", ["new", "from display 2"])}<b>display 1 (laptop)</b></div></div>`;
+    }
+    return h;
+  }
+
+  Mock.page({
+    id: "hikidashi-v1-aliases-move-workspace", title: "エイリアスの整理, 設定の持ち出し, ワークスペースのモック", root: document.getElementById("mock"), W: 1000, H: 580, groups, steps, initial,
+    defaults: { tabs: "tabs", group: "head", ingroup: "settings", where: "foot", what: "pick", form: "text", import: "pick", content: "items", save: "check", running: "move", displays: "fold" },
+    focus: (S, c, stage) => stage.querySelector(".dlg, .set, .exp, .hk, .mons"),
+    render(S, c, ctx) {
+      let app = `<div class="desk"></div><div class="bar"></div>`;
+      if (S.part === "aliases") app += settings(S, c, aliasPane(S, c));
+      else if (S.part === "general") app += settings(S, c, generalPane(c)) + (S.dlg === "export" ? exportDlg(c) : S.dlg === "import" ? importDlg(c) : "");
+      else if (S.part === "explorer") app += explorer(c);
+      else if (S.part === "launch") app += launchGroup(c);
+      else if (S.part === "ws") app += restore({ running: "move" }).replace(/<div style="position:absolute;left:20px[\s\S]*$/, "").replace(/<span class="tag[^"]*">[^<]*<\/span>/g, "") + (S.ws === "save" ? wsSave(S, c) : wsList(S, c, false));
+      else if (S.part === "restore") app += restore(c);
+      else if (S.part === "home") app += home(c) + (c.displays === "split" ? wsList(S, c, true) : `<div style="position:absolute;left:250px;right:250px;bottom:46px;height:30px;border-radius:6px;overflow:hidden;box-shadow:0 4px 12px rgba(0,0,0,.12)">${band([{ cls: "ok", t: "Restored 朝の仕事 · 2 windows from display 2 were put on this display" }])}</div>`);
+      ctx.layer("app").innerHTML = app;
+      ctx.layer("over").innerHTML = parts.keycap(S.key);
+    },
+  });
+})();
+</script>
