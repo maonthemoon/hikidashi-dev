@@ -174,6 +174,35 @@ function Get-GptWindows { @(Get-Process chrome, msedge -ErrorAction SilentlyCont
 # ChatGPTへ聞いた処理の終わりのログ(K108の4〜7のどれか)
 $gptEnd = "chatgpt: (paste only|the input box does not match|could not paste|sent \(|could not confirm sending|not sending, ChatGPT)"
 function Show-GptLog([string]$l) { Write-Host ("  " + ((($l -split "`n") | Where-Object { $_ -match "chatgpt:|compose:" } | ForEach-Object { $_.Trim() }) -join " / ")) }
+# 窓の中の見えている部品のうち, 文字が$Patternに合う1つ目($Classでクラス名を絞る). なければ$null.
+# 設定画面の部品は, 足した部品で位置がずれる(v1-alias-move-wsのタブ)ので, 座標ではなく文字で探して押す
+function Find-Child($Win, [string]$Pattern, [string]$Class = "") {
+    if (-not $Win) { return $null }
+    @([E2E]::VisibleChildren($Win.Handle) | Where-Object { ($Class -eq "" -or $_.ClassName -eq $Class) -and $_.Title -match $Pattern }) | Select-Object -First 1
+}
+function Click-Child($c) { [E2E]::Click([int]($c.X + $c.Width / 2), [int]($c.Y + $c.Height / 2), $false) }
+# config.tomlを表の見出しごとの塊に分ける. 1つは @{ Head = 見出しの行(初めの塊は""); Body = 見出しの行を含む塊の全文 }
+function Get-TomlBlocks([string]$Text) {
+    $blocks = @(); $head = ""; $lines = @()
+    foreach ($l in ($Text -split "`r?`n")) {
+        if ($l -match '^\s*\[\[?[A-Za-z0-9_.\-" ]+\]\]?\s*$') {
+            $blocks += [pscustomobject]@{ Head = $head; Body = ($lines -join "`n") }
+            $head = $l.Trim(); $lines = @()
+        }
+        $lines += $l
+    }
+    $blocks += [pscustomobject]@{ Head = $head; Body = ($lines -join "`n") }
+    return $blocks
+}
+# $Dropが真を返した塊を除いた全文
+function Remove-TomlBlocks([string]$Text, [scriptblock]$Drop) { (@(Get-TomlBlocks $Text | Where-Object { -not (& $Drop $_) } | ForEach-Object { $_.Body }) -join "`n").TrimEnd() + "`n" }
+# config.tomlを書き換えて, 読み直すのを待つ(設定のログが出て, ログが止まるまで)
+function Write-ConfigWait([string]$Text) {
+    $n = (Get-Log).Length
+    $Text | Set-Content -Encoding utf8NoBOM -NoNewline (Join-Path $cfgDir "config.toml")
+    Wait-Until { (Get-LogSince $n) -match "config" } 6000 | Out-Null
+    Wait-LogQuiet 1500 500
+}
 $reset = { for ($i = 0; $i -lt 3 -and (Get-AppWindows).Count -gt 0; $i++) { [E2E]::Press($VK.Esc); Wait-Until { (Get-AppWindows).Count -eq 0 } 300 | Out-Null } }
 
 try {
@@ -265,7 +294,9 @@ try {
         Start-Sleep -Milliseconds 800
         Save-Screen "4 Aliases" | Out-Null
         # K71: Add → 種類をFileにして, 語とパスを入れてOK
-        [E2E]::Click($w.X + 234, $w.Y + 525, $false)
+        # v1-alias-move-ws(X52)で一覧の上に種類のタブが入り, Addの位置が下がるので, 見えているAddのボタンを文字で探して押す
+        $add = Find-Child $w '^(Add|追加)$' "Button"
+        if ($add) { Click-Child $add } else { Write-Host "  Addのボタンが見つからない. 前の位置を押す"; [E2E]::Click($w.X + 234, $w.Y + 525, $false) }
         $ed = Wait-Until { [bool](Get-AppWindows | Where-Object { $_.Title -like "Add alias*" -or $_.Title -like "エイリアスを追加*" }) } 4000
         Check "4 エイリアスを足すウィンドウが出る" $ed
         if ($ed) {
@@ -3206,6 +3237,569 @@ export function search(q, ctx) { return [{ title: "wrap " + q }]; }
         }
         Check "v57 落ちない" (-not $script:E2EProc.HasExited)
     } { & $script:reset; Get-Process notepad -ErrorAction SilentlyContinue | Stop-Process -Force; Close-V57Explorer }
+
+    # ---- v1-alias-move-ws(X51〜X53): エイリアスのタブとグループ, 設定の書き出しと読み込み, ワークスペース ----
+    # 設定画面を開いて, その窓を返す. 開かなければ$null
+    function Open-SettingsWindow {
+        if (-not (Open-Launcher)) { return $null }
+        Clear-Input
+        Type-Wait "hikidashi settings" 800
+        [E2E]::Press($VK.Enter)
+        if (-not (Wait-Until { [bool](Get-SettingsWindow) } 6000)) { return $null }
+        return (Get-SettingsWindow)
+    }
+    # 設定画面の見えているLISTBOXのうち, 行の語が$Prefixで始まるもの(エイリアスの一覧). 左の区分の一覧は当たらない
+    function Find-AliasList($w, [string]$Prefix = "e2eg-") {
+        foreach ($c in @([E2E]::VisibleChildren($w.Handle) | Where-Object { $_.ClassName -eq "ListBox" })) {
+            $t = [E2E]::ListTexts($c.Handle)
+            if ($t -and @($t | Where-Object { $_.StartsWith($Prefix) }).Count -gt 0) { return $c }
+        }
+        return $null
+    }
+    # 一覧の行の語(行の文字のタブより前)を, 決めた並びになるまで待つ. 最後に読んだ並びを出す
+    function Wait-AliasWords($w, [string[]]$Expect, [int]$Ms = 3000) {
+        $want = $Expect -join "|"
+        $script:aliasWords = ""
+        $ok = Wait-Until {
+            $l = Find-AliasList $w
+            $t = if ($l) { [E2E]::ListTexts($l.Handle) } else { $null }
+            $script:aliasWords = if ($t) { @($t | ForEach-Object { ($_ -split "`t")[0] }) -join "|" } else { "" }
+            $script:aliasWords -eq $want
+        } $Ms
+        Write-Host "  一覧: $script:aliasWords"
+        return $ok
+    }
+    # 左の区分の1つ目(General)を押してEndで最後(Extensions)へ行き, 1つ上のAliasesを開く(ケース4と同じ). エイリアスの一覧が出るまで待つ
+    function Open-AliasesPage($w) {
+        for ($i = 0; $i -lt 2; $i++) {
+            [E2E]::Click($w.X + 60, $w.Y + 70, $false)
+            Start-Sleep -Milliseconds 300
+            [E2E]::Press(0x23) # End
+            Start-Sleep -Milliseconds 300
+            [E2E]::Press(0x26) # Up
+            if (Wait-Until { [bool](Find-AliasList $w) } 3000) { return $true }
+        }
+        return $false
+    }
+    function Get-AliasEditor { Get-AppWindows | Where-Object { $_.Title -like "Add alias*" -or $_.Title -like "エイリアスを追加*" } | Select-Object -First 1 }
+    # Aliasesのページの見えているAddを押し, 足す窓を返す
+    function Open-AddAlias($w) {
+        $add = Find-Child $w '^(Add|追加)$' "Button"
+        if (-not $add) { Write-Host "  Addのボタンが見つからない"; return $null }
+        Click-Child $add
+        if (-not (Wait-Until { [bool](Get-AliasEditor) } 4000)) { return $null }
+        return (Get-AliasEditor)
+    }
+    # 足す窓の欄を押して打つ. 欄は左の名前($Label)の右にある(名前の幅はFORM_L-8, 欄はFORM_Lから. 入力欄は欄の10px内側)
+    function Set-EditorField($e, [string]$Label, [string]$Text) {
+        $l = Find-Child $e ('^' + [regex]::Escape($Label) + '$') "Static"
+        if (-not $l) { Write-Host "  欄の名前 $Label が見つからない"; return $false }
+        [E2E]::Click($l.X + $l.Width + 60, [int]($l.Y + $l.Height / 2), $false)
+        Start-Sleep -Milliseconds 150
+        [E2E]::Type($Text)
+        return $true
+    }
+    # Groupの欄(CBS_DROPDOWNのコンボボックス. 足す窓に1つだけ)
+    function Get-EditorGroupBox($e) { Find-Child $e '.*' "ComboBox" }
+    # Groupの欄を押し, 中の字を全部選んでから打つ(打ち替える)
+    function Set-EditorGroup($e, [string]$Text) {
+        $cb = Get-EditorGroupBox $e
+        if (-not $cb) { Write-Host "  Groupの欄(ComboBox)が見つからない"; return $false }
+        [E2E]::Click($cb.X + 30, [int]($cb.Y + $cb.Height / 2), $false)
+        Start-Sleep -Milliseconds 150
+        [E2E]::Press(0x23) # End
+        [E2E]::Press(0x24, $VK.Shift) # Shift+Home
+        [E2E]::Type($Text)
+        return $true
+    }
+    # OKを押して, 足す窓が閉じるのを待つ
+    function Submit-AliasEditor($e) {
+        $ok = Find-Child $e '^OK$' "Button"
+        if ($ok) { Click-Child $ok } else { [E2E]::Press($VK.Enter) }
+        return (Wait-Until { -not (Get-AliasEditor) } 3000)
+    }
+    # config.tomlの塊のうち, 見出しが$Headで, 中身が$Patternに合うもの(なければ$null)
+    function Find-TomlBlock([string]$Head, [string]$Pattern) {
+        $t = Get-Content (Join-Path $cfgDir "config.toml") -Raw -ErrorAction SilentlyContinue
+        if (-not $t) { return $null }
+        @(Get-TomlBlocks $t | Where-Object { $_.Head -eq $Head -and $_.Body -match $Pattern }) | Select-Object -First 1
+    }
+    # Hikidashi.exe を引数つきで動かす(書き出しと読み込みの引数. 別のjobで60秒まで待つ). 標準エラーも受け取る. @{ Out; Code } を返す
+    function Invoke-HikidashiCli([string[]]$Arguments, [int]$Sec = 60) {
+        $exeFull = (Resolve-Path $Exe).Path
+        $j = Start-Job -ArgumentList $exeFull, $Arguments -ScriptBlock {
+            param($exe, $argv)
+            $o = (& $exe @argv 2>&1 | Out-String)
+            [pscustomobject]@{ Out = $o; Code = $LASTEXITCODE }
+        }
+        if (-not (Wait-Job $j -Timeout $Sec)) { Stop-Job $j; Remove-Job $j -Force; Write-Host "  Hikidashi.exe $($Arguments -join ' ') が${Sec}秒で終わらない"; return [pscustomobject]@{ Out = ""; Code = -1 } }
+        $r = Receive-Job $j; Remove-Job $j -Force
+        Write-Host ("  Hikidashi.exe " + ($Arguments -join " ") + " -> exit " + $r.Code)
+        if ("$($r.Out)".Trim()) { Write-Host $r.Out }
+        return $r
+    }
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    function Get-ZipEntries([string]$Zip) {
+        $z = [IO.Compression.ZipFile]::OpenRead($Zip)
+        try { @($z.Entries | ForEach-Object { $_.FullName }) } finally { $z.Dispose() }
+    }
+    # zipの中の1つのファイルの中身(UTF-8). なければ$null
+    function Read-ZipText([string]$Zip, [string]$Name) {
+        $z = [IO.Compression.ZipFile]::OpenRead($Zip)
+        try {
+            $e = $z.Entries | Where-Object { $_.FullName -eq $Name } | Select-Object -First 1
+            if (-not $e) { return $null }
+            $r = New-Object IO.StreamReader($e.Open(), [Text.Encoding]::UTF8)
+            try { $r.ReadToEnd() } finally { $r.Dispose() }
+        } finally { $z.Dispose() }
+    }
+    # メモ帳の見えている窓のうち, 題が$Likeに合う1つ目
+    function Get-NotepadWindow([string]$Like = "*") { @(Get-Process notepad -ErrorAction SilentlyContinue | ForEach-Object { [E2E]::Windows($_.Id) } | Where-Object { $_.Title -like $Like }) | Select-Object -First 1 }
+    # エクスプローラーのフォルダーの窓(Shell.Application). 場所(LocationURL)が$Likeに合うもの
+    function Get-ShellWindows([string]$Like = "*") { try { @(@((New-Object -ComObject Shell.Application).Windows()) | Where-Object { $_ -and "$($_.LocationURL)" -like $Like }) } catch { @() } }
+    function Close-ShellWindows([string]$Like = "*", [long[]]$Keep = @()) { foreach ($s in (Get-ShellWindows $Like)) { if ($Keep -notcontains [long]$s.HWND) { try { $s.Quit() } catch { } } } }
+    # 窓の位置と大きさ(x, y, 幅, 高さ)が, 決めた値から$Tolピクセルの内か
+    function Test-Rect($r, [int[]]$Want, [int]$Tol = 8) {
+        if (-not $r -or $r.Count -lt 4) { return $false }
+        for ($i = 0; $i -lt 4; $i++) { if ([Math]::Abs($r[$i] - $Want[$i]) -gt $Tol) { return $false } }
+        return $true
+    }
+
+    # X52(T1): 設定画面のAliasesのページの種類のタブとグループのボタン. Foldersのタブでフォルダーの別名だけ, グループのボタンでそのグループだけになる.
+    # 足す画面のGroupの欄: タブとグループを選んで足すと初めの種類とグループがそれになり, フォルダーの別名は[[command]]のgroup, アプリの別名は[alias_group]に書く
+    # 一覧は設定画面のLISTBOX(エイリアスの一覧)の行を読む. タブとグループのボタンは, 文字(Folders 4, e2e案件 2など)の見えている部品を探して押す
+    Invoke-Case "v58 エイリアスの種類のタブとグループ" {
+        $cfg = Join-Path $cfgDir "config.toml"
+        $orig = if (Test-Path $cfg) { Get-Content $cfg -Raw } else { "" }
+        try {
+            # 前のケースが残した別名(ケース4のmitsumoriなど)を除き, ここで書く別名だけにする
+            $base = Remove-TomlBlocks $orig { param($b) $b.Head -in @("[alias]", "[alias_group]", "[[command]]") }
+            $mine = @'
+[alias]
+e2eg-calc = "Calculator"
+e2eg-np = "Notepad"
+
+[alias_group]
+e2eg-np = "e2eOffice"
+
+[[command]]
+name = "e2eg-web"
+url = "https://example.com/?q={q}"
+
+[[command]]
+name = "e2eg-f1"
+folder = 'C:\e2e-roots\v58\f1'
+group = "e2e案件"
+
+[[command]]
+name = "e2eg-f2"
+folder = 'C:\e2e-roots\v58\f2'
+group = "e2e案件"
+
+[[command]]
+name = "e2eg-f3"
+folder = 'C:\e2e-roots\v58\f3'
+group = "e2e共有"
+
+[[command]]
+name = "e2eg-f4"
+folder = 'C:\e2e-roots\v58\f4'
+'@
+            Write-ConfigWait ($base.TrimEnd() + "`n`n" + $mine + "`n")
+            $w = Open-SettingsWindow
+            Check "v58 設定画面が出る" ([bool]$w)
+            if (-not $w) { return }
+            if (-not (Open-AliasesPage $w)) { Check "v58a Aliasesの一覧を読める" $false; [E2E]::Press($VK.F4, $VK.Alt); return }
+            # Allのタブは今のまま: アプリの別名(名前の順)のあとに[[command]](設定ファイルの順)
+            Check "v58a 初めはAllのタブで, 全部の別名が出る" (Wait-AliasWords $w @("e2eg-calc", "e2eg-np", "e2eg-web", "e2eg-f1", "e2eg-f2", "e2eg-f3", "e2eg-f4"))
+            Start-Sleep -Milliseconds 400
+            Save-Screen "v58a 種類のタブ(All 7, Apps 2, Web pages 1, Folders 4など. Allは太字で下にアクセントの線. Allのタブではグループのボタンを出さない)" | Out-Null
+            $tab = Find-Child $w '^(Folders|フォルダー)(\s+\d+)?$'
+            Check "v58b Foldersのタブがある" ([bool]$tab)
+            if (-not $tab) { [E2E]::Press($VK.F4, $VK.Alt); return }
+            Write-Host ("  Foldersのタブ: " + $tab.ToString())
+            Click-Child $tab
+            Check "v58b Foldersのタブで一覧がフォルダーの別名だけになる" (Wait-AliasWords $w @("e2eg-f1", "e2eg-f2", "e2eg-f3", "e2eg-f4"))
+            Start-Sleep -Milliseconds 400
+            Save-Screen "v58b Foldersのタブ(グループのボタン All 4, e2e共有 1, e2e案件 2, No group 1. 列はWordとOpensだけ)" | Out-Null
+            $chip = Find-Child $w '^e2e案件(\s+\d+)?$'
+            Check "v58c グループのボタン e2e案件 がある" ([bool]$chip)
+            if ($chip) {
+                Click-Child $chip
+                Check "v58c グループのボタンで一覧がそのグループだけになる" (Wait-AliasWords $w @("e2eg-f1", "e2eg-f2"))
+                Start-Sleep -Milliseconds 400
+                Save-Screen "v58c e2e案件を押した(ボタンは地の色と太字)" | Out-Null
+                # 足す: 初めの種類はFolder, 初めのグループはe2e案件. グループを新しい名前に打ち替えて保存する
+                $e = Open-AddAlias $w
+                Check "v58d 足す窓が出る" ([bool]$e)
+                if ($e) {
+                    Start-Sleep -Milliseconds 400
+                    Save-Screen "v58d 足す窓(種類はFolder, Groupの欄はe2e案件)" | Out-Null
+                    Check "v58d 初めの種類は選んでいたタブのFolder(値の欄の名前がFolder)" ([bool](Find-Child $e '^Folder$' "Static"))
+                    $cb = Get-EditorGroupBox $e
+                    Write-Host ("  初めのGroupの欄: " + $(if ($cb) { $cb.Title } else { "(ComboBoxが見つからない)" }))
+                    Check "v58d 初めのグループは選んでいたe2e案件" ($cb -and $cb.Title -eq "e2e案件")
+                    [E2E]::Type("e2eg-new")
+                    $okF = Set-EditorField $e "Folder" "C:\Windows"
+                    $okG = Set-EditorGroup $e "e2e新規"
+                    Start-Sleep -Milliseconds 300
+                    Save-Screen "v58d Groupに新しい名前e2e新規を打った" | Out-Null
+                    Check "v58d WordとFolderとGroupの欄に打てる" ($okF -and $okG)
+                    Check "v58d 足す窓が閉じる" (Submit-AliasEditor $e)
+                    $script:v58blk = $null
+                    $saved = Wait-Until { $script:v58blk = Find-TomlBlock "[[command]]" '(?m)^\s*name\s*=\s*["'']e2eg-new["'']'; [bool]$script:v58blk } 3000
+                    if ($script:v58blk) { Write-Host ("  " + ($script:v58blk.Body -replace "\r?\n", " / ")) }
+                    Check "v58d フォルダーの別名が[[command]]に書かれる" ($saved -and $script:v58blk.Body -match '(?m)^\s*folder\s*=\s*["'']C:\\{1,2}Windows["'']')
+                    Check "v58d [[command]]に group = e2e新規 が書かれる" ($saved -and $script:v58blk.Body -match '(?m)^\s*group\s*=\s*["'']e2e新規["'']')
+                }
+            }
+            # Appsのタブ. タブを変えるとグループはAllに戻る(e2e案件のままならアプリの別名は出ない)
+            $apps = Find-Child $w '^(Apps|アプリ)(\s+\d+)?$'
+            Check "v58e Appsのタブがある" ([bool]$apps)
+            if ($apps) {
+                Click-Child $apps
+                Check "v58e Appsのタブで一覧がアプリの別名だけになる(グループはAllに戻る)" (Wait-AliasWords $w @("e2eg-calc", "e2eg-np"))
+                Start-Sleep -Milliseconds 400
+                Save-Screen "v58e Appsのタブ(グループのボタン All 2, e2eOffice 1, No group 1. Allを選んだ形)" | Out-Null
+                $e = Open-AddAlias $w
+                Check "v58f 足す窓が出る" ([bool]$e)
+                if ($e) {
+                    Check "v58f 初めの種類は選んでいたタブのApp(Appの欄がある)" ([bool](Find-Child $e '^App$' "Static"))
+                    [E2E]::Type("e2eg-app2")
+                    $okF = Set-EditorField $e "App" "Notepad"
+                    $okG = Set-EditorGroup $e "e2eアプリ"
+                    Check "v58f WordとAppとGroupの欄に打てる" ($okF -and $okG)
+                    Check "v58f 足す窓が閉じる" (Submit-AliasEditor $e)
+                    $key = '(?m)^\s*["'']?e2eg-app2["'']?\s*=\s*'
+                    Check "v58f アプリの別名は[alias]に書かれる" (Wait-Until { [bool](Find-TomlBlock "[alias]" ($key + '["'']Notepad["'']')) } 3000)
+                    Check "v58f アプリの別名のグループは[alias_group]に書かれる" ([bool](Find-TomlBlock "[alias_group]" ($key + '["'']e2eアプリ["'']')))
+                    Check "v58f アプリの別名は[[command]]に書かない" (-not (Find-TomlBlock "[[command]]" '(?m)^\s*name\s*=\s*["'']e2eg-app2["'']'))
+                }
+            }
+            [E2E]::Press($VK.F4, $VK.Alt)
+            Wait-Until { -not (Get-SettingsWindow) } 3000 | Out-Null
+        } finally {
+            Write-ConfigWait $orig
+        }
+        Check "v58 落ちない" (-not $script:E2EProc.HasExited)
+    } $reset
+
+    # X53(T2): 設定の書き出しと読み込み. 設定画面の下の帯の Export…, Import…. --export-settings のzipの中身と, 利用者のフォルダーを %USERPROFILE% に直すこと.
+    # 別名を1つ消してから --import-settings でそのzipを読むと別名が戻り, backup-… に控えができる. 拡張の .js を1つ読むと extensions に入る
+    # 読み込みは設定, extensions, scripts を置き換えるので, ケースの終わりに書く前の設定に戻し, 足したファイルと控えを消す
+    Invoke-Case "v59 設定の書き出しと読み込み" {
+        $dir = Join-Path $env:TEMP "e2e-move"
+        Remove-Item $dir -Recurse -Force -ErrorAction SilentlyContinue
+        New-Item -ItemType Directory -Force -Path $dir | Out-Null
+        $docs = Join-Path $env:USERPROFILE "Documents\e2e-move"
+        $made = @()
+        # 前からある控えは消さない(ケースの終わりに, このケースでできた控えだけを消す)
+        $before = @(Get-ChildItem $cfgDir -Directory -Filter "backup-*" -ErrorAction SilentlyContinue | ForEach-Object { $_.Name })
+        $orig = Set-V1Config "[[command]]`nname = `"e2emv-docs`"`nfolder = '$docs'`n"
+        try {
+            $w = Open-SettingsWindow
+            Check "v59a 設定画面が出る" ([bool]$w)
+            if ($w) {
+                $script:v59b = @{}
+                Wait-Until { foreach ($k in "Export…", "Import…", "Open config file") { $script:v59b[$k] = Find-Child $w ('^' + [regex]::Escape($k) + '$') "Button" }; [bool]$script:v59b["Export…"] -and [bool]$script:v59b["Import…"] } 3000 | Out-Null
+                $ex = $script:v59b["Export…"]; $im = $script:v59b["Import…"]; $op = $script:v59b["Open config file"]
+                Write-Host ("  下の帯: " + (@($ex, $im, $op) | ForEach-Object { if ($_) { $_.ToString() } else { "(なし)" } }) -join " / ")
+                Check "v59a 下の帯に Export… と Import… がある" ($ex -and $im)
+                Check "v59a 下の帯の並びは左から Export…, Import…, Open config file" ($ex -and $im -and $op -and $ex.X -lt $im.X -and $im.X -lt $op.X)
+                Start-Sleep -Milliseconds 400
+                Save-Screen "v59a 下の帯(Export…とImport…に矢印の絵, 縦の線, Open config file, Copy setup prompt)" | Out-Null
+                [E2E]::Press($VK.F4, $VK.Alt)
+                Wait-Until { -not (Get-SettingsWindow) } 3000 | Out-Null
+            }
+            Close-Launcher
+            # 書き出すもの(拡張)と, 書き出さないもの(learn.tsv, ext-allowed.json. なければ作る)を置いておく
+            Write-V1Ext "e2emove" @'
+export const meta = { api: 1, title: "E2E move", keyword: "e2emove" };
+export function search(q) { return [{ title: "E2E move " + q }]; }
+'@
+            $learn = Join-Path $cfgDir "learn.tsv"
+            if (-not (Test-Path $learn)) { "# Hikidashi learn v1`n" | Set-Content -Encoding utf8NoBOM -NoNewline $learn; $made += $learn }
+            if (-not (Test-Path $allowFile)) { "{}" | Set-Content -Encoding utf8NoBOM $allowFile; $made += $allowFile }
+            Write-Host ("  書き出す前: secrets.dat " + (Test-Path (Join-Path $cfgDir "secrets.dat")) + ", state.txt " + (Test-Path (Join-Path $cfgDir "state.txt")))
+            $zip = Join-Path $dir "e2e-settings.zip"
+            $n = (Get-Log).Length
+            $r = Invoke-HikidashiCli @("--export-settings", $zip)
+            Check "v59b --export-settings は終了コード0" ($r.Code -eq 0)
+            Check "v59b zipができる" (Wait-Until { Test-Path $zip } 5000)
+            Check "v59b ログ settings: exported <zip> N files" (Wait-Until { (Get-LogSince $n) -match ('settings: exported "' + [regex]::Escape($zip) + '" \d+ files') } 5000)
+            if (-not (Test-Path $zip)) { return }
+            $entries = @(Get-ZipEntries $zip)
+            Write-Host ("  zipの中: " + ($entries -join ", "))
+            Check "v59c zipに config.toml がある" ($entries -contains "config.toml")
+            Check "v59c zipに hikidashi-export.json がある" ($entries -contains "hikidashi-export.json")
+            Check "v59c zipに extensions の拡張(e2emove.js)がある" (@($entries | Where-Object { $_ -match '^extensions[/\\]e2emove\.js$' }).Count -eq 1)
+            Check "v59c zipに本体が書く extensions\AGENTS.md がない" (@($entries | Where-Object { $_ -match '^extensions[/\\]AGENTS\.md$' }).Count -eq 0)
+            foreach ($x in "learn.tsv", "secrets.dat", "ext-allowed.json", "state.txt", "hikidashi.log") {
+                Check "v59c zipに $x がない" (@($entries | Where-Object { ($_ -split '[/\\]')[-1] -eq $x }).Count -eq 0)
+            }
+            $meta = try { (Read-ZipText $zip "hikidashi-export.json") | ConvertFrom-Json } catch { $null }
+            Check "v59c hikidashi-export.json の app は Hikidashi" ($meta -and $meta.app -eq "Hikidashi")
+            $ztoml = Read-ZipText $zip "config.toml"
+            $up = $env:USERPROFILE
+            $upRe = '["''](' + [regex]::Escape($up) + '|' + [regex]::Escape($up.Replace('\', '\\')) + ')'
+            if ($ztoml) { Write-Host ("  zipのconfig.tomlのe2emv-docs: " + ((($ztoml -split "`r?`n") | Where-Object { $_ -match 'e2e-move' }) -join " / ")) }
+            Check "v59c zipのconfig.tomlで利用者のフォルダーが %USERPROFILE% になる" ($ztoml -and $ztoml -match '%USERPROFILE%(\\\\|\\)Documents(\\\\|\\)e2e-move')
+            Check "v59c zipのconfig.tomlに利用者のフォルダーで始まる文字列が残らない" ($ztoml -and $ztoml -notmatch $upRe)
+            # 別名を1つ消してから, zipを読み込む
+            $cur = Get-Content (Join-Path $cfgDir "config.toml") -Raw
+            Write-ConfigWait (Remove-TomlBlocks $cur { param($b) $b.Head -eq "[[command]]" -and $b.Body -match '(?m)^\s*name\s*=\s*["'']e2emv-docs["'']' })
+            Check "v59d 読み込む前に別名を1つ消した" ((Get-Content (Join-Path $cfgDir "config.toml") -Raw) -notmatch 'e2emv-docs')
+            $n = (Get-Log).Length
+            $r = Invoke-HikidashiCli @("--import-settings", $zip)
+            Check "v59d --import-settings(zip)は終了コード0" ($r.Code -eq 0)
+            Check "v59d ログ settings: imported <zip> replace" (Wait-Until { (Get-LogSince $n) -match ('settings: imported "' + [regex]::Escape($zip) + '" replace') } 5000)
+            Check "v59d 消した別名が設定ファイルに戻る" (Wait-Until { (Get-Content (Join-Path $cfgDir "config.toml") -Raw -ErrorAction SilentlyContinue) -match '(?m)^\s*name\s*=\s*["'']e2emv-docs["'']' } 5000)
+            Wait-LogQuiet 3000 500
+            $newBk = @(Get-ChildItem $cfgDir -Directory -Filter "backup-*" -ErrorAction SilentlyContinue | Where-Object { $before -notcontains $_.Name })
+            Write-Host ("  できた控え: " + (($newBk | ForEach-Object { $_.Name }) -join ", "))
+            $bk = $newBk | Where-Object { $_.Name -match '^backup-\d{8}-\d{6}$' } | Select-Object -First 1
+            Check "v59d backup-YYYYMMDD-HHMMSS のフォルダーができる" ([bool]$bk)
+            $bkCfg = if ($bk) { Join-Path $bk.FullName "config.toml" } else { "" }
+            Check "v59d 控えに読み込む前の config.toml(消した別名がない)がある" ($bk -and (Test-Path $bkCfg) -and ((Get-Content $bkCfg -Raw) -notmatch 'e2emv-docs'))
+            Check "v59d zipにあった拡張(e2emove.js)は extensions に残る" (Test-Path (Join-Path $extDir "e2emove.js"))
+            if (Open-Launcher) {
+                $l = Search-Text "e2emv-docs"
+                Check "v59d 読み込んだ設定の別名が引き出しに出る(1行目が e2emv-docs)" ($l -match 'top "e2emv-docs"')
+            } else { Check "v59d 窓が開く" $false }
+            Close-Launcher
+            # 拡張の .js を1つ読み込む
+            $js = Join-Path $dir "e2emvimp.js"
+            @'
+export const meta = { api: 1, title: "E2E move import", keyword: "e2emvimp" };
+export function search(q) { return [{ title: "E2E move import " + q }]; }
+'@ | Set-Content -Encoding utf8NoBOM $js
+            $n = (Get-Log).Length
+            $r = Invoke-HikidashiCli @("--import-settings", $js)
+            Check "v59e --import-settings(.js)は終了コード0" ($r.Code -eq 0)
+            Check "v59e 拡張が extensions に入る" (Wait-Until { Test-Path (Join-Path $extDir "e2emvimp.js") } 5000)
+            Check "v59e ログ settings: imported <.js> extension" (Wait-Until { (Get-LogSince $n) -match ('settings: imported "' + [regex]::Escape($js) + '" extension') } 5000)
+        } finally {
+            foreach ($x in "e2emove", "e2emvimp") { Remove-Item (Join-Path $extDir "$x.js") -Force -ErrorAction SilentlyContinue }
+            foreach ($b in @(Get-ChildItem $cfgDir -Directory -Filter "backup-*" -ErrorAction SilentlyContinue | Where-Object { $before -notcontains $_.Name })) { Remove-Item $b.FullName -Recurse -Force -ErrorAction SilentlyContinue }
+            foreach ($f in $made) { Remove-Item $f -Force -ErrorAction SilentlyContinue }
+            Remove-Item $dir -Recurse -Force -ErrorAction SilentlyContinue
+            Write-ConfigWait $orig
+        }
+        Check "v59 落ちない" (-not $script:E2EProc.HasExited)
+    } $reset
+
+    # X51(T3): 拡張の窓の部品(uses: ["windows"]). 許可を聞く. 操作の戻り値 { arrange } で, 開いていたメモ帳を動かし, 閉じていれば開いて置く.
+    # { data } で extensions\data\<名前>.json に保存し, 次の ctx.data() で同じ値を読む
+    # メモ帳のexeは, 保存するデータに ctx.windows() の値を入れておき, 閉じてから開くときに使う(なければPowerShellで見たパス)
+    Invoke-Case "v60 拡張から窓を置く, データを保存する" {
+        $dir = Join-Path $env:TEMP "e2e-win"
+        New-Item -ItemType Directory -Force -Path $dir | Out-Null
+        $txt = Join-Path $dir "e2ewin.txt"
+        "e2ewin" | Set-Content $txt
+        $dataFile = Join-Path $extDir "data\e2ewin.json"
+        $orig = Set-V1Config ""
+        try {
+            Remove-Item $dataFile -Force -ErrorAction SilentlyContinue
+            Remove-V1Allowed "e2ewin"
+            Get-Process notepad -ErrorAction SilentlyContinue | Stop-Process -Force
+            Start-Process notepad.exe $txt
+            $up = Wait-Until { [bool](Get-NotepadWindow "*e2ewin*") } 10000
+            Check "v60 メモ帳が開く" $up
+            if (-not $up) { return }
+            $npPath = (Get-Process notepad -ErrorAction SilentlyContinue | Select-Object -First 1).Path
+            if (-not $npPath) { $npPath = "C:\Windows\System32\notepad.exe" }
+            Write-Host "  メモ帳のexe: $npPath"
+            $js = @'
+export const meta = { api: 1, title: "E2E windows", keyword: "e2ewin", uses: ["windows"] };
+const NOTEPAD = NPPATH;
+function notepad(ctx) { return ctx.windows().find(w => /\\notepad\.exe$/i.test(w.exe || "")); }
+export function search(q, ctx) {
+  const d = ctx.data();
+  return [{ title: "data " + (d ? d.n + "-" + d.s : "none"), subtitle: "windows " + ctx.windows().length,
+    actions: [{ title: "Save data", run: "save" }, { title: "Move notepad", run: "move" }, { title: "Open notepad", run: "open" }] }];
+}
+export function save(row, ctx) { const w = notepad(ctx); return { data: { n: 42, s: "abc", exe: w ? w.exe : null } }; }
+export function move(row, ctx) {
+  const w = notepad(ctx);
+  if (!w) return { message: "no notepad window" };
+  return { arrange: [{ exe: w.exe, x: 100, y: 100, w: 600, h: 400 }] };
+}
+export function open(row, ctx) {
+  const d = ctx.data();
+  return { arrange: [{ exe: (d && d.exe) || NOTEPAD, open: true, x: 100, y: 100, w: 600, h: 400 }] };
+}
+'@
+            Write-V1Ext "e2ewin" ($js.Replace("NPPATH", ($npPath | ConvertTo-Json))) -NoAllow
+            # 許可を聞く(ウィンドウのタイトルを読むので)
+            if (Open-Launcher) {
+                Clear-Input
+                $n = (Get-Log).Length
+                [E2E]::Type("e2ewin x")
+                Check "v60a uses: windows の拡張は許可を聞く" (Wait-Until { (Get-LogSince $n) -match 'ext: ask allow e2ewin' } 5000)
+                Start-Sleep -Milliseconds 400
+                Save-Screen "v60a 許可の箱(Reads the windows that are open (app, title, position) and moves them)" | Out-Null
+                [E2E]::Press($VK.Enter)
+                Check "v60a 許可した" (Wait-Until { (Get-LogSince $n) -match 'ext: allowed e2ewin ' } 3000)
+            } else { Check "v60a 窓が開く" $false }
+            Close-Launcher
+            # { data } の保存と ctx.data()
+            $n = (Get-Log).Length
+            if (Invoke-RowAction "e2ewin x" "Save data") {
+                Check "v60b { data } を返す操作が動く" (Wait-Until { (Get-LogSince $n) -match 'ext: action "e2ewin" "Save data" ok' } 5000)
+                Check "v60b extensions\data\e2ewin.json ができる" (Wait-Until { Test-Path $dataFile } 5000)
+                $raw = if (Test-Path $dataFile) { Get-Content $dataFile -Raw } else { "" }
+                Write-Host "  e2ewin.json: $($raw.Trim())"
+                $d = try { $raw | ConvertFrom-Json } catch { $null }
+                Check "v60b 返した値(n 42, s abc)が保存される" ($d -and $d.n -eq 42 -and $d.s -ceq "abc")
+            } else { Check "v60b メニューに Save data がある" $false }
+            Close-Launcher
+            if (Open-Launcher) {
+                $l = Search-Text "e2ewin y"
+                Check "v60b 次の ctx.data() で同じ値を読む(1行目が data 42-abc)" ($l -match 'top "data 42-abc"')
+            } else { Check "v60b 窓が開く" $false }
+            Close-Launcher
+            # { arrange }: 開いていたメモ帳を動かす. 動いたと分かるよう, 先に別の位置へ動かしておく
+            $np = Get-NotepadWindow "*e2ewin*"
+            if ($np) { [E2E]::Move($np.Handle, 320, 260, 480, 300) | Out-Null }
+            $n = (Get-Log).Length
+            if ($np -and (Invoke-RowAction "e2ewin x" "Move notepad")) {
+                Check "v60c ログ windows: arrange done 1/1" (Wait-Until { (Get-LogSince $n) -match 'windows: arrange done 1/1 \d+ms' } 10000)
+                $l = Get-LogSince $n
+                Write-Host ("  " + ((($l -split "`n") | Where-Object { $_ -match "windows: |ext: action" } | ForEach-Object { $_.Trim() }) -join " / "))
+                Check "v60c ログ windows: arrange start 1" ($l -match 'windows: arrange start 1\s')
+                Check "v60c ログ windows: placed notepad.exe moved" ($l -match 'windows: placed "notepad\.exe" moved \d+ms')
+                $r = [E2E]::Rect($np.Handle)
+                Write-Host ("  メモ帳: " + ($r -join ","))
+                Check "v60c 開いていたメモ帳が x=100, y=100, w=600, h=400 になる(GetWindowRect)" (Test-Rect $r @(100, 100, 600, 400))
+                Close-Launcher
+                Start-Sleep -Milliseconds 300
+                Save-Screen "v60c メモ帳を100,100 600x400に置いた" | Out-Null
+            } else { Check "v60c メモ帳があり, メニューに Move notepad がある" $false }
+            Close-Launcher
+            # 閉じてから動かす(open: true): メモ帳が開いてその位置になる
+            Get-Process notepad -ErrorAction SilentlyContinue | Stop-Process -Force
+            Wait-Until { -not (Get-NotepadWindow) } 5000 | Out-Null
+            $n = (Get-Log).Length
+            if (Invoke-RowAction "e2ewin x" "Open notepad") {
+                Check "v60d ログ windows: arrange done 1/1" (Wait-Until { (Get-LogSince $n) -match 'windows: arrange done 1/1 \d+ms' } 30000)
+                $l = Get-LogSince $n
+                Write-Host ("  " + ((($l -split "`n") | Where-Object { $_ -match "windows: |ext: action" } | ForEach-Object { $_.Trim() }) -join " / "))
+                Check "v60d ログ windows: placed notepad.exe opened" ($l -match 'windows: placed "notepad\.exe" opened \d+ms')
+                Check "v60d メモ帳が開く" (Wait-Until { $script:v60np = Get-NotepadWindow; [bool]$script:v60np } 5000)
+                $r = if ($script:v60np) { [E2E]::Rect($script:v60np.Handle) } else { $null }
+                Write-Host ("  メモ帳: " + ($r -join ","))
+                Check "v60d 開いたメモ帳が x=100, y=100, w=600, h=400 になる(GetWindowRect)" (Test-Rect $r @(100, 100, 600, 400))
+                Close-Launcher
+                Start-Sleep -Milliseconds 300
+                Save-Screen "v60d 閉じていたメモ帳を開いて置いた" | Out-Null
+            } else { Check "v60d メニューに Open notepad がある" $false }
+            Close-Launcher
+        } finally {
+            Get-Process notepad -ErrorAction SilentlyContinue | Stop-Process -Force
+            Remove-Item (Join-Path $extDir "e2ewin.js"), $dataFile -Force -ErrorAction SilentlyContinue
+            $dd = Join-Path $extDir "data"
+            if ((Test-Path $dd) -and -not (Get-ChildItem $dd -Force)) { Remove-Item $dd -Force -ErrorAction SilentlyContinue }
+            Remove-V1Allowed "e2ewin"
+            Remove-Item $dir -Recurse -Force -ErrorAction SilentlyContinue
+            Write-ConfigWait $orig
+        }
+        Check "v60 落ちない" (-not $script:E2EProc.HasExited)
+    } { & $script:reset; Get-Process notepad -ErrorAction SilentlyContinue | Stop-Process -Force }
+
+    # X51, X52(T4): 同梱の拡張 ws(ワークスペース). メモ帳で索引に入るファイルを, エクスプローラーでフォルダーを開いておき, ws e2e朝 でEnterすると
+    # extensions\data\workspace.json に2つの窓(documentがそのファイルとフォルダー)を書く. 両方を閉じ, ws の一覧で e2e朝 を選んでEnterすると, 同じものを開いて保存した位置に置く
+    Invoke-Case "v61 ワークスペースの保存と再現" {
+        $wsBase = Join-Path $v1base "e2ews"
+        $memo = Join-Path $wsBase "e2ews-memo.txt"
+        $wsDir = Join-Path $wsBase "e2ews-dir"
+        $wsFile = Join-Path $extDir "data\workspace.json"
+        $shellBefore = @(Get-ShellWindows | ForEach-Object { [long]$_.HWND })
+        New-Item -ItemType Directory -Force -Path $wsDir | Out-Null
+        "e2e ws" | Set-Content $memo
+        # 探すフォルダーに$v1baseを足す(メモ帳のタイトルのファイル名から, 引き出しの索引でパスを引くため)
+        $orig = Set-V1Config ""
+        try {
+            Remove-Item $wsFile -Force -ErrorAction SilentlyContinue
+            # 保存するのは出ている窓の全部なので, 前のケースのメモ帳とフォルダーの窓を閉じておく
+            Get-Process notepad -ErrorAction SilentlyContinue | Stop-Process -Force
+            Close-ShellWindows
+            Start-Process notepad.exe $memo
+            Start-Process explorer.exe $wsDir
+            $okN = Wait-Until { [bool](Get-NotepadWindow "*e2ews-memo*") } 10000
+            $okE = Wait-Until { (Get-ShellWindows "*e2ews-dir*").Count -gt 0 } 10000
+            Check "v61 メモ帳とエクスプローラーが開く" ($okN -and $okE)
+            if (-not ($okN -and $okE)) { return }
+            # 保存した位置に戻ったと分かるよう, 決めた位置に置いておく
+            $npw = Get-NotepadWindow "*e2ews-memo*"
+            $exh = [IntPtr][long](Get-ShellWindows "*e2ews-dir*")[0].HWND
+            [E2E]::Move($npw.Handle, 60, 70, 520, 360) | Out-Null
+            [E2E]::Move($exh, 420, 180, 560, 420) | Out-Null
+            Wait-Until { (Test-Rect ([E2E]::Rect($npw.Handle)) @(60, 70, 520, 360) 0) -and (Test-Rect ([E2E]::Rect($exh)) @(420, 180, 560, 420) 0) } 3000 | Out-Null
+            $npRect = [E2E]::Rect($npw.Handle); $exRect = [E2E]::Rect($exh)
+            Write-Host ("  保存する前: メモ帳 " + ($npRect -join ",") + " / エクスプローラー " + ($exRect -join ","))
+            # 保存: ws e2e朝 の1行目(保存の行)でEnter
+            $saved = $false
+            if (Open-Launcher) {
+                $l = Search-Text "ws e2e朝" 3000
+                Check 'v61a ws e2e朝 の1行目は Save current layout as “e2e朝”' ($l -match 'top "Save current layout as “e2e朝”"')
+                Start-Sleep -Milliseconds 300
+                Save-Screen "v61a 保存の行(2行目は窓の数, 画面の数, アプリの名前)" | Out-Null
+                [E2E]::Press($VK.Enter)
+                $saved = Wait-Until { (Test-Path $wsFile) -and ((Get-Content $wsFile -Raw -ErrorAction SilentlyContinue) -match 'e2e朝') } 10000
+                Check "v61a extensions\data\workspace.json に保存する" $saved
+                Start-Sleep -Milliseconds 300
+                Save-Screen "v61a 保存したあと(下の帯 Saved e2e朝 · 2 windows)" | Out-Null
+            } else { Check "v61a 窓が開く" $false }
+            Close-Launcher
+            $ws = try { Get-Content $wsFile -Raw -ErrorAction Stop | ConvertFrom-Json } catch { $null }
+            $e = if ($ws) { @($ws.workspaces) | Where-Object { $_.name -eq "e2e朝" } | Select-Object -First 1 } else { $null }
+            $wins = if ($e) { @($e.windows) } else { @() }
+            Write-Host ("  保存した窓: " + (($wins | ForEach-Object { "$($_.exe) | $($_.app) | $($_.document) | $($_.x),$($_.y) $($_.w)x$($_.h) $($_.state)" }) -join " / "))
+            Check "v61a 保存した窓は2つ" ($wins.Count -eq 2)
+            $wn = $wins | Where-Object { "$($_.exe)" -match 'notepad\.exe$' } | Select-Object -First 1
+            $we = $wins | Where-Object { "$($_.exe)" -match 'explorer\.exe$' } | Select-Object -First 1
+            Check "v61a メモ帳の窓の document はそのファイル" ($wn -and "$($wn.document)" -eq $memo)
+            Check "v61a エクスプローラーの窓の document はそのフォルダー" ($we -and "$($we.document)".TrimEnd('\') -eq $wsDir)
+            # 両方を閉じてから, ws の一覧で e2e朝 を選んでEnter
+            Get-Process notepad -ErrorAction SilentlyContinue | Stop-Process -Force
+            Close-ShellWindows "*e2ews-dir*"
+            Wait-Until { -not (Get-NotepadWindow "*e2ews-memo*") -and (Get-ShellWindows "*e2ews-dir*").Count -eq 0 } 5000 | Out-Null
+            if ($saved -and (Open-Launcher)) {
+                $l = Search-Text "ws " 3000
+                Check "v61b ws の一覧の1行目は e2e朝" ($l -match 'top "e2e朝"')
+                Start-Sleep -Milliseconds 400
+                Save-Screen "v61b wsの一覧(1行目 e2e朝, 2行目 2 windows · 1 display · saved 月日, 右端 workspace, 右の欄にアプリとdocumentの名前)" | Out-Null
+                $n = (Get-Log).Length
+                [E2E]::Press($VK.Enter)
+                $done = Wait-Until { (Get-LogSince $n) -match 'windows: arrange done \d+/\d+ \d+ms' } 60000
+                $l = Get-LogSince $n
+                Write-Host ("  " + ((($l -split "`n") | Where-Object { $_ -match "windows: " } | ForEach-Object { $_.Trim() }) -join " / "))
+                Check "v61b ログ windows: arrange done 2/2" ($done -and $l -match 'windows: arrange done 2/2 \d+ms')
+                Check "v61b メモ帳がそのファイルで開く" (Wait-Until { [bool](Get-NotepadWindow "*e2ews-memo*") } 5000)
+                Check "v61b エクスプローラーがそのフォルダーで開く" (Wait-Until { (Get-ShellWindows "*e2ews-dir*").Count -gt 0 } 5000)
+                $np = Get-NotepadWindow "*e2ews-memo*"
+                $sw = @(Get-ShellWindows "*e2ews-dir*") | Select-Object -First 1
+                $r1 = if ($np) { [E2E]::Rect($np.Handle) } else { $null }
+                $r2 = if ($sw) { [E2E]::Rect([IntPtr][long]$sw.HWND) } else { $null }
+                Write-Host ("  再現したあと: メモ帳 " + ($r1 -join ",") + " / エクスプローラー " + ($r2 -join ","))
+                Check "v61b メモ帳が保存した位置に開く(±8px)" (Test-Rect $r1 $npRect)
+                Check "v61b エクスプローラーが保存した位置に開く(±8px)" (Test-Rect $r2 $exRect)
+                Close-Launcher
+                Start-Sleep -Milliseconds 300
+                Save-Screen "v61b 再現したあと" | Out-Null
+            } elseif ($saved) { Check "v61b 窓が開く" $false }
+            Close-Launcher
+        } finally {
+            Get-Process notepad -ErrorAction SilentlyContinue | Stop-Process -Force
+            Close-ShellWindows "*" $shellBefore
+            Remove-Item $wsFile -Force -ErrorAction SilentlyContinue
+            $dd = Join-Path $extDir "data"
+            if ((Test-Path $dd) -and -not (Get-ChildItem $dd -Force)) { Remove-Item $dd -Force -ErrorAction SilentlyContinue }
+            Remove-Item $wsBase -Recurse -Force -ErrorAction SilentlyContinue
+            Write-ConfigWait $orig
+        }
+        Check "v61 落ちない" (-not $script:E2EProc.HasExited)
+    } { & $script:reset; Get-Process notepad -ErrorAction SilentlyContinue | Stop-Process -Force }
 
     # K77: 検索の入力欄に画像を貼ると書く窓. 書く窓はほかの窓が前に出ても閉じず, Escで閉じ, 出し直すと文と画像を全部選んだ形
     Invoke-Case "8 書く窓はEscまで閉じない" {

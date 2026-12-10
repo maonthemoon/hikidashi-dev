@@ -44,6 +44,7 @@ public static class E2E
     [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr parent, EnumProc cb, IntPtr lParam);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string cls, string title);
     [DllImport("user32.dll")] static extern bool PostMessage(IntPtr h, uint msg, IntPtr w, IntPtr l);
+    [DllImport("user32.dll")] static extern bool MoveWindow(IntPtr h, int x, int y, int w, int ht, bool repaint);
     [DllImport("user32.dll", EntryPoint = "SendMessageTimeoutW")] static extern IntPtr SendMessageTimeoutPtr(IntPtr h, uint msg, IntPtr w, IntPtr l, uint flags, uint timeout, out IntPtr result);
     [DllImport("user32.dll", EntryPoint = "SendMessageTimeoutW", CharSet = CharSet.Unicode)] static extern IntPtr SendMessageTimeoutText(IntPtr h, uint msg, IntPtr w, StringBuilder l, uint flags, uint timeout, out IntPtr result);
     delegate bool EnumProc(IntPtr h, IntPtr lParam);
@@ -215,6 +216,52 @@ public static class E2E
         RECT r;
         GetWindowRect(h, out r);
         return new int[] { r.Left, r.Top, r.Right - r.Left, r.Bottom - r.Top };
+    }
+
+    // 窓を動かす(位置と大きさ. 画面の座標). 別のプロセスの窓でもよい
+    public static bool Move(IntPtr h, int x, int y, int w, int ht) { return h != IntPtr.Zero && MoveWindow(h, x, y, w, ht, true); }
+
+    // 子孫の窓のうち見えているもの. Titleには窓の文字(WM_GETTEXT)を入れる. 部品の位置が変わっても, 文字で探して押せるように
+    public static WinInfo[] VisibleChildren(IntPtr parent)
+    {
+        List<WinInfo> list = new List<WinInfo>();
+        if (parent == IntPtr.Zero) return list.ToArray();
+        EnumChildWindows(parent, delegate(IntPtr h, IntPtr l)
+        {
+            if (!IsWindowVisible(h)) return true;
+            RECT r;
+            GetWindowRect(h, out r);
+            if (r.Right - r.Left <= 0 || r.Bottom - r.Top <= 0) return true;
+            WinInfo w = new WinInfo();
+            string t = Text(h);
+            w.Handle = h; w.Title = t == null ? "" : t; w.ClassName = ClassOf(h);
+            w.X = r.Left; w.Y = r.Top; w.Width = r.Right - r.Left; w.Height = r.Bottom - r.Top;
+            list.Add(w);
+            return true;
+        }, IntPtr.Zero);
+        return list.ToArray();
+    }
+
+    // LISTBOXの行の文字(LB_GETCOUNT, LB_GETTEXTLEN, LB_GETTEXT). 別のプロセスの窓でも読める. 読めなければnull
+    public static string[] ListTexts(IntPtr h)
+    {
+        IntPtr n;
+        if (h == IntPtr.Zero || SendMessageTimeoutPtr(h, 0x018B, IntPtr.Zero, IntPtr.Zero, 2, 2000, out n) == IntPtr.Zero) return null;
+        int count = n.ToInt32();
+        if (count < 0) return null;
+        string[] items = new string[count];
+        for (int i = 0; i < count; i++)
+        {
+            IntPtr len;
+            if (SendMessageTimeoutPtr(h, 0x018A, (IntPtr)i, IntPtr.Zero, 2, 2000, out len) == IntPtr.Zero) return null;
+            int ln = len.ToInt32();
+            if (ln < 0) return null;
+            StringBuilder sb = new StringBuilder(ln + 1);
+            IntPtr got;
+            if (SendMessageTimeoutText(h, 0x0189, (IntPtr)i, sb, 2, 2000, out got) == IntPtr.Zero) return null;
+            items[i] = sb.ToString();
+        }
+        return items;
     }
 
     // メッセージを送る(待たない)
