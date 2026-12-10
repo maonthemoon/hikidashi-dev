@@ -10,6 +10,7 @@ mod diag;
 mod dict;
 mod ext;
 mod ext_actions;
+mod ext_windows;
 mod ext_detail;
 mod ext_permission;
 mod ext_run;
@@ -1115,6 +1116,9 @@ impl App {
             return self.status_message().map(|(text, error)| StatusText::Message(text, error));
         }
         if !self.composing() && !self.ai_offer.showing && self.menu.is_none() && !self.capture && !self.script_view {
+            if let Some((progress, frame)) = self.ext_actions.arrange_progress() {
+                return Some(StatusText::ExtRunning(progress.to_string(), frame));
+            }
             if let Some((title, frame)) = self.ext.searching() {
                 return Some(StatusText::ExtRunning(format!("Searching {title}…"), frame));
             }
@@ -5120,6 +5124,7 @@ fn wndproc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESUL
                 if activation == WA_INACTIVE && !app.composing() && app.visible()
                     && app.kind_actions.hide_at.is_none()
                     && app.file_open.opening_name().is_none()
+                    && !app.ext_actions.arranging()
                     && !app.mode_ring.as_ref().is_some_and(|ring| to == ring.hwnd)
                 {
                     // 検索の窓は, ほかの窓をクリックしたら隠す(A3)

@@ -22,6 +22,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+mod data;
 mod declarations;
 pub use declarations::{blocked_program, is_absolute_program_path, RunSpec};
 mod host;
@@ -40,6 +41,8 @@ use services::{ServiceCall, ServiceSource};
 pub use services::{CalendarEvent, CalendarRange, CalendarStatus, ClipboardEntry, ExplorerProcess, Process, ProcessSnapshot, Services};
 mod trial;
 pub use trial::{test_extension, ExampleReport, ItemFilter, SourceLine, TestError, TestMeta, TestOptions, TestReport, TestRow};
+mod windows;
+pub use windows::{Arrangement, Display, Window, WindowPlacement, WindowState};
 
 /// 返す行の最大数
 pub const MAX_ROWS: usize = 200;
@@ -221,6 +224,7 @@ pub struct ActionOutcome {
     pub close: bool,
     pub effect: Option<ActionEffect>,
     pub process_snapshot: Option<ProcessSnapshot>,
+    data: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -233,6 +237,7 @@ pub enum ActionEffect {
     CalendarOpen(String),
     Start(RunCommand),
     ClipboardHistory(ClipboardHistoryEffect),
+    Arrange(Arrangement),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -909,6 +914,20 @@ fn action_outcome(value: &Value<'_>, meta: &ExtMeta, services: &ServiceCall) -> 
                 "Return only one of chatgpt, paste, kill, open, system, calendar, start, clipboardHistory."));
         }
     }
+    let arrange: Value = obj.get("arrange")?;
+    let data = data::encode(obj.get("data")?)?;
+    if !arrange.is_undefined() {
+        let fail = |msg| rquickjs::Exception::throw_message(obj.ctx(), msg);
+        if effect.is_some() {
+            return Err(fail("Return arrange with no other action effect except data."));
+        }
+        if !meta.uses.iter().any(|name| name == "windows") {
+            return Err(fail("Add \"windows\" to meta.uses."));
+        }
+        let name = string_field(obj, "name")?.unwrap_or_else(|| meta.title.clone());
+        let arrangement = windows::read_arrangement(name, &arrange)?;
+        return Ok(ActionOutcome { effect: Some(ActionEffect::Arrange(arrangement)), data, ..ActionOutcome::default() });
+    }
     if let Some((key, value)) = effect {
         let effect = read_action_effect(key, &value, meta, services)?;
         let (close, process_snapshot) = if key == "kill" {
@@ -916,12 +935,13 @@ fn action_outcome(value: &Value<'_>, meta: &ExtMeta, services: &ServiceCall) -> 
         } else {
             (false, None)
         };
-        return Ok(ActionOutcome { effect: Some(effect), close, process_snapshot, ..ActionOutcome::default() });
+        return Ok(ActionOutcome { effect: Some(effect), close, process_snapshot, data, ..ActionOutcome::default() });
     }
     Ok(ActionOutcome {
         message: string_field(obj, "message")?.unwrap_or_default(),
         refresh: obj.get::<_, Option<bool>>("refresh")?.unwrap_or(false),
         close: obj.get::<_, Option<bool>>("close")?.unwrap_or(false),
+        data,
         ..ActionOutcome::default()
     })
 }

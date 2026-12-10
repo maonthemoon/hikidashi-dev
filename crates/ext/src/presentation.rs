@@ -190,6 +190,7 @@ pub fn service_permission_lines(meta: &ExtMeta, changes: Option<&PermissionChang
             "clipboard-history" => "Reads your clipboard history (text and file paths, not images)",
             "calendar" => "Reads your Outlook calendar",
             "processes" => "Reads the list of running programs",
+            "windows" => "Reads the windows that are open (app, title, position) and moves them",
             "kill" => "Can end programs (asks you each time)",
             _ => return None,
         };

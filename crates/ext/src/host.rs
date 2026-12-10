@@ -4,6 +4,7 @@ use super::{
 };
 use rquickjs::Runtime;
 use std::collections::{BTreeMap, VecDeque};
+use std::collections::HashSet;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -309,6 +310,8 @@ fn reload_all(
     catalogue: &Mutex<Catalogue>, stopping: &Arc<AtomicBool>,
 ) -> bool {
     let mut files = BTreeMap::new();
+    let mut folded_names = HashSet::new();
+    let mut duplicate_data_paths = HashSet::new();
     // 先のフォルダーから順に見て, 同じ名前は最初に見つけたものだけ使う.
     for dir in dirs {
         let Ok(entries) = std::fs::read_dir(dir) else { continue };
@@ -320,6 +323,9 @@ fn reload_all(
             }
             if path.extension().and_then(|x| x.to_str()).is_some_and(|x| x.eq_ignore_ascii_case("js")) {
                 if let Some(name) = path.file_stem().and_then(|x| x.to_str()) {
+                    if !folded_names.insert(name.to_lowercase()) && !files.contains_key(name) {
+                        duplicate_data_paths.insert(path.clone());
+                    }
                     files.entry(name.to_owned()).or_insert(path);
                 }
             }
@@ -352,6 +358,9 @@ fn reload_all(
         let mut source = String::new();
         let mut source_fingerprint = None;
         let loaded = (|| {
+            if duplicate_data_paths.contains(&path) {
+                return Err("Another extension uses the same data file".into());
+            }
             stamp.as_ref().map_err(|err| format!("読めない: {err}"))?;
             let bytes = std::fs::read(&path).map_err(|err| format!("読めない: {err}"))?;
             let mut hasher = DefaultHasher::new();
@@ -481,9 +490,17 @@ impl Request {
             }
             Self::Action { index, row, reply } => {
                 let mut result = runner.action(loaded, index, row);
-                let mut queue = queue.lock().unwrap();
-                if queue.finish() {
+                if queue.lock().unwrap().finish() {
                     result.result = Err("cancelled".into());
+                } else if let Ok(outcome) = &mut result.result {
+                    if let Some(json) = outcome.data.take() {
+                        let saved = runner.services.data_root().ok_or_else(|| "Extension data is not available.".to_string())
+                            .and_then(|root| super::data::save(&root, &runner.meta.name, &json)
+                                .map_err(|err| format!("Could not save extension data: {err}")));
+                        if let Err(err) = saved {
+                            result.result = Err(err);
+                        }
+                    }
                 }
                 let _ = reply.send(result);
             }

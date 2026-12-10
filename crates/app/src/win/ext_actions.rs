@@ -1,13 +1,13 @@
 //! 拡張の操作を依頼し, UIのスレッドで結果を受け取る.
 
-use super::{actions, clipboard, ext, outlook, selection, storage, winlist, App};
+use super::{actions, clipboard, ext, ext_windows, outlook, selection, storage, winlist, App};
 use hikidashi_core::{builtin::SysAction, clip::ClipKind, file_open::Failure, kill::{self, EXPLORER_EXE}};
 use hikidashi_ext::presentation::action_status;
-use hikidashi_ext::{ActionEffect, ActionResult, ActionRow, ClipboardHistoryEffect, ExtMeta, LogRedactions, ProcessSnapshot, SystemEffect};
+use hikidashi_ext::{ActionEffect, ActionResult, ActionRow, Arrangement, ClipboardHistoryEffect, ExtMeta, LogRedactions, ProcessSnapshot, SystemEffect};
 use std::borrow::Cow;
 use std::collections::HashMap;
 use std::os::windows::io::OwnedHandle;
-use std::sync::mpsc::{Receiver, TryRecvError};
+use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::time::Instant;
 use windows::Win32::Foundation::HWND;
 use windows::Win32::Graphics::Gdi::InvalidateRect;
@@ -39,15 +39,31 @@ struct KillConfirmation {
     close: bool,
 }
 
+enum ArrangeUpdate {
+    Progress(usize),
+    Done(ext_windows::Report),
+}
+
+struct Arranging {
+    extension: String,
+    display_id: u64,
+    started: Instant,
+    count: usize,
+    progress: Option<String>,
+    updates: Receiver<ArrangeUpdate>,
+}
+
 enum Status {
     Message(String),
     Error(String),
     Kill(String),
+    Arrangement(String),
 }
 
 #[derive(Default)]
 pub(super) struct State {
     running: Vec<Running>,
+    arrangements: Vec<Arranging>,
     result: Option<Status>,
     kill: Option<KillConfirmation>,
     kill_generation: u64,
@@ -55,6 +71,19 @@ pub(super) struct State {
 }
 
 impl State {
+    pub(super) fn arranging(&self) -> bool {
+        self.arrangements.iter().any(|job| job.display_id == self.display_id)
+    }
+
+    pub(super) fn arrange_progress(&self) -> Option<(&str, u32)> {
+        self.arrangements.iter().find_map(|job| {
+            if job.display_id != self.display_id {
+                return None;
+            }
+            Some((job.progress.as_deref()?, spin_frame(job.started)))
+        })
+    }
+
     pub(super) fn running(&self) -> Option<(&str, u32)> {
         let last = self.running.last()?;
         Some((&last.title, spin_frame(last.started)))
@@ -64,7 +93,7 @@ impl State {
         match self.result.as_ref()? {
             Status::Message(text) if !updating_list() => Some((text, false)),
             Status::Error(text) => Some((text, true)),
-            Status::Kill(text) => Some((text, false)),
+            Status::Kill(text) | Status::Arrangement(text) => Some((text, false)),
             Status::Message(_) => None,
         }
     }
@@ -113,7 +142,9 @@ impl App {
 
     pub(super) fn run_ext_action(&mut self, row_index: usize, action_index: usize) {
         let Some((meta, row)) = self.ext_row(row_index) else { return };
-        if self.ext_actions.running.iter().any(|job| job.meta.name == meta.name) {
+        if self.ext_actions.running.iter().any(|job| job.meta.name == meta.name)
+            || self.ext_actions.arrangements.iter().any(|job| job.extension == meta.name)
+        {
             return;
         }
         let Some(action) = row.actions.get(action_index) else { return };
@@ -122,7 +153,9 @@ impl App {
         let log_redactions = self.ext_log_redactions().cloned().unwrap_or_default();
         let log_title = log_redactions.redact(&title);
         let (meta, row) = (meta.clone(), row.clone());
-        if self.ext_actions.running.is_empty() && unsafe { SetTimer(Some(self.hwnd), TIMER, FRAME_MS, None) } == 0 {
+        if self.ext_actions.running.is_empty() && self.ext_actions.arrangements.is_empty()
+            && unsafe { SetTimer(Some(self.hwnd), TIMER, FRAME_MS, None) } == 0
+        {
             let reason = "could not start timer";
             storage::log(&format!("ext: action {:?} {:?} failed: {reason} 0ms", meta.name, log_title));
             self.ext_actions.result = Some(Status::Error(action_status(&meta.title, Err(reason))));
@@ -168,12 +201,12 @@ impl App {
             };
             finished.push((job, result));
         }
-        if self.ext_actions.running.is_empty() {
-            unsafe { let _ = KillTimer(Some(self.hwnd), TIMER); }
-        }
-        let redraw_layout = !finished.is_empty();
+        let redraw_layout = self.poll_arrangements() || !finished.is_empty();
         for (job, result) in finished {
             self.finish_ext_action(job, result);
+        }
+        if self.ext_actions.running.is_empty() && self.ext_actions.arrangements.is_empty() {
+            unsafe { let _ = KillTimer(Some(self.hwnd), TIMER); }
         }
         if self.visible() {
             if redraw_layout {
@@ -182,6 +215,54 @@ impl App {
                 unsafe { let _ = InvalidateRect(Some(self.hwnd), None, false); }
             }
         }
+    }
+
+    fn start_arrangement(&mut self, job: &Running, request: Arrangement) -> Result<(), String> {
+        let (tx, updates) = mpsc::channel();
+        let count = request.windows.len();
+        std::thread::Builder::new().name("ext-arrange".into()).spawn(move || {
+            let report = ext_windows::arrange(request, |i| { let _ = tx.send(ArrangeUpdate::Progress(i)); });
+            let _ = tx.send(ArrangeUpdate::Done(report));
+        }).map_err(|err| format!("Could not start arranging windows: {err}"))?;
+        self.ext_actions.arrangements.push(Arranging {
+            extension: job.meta.name.clone(), display_id: job.display_id, started: Instant::now(),
+            count, progress: None, updates,
+        });
+        Ok(())
+    }
+
+    fn poll_arrangements(&mut self) -> bool {
+        let mut changed = false;
+        let display_id = self.ext_actions.display_id;
+        let status = &mut self.ext_actions.result;
+        self.ext_actions.arrangements.retain_mut(|job| loop {
+            match job.updates.try_recv() {
+                Ok(ArrangeUpdate::Progress(i)) => {
+                    job.progress = Some(format!("Arranging {i}/{}…", job.count));
+                    changed = true;
+                }
+                Ok(ArrangeUpdate::Done(report)) => {
+                    if job.display_id == display_id {
+                        let mut message = format!("Restored {} · opened {} · moved {}", report.name, report.opened, report.moved);
+                        if !report.failed.is_empty() {
+                            message.push_str(&format!(" · could not place {}", report.failed.join(", ")));
+                        }
+                        *status = Some(Status::Arrangement(message));
+                    }
+                    changed = true;
+                    return false;
+                }
+                Err(TryRecvError::Disconnected) => {
+                    if job.display_id == display_id {
+                        *status = Some(Status::Error("Could not finish arranging windows".into()));
+                    }
+                    changed = true;
+                    return false;
+                }
+                Err(TryRecvError::Empty) => return true,
+            }
+        });
+        changed
     }
 
     fn finish_ext_action(&mut self, job: Running, result: ActionResult) {
@@ -229,6 +310,7 @@ impl App {
                     let effect_result = match effect {
                         ActionEffect::Kill(pids) => self.prepare_ext_kill(&job, &pids, outcome.process_snapshot.as_ref(), outcome.close),
                         ActionEffect::ClipboardHistory(action) => self.apply_ext_clipboard_history(&job, action, file_check),
+                        ActionEffect::Arrange(request) => self.start_arrangement(&job, request),
                         effect => self.apply_ext_effect(&job, effect, &result.log_redactions),
                     };
                     match effect_result {
@@ -378,7 +460,7 @@ impl App {
                 self.start_ext_program(job.meta.title.clone(), command);
                 Ok(())
             }
-            ActionEffect::Kill(_) | ActionEffect::ClipboardHistory(_) => unreachable!(),
+            ActionEffect::Kill(_) | ActionEffect::ClipboardHistory(_) | ActionEffect::Arrange(_) => unreachable!(),
         }
     }
 

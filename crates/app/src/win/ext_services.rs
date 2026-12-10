@@ -1,6 +1,6 @@
 //! 拡張のレーンから本体の機能を使う.
 
-use super::{clipboard, ext_run, outlook, storage, util, winlist};
+use super::{clipboard, ext_run, ext_windows, outlook, storage, util, winlist};
 use hikidashi_core::{calendar, clip::{ClipEntry, ClipHistory, ClipKind}};
 use hikidashi_ext::{CalendarEvent, CalendarRange, CalendarStatus, ClipboardEntry, Process, RunCommand, RunError, RunResult, Services};
 use std::collections::HashMap;
@@ -90,6 +90,18 @@ impl Services for WindowsServices {
     fn processes_in_window_order(&self) -> Vec<(Process, Vec<usize>)> {
         let hwnd = self.launcher.as_ref().map_or(0, |launcher| launcher.hwnd);
         winlist::extension_processes(hwnd, &mut self.descriptions.lock().unwrap(), true)
+    }
+
+    fn windows(&self) -> Vec<hikidashi_ext::Window> {
+        ext_windows::windows()
+    }
+
+    fn displays(&self) -> Vec<hikidashi_ext::Display> {
+        ext_windows::displays()
+    }
+
+    fn extension_data_root(&self) -> Option<std::path::PathBuf> {
+        Some(storage::data_dir())
     }
 
     fn run(&self, command: &RunCommand, deadline: Instant, cancel: &AtomicBool) -> Result<RunResult, RunError> {

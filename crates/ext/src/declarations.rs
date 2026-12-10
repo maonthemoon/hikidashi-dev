@@ -3,7 +3,7 @@
 use serde_json::Value;
 use std::ops::Range;
 
-const PERMISSION_SERVICES: &[&str] = &["clipboard-history", "calendar", "processes", "kill"];
+const PERMISSION_SERVICES: &[&str] = &["clipboard-history", "calendar", "processes", "kill", "windows"];
 
 pub(crate) const RUN_PROGRAM_ERROR_SUFFIX: &str =
     " can run any command. Use a script in the scripts folder instead.";

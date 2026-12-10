@@ -68,6 +68,15 @@ pub trait Services: Send + Sync {
     fn calendar_events(&self, range: CalendarRange) -> Vec<CalendarEvent>;
     fn calendar_status(&self) -> CalendarStatus;
     fn processes(&self) -> Vec<Process>;
+    fn windows(&self) -> Vec<crate::Window> {
+        Vec::new()
+    }
+    fn displays(&self) -> Vec<crate::Display> {
+        Vec::new()
+    }
+    fn extension_data_root(&self) -> Option<std::path::PathBuf> {
+        None
+    }
 
     /// 窓の列挙順をPIDをまたいで復元するため, 各タイトルの位置も返す.
     fn processes_in_window_order(&self) -> Vec<(Process, Vec<usize>)> {
@@ -90,6 +99,8 @@ pub(super) struct ExampleServices {
     pub calendar_events: Vec<Json>,
     pub calendar_status: Option<Json>,
     pub processes: Vec<Json>,
+    pub windows: Vec<Json>,
+    pub displays: Vec<Json>,
     pub local_today: Option<i64>,
     pub utc_offset: Option<i64>,
     pub number: usize,
@@ -104,6 +115,34 @@ pub(super) enum ServiceSource {
 }
 
 impl ServiceSource {
+    pub(super) fn data_root(&self) -> Option<std::path::PathBuf> {
+        match self {
+            Self::Host(Some(host)) => host.extension_data_root(),
+            _ => None,
+        }
+    }
+
+    fn windows(&self) -> Json {
+        match self {
+            Self::Host(host) => Json::Array(host.iter().flat_map(|host| host.windows()).enumerate().map(|(i, w)| json!({
+                "id": i + 1, "exe": w.exe, "title": w.title,
+                "x": w.bounds.x, "y": w.bounds.y, "w": w.bounds.w, "h": w.bounds.h,
+                "state": w.state.as_str(), "display": w.display, "document": w.document,
+            })).collect()),
+            Self::Example(e) => Json::Array(e.windows.clone()),
+        }
+    }
+
+    fn displays(&self) -> Json {
+        match self {
+            Self::Host(host) => Json::Array(host.iter().flat_map(|host| host.displays()).map(|d| json!({
+                "id": d.id, "x": d.bounds.x, "y": d.bounds.y, "w": d.bounds.w, "h": d.bounds.h,
+                "work": d.work, "scale": d.scale, "primary": d.primary,
+            })).collect()),
+            Self::Example(e) => Json::Array(e.displays.clone()),
+        }
+    }
+
     fn run(&self, command: &RunCommand, deadline: Instant, cancel: &AtomicBool) -> Result<RunResult, RunError> {
         match self {
             Self::Host(Some(host)) => host.run(command, deadline, cancel),
@@ -240,6 +279,17 @@ impl ServiceCall {
         self.bind_run(object, meta, action)?;
         self.bind_now(object)?;
         let uses = &meta.uses;
+        let name = meta.name.clone();
+        self.bind_reader(object, "data", None, move |call, ctx, _| {
+            let Some(root) = call.source.data_root() else { return Ok(Value::new_null(ctx)) };
+            let bytes = crate::data::read(&root, &name)
+                .map_err(|err| Exception::throw_message(&ctx, &format!("Could not read extension data: {err}")))?;
+            ctx.json_parse(bytes)
+        })?;
+        if uses.iter().any(|name| name == "windows") {
+            self.bind(object, uses, "windows", "windows", |call, _| Ok(call.source.windows()))?;
+            self.bind(object, uses, "displays", "windows", |call, _| Ok(call.source.displays()))?;
+        }
         self.bind(object, uses, "clipboardHistory", "clipboard-history", |call, opts| {
             Ok(call.source.clipboard_history(clip_limit(opts)?))
         })?;
@@ -351,18 +401,26 @@ impl ServiceCall {
         self: &Rc<Self>, object: &Object<'js>, uses: &[String], name: &'static str, permission: &'static str,
         read: impl Fn(&ServiceCall, Option<&Value<'js>>) -> rquickjs::Result<Json> + 'js,
     ) -> rquickjs::Result<()> {
-        let allowed = uses.iter().any(|service| service == permission);
+        let denied = (!uses.iter().any(|service| service == permission)).then_some(permission);
+        self.bind_reader(object, name, denied, move |call, ctx, opts| {
+            ctx.json_parse(read(call, opts)?.to_string())
+        })
+    }
+
+    fn bind_reader<'js>(
+        self: &Rc<Self>, object: &Object<'js>, name: &'static str, denied: Option<&'static str>,
+        read: impl Fn(&ServiceCall, Ctx<'js>, Option<&Value<'js>>) -> rquickjs::Result<Value<'js>> + 'js,
+    ) -> rquickjs::Result<()> {
         // 拡張がctxを保存しても, 呼び出しが終わったらそのctxからは読めない.
         let call = Rc::downgrade(self);
         object.set(name, Function::new(object.ctx().clone(), move |ctx: Ctx<'js>, Opt(opts): Opt<Value<'js>>| {
-            if !allowed {
+            if let Some(permission) = denied {
                 return Err(Exception::throw_message(&ctx, &format!("Add \"{permission}\" to meta.uses.")));
             }
             let call = call.upgrade().filter(|call| {
                 !call.cancel.load(Ordering::Acquire) && Instant::now() < call.deadline
             }).ok_or_else(|| Exception::throw_message(&ctx, &format!("{name} is not available")))?;
-            let result = read(&call, opts.as_ref())?;
-            ctx.json_parse(result.to_string())
+            read(&call, ctx, opts.as_ref())
         })?)
     }
 }

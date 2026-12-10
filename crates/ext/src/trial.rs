@@ -206,6 +206,8 @@ fn read_example(value: Value<'_>, index: usize, online: bool, guard: &Guard) -> 
                     ..ExampleServices::default()
                 };
             }
+            example.services.windows = service_array(obj, "windows", &path)?;
+            example.services.displays = service_array(obj, "displays", &path)?;
             if let Some(settings) = field::<Value>(obj, "settings", &path, "an object")? {
                 let settings = as_record(&settings).ok_or_else(|| format!("{path}.settings must be an object"))?;
                 example.settings = settings.props::<String, String>().collect::<rquickjs::Result<_>>()
@@ -534,6 +536,9 @@ fn run_example(
             let row = &rows.first().ok_or_else(not_found)?.action;
             let index = row.actions.iter().position(|a| &a.run == action).ok_or_else(not_found)?;
             let outcome = record(runner.run_action(loaded, index, row.clone()), redactions)?;
+            if let Some(data) = outcome.data {
+                report.notes.push(format!("data saved ({} bytes)", data.len()));
+            }
             if let Some(effect) = outcome.effect {
                 report.notes.push(match effect {
                     ActionEffect::ChatGpt(text) => format!("would ask ChatGPT ({} chars)", text.chars().count()),
@@ -544,6 +549,7 @@ fn run_example(
                     ActionEffect::CalendarOpen(_) => "would open a calendar item".into(),
                     ActionEffect::Start(command) => format!("would start {}", quoted(&command.name)),
                     ActionEffect::ClipboardHistory(action) => format!("would {} clipboard item {}", action.name(), action.id()),
+                    ActionEffect::Arrange(arrangement) => format!("arrange {} windows", arrangement.windows.len()),
                 });
                 if config.expect_message.is_some() {
                     return Err("action message did not contain expectMessage".into());

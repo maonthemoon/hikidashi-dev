@@ -101,6 +101,15 @@ mod tests {
 }
 
 const PAIRS: &[(&str, &str)] = &[
+    ("Reads the windows that are open (app, title, position) and moves them", "開いているウィンドウのアプリ, タイトル, 位置を読み, ウィンドウを移動します"),
+    ("Arranging {}/{}…", "ウィンドウを配置中 {0}/{1}…"),
+    ("Restored {} · opened {} · moved {} · could not place {}", "{0}を復元しました · 開いた窓 {1}件 · 移動した窓 {2}件 · 配置できなかったアプリ {3}"),
+    ("Restored {} · opened {} · moved {}", "{0}を復元しました · 開いた窓 {1}件 · 移動した窓 {2}件"),
+    ("Could not start arranging windows: {}", "ウィンドウの配置を始められませんでした: {0}"),
+    ("Could not finish arranging windows", "ウィンドウの配置を完了できませんでした"),
+    ("Could not save extension data: {}", "拡張のデータを保存できませんでした: {0}"),
+    ("Could not read extension data: {}", "拡張のデータを読み取れませんでした: {0}"),
+    ("Extension data exceeds 1 MiB.", "拡張のデータが1MiBを超えています."),
     ("{} · Finished in {}", "{0} · {1}で完了"),
     ("{} · Failed (exit {}) after {}", "{0} · {2}で失敗(終了コード{1})"),
     // 区分と見出し

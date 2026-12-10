@@ -1545,6 +1545,149 @@ fn trial_source(tag: &str, source: &str) -> PathBuf {
 }
 
 #[test]
+fn windows_are_absent_and_arrange_fails_without_the_declaration() {
+    let path = trial_source("windows-no-permission", r#"
+export const meta = { api: 1, keyword: "win", examples: [{ input: "", action: "place" }] };
+export function search(_, ctx) {
+  if ("windows" in ctx || "displays" in ctx) throw Error("Unexpected access to windows");
+  return [{ title: "No window access", actions: [{ title: "Place", run: "place" }] }];
+}
+export function place() { return { arrange: [] }; }
+"#);
+    let report = test_extension(&path, &TestOptions::default());
+    assert_eq!(report.examples[0].rows[0].title, "No window access");
+    assert!(report.to_string().contains(r#"Add "windows" to meta.uses."#), "{report}");
+}
+
+#[test]
+fn arrange_validates_fields_and_accepts_at_most_one_hundred_entries() {
+    let path = trial_source("arrange-validation", r#"
+const valid = { exe: "C:\\Apps\\editor.exe", x: -600, y: 300, w: 600, h: 400 };
+const cases = {
+  ok: Array(100).fill(valid), limit: Array(101).fill(valid), object: valid, hole: [,],
+  missingExe: [{ ...valid, exe: undefined }], relativeExe: [{ ...valid, exe: "editor.exe" }],
+  missingY: [{ ...valid, y: undefined }], fractionalX: [{ ...valid, x: 0.5 }],
+  wrongWidth: [{ ...valid, w: "600" }], zeroHeight: [{ ...valid, h: 0 }],
+  wrongDocument: [{ ...valid, document: 1 }], wrongState: [{ ...valid, state: true }],
+  wrongOpen: [{ ...valid, open: 1 }],
+};
+export const meta = { api: 1, keyword: "win", uses: ["windows"],
+  examples: Object.keys(cases).map(input => ({ input, action: "place" })) };
+export function search(input) {
+  return [{ title: input, actions: [{ title: "Place", run: "place" }] }];
+}
+export function place(row) { return { arrange: cases[row.title] }; }
+"#);
+    let report = test_extension(&path, &TestOptions::default());
+    assert!(report.examples[0].ok, "{report}");
+    assert_eq!(report.examples[0].notes, ["arrange 100 windows"]);
+    for (example, field) in report.examples[1..].iter().zip([
+        "at most 100", "must be an array", "arrange[0]", "exe", "exe", ".y", ".x", ".w", ".h",
+        "document", "state", "open",
+    ]) {
+        let error = example.error.as_ref().unwrap_or_else(|| panic!("{} was accepted", example.input));
+        assert!(error.message.contains(field), "{}: {}", example.input, error.message);
+    }
+}
+
+#[test]
+fn offline_window_fixtures_produce_arrange_and_data_notes_without_saving() {
+    let path = trial_source("arrange-fixtures", r#"
+const exe = "C:\\Apps\\editor.exe";
+const win = { id: 1, exe, title: "Draft", x: 10, y: 20, w: 200, h: 200,
+  state: "min", display: 1, document: null };
+const screen = { id: 1, x: 0, y: 0, w: 1200, h: 600,
+  work: { x: 0, y: 0, w: 1200, h: 550 }, scale: 1.25, primary: true };
+export const meta = { api: 1, keyword: "win", uses: ["windows"],
+  examples: [{ input: "", windows: [win], displays: [screen],
+    expect: ["Draft · 550 · 1.25 · null"], action: "place" }] };
+export function search(_, ctx) {
+  const [w] = ctx.windows();
+  const [d] = ctx.displays();
+  return [{ title: [w.title, d.work.h, d.scale, JSON.stringify(ctx.data())].join(" · "),
+    actions: [{ title: "Place", run: "place" }] }];
+}
+export function place(_, ctx) {
+  const [w] = ctx.windows();
+  return { data: "é", arrange: [w, w, w].map(({ document, ...bounds }) => bounds) };
+}
+"#);
+    let report = test_extension(&path, &TestOptions::default());
+    assert!(report.ok, "{report}");
+    assert!(report.to_string().contains("  data saved (4 bytes)\n  arrange 3 windows\n"), "{report}");
+    assert!(!path.parent().unwrap().join("extensions/data/trial.json").exists());
+}
+
+struct DataServices(PathBuf);
+
+impl Services for DataServices {
+    fn clipboard_history(&self, _: usize) -> Vec<ClipboardEntry> { Vec::new() }
+    fn calendar_events(&self, _: CalendarRange) -> Vec<CalendarEvent> { Vec::new() }
+    fn calendar_status(&self) -> CalendarStatus { CalendarStatus::default() }
+    fn processes(&self) -> Vec<Process> { Vec::new() }
+    fn local_now(&self) -> i64 { 0 }
+    fn run(&self, _: &RunCommand, _: Instant, _: &AtomicBool) -> Result<RunResult, RunError> {
+        Err(RunError::Failed("run is not available".into()))
+    }
+    fn extension_data_root(&self) -> Option<PathBuf> { Some(self.0.clone()) }
+}
+
+#[test]
+fn action_data_replaces_its_own_json_and_preserves_it_when_the_limit_is_exceeded() {
+    let path = trial_source("action-data", r#"
+export const meta = { api: 1, keyword: "data", title: "Stored data", uses: ["windows"] };
+export function search(input, ctx) {
+  const data = ctx.data();
+  const title = typeof data === "string" ? String(data.length) : JSON.stringify(data);
+  return [{ title, copy: input, actions: [{ title: "Save", run: "save" }] }];
+}
+export function save(row) {
+  if (row.value === "initial") return { data: { items: [1, false] }, arrange: [] };
+  if (row.value === "invalid") return { data: null, arrange: [{}] };
+  if (row.value === "clear") return { data: null };
+  const len = (1024 * 1024 - 2) / 2;
+  return { data: "é".repeat(len + Number(row.value === "tooLarge")) };
+}
+"#);
+    let root = path.parent().unwrap().to_owned();
+    fs::write(root.join("other.js"), r#"
+export const meta = { api: 1, keyword: "other" };
+export function search(_, ctx) {
+  return [{ title: JSON.stringify(ctx.data()), actions: [{ title: "Save", run: "save" }] }];
+}
+export function save() { return { data: 42 }; }
+"#).unwrap();
+    let host = ExtHost::start(vec![root.clone()], None).with_services(Arc::new(DataServices(root.clone())));
+    let file = root.join("extensions/data/trial.json");
+    let action = |input| {
+        let row = run(&host, "data", input, None).remove(0);
+        host.run_action("trial", 0, &row).recv().unwrap().result
+    };
+    assert_eq!(run(&host, "data", "", None)[0].title, "null");
+    let result = action("initial").unwrap();
+    assert!(matches!(result.effect, Some(ActionEffect::Arrange(Arrangement { name, .. })) if name == "Stored data"));
+    assert_eq!(fs::read_to_string(&file).unwrap(), r#"{"items":[1,false]}"#);
+    assert!(action("invalid").is_err());
+    assert_eq!(run(&host, "data", "", None)[0].title, r#"{"items":[1,false]}"#);
+    let other = run(&host, "other", "", None).remove(0);
+    assert_eq!(other.title, "null");
+    host.run_action("other", 0, &other).recv().unwrap().result.unwrap();
+    assert_eq!(run(&host, "other", "", None)[0].title, "42");
+    assert_eq!(fs::read_to_string(&file).unwrap(), r#"{"items":[1,false]}"#);
+
+    action("limit").unwrap();
+    let limit = fs::read(&file).unwrap();
+    assert_eq!(limit.len(), 1024 * 1024);
+    assert_eq!(run(&host, "data", "", None)[0].title, "524287");
+    assert!(action("tooLarge").unwrap_err().contains("1 MiB"));
+    assert_eq!(fs::read(&file).unwrap(), limit);
+
+    action("clear").unwrap();
+    assert_eq!(fs::read_to_string(&file).unwrap(), "null");
+    assert_eq!(run(&host, "data", "", None)[0].title, "null");
+}
+
+#[test]
 fn extension_loads_services_and_programs_alongside_examples() {
     let path = trial_source("services-run", r#"
         export const meta = {

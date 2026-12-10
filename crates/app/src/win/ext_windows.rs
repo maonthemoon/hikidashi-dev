@@ -1,0 +1,266 @@
+//! 拡張から見える窓と画面, および操作で指定された窓の配置.
+
+use super::{file_open, storage, winlist};
+use hikidashi_core::window_layout::{front_window, has_url_scheme, Rect};
+use hikidashi_ext::{Arrangement, Display, Window, WindowPlacement, WindowState};
+use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
+use std::path::Path;
+use std::process::Command;
+use std::sync::Mutex;
+use std::thread;
+use std::time::{Duration, Instant};
+use windows::core::BOOL;
+use windows::Win32::Foundation::{HANDLE, HWND, LPARAM, RECT};
+use windows::Win32::Globalization::{CompareStringOrdinal, CSTR_EQUAL};
+use windows::Win32::Graphics::Gdi::{
+    EnumDisplayMonitors, GetMonitorInfoW, MonitorFromRect, MonitorFromWindow, HDC, HMONITOR,
+    MONITORINFO, MONITOR_DEFAULTTONEAREST,
+};
+use windows::Win32::Security::{GetTokenInformation, TokenElevation, TOKEN_ELEVATION, TOKEN_QUERY};
+use windows::Win32::System::Threading::{OpenProcess, OpenProcessToken, PROCESS_QUERY_LIMITED_INFORMATION};
+use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
+use windows::Win32::UI::WindowsAndMessaging::{
+    GetWindowPlacement, IsIconic, IsZoomed, SendMessageTimeoutW, SetWindowPlacement, MONITORINFOF_PRIMARY,
+    SW_SHOWMAXIMIZED, SW_SHOWMINNOACTIVE, SW_SHOWNOACTIVATE, WINDOWPLACEMENT,
+    SMTO_ABORTIFHUNG, WM_NULL,
+};
+use windows::Win32::Foundation::WPARAM;
+
+// 別の配置が開いた窓を, 今の配置で開いた窓として拾わないよう, 1件ずつ処理する.
+static ARRANGING: Mutex<()> = Mutex::new(());
+const OPEN_TIMEOUT: Duration = Duration::from_secs(20);
+const POLL_INTERVAL: Duration = Duration::from_millis(100);
+
+fn from_win32(r: RECT) -> Rect {
+    Rect { x: r.left, y: r.top, w: r.right - r.left, h: r.bottom - r.top }
+}
+
+fn to_win32(r: Rect) -> RECT {
+    RECT { left: r.x, top: r.y, right: r.x.saturating_add(r.w), bottom: r.y.saturating_add(r.h) }
+}
+
+fn monitor_info(monitor: HMONITOR) -> Option<MONITORINFO> {
+    let mut info = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
+    unsafe { GetMonitorInfoW(monitor, &mut info) }.as_bool().then_some(info)
+}
+
+unsafe extern "system" fn enum_monitor(monitor: HMONITOR, _: HDC, _: *mut RECT, data: LPARAM) -> BOOL {
+    let monitors = &mut *(data.0 as *mut Vec<(HMONITOR, MONITORINFO)>);
+    if let Some(info) = monitor_info(monitor) {
+        monitors.push((monitor, info));
+    }
+    true.into()
+}
+
+fn monitors() -> Vec<(HMONITOR, MONITORINFO)> {
+    let mut monitors: Vec<(HMONITOR, MONITORINFO)> = Vec::new();
+    if !unsafe { EnumDisplayMonitors(None, None, Some(enum_monitor), LPARAM(&mut monitors as *mut _ as isize)) }.as_bool() {
+        return Vec::new();
+    }
+    monitors.sort_by_key(|(_, info)| {
+        from_win32(info.rcMonitor).display_order(info.dwFlags & MONITORINFOF_PRIMARY != 0)
+    });
+    monitors
+}
+
+pub(super) fn displays() -> Vec<Display> {
+    monitors().into_iter().enumerate().map(|(i, (monitor, info))| {
+        let (mut x, mut y) = (96, 96);
+        let scale = unsafe { GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &mut x, &mut y) }
+            .map_or(1.0, |()| f64::from(x) / 96.0);
+        Display {
+            id: i + 1, bounds: from_win32(info.rcMonitor), work: from_win32(info.rcWork),
+            scale, primary: info.dwFlags & MONITORINFOF_PRIMARY != 0,
+        }
+    }).collect()
+}
+
+fn visible_windows() -> Vec<winlist::Win> {
+    let own = std::process::id();
+    winlist::windows(0).into_iter().filter(|w| w.pid != own && !w.exe.is_empty()).collect()
+}
+
+fn placement(hwnd: HWND) -> windows::core::Result<WINDOWPLACEMENT> {
+    let mut placement = WINDOWPLACEMENT { length: std::mem::size_of::<WINDOWPLACEMENT>() as u32, ..Default::default() };
+    unsafe { GetWindowPlacement(hwnd, &mut placement)? };
+    Ok(placement)
+}
+
+fn work_offset(info: &MONITORINFO) -> (i32, i32) {
+    (info.rcWork.left - info.rcMonitor.left, info.rcWork.top - info.rcMonitor.top)
+}
+
+pub(super) fn windows() -> Vec<Window> {
+    let monitors = monitors();
+    visible_windows().into_iter().filter_map(|win| {
+        let hwnd = HWND(win.hwnd as *mut _);
+        let mut bounds = from_win32(placement(hwnd).ok()?.rcNormalPosition);
+        // 最小化中も, 最小化する前の画面を使って作業領域座標を画面座標に直す.
+        let monitor = unsafe { MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST) };
+        let (dx, dy) = work_offset(&monitor_info(monitor)?);
+        bounds.x += dx;
+        bounds.y += dy;
+        let display = unsafe { MonitorFromRect(&to_win32(bounds), MONITOR_DEFAULTTONEAREST) };
+        let display = monitors.iter().position(|(monitor, _)| *monitor == display)? + 1;
+        let state = if unsafe { IsIconic(hwnd) }.as_bool() {
+            WindowState::Min
+        } else if unsafe { IsZoomed(hwnd) }.as_bool() {
+            WindowState::Max
+        } else {
+            WindowState::Normal
+        };
+        Some(Window { exe: win.exe, title: win.title, bounds, state, display, document: None })
+    }).collect()
+}
+
+pub(super) struct Report {
+    pub name: String,
+    pub opened: usize,
+    pub moved: usize,
+    pub failed: Vec<String>,
+}
+
+pub(super) fn arrange(request: Arrangement, progress: impl Fn(usize)) -> Report {
+    let _lock = ARRANGING.lock().unwrap_or_else(|err| err.into_inner());
+    let start = Instant::now();
+    let n = request.windows.len();
+    storage::log(&format!("windows: arrange start {n}"));
+    let mut report = Report { name: request.name, opened: 0, moved: 0, failed: Vec::new() };
+    for (i, placement) in request.windows.into_iter().enumerate() {
+        progress(i + 1);
+        let started = Instant::now();
+        let exe = placement.exe.rsplit(['\\', '/']).next().unwrap_or(&placement.exe);
+        match place(&placement) {
+            Ok(opened) => {
+                let verb = if opened {
+                    report.opened += 1;
+                    "opened"
+                } else {
+                    report.moved += 1;
+                    "moved"
+                };
+                storage::log(&format!("windows: placed \"{exe}\" {verb} {}ms", started.elapsed().as_millis()));
+            }
+            Err(reason) => {
+                let reason = reason.replace(['\r', '\n'], " ");
+                storage::log(&format!("windows: could not place \"{exe}\": {reason}"));
+                let app = Path::new(exe).file_stem().and_then(|stem| stem.to_str()).unwrap_or(exe);
+                report.failed.push(app.to_string());
+            }
+        }
+    }
+    let ok = report.opened + report.moved;
+    storage::log(&format!("windows: arrange done {ok}/{n} {}ms", start.elapsed().as_millis()));
+    report
+}
+
+fn place(request: &WindowPlacement) -> Result<bool, String> {
+    let exe: Vec<_> = request.exe.encode_utf16().collect();
+    let find = |before: &[isize]| {
+        let windows = visible_windows();
+        front_window(&windows, before, |win| (win.hwnd, &win.exe), |path| {
+            let path: Vec<_> = path.encode_utf16().collect();
+            unsafe { CompareStringOrdinal(&exe, &path, true) == CSTR_EQUAL }
+        }).cloned()
+    };
+    let open = request.open || request.document.is_some();
+    let mut opened = false;
+    let target = if open {
+        let before: Vec<_> = winlist::visible_windows(0).into_iter().map(|win| win.hwnd).collect();
+        launch(request)?;
+        let deadline = Instant::now() + OPEN_TIMEOUT;
+        loop {
+            if let Some(win) = find(&before) {
+                opened = true;
+                break win;
+            }
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            if remaining.is_zero() {
+                break find(&[]).ok_or("No matching window appeared within 20 seconds")?;
+            }
+            thread::sleep(POLL_INTERVAL.min(remaining));
+        }
+    } else {
+        find(&[]).ok_or("No matching window is open")?
+    };
+    set_placement(&target, request)?;
+    Ok(opened)
+}
+
+fn launch(request: &WindowPlacement) -> Result<(), String> {
+    if !hikidashi_core::window_layout::is_exe_path(&request.exe) {
+        return Err("exe must be a .exe file".into());
+    }
+    let mut command = Command::new(&request.exe);
+    if let Some(doc) = &request.document {
+        if hikidashi_ext::is_absolute_program_path(doc) {
+            if Path::new(doc).is_dir() {
+                let explorer = winlist::explorer_path().ok_or("Explorer executable not found")?;
+                command = Command::new(explorer);
+                command.arg(doc);
+            } else {
+                return file_open::in_sta(|| file_open::execute(doc, "open", "", file_open::parent(doc), false))
+                    .map_err(|_| "Could not open the associated document".to_string());
+            }
+        } else if has_url_scheme(doc) {
+            let exe = request.exe.rsplit(['\\', '/']).next().unwrap_or(&request.exe);
+            if !["chrome.exe", "msedge.exe"].iter().any(|name| name.eq_ignore_ascii_case(exe)) {
+                return Err("Only Chrome and Edge can open a URL with arrange".into());
+            }
+            command.arg("--new-window").arg(doc);
+        } else {
+            return Err("Document must be a full file or folder path, or a URL".into());
+        }
+    }
+    command.spawn().map(|_| ()).map_err(|err| format!("Could not start the application: {err}"))
+}
+
+fn elevated(pid: u32) -> windows::core::Result<bool> {
+    unsafe {
+        let process = OwnedHandle::from_raw_handle(OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid)?.0);
+        let mut token = HANDLE::default();
+        OpenProcessToken(HANDLE(process.as_raw_handle()), TOKEN_QUERY, &mut token)?;
+        let token = OwnedHandle::from_raw_handle(token.0);
+        let mut elevation = TOKEN_ELEVATION::default();
+        let mut len = 0;
+        GetTokenInformation(HANDLE(token.as_raw_handle()), TokenElevation, Some((&mut elevation as *mut TOKEN_ELEVATION).cast()),
+            std::mem::size_of::<TOKEN_ELEVATION>() as u32, &mut len)?;
+        Ok(elevation.TokenIsElevated != 0)
+    }
+}
+
+fn set_placement(target: &winlist::Win, request: &WindowPlacement) -> Result<(), String> {
+    let hwnd = HWND(target.hwnd as *mut _);
+    if winlist::window_pid(hwnd) != Some(target.pid) {
+        return Err("The window closed before it could be placed".into());
+    }
+    let mut response = 0usize;
+    unsafe { SendMessageTimeoutW(hwnd, WM_NULL, WPARAM(0), LPARAM(0), SMTO_ABORTIFHUNG, 2000, Some(&mut response)) };
+    if response == 0 {
+        return Err("The window is not responding".into());
+    }
+    let is_elevated = |pid| elevated(pid).map_err(|err| format!("Could not check administrator privileges: {err}"));
+    // Windowsは権限の低いプロセスから, 管理者として動く窓への操作を制限する.
+    if is_elevated(target.pid)? && !is_elevated(std::process::id())? {
+        return Err("The application is running as administrator".into());
+    }
+    let mut bounds = request.bounds;
+    let monitor = unsafe { MonitorFromRect(&to_win32(bounds), MONITOR_DEFAULTTONEAREST) };
+    let info = monitor_info(monitor).ok_or("Could not identify the display")?;
+    let screens: Vec<_> = monitors().iter().map(|(_, info)| from_win32(info.rcMonitor)).collect();
+    if !bounds.covered_by(&screens) {
+        bounds = bounds.fit_in(from_win32(info.rcWork));
+    }
+    let (dx, dy) = work_offset(&info);
+    bounds.x -= dx;
+    bounds.y -= dy;
+    let mut placement = placement(hwnd).map_err(|err| format!("Could not read window placement: {err}"))?;
+    placement.rcNormalPosition = to_win32(bounds);
+    placement.flags = Default::default();
+    placement.showCmd = match request.state {
+        WindowState::Normal => SW_SHOWNOACTIVATE,
+        WindowState::Max => SW_SHOWMAXIMIZED,
+        WindowState::Min => SW_SHOWMINNOACTIVE,
+    }.0 as u32;
+    unsafe { SetWindowPlacement(hwnd, &placement) }.map_err(|err| format!("Could not set window placement: {err}"))
+}
