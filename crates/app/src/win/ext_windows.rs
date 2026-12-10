@@ -234,9 +234,7 @@ fn set_placement(target: &winlist::Win, request: &WindowPlacement) -> Result<(),
     if winlist::window_pid(hwnd) != Some(target.pid) {
         return Err("The window closed before it could be placed".into());
     }
-    let mut response = 0usize;
-    unsafe { SendMessageTimeoutW(hwnd, WM_NULL, WPARAM(0), LPARAM(0), SMTO_ABORTIFHUNG, 2000, Some(&mut response)) };
-    if response == 0 {
+    if unsafe { SendMessageTimeoutW(hwnd, WM_NULL, WPARAM(0), LPARAM(0), SMTO_ABORTIFHUNG, 2000, None) }.0 == 0 {
         return Err("The window is not responding".into());
     }
     let is_elevated = |pid| elevated(pid).map_err(|err| format!("Could not check administrator privileges: {err}"));
