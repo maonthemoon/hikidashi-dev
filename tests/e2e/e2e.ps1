@@ -3520,7 +3520,11 @@ export function search(q) { return [{ title: "E2E move " + q }]; }
             $learn = Join-Path $cfgDir "learn.tsv"
             if (-not (Test-Path $learn)) { "# Hikidashi learn v1`n" | Set-Content -Encoding utf8NoBOM -NoNewline $learn; $made += $learn }
             if (-not (Test-Path $allowFile)) { "{}" | Set-Content -Encoding utf8NoBOM $allowFile; $made += $allowFile }
-            Write-Host ("  書き出す前: secrets.dat " + (Test-Path (Join-Path $cfgDir "secrets.dat")) + ", state.txt " + (Test-Path (Join-Path $cfgDir "state.txt")))
+            # secrets.dat がなければ中身のない仮のファイルを作る(除外が壊れたときに zip に入って分かるように. 読めなくてもログが出るだけ)
+            $secretsFile = Join-Path $cfgDir "secrets.dat"
+            if (-not (Test-Path $secretsFile)) { [System.IO.File]::WriteAllBytes($secretsFile, [byte[]](1, 2, 3, 4)); $made += $secretsFile }
+            Check "v59b 書き出す前に secrets.dat, learn.tsv, ext-allowed.json がある" ((Test-Path $secretsFile) -and (Test-Path $learn) -and (Test-Path $allowFile))
+            Write-Host ("  書き出す前: secrets.dat " + (Test-Path $secretsFile) + ", state.txt " + (Test-Path (Join-Path $cfgDir "state.txt")))
             $zip = Join-Path $dir "e2e-settings.zip"
             $n = (Get-Log).Length
             $r = Invoke-HikidashiCli @("--export-settings", $zip)
