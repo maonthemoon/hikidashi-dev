@@ -108,6 +108,10 @@
   .win .tag.new { background: #e3eedf; color: #3f7a3f; }
   .win .tag.dup { background: #fbeeea; color: #b53333; }
   .win.msg { opacity: .55; }
+  .set__foot .ib { margin-left: 0; gap: 6px; }
+  .set__foot .ib svg, .bigico svg { width: 16px; height: 16px; fill: none; stroke: #5e5d59; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+  .bigico svg { width: 34px; height: 34px; stroke: var(--app-accent); }
+  .set__foot .sep { width: 1px; height: 22px; background: var(--app-border); }
   .fixed { margin: 0; padding-left: 1.2em; color: var(--pg-text2); }
   .fixed li { margin: 4px 0; }
   section.box2 { background: var(--pg-surface); border: 1px solid var(--pg-line); border-radius: 10px; padding: 14px 18px; min-width: 0; overflow: hidden; }
@@ -125,6 +129,7 @@
   <section class="box2">
     <h2>決まっていること(このモックの前提)</h2>
     <ul class="fixed">
+      <li><b>1回目の回答(2026-12-10. X52)</b>: 1=A, 2=B, 3=A, 5=A, 6=A, 7=A, 8=B, 9=A, 10=B, 11=B. 4は見た目を出し直し(B, Cを足した), 7の2(読み込めるもの)を足した. 初めはこの案と, 4=B, 7の2=Aで表示する.</li>
       <li>エイリアスの種類は今の5つ(App, Web page, Command, File, Folder). タブの初めは<code>All</code>(今の一覧と同じ, 全部).</li>
       <li>グループは, エイリアスを足す・直す画面の<code>Group</code>の欄で選ぶか, 新しい名前を打って作る. 空ならグループなし. グループは種類ごとに分かれる(フォルダーの「案件A」とWebページの「案件A」は別).</li>
       <li>書き出したファイルに, 拡張の秘密(APIのトークンなど)は入れない. そのPCでしか解けない形で暗号化しているため. 読み込んだあと, その拡張は<code>Needs setup</code>になり, 入れ直す.</li>
@@ -164,9 +169,10 @@ return { arrange: [
       { value: "settings", label: "A 設定画面の整理だけ. 引き出しはグループ名を探さない", note: "引き出しの動きは今のまま. 案件A と打つと, 名前に案件Aを含むファイルやフォルダーが出る(今と同じ)." },
       { value: "launch", label: "B グループ名を打つと, 一番上にそのグループのエイリアスが並ぶ", note: "案件の始めにまとめて開くときに速い. グループ名とファイル名が同じだと, ファイルが下に押される." },
     ] },
-    { key: "where", title: "4. 書き出しと読み込みのボタンの置き場", scenes: [3], options: [
-      { value: "foot", label: "A 下の帯の Open config file の隣に Export settings…, Import settings…", note: "どの区分を開いていても押せる. 下の帯のリンクが4つになる." },
-      { value: "general", label: "B General の一番下に「Move to another PC」の欄(説明と2つのボタン)", note: "何が書き出されるかの説明を一緒に読める. General を開かないと見つからない." },
+    { key: "where", title: "4. 書き出しと読み込みのボタン(下の帯. 1回目の回答: 置き場は下の帯でよいが, 字を読まないと分からない)", scenes: [3], options: [
+      { value: "foot", label: "A 前の案: 下の帯の文字のリンク Export settings…, Import settings…", note: "Open config file などと同じ見た目で並ぶので, 読まないと見分けられない." },
+      { value: "icons", label: "B 下の帯の左に, 矢印の絵つきのボタン2つ(箱から出す Export…, 箱に入れる Import…). リンクとは区切る", note: "絵で書き出しと読み込みが分かる. 下の帯にボタンが2つ増える." },
+      { value: "one", label: "C 下の帯に 2台のPCの絵つきのボタン Move to another PC… を1つ. 押すと, 絵と1行の説明つきの Export と Import の2つの大きなボタンを選ぶ小さな画面", note: "下の帯は1つ増えるだけ. 何ができるかを絵と説明で読める. 1手増える." },
     ] },
     { key: "what", title: "5. 書き出すもの(Q2)", scenes: [4], options: [
       { value: "settings", label: "A 設定まわりだけ(設定, エイリアス, キーワード, 拡張とその設定, スクリプト, 辞書, ワークスペース)", note: "同僚に渡しても, 自分の使い方(並び順, 履歴)が混ざらない. PCを替えたとき, 学習した並び順は初めからになる." },
@@ -178,24 +184,29 @@ return { arrange: [
       { value: "text", label: "B 1つのテキストのファイル(.hikidashi. 中は設定とファイルを並べた独自の形)", note: "依存が増えない. メールやTeamsで1つ送ればよい. 中を見るにはメモ帳で開く(長い)." },
       { value: "folder", label: "C フォルダー(中に config.toml, extensions, scripts, dict)", note: "中がそのまま見える. 送るときは自分でzipにまとめる手間がある." },
     ] },
-    { key: "import", title: "7. 読み込むとき(Q4)", scenes: [6], options: [
+    { key: "import", title: "7. 読み込むとき(Q4)", scenes: [7], options: [
       { value: "replace", label: "A 今の設定を全部置き換える(前の設定は控えに残す)", note: "PCを替えたときは一番速い. 同僚の設定を足したいときには使えない." },
       { value: "add", label: "B 足す(エイリアス, キーワード, 拡張, スクリプト, ワークスペースは足し, 同じ名前は読み込んだ方. ほかの設定は今のまま)", note: "同僚にもらったエイリアスを足すのに向く. PCを替えたときは, ホットキーなどの設定が移らない." },
       { value: "pick", label: "C 違いを見せ, 区分ごとに選んで読み込む", note: "どちらの使い方にも合う. 読み込む前に1画面増える." },
     ] },
-    { key: "content", title: "8. ワークスペースで何まで再現するか(Q7)", scenes: [7], options: [
+    { key: "source", title: "7の2. 読み込めるもの(1回目の回答: zipのまま入れたい. ファイルで入れてもできるとよい)", scenes: [6], options: [
+      { value: "zip", label: "A 書き出した .zip だけ(展開せずにそのまま選ぶ)", note: "選ぶものが1つで迷わない. 展開してしまったときは, もう一度zipにまとめる." },
+      { value: "folder", label: "B .zip か, それを展開したフォルダー", note: "メールの添付を展開してしまっても読める. 選ぶ画面でフォルダーも選べるようにする." },
+      { value: "file", label: "C .zip か, その中のファイル1つ(config.toml だけ, 拡張の .js だけなど). 選んだものだけを置き換える(拡張やスクリプトは足す)", note: "同僚から config.toml や拡張を1つもらったときにも使える. 置き換える範囲がファイルによって変わる." },
+    ] },
+    { key: "content", title: "8. ワークスペースで何まで再現するか(Q7)", scenes: [8], options: [
       { value: "apps", label: "A ソフトだけ(開いて, 位置と大きさを戻す)", note: "決まりが単純. Excelのブックやエクスプローラーのフォルダーは自分で開く." },
       { value: "items", label: "B ソフトに加えて, ファイル(Excelのブック, PDF), フォルダー(エクスプローラー), URL(Chromeで開いたページ)も開く", note: "朝に1回Enterで仕事の形になる. ファイルやURLは, 保存するときのウィンドウのタイトルから引くので, 引けないもの(Outlookの中のメールなど)はソフトだけになる." },
     ] },
-    { key: "save", title: "9. 今の配置を保存する", scenes: [8], options: [
+    { key: "save", title: "9. 今の配置を保存する", scenes: [9], options: [
       { value: "name", label: "A 名前を打ってEnter. 今出ているウィンドウを全部保存する", note: "一番速い. たまたま開いていたメモ帳なども入る(あとで外す)." },
       { value: "check", label: "B 今のウィンドウがチェックの一覧で並ぶ(初めは全部にチェック). 外してから名前を打ってEnter", note: "いらないウィンドウを保存の前に外せる. 全部でよければAと同じ手数." },
     ] },
-    { key: "running", title: "10. 再現するとき, そのソフトがもう開いていたら(Q5)", scenes: [9], options: [
+    { key: "running", title: "10. 再現するとき, そのソフトがもう開いていたら(Q5)", scenes: [10], options: [
       { value: "move", label: "A 今あるウィンドウを動かす(なければ開く)", note: "同じソフトが2つ並ばない. 開いていた作業(書きかけのメールなど)の上に置き直すだけ." },
       { value: "new", label: "B いつも新しく開く(Teamsのように2つ目を開けないソフトは動かす)", note: "保存したときと同じ物が必ず開く. 開いていたものはそのまま残り, 同じソフトが2つ並ぶ." },
     ] },
-    { key: "displays", title: "11. 画面の数が保存したときと違うとき(Q6. 例: 家でノートPCだけ)", scenes: [10], options: [
+    { key: "displays", title: "11. 画面の数が保存したときと違うとき(Q6. 例: 家でノートPCだけ)", scenes: [11], options: [
       { value: "split", label: "A 画面の構成ごとに別のワークスペースにする. 合わないものは薄く出し, Enterで使えない", note: "画面ごとに思った通りに置ける. 家用と会社用を別に保存する手間がある." },
       { value: "fold", label: "B どのワークスペースも使える. ない画面に置くものは主の画面に寄せる(大きさは画面に収める)", note: "保存は1つで済む. 寄せたウィンドウが重なる." },
     ] },
@@ -204,6 +215,9 @@ return { arrange: [
   const FOLDER = '<svg viewBox="0 0 20 20"><path d="M3 6.5V15a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8a1 1 0 0 0-1-1H9.5L8 5H4a1 1 0 0 0-1 1.5z"/></svg>';
   const LAYOUT = '<svg viewBox="0 0 20 20"><rect x="3" y="4" width="14" height="12" rx="1.5"/><path d="M10 4v12M10 10h7"/></svg>';
   const PLUS = '<svg viewBox="0 0 20 20"><path d="M10 5v10M5 10h10"/></svg>';
+  const EXPI = '<svg viewBox="0 0 20 20"><path d="M4 11v5h12v-5"/><path d="M10 13V3.5M6.5 7L10 3.5 13.5 7"/></svg>';
+  const IMPI = '<svg viewBox="0 0 20 20"><path d="M4 11v5h12v-5"/><path d="M10 3.5V13M6.5 9.5L10 13l3.5-3.5"/></svg>';
+  const PCS = '<svg viewBox="0 0 20 20"><rect x="1.5" y="4" width="7" height="5.5" rx=".8"/><rect x="11.5" y="10.5" width="7" height="5.5" rx=".8"/><path d="M9.5 6.5h3.5l-1.3-1.3M10.5 13.3H7l1.3 1.3"/></svg>';
   const FILE = '<svg viewBox="0 0 20 20"><path d="M5.5 3h6l3 3v11h-9z"/><path d="M11.5 3v3h3"/></svg>';
 
   // エイリアス(架空)
@@ -227,13 +241,15 @@ return { arrange: [
       apply(S) { S.tab = "Folders"; } },
     { caption: "<strong>引き出しで <code>案件A</code> と打つ.</strong> グループを引き出しでも使うか(3.).",
       apply(S) { S.part = "launch"; S.text = "案件A"; } },
-    { caption: "<strong>設定画面で, 書き出しのボタンを探す.</strong> 置き場(4.).",
-      apply(S) { S.part = "aliases"; S.tab = "All"; S.text = ""; S.part = "general"; } },
+    { caption: "<strong>設定画面で, 書き出しのボタンを探す.</strong> 見た目(4.). Cは Move to another PC… を押したところ.",
+      apply(S) { S.part = "aliases"; S.tab = "All"; S.text = ""; S.part = "general"; S.mv = true; } },
     { caption: "<strong>Export settings… を押した.</strong> 何を書き出すか(5.). 秘密は入れない(決まっていること).",
-      apply(S) { S.dlg = "export"; } },
+      apply(S) { S.dlg = "export"; S.mv = false; } },
     { caption: "<strong>デスクトップに書き出した.</strong> できたものの形(6.). これをメールやTeamsで新しいPCへ送る.",
       apply(S) { S.dlg = ""; S.part = "explorer"; } },
-    { caption: "<strong>新しいPCで Import settings… を押し, 送ったものを選んだ.</strong> 今の設定をどうするか(7.).",
+    { caption: "<strong>新しいPCで Import settings… を押した.</strong> 選ぶ画面で何を選べるか(7の2.). 受け取ったzipは展開せずにダウンロードのフォルダーにある.",
+      apply(S) { S.part = "general"; S.dlg = "pick"; } },
+    { caption: "<strong>送ったzipを選んだ.</strong> 今の設定をどうするか(7.).",
       apply(S) { S.part = "general"; S.dlg = "import"; } },
     { caption: "<strong>会社で <code>ws</code> と打つ.</strong> 保存したワークスペースが並び, 選んだものの中身が右に出る(8.).",
       apply(S) { S.dlg = ""; S.part = "ws"; S.text = ""; S.ws = "list"; } },
@@ -266,8 +282,10 @@ return { arrange: [
     });
     if (c.tabs === "nav" && S.part === "aliases" && S.tab === "All") nav = nav.replace('<div class="">Aliases</div>', '<div class="on">Aliases</div>');
     const links = c.where === "foot" ? `<span class="lnk">Export settings…</span><span class="lnk">Import settings…</span>` : "";
+    const lead = c.where === "icons" ? `<span class="btn ib">${EXPI} Export…</span><span class="btn ib">${IMPI} Import…</span><span class="sep"></span>`
+      : c.where === "one" ? `<span class="btn ib">${PCS} Move to another PC…</span><span class="sep"></span>` : "";
     return `<div class="set"><div class="set__title">Hikidashi Settings</div><div class="set__main"><div class="set__nav">${nav}</div><div class="set__pane">${pane}</div></div>
-      <div class="set__foot"><span class="lnk">Open config file</span><span class="lnk">Copy setup prompt</span>${links}<span class="btn">Close</span></div></div>`;
+      <div class="set__foot">${lead}<span class="lnk">Open config file</span><span class="lnk">Copy setup prompt</span>${links}<span class="btn">Close</span></div></div>`;
   }
   function aliasPane(S, c) {
     const kind = (KINDS.find(([t]) => t === S.tab) || KINDS[0])[1];
@@ -316,6 +334,19 @@ return { arrange: [
     else rows += `<div class="exp__row on"><span class="fi">📁</span><span class="nmx">${name}</span><span class="sz"></span></div>` + ["config.toml", "learn.tsv", "extensions", "scripts", "dict", "workspaces.json"].map((f) => `<div class="exp__row in"><span class="fi">${f.includes(".") ? "📄" : "📁"}</span><span class="nmx">${f}</span><span class="sz"></span></div>`).join("");
     rows += `<div class="exp__row"><span class="fi">📁</span><span class="nmx">測定まとめ</span><span class="sz"></span></div>`;
     return `<div class="exp"><div class="exp__bar">← → ↑  ›  Desktop</div>${rows}</div>`;
+  }
+  function moveDlg() {
+    const big = (ico, t, d) => `<div style="flex:1;border:1px solid var(--app-border);border-radius:8px;background:#fff;padding:14px;text-align:center"><div class="bigico">${ico}</div><b style="display:block;margin:6px 0 2px">${t}</b><small style="color:var(--app-text3)">${d}</small></div>`;
+    return `<div class="dlg" style="top:120px"><h4>Move to another PC</h4><div style="display:flex;gap:12px">${big(EXPI, "Export…", "Save your settings to one .zip")}${big(IMPI, "Import…", "Use a .zip from your other PC")}</div><div class="btns"><span class="btn">Cancel</span></div></div>`;
+  }
+  function pickDlg(c) {
+    const r = (ico, n, t, on) => `<div class="exp__row${on ? " on" : ""}"><span class="fi">${ico}</span><span class="nmx">${n}</span><span class="sz">${t}</span></div>`;
+    let rows = r("🗜", "Hikidashi-settings-2026-12-10.zip", "zip", true);
+    if (c.source === "folder") rows += r("📁", "Hikidashi-settings-2026-12-10", "folder", false);
+    if (c.source === "file") rows += r("📄", "config.toml", "from a colleague", false) + r("📄", "confluence.js", "extension", false);
+    rows += r("📄", "議事録メモ.docx", "", false).replace('class="exp__row"', 'class="exp__row" style="color:#aaa"');
+    const filter = { zip: "Hikidashi settings (*.zip)", folder: "Hikidashi settings (*.zip or a folder)", file: "Hikidashi settings (*.zip, config.toml, *.js, *.ps1, *.py, *.csv)" }[c.source];
+    return `<div class="exp" style="left:190px;top:60px;width:620px;height:400px;z-index:6"><div class="exp__bar">Import settings  ›  Downloads</div>${rows}<div style="position:absolute;left:0;right:0;bottom:0;height:46px;border-top:1px solid #e2e2e2;display:flex;align-items:center;gap:10px;padding:0 14px;background:#f7f7f7"><span class="box" style="flex:1;font-size:12.5px">${filter}</span>${c.source === "folder" ? '<span class="btn">Select folder</span>' : ""}<span class="btn pri">Open</span><span class="btn">Cancel</span></div></div>`;
   }
   function importDlg(c) {
     if (c.import === "replace") return `<div class="dlg"><h4>Import settings</h4><p>From Hikidashi-settings-2026-12-10 (exported 12/10 on another PC).</p><div class="ln">Your current settings are replaced with the imported ones.</div><div class="ln"><small>A copy of the current settings is kept as config.toml.bak-import.</small></div><div class="ln"><small>Confluence and Asana tasks need their API tokens again.</small></div><div class="btns"><span class="btn">Cancel</span><span class="btn pri">Replace</span></div></div>`;
@@ -395,12 +426,12 @@ return { arrange: [
 
   Mock.page({
     id: "hikidashi-v1-aliases-move-workspace", title: "エイリアスの整理, 設定の持ち出し, ワークスペースのモック", root: document.getElementById("mock"), W: 1000, H: 580, groups, steps, initial,
-    defaults: { tabs: "tabs", group: "head", ingroup: "settings", where: "foot", what: "pick", form: "text", import: "pick", content: "items", save: "check", running: "move", displays: "fold" },
+    defaults: { tabs: "tabs", group: "chips", ingroup: "settings", where: "icons", what: "settings", form: "zip", import: "replace", source: "zip", content: "items", save: "name", running: "new", displays: "fold" },   // 1回目の回答(X52). 4と7の2はおすすめ
     focus: (S, c, stage) => stage.querySelector(".dlg, .set, .exp, .hk, .mons"),
     render(S, c, ctx) {
       let app = `<div class="desk"></div><div class="bar"></div>`;
       if (S.part === "aliases") app += settings(S, c, aliasPane(S, c));
-      else if (S.part === "general") app += settings(S, c, generalPane(c)) + (S.dlg === "export" ? exportDlg(c) : S.dlg === "import" ? importDlg(c) : "");
+      else if (S.part === "general") app += settings(S, c, generalPane(c)) + (S.dlg === "export" ? exportDlg(c) : S.dlg === "import" ? importDlg(c) : S.dlg === "pick" ? pickDlg(c) : (S.dlg === "" && c.where === "one" && S.part === "general" && S.text === "" && S.mv ? moveDlg() : ""));
       else if (S.part === "explorer") app += explorer(c);
       else if (S.part === "launch") app += launchGroup(c);
       else if (S.part === "ws") app += restore({ running: "move" }).replace(/<div style="position:absolute;left:20px[\s\S]*$/, "").replace(/<span class="tag[^"]*">[^<]*<\/span>/g, "") + (S.ws === "save" ? wsSave(S, c) : wsList(S, c, false));
