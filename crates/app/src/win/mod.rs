@@ -35,6 +35,7 @@ mod searcher;
 mod secrets;
 mod selection;
 mod settings;
+mod settings_transfer;
 mod shellmenu;
 mod storage;
 mod preview;
@@ -1709,6 +1710,12 @@ impl App {
             }
         }
         settings::config_changed();
+    }
+
+    fn on_settings_import(&mut self) {
+        self.check_scripts();
+        self.reload_config();
+        self.reload_ext();
     }
 
     fn apply_apps(&mut self) {
@@ -4985,6 +4992,13 @@ fn wndproc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESUL
     if msg == WM_CTLCOLOREDIT {
         return LRESULT(paint::edit_colors(windows::Win32::Graphics::Gdi::HDC(wparam.0 as *mut _)).0 as isize);
     }
+    if msg == WM_COPYDATA {
+        if let Some(packet) = unsafe { (lparam.0 as *const COPYDATASTRUCT).as_ref() } {
+            if let Some(result) = settings_transfer::receive(hwnd, wparam, packet) {
+                return result;
+            }
+        }
+    }
     // 書く窓の中身の高さ. 整えている途中(Appを借りている間)にも届くので, 先にここで受け取る
     let mut notify_code = 0u32;
     if msg == WM_NOTIFY && lparam.0 != 0 {
@@ -5311,6 +5325,10 @@ fn wndproc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESUL
             }
             indexer::WM_APP_CONFIG => {
                 app.reload_config();
+                Some(LRESULT(0))
+            }
+            settings_transfer::WM_APP_IMPORTED => {
+                app.on_settings_import();
                 Some(LRESULT(0))
             }
             indexer::WM_APP_STATE => {
@@ -5741,6 +5759,11 @@ fn log_config(cfg: &Config, err: Option<&config::ConfigError>) {
 }
 
 pub fn run() {
+    let class_name = WStr::new(&format!("{APP_NAME}Window"));
+    let class = class_name.pcwstr();
+    if let Some(code) = settings_transfer::cli(class) {
+        std::process::exit(code);
+    }
     preview::copy_on_first_run();
     if let Some(code) = ext_test::run() {
         std::process::exit(code);
@@ -5749,8 +5772,6 @@ pub fn run() {
         storage::log(&format!("panic: {info}"));
     }));
     diag::log_crashes();
-    let class_name = WStr::new(&format!("{APP_NAME}Window"));
-    let class = class_name.pcwstr();
     // `--query 文字`: 動いていればその窓に渡して終わる(置き換えのための入れ替えもしない). 動いていなければ, ふつうに起動して, その文字で窓を出す
     let query = csel::query_arg(std::env::args().skip(1));
     if let Some(q) = &query {
@@ -5769,7 +5790,7 @@ pub fn run() {
     // 2つ目は起動せず, 動いているものの窓を出す
     let mut first = false;
     let started = std::time::Instant::now();
-    let mutex_name = WStr::new(&format!(r"Local\{APP_NAME}SingleInstance"));
+    let mutex_name = settings_transfer::instance_mutex_name();
     // 前のものは片付け(索引や拡張のスレッドを止める)に数秒かかることがあるので, 置き換えと起動し直しは10秒まで待つ
     for _ in 0..100 {
         let m = unsafe { CreateMutexW(None, true, mutex_name.pcwstr()) };

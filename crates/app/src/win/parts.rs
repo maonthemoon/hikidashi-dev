@@ -501,6 +501,14 @@ fn draw_filter_label(hdc: HDC, label: &str, font: HFONT, fg: u32, bounds: RECT, 
 }
 
 pub unsafe fn draw_button(d: &DRAWITEMSTRUCT, style: Btn) {
+    draw_button_inner(d, style, None);
+}
+
+pub unsafe fn draw_transfer_button(d: &DRAWITEMSTRUCT, export: bool) {
+    draw_button_inner(d, Btn::Normal, Some(export));
+}
+
+unsafe fn draw_button_inner(d: &DRAWITEMSTRUCT, style: Btn, transfer: Option<bool>) {
     let hdc = d.hDC;
     let r = d.rcItem;
     let dpi = dpi_of(d.hwndItem);
@@ -548,7 +556,35 @@ pub unsafe fn draw_button(d: &DRAWITEMSTRUCT, style: Btn) {
         };
         let border = if focus { (FOCUS, s(2, dpi).max(2)) } else { (edge, s(1, dpi).max(1)) };
         round(hdc, &r, s(6, dpi), Some(border), face);
-        draw_text(hdc, &label, font, fg, r, DT_VCENTER | DT_CENTER);
+        if let Some(export) = transfer {
+            let size = s(16, dpi);
+            let gap = s(6, dpi);
+            let width = text_width(hdc, &label, font);
+            let left = r.left + (r.right - r.left - size - gap - width) / 2;
+            let top = r.top + (r.bottom - r.top - size) / 2;
+            let k = size as f32 / 20.0;
+            let pen = CreatePen(PS_SOLID, (1.8 * k).round() as i32, rgb(fg));
+            let old_pen = SelectObject(hdc, pen.into());
+            let points = |coords: &[(f32, f32)]| {
+                let points: Vec<_> = coords.iter().map(|&(x, y)| windows::Win32::Foundation::POINT {
+                    x: left + (x * k).round() as i32,
+                    y: top + (y * k).round() as i32,
+                }).collect();
+                let _ = Polyline(hdc, &points);
+            };
+            points(&[(4.0, 11.0), (4.0, 16.0), (16.0, 16.0), (16.0, 11.0)]);
+            points(&[(10.0, 3.5), (10.0, 13.0)]);
+            if export {
+                points(&[(6.5, 7.0), (10.0, 3.5), (13.5, 7.0)]);
+            } else {
+                points(&[(6.5, 9.5), (10.0, 13.0), (13.5, 9.5)]);
+            }
+            SelectObject(hdc, old_pen);
+            let _ = DeleteObject(pen.into());
+            draw_text(hdc, &label, font, fg, RECT { left: left + size + gap, ..r }, DT_VCENTER | DT_LEFT);
+        } else {
+            draw_text(hdc, &label, font, fg, r, DT_VCENTER | DT_CENTER);
+        }
     });
 }
 

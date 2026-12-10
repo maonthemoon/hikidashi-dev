@@ -985,7 +985,9 @@ fn on_path(name: &str) -> Option<PathBuf> {
 pub fn open_with(ow: &OpenWith, path: &str, is_dir: bool, folder_only: bool) -> Result<(), Failure> {
     let exe = find_exe(ow).ok_or_else(|| format!("{} was not found", ow.name))?;
     let t = Target::new(path, is_dir);
-    let args = openwith::command_line(ow, &t, folder_only);
+    let mut portable = ow.clone();
+    portable.args = expand(&ow.args);
+    let args = openwith::command_line(&portable, &t, folder_only);
     super::storage::log(&format!("open with {}: {} {}", ow.name, exe.display(), args));
     // VS Codeのコード起動用バッチは黒い窓を出さない.
     let hidden = exe.extension().is_some_and(|e| e.eq_ignore_ascii_case("cmd") || e.eq_ignore_ascii_case("bat"));

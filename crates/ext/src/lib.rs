@@ -471,6 +471,21 @@ fn load_module(rt: &Runtime, guard: &Guard, file: &str, source: &str) -> Result<
     Ok(Loaded { exports, ctx })
 }
 
+/// 読み込みの確認画面で使う宣言を読む. 検索や操作は呼ばない.
+pub fn inspect_file(path: &std::path::Path) -> Option<ExtMeta> {
+    let source = std::fs::read_to_string(path).ok()?;
+    inspect_source(path.file_name()?.to_str()?, &source)
+}
+
+pub fn inspect_source(file: &str, source: &str) -> Option<ExtMeta> {
+    let name = std::path::Path::new(file).file_stem()?.to_str()?;
+    let (runtime, guard) = Guard::runtime(false).ok()?;
+    guard.load(&Arc::new(AtomicBool::new(false)), || {
+        let module = load_module(&runtime, &guard, file, source)?;
+        read_meta(&module, &guard, name).map(|(meta, _)| meta)
+    }).ok()
+}
+
 fn read_meta(loaded: &Loaded, guard: &Guard, name: &str) -> Result<(ExtMeta, Vec<String>), Failure> {
     loaded.ctx.with(|c| {
         let d = |e| describe(&c, guard, e);

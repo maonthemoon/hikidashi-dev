@@ -15,7 +15,7 @@ use hikidashi_core::config::{self, parse_enter_key, Command, Config, Files, Open
 use hikidashi_core::kind_actions::WSL_HERE;
 use hikidashi_core::router::RowKind;
 use hikidashi_core::scripts::Script;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::sync::OnceLock;
 use windows::core::{w, PCWSTR};
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
@@ -32,6 +32,7 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 
 mod aliases;
 mod extensions;
+mod transfer;
 
 const CLASS: PCWSTR = w!("HikidashiSettings");
 /// 区分の中身を入れる枠. 入りきらなければスクロールする(K43)
@@ -71,6 +72,8 @@ const ID_SAVE: i32 = 1;
 const ID_CANCEL: i32 = 2;
 const ID_OPENFILE: i32 = 10;
 const ID_PROMPT: i32 = 11;
+const ID_EXPORT: i32 = 760;
+const ID_IMPORT: i32 = 761;
 const ID_SIDE: i32 = 20;
 const ID_HOTKEY: i32 = 100;
 const ID_HOTKEY_CHANGE: i32 = 101;
@@ -787,6 +790,9 @@ fn common_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> Option<L
                 match (d.CtlType, d.CtlID as i32) {
                     (ODT_BUTTON, ID_SAVE | ID_ACTION_AI | ID_EXT_ALLOW) => parts::draw_button(d, Btn::Primary),
                     (ODT_BUTTON, ID_OPENFILE | ID_PROMPT) => parts::draw_button(d, Btn::Link),
+                    (ODT_BUTTON, ID_EXPORT | ID_IMPORT) => {
+                        parts::draw_transfer_button(d, d.CtlID as i32 == ID_EXPORT)
+                    }
                     (ODT_BUTTON, _) => parts::draw_button(d, parts::button_style(d.hwndItem)),
                     (ODT_LISTBOX, ID_SIDE) => {
                         let i = d.itemID as usize;
@@ -888,6 +894,8 @@ enum Task {
     ChangeSelectionHotkey,
     ClearSelectionHotkey,
     OpenFile,
+    ExportSettings,
+    ImportSettings,
     OpenScriptsFolder,
     OpenExtension(std::path::PathBuf, bool),
 }
@@ -896,6 +904,9 @@ thread_local! {
     static SETTINGS: RefCell<Option<Settings>> = const { RefCell::new(None) };
     static EDITOR: RefCell<Option<Editor>> = const { RefCell::new(None) };
     static AI_PROMPT: RefCell<Option<(String, bool)>> = const { RefCell::new(None) };
+    static IMPORT_NOTICE: RefCell<Option<(String, bool)>> = const { RefCell::new(None) };
+    static TRANSFER_OPEN: Cell<bool> = const { Cell::new(false) };
+    static DEFERRED_SYNC: Cell<bool> = const { Cell::new(false) };
 }
 
 fn with_settings<R>(f: impl FnOnce(&mut Settings) -> R) -> Option<R> {
@@ -995,13 +1006,21 @@ pub fn config_changed() {
     }
 }
 
-fn sync() {
-    if editor_hwnd().is_some() {
+pub(super) fn imported(name: String, replaced_config: bool) {
+    if settings_hwnd().is_some() {
+        let force = IMPORT_NOTICE.take().is_some_and(|(_, force)| force) || replaced_config;
+        IMPORT_NOTICE.replace(Some((format!("Imported settings from {name}"), force)));
+        config_changed();
+    }
+}
+
+fn sync(force: bool) {
+    if editor_hwnd().is_some() && !force {
         return;
     }
     let Some(Some(a)) = super::with_app(|a| Some(a.settings_args())) else { return };
     let Some((hwnd, cur, same, lang)) = with_settings(|s| (s.hwnd, s.current, a.config == s.orig || s.written.contains(&a.config), s.ja != super::i18n::is_ja())) else { return };
-    if same && !lang {
+    if same && !lang && !force {
         return;
     }
     let mut r = RECT::default();
@@ -1570,10 +1589,16 @@ fn build(hwnd: HWND, hinst: windows::Win32::Foundation::HINSTANCE, a: OpenArgs, 
     m.parent = hwnd;
     let open_file = m.button(ID_OPENFILE, "Open config file");
     let prompt = m.button(ID_PROMPT, "Copy setup prompt");
+    let export = m.button(ID_EXPORT, "Export…");
+    let import = m.button(ID_IMPORT, "Import…");
     let close = m.button(ID_CANCEL, "Close");
     // 下の帯. 縦は`layout`で決める. 知らせは`FOOT_STATUS`に描く
-    let footer = [(open_file, 20, 2, 138, 28), (prompt, 172, 2, 168, 28), (close, SIDE_W + PAD + BODY_W - 100, 0, 100, 32)].map(|(hwnd, x, y, w, h)| Pos { hwnd, x, y, w, h }).to_vec();
-    for h in [open_file, prompt, close] {
+    let footer = [
+        (export, 20, 0, 96, 30), (import, 124, 0, 96, 30),
+        (open_file, 242, 0, 138, 30), (prompt, 390, 0, 168, 30),
+        (close, SIDE_W + PAD + BODY_W - 100, 0, 100, 32),
+    ].map(|(hwnd, x, y, w, h)| Pos { hwnd, x, y, w, h }).to_vec();
+    for h in [export, import, open_file, prompt, close] {
         unsafe {
             let _ = ShowWindow(h, SW_SHOW);
         }
@@ -1628,7 +1653,7 @@ fn build(hwnd: HWND, hinst: windows::Win32::Foundation::HINSTANCE, a: OpenArgs, 
 }
 
 /// 下の帯の知らせの左と右(96dpi)
-const FOOT_STATUS: (i32, i32) = (352, SIDE_W + PAD + BODY_W - 112);
+const FOOT_STATUS: (i32, i32) = (20, SIDE_W + PAD + BODY_W);
 
 impl Settings {
     fn layout(&self) {
@@ -1656,7 +1681,7 @@ impl Settings {
             unsafe { SendMessageW(item(self.hwnd, id), LB_SETITEMHEIGHT, Some(WPARAM(0)), Some(LPARAM(s(ITEM_H, d) as isize))) };
         }
         self.extensions.size_list(d);
-        place(&self.footer, 0, client_h - FOOT_H + 14, d);
+        place(&self.footer, 0, client_h - FOOT_H + 5, d);
         unsafe {
             // 入りきるときは, スクロールの帯は隠れる
             let si = SCROLLINFO {
@@ -1727,6 +1752,11 @@ impl Settings {
             FillRect(hdc, &side, brush(pal().bg_subtle));
             let line = RECT { left: 0, top: rc.bottom - s(FOOT_H, d), right: rc.right, bottom: rc.bottom - s(FOOT_H, d) + 1.max(s(1, d)) };
             FillRect(hdc, &line, brush(pal().border_faint));
+            let separator = RECT {
+                left: s(230, d), right: s(230, d) + s(1, d).max(1),
+                top: line.top + s(9, d), bottom: line.top + s(31, d),
+            };
+            FillRect(hdc, &separator, brush(pal().border));
             self.paint_status(hdc, &rc);
             let _ = EndPaint(self.hwnd, &ps);
         }
@@ -1734,7 +1764,7 @@ impl Settings {
 
     fn status_rect(&self, client: &RECT) -> RECT {
         let d = self.dpi;
-        RECT { left: s(FOOT_STATUS.0, d), top: client.bottom - s(FOOT_H - 4, d), right: s(FOOT_STATUS.1, d), bottom: client.bottom - s(2, d) }
+        RECT { left: s(FOOT_STATUS.0, d), top: client.bottom - s(22, d), right: s(FOOT_STATUS.1, d), bottom: client.bottom - s(2, d) }
     }
 
     /// 反映できたら緑の帯, 間違いがあれば赤い文字
@@ -1752,8 +1782,8 @@ impl Settings {
                 let bold = self.fonts[F_BOLD as usize];
                 let w = (parts::text_width(hdc, t, bold) + s(50, d)).min(r.right - r.left);
                 let cy = (r.top + r.bottom) / 2;
-                let b = RECT { left: r.right - w, top: cy - s(16, d), right: r.right, bottom: cy + s(16, d) };
-                parts::round(hdc, &b, s(16, d), None, pal().ok_bg);
+                let b = RECT { left: r.right - w, top: cy - s(10, d), right: r.right, bottom: cy + s(10, d) };
+                parts::round(hdc, &b, s(10, d), None, pal().ok_bg);
                 let k = d as f32 / 96.0;
                 let (x, y) = (b.left as f32 + 14.0 * k, cy as f32);
                 parts::stroke(hdc, &[(x, y + 0.5 * k), (x + 4.0 * k, y + 4.5 * k), (x + 11.0 * k, y - 4.5 * k)], 2.0 * k, pal().ok);
@@ -2432,6 +2462,8 @@ impl Settings {
             ID_PROMPT => vec![Task::CopyPrompt],
             ID_CANCEL => vec![Task::AskClose],
             ID_OPENFILE => vec![Task::OpenFile],
+            ID_EXPORT => vec![Task::ExportSettings],
+            ID_IMPORT => vec![Task::ImportSettings],
             ID_HOTKEY_CHANGE => vec![Task::ChangeHotkey],
             ID_SELHK_CHANGE => vec![Task::ChangeSelectionHotkey],
             ID_SELHK_CLEAR => vec![Task::ClearSelectionHotkey],
@@ -2652,6 +2684,18 @@ fn run_tasks(tasks: Vec<Task>) {
                 let p = storage::config_path();
                 let _ = actions::shell("open", "notepad.exe", &format!("\"{}\"", p.display()), "", false);
             }
+            Task::ExportSettings | Task::ImportSettings => {
+                TRANSFER_OPEN.set(true);
+                if matches!(t, Task::ExportSettings) {
+                    transfer::export(hwnd);
+                } else {
+                    transfer::import(hwnd);
+                }
+                TRANSFER_OPEN.set(false);
+                if DEFERRED_SYNC.replace(false) {
+                    config_changed();
+                }
+            }
         }
     }
 }
@@ -2688,7 +2732,21 @@ fn settings_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESU
         return r;
     }
     if msg == WM_SYNC {
-        sync();
+        if TRANSFER_OPEN.get() {
+            DEFERRED_SYNC.set(true);
+            return LRESULT(0);
+        }
+        let notice = IMPORT_NOTICE.take();
+        sync(notice.as_ref().is_some_and(|(_, force)| *force));
+        if let Some((notice, _)) = notice {
+            with_settings(|s| {
+                s.refresh_action_scripts();
+                if s.current == EXTENSIONS_SECTION && s.reload_extension_grants() {
+                    s.refresh_extension_rows();
+                }
+                s.say(Status::Ok(tr(&notice)));
+            });
+        }
         return LRESULT(0);
     }
     let mut tasks = vec![];

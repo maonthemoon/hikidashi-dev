@@ -33,6 +33,25 @@ pub(super) fn user_dir() -> PathBuf {
     storage::data_dir().join("extensions")
 }
 
+/// 書き出す設定に平文で残っている秘密の欄を見分ける.
+pub(super) fn secret_setting_keys(name: &str) -> Option<Vec<String>> {
+    if name.contains(['\\', '/', ':', '\0']) {
+        return None;
+    }
+    let file = format!("{name}.js");
+    let path = user_dir().join(&file);
+    let meta = if path.is_file() {
+        hikidashi_ext::inspect_file(&path)
+    } else {
+        BUNDLED.iter().find(|(bundled, _)| *bundled == file)
+            .and_then(|(file, source)| hikidashi_ext::inspect_source(file, source))
+    };
+    let meta = meta?;
+    Some(meta.settings.into_iter()
+        .filter(|setting| setting.kind == hikidashi_ext::SettingKind::Secret)
+        .map(|setting| setting.key).collect())
+}
+
 /// 案内やAI向けの仕様書に載せる拡張フォルダーの表記.
 pub(super) fn user_dir_display() -> String {
     format!(r"%APPDATA%\{}\extensions", super::APP_NAME)
