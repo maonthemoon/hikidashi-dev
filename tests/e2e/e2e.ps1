@@ -3744,11 +3744,15 @@ export function open(row, ctx) {
             # 保存: ws e2e朝 の1行目(保存の行)でEnter
             $saved = $false
             if (Open-Launcher) {
-                $l = Search-Text "ws e2e朝" 3000
-                Check 'v61a ws e2e朝 の1行目は Save current layout as “e2e朝”' ($l -match 'top "Save current layout as “e2e朝”"')
+                $n0 = (Get-Log).Length
+                Search-Text "ws e2e朝" 3000 | Out-Null
+                # 拡張の結果は検索の行より後に届くので, 1行目が保存の行になるのを待つ(Enterで選んだ行はログの search: enter で見る)
+                Wait-Until { (Get-LogSince $n0) -match 'search: "ws e2e朝" .*top "Save current layout as “e2e朝”"' } 3000 | Out-Null
                 Start-Sleep -Milliseconds 300
                 Save-Screen "v61a 保存の行(2行目は窓の数, 画面の数, アプリの名前)" | Out-Null
+                $n1 = (Get-Log).Length
                 [E2E]::Press($VK.Enter)
+                Check 'v61a ws e2e朝 の1行目は Save current layout as “e2e朝”' (Wait-Until { (Get-LogSince $n1) -match 'search: enter "ws e2e朝" picked #1\s+"Save current layout as “e2e朝”"' } 3000)
                 $saved = Wait-Until { (Test-Path $wsFile) -and ((Get-Content $wsFile -Raw -ErrorAction SilentlyContinue) -match 'e2e朝') } 10000
                 Check "v61a extensions\data\workspace.json に保存する" $saved
                 Start-Sleep -Milliseconds 300
@@ -3759,11 +3763,18 @@ export function open(row, ctx) {
             $e = if ($ws) { @($ws.workspaces) | Where-Object { $_.name -eq "e2e朝" } | Select-Object -First 1 } else { $null }
             $wins = if ($e) { @($e.windows) } else { @() }
             Write-Host ("  保存した窓: " + (($wins | ForEach-Object { "$($_.exe) | $($_.app) | $($_.document) | $($_.x),$($_.y) $($_.w)x$($_.h) $($_.state)" }) -join " / "))
-            Check "v61a 保存した窓は2つ" ($wins.Count -eq 2)
+            # 保存するのは出ている窓の全部(Actionsのマシンでは, ほかにWindows Terminalなどの窓も出ている)
+            Check "v61a 保存した窓にメモ帳とエクスプローラーがある" (@($wins | Where-Object { "$($_.exe)" -match '(notepad|explorer)\.exe$' }).Count -ge 2)
             $wn = $wins | Where-Object { "$($_.exe)" -match 'notepad\.exe$' } | Select-Object -First 1
             $we = $wins | Where-Object { "$($_.exe)" -match 'explorer\.exe$' } | Select-Object -First 1
             Check "v61a メモ帳の窓の document はそのファイル" ($wn -and "$($wn.document)" -eq $memo)
             Check "v61a エクスプローラーの窓の document はそのフォルダー" ($we -and "$($we.document)".TrimEnd('\') -eq $wsDir)
+            # 再現で開くのをメモ帳とエクスプローラーの2つにするため, 保存したデータからほかの窓を外す(ほかの窓はActionsのマシンにあるもの)
+            if ($e -and $wins.Count -gt 2) {
+                $e.windows = @($wn, $we)
+                $ws | ConvertTo-Json -Depth 10 | Set-Content -Encoding utf8NoBOM $wsFile
+                Write-Host "  保存したデータから, メモ帳とエクスプローラーのほかの窓を外した"
+            }
             # 両方を閉じてから, ws の一覧で e2e朝 を選んでEnter
             Get-Process notepad -ErrorAction SilentlyContinue | Stop-Process -Force
             Close-ShellWindows "*e2ews-dir*"
