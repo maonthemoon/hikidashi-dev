@@ -23,6 +23,7 @@ pub mod ext_permissions;
 pub mod ext_test;
 pub mod builtin;
 pub mod config;
+pub mod aliases;
 pub mod iconpx;
 pub mod learn;
 pub mod help;

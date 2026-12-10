@@ -280,6 +280,7 @@ pub type Color = fn(&Palette) -> u32;
 struct Look {
     fg: Color,
     bg: Color,
+    button: Btn,
 }
 
 thread_local! {
@@ -293,7 +294,7 @@ thread_local! {
 }
 
 fn look(h: HWND) -> Look {
-    LOOK.with(|l| l.borrow().get(&(h.0 as isize)).copied().unwrap_or(Look { fg: |p| p.text, bg: |p| p.bg }))
+    LOOK.with(|l| l.borrow().get(&(h.0 as isize)).copied().unwrap_or(Look { fg: |p| p.text, bg: |p| p.bg, button: Btn::Normal }))
 }
 
 /// 文字の色
@@ -462,12 +463,41 @@ pub fn click_field(hwnd: HWND, x: i32, y: i32, dy: i32) {
 
 // ---------------------------------------------------------------- ボタン
 
-/// 普通のボタンと, 塗りのボタン, 文字だけのボタン
+/// ボタンの見た目. タブとグループのボタンは選択状態も持つ.
 #[derive(Clone, Copy, PartialEq)]
 pub enum Btn {
     Normal,
     Primary,
     Link,
+    Tab(bool),
+    Chip(bool),
+}
+
+pub fn set_button_style(h: HWND, button: Btn) {
+    let l = Look { button, ..look(h) };
+    LOOK.with(|m| m.borrow_mut().insert(h.0 as isize, l));
+    unsafe { let _ = InvalidateRect(Some(h), None, false); }
+}
+
+pub fn button_style(h: HWND) -> Btn {
+    look(h).button
+}
+
+fn draw_filter_label(hdc: HDC, label: &str, font: HFONT, fg: u32, bounds: RECT, dpi: u32) {
+    if let Some((name, count)) = label.rsplit_once(' ') {
+        let name_w = text_width(hdc, name, font);
+        let count_w = text_width(hdc, count, font);
+        let gap = s(4, dpi);
+        let remaining = bounds.right - bounds.left - name_w - gap - count_w;
+        if remaining >= 0 {
+            let left = bounds.left + remaining / 2;
+            let count_left = left + name_w + gap;
+            draw_text(hdc, name, font, fg, RECT { left, right: count_left, ..bounds }, DT_VCENTER | DT_LEFT);
+            draw_text(hdc, count, font, pal().text_tertiary, RECT { left: count_left, ..bounds }, DT_VCENTER | DT_LEFT);
+            return;
+        }
+    }
+    draw_text(hdc, label, font, fg, bounds, DT_VCENTER | DT_CENTER | DT_END_ELLIPSIS);
 }
 
 pub unsafe fn draw_button(d: &DRAWITEMSTRUCT, style: Btn) {
@@ -482,6 +512,27 @@ pub unsafe fn draw_button(d: &DRAWITEMSTRUCT, style: Btn) {
     let label = text_of(d.hwndItem);
     buffered(hdc, &r, |hdc| {
         fill(hdc, &r, colors(d.hwndItem).1);
+        if let Btn::Tab(selected) | Btn::Chip(selected) = style {
+            let font = if selected { extra_font(&BOLD_FONT, d.hwndItem) } else { font };
+            let one = s(1, dpi).max(1);
+            let pad = s(8, dpi);
+            let bounds = RECT { left: r.left + pad, right: r.right - pad, ..r };
+            if matches!(style, Btn::Tab(_)) {
+                let underline = if selected { s(2, dpi) } else { one };
+                fill(hdc, &RECT { top: r.bottom - underline, ..r }, if selected { p.accent } else { p.border_faint });
+                if focus {
+                    round_outline(hdc, &RECT { bottom: r.bottom - s(3, dpi), ..r }, s(4, dpi), one, FOCUS, false);
+                }
+                let fg = if selected || pressed { p.text } else { p.text_secondary };
+                draw_filter_label(hdc, &label, font, fg, bounds, dpi);
+            } else {
+                let face = if selected || pressed { p.bg_muted } else { p.btn };
+                let edge = if focus { FOCUS } else if selected && !is_dark() { 0xB8B4AA } else { p.border };
+                round(hdc, &r, s(12, dpi), Some((edge, one)), face);
+                draw_filter_label(hdc, &label, font, p.text, bounds, dpi);
+            }
+            return;
+        }
         if style == Btn::Link {
             draw_text(hdc, &label, font, if pressed { p.text } else { p.accent_text }, r, DT_VCENTER | DT_LEFT);
             if focus {
@@ -788,10 +839,14 @@ fn drop_inner(h: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
 
 /// 一覧にする. `cols`は列の幅(96dpi. 最後の列は残り全部). 行の文字は`\t`で列に分ける
 pub fn make_list(h: HWND, cols: &[i32]) {
-    COLS.with(|m| m.borrow_mut().insert(h.0 as isize, cols.to_vec()));
+    set_list_columns(h, cols);
     unsafe {
         let _ = SetWindowSubclass(h, Some(list_proc), 1, 0);
     }
+}
+
+pub fn set_list_columns(h: HWND, cols: &[i32]) {
+    COLS.with(|m| m.borrow_mut().insert(h.0 as isize, cols.to_vec()));
 }
 
 /// 1つもないときは, そのことを書く

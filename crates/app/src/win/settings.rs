@@ -10,7 +10,8 @@ use super::util::{from_wide, hiword, loword, rgb, WStr};
 use super::{actions, dark, mode_slots, paint, parts, scripts};
 use parts::{brush, drop_sel, s, set_drop, surface, tint, Btn, Deco, Kind};
 use hikidashi_core::builtin;
-use hikidashi_core::config::{self, parse_enter_key, Command, CommandKind, Config, Files, OpenWith, UrlAction, ENTER_KEY_CHOICES};
+use hikidashi_core::aliases::{AliasId, AliasKind};
+use hikidashi_core::config::{self, parse_enter_key, Command, Config, Files, OpenWith, UrlAction, ENTER_KEY_CHOICES};
 use hikidashi_core::kind_actions::WSL_HERE;
 use hikidashi_core::router::RowKind;
 use hikidashi_core::scripts::Script;
@@ -24,11 +25,12 @@ use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::SystemServices::{SS_CENTER, SS_CENTERIMAGE, SS_LEFT, SS_NOPREFIX};
 use windows::Win32::UI::Controls::*;
 use windows::Win32::UI::HiDpi::{AdjustWindowRectExForDpi, GetDpiForWindow};
-use windows::Win32::UI::Input::KeyboardAndMouse::{EnableWindow, GetFocus, SetFocus, VK_SPACE};
+use windows::Win32::UI::Input::KeyboardAndMouse::{EnableWindow, GetFocus, SetFocus, VK_LEFT, VK_RETURN, VK_RIGHT, VK_SPACE};
 use windows::Win32::UI::Shell::Common::COMDLG_FILTERSPEC;
 use windows::Win32::UI::Shell::{FileOpenDialog, IFileOpenDialog, FOS_FORCEFILESYSTEM, FOS_PICKFOLDERS, SIGDN_FILESYSPATH};
 use windows::Win32::UI::WindowsAndMessaging::*;
 
+mod aliases;
 mod extensions;
 
 const CLASS: PCWSTR = w!("HikidashiSettings");
@@ -785,7 +787,7 @@ fn common_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> Option<L
                 match (d.CtlType, d.CtlID as i32) {
                     (ODT_BUTTON, ID_SAVE | ID_ACTION_AI | ID_EXT_ALLOW) => parts::draw_button(d, Btn::Primary),
                     (ODT_BUTTON, ID_OPENFILE | ID_PROMPT) => parts::draw_button(d, Btn::Link),
-                    (ODT_BUTTON, _) => parts::draw_button(d, Btn::Normal),
+                    (ODT_BUTTON, _) => parts::draw_button(d, parts::button_style(d.hwndItem)),
                     (ODT_LISTBOX, ID_SIDE) => {
                         let i = d.itemID as usize;
                         let label = SECTIONS.get(i).copied().unwrap_or("");
@@ -835,6 +837,7 @@ struct Settings {
     action_scripts: Vec<Script>,
     action_script_signature: Vec<(String, Option<std::time::SystemTime>)>,
     action_urls: Vec<ActionUrlRef>,
+    aliases: aliases::Pane,
     extensions: extensions::Pane,
     pending_extension_focus: Option<(String, String)>,
     dpi: u32,
@@ -1038,6 +1041,22 @@ pub fn pre_translate(msg: &MSG) -> bool {
             if msg.message == WM_MOUSEWHEEL && wheel(h, msg) {
                 return true;
             }
+            if Some(h) == settings_hwnd() && msg.message == WM_KEYDOWN {
+                let id = GetDlgCtrlID(msg.hwnd);
+                let key = msg.wParam.0 as u16;
+                if (aliases::ID_TAB..=aliases::ID_GROUP).contains(&id) && key == VK_RETURN.0 {
+                    SendMessageW(msg.hwnd, BM_CLICK, None, None);
+                    return true;
+                }
+                if (aliases::ID_TAB..aliases::ID_GROUP).contains(&id) && (key == VK_LEFT.0 || key == VK_RIGHT.0) {
+                    let step = if key == VK_LEFT.0 { -1 } else { 1 };
+                    let next = aliases::ID_TAB + (id - aliases::ID_TAB + step).rem_euclid(aliases::ID_GROUP - aliases::ID_TAB);
+                    let tab = item(h, next);
+                    let _ = SetFocus(Some(tab));
+                    SendMessageW(tab, BM_CLICK, None, None);
+                    return true;
+                }
+            }
             if GetDlgCtrlID(msg.hwnd) == ID_EXTENSIONS && msg.wParam.0 == VK_SPACE.0 as usize
                 && matches!(msg.message, WM_KEYDOWN | WM_KEYUP | WM_CHAR)
             {
@@ -1224,16 +1243,6 @@ fn profile_label(dir: &str, name: &str) -> String {
     } else {
         format!("{name} ({dir})")
     }
-}
-
-/// エイリアスの一覧: アプリの呼び名(`[alias]`)のあとに, Webページとコマンド(`[[command]]`)
-fn alias_rows(c: &Config) -> Vec<String> {
-    let apps = c.alias.iter().map(|(k, v)| format!("{k}\t{}\t{v}", tr(ALIAS_KINDS[0])));
-    let cmds = c.command.iter().map(|m| {
-        let (kind, target) = m.target().map_or((1, ""), |(k, v)| (k as usize, v));
-        format!("{}\t{}\t{target}", m.name, tr(ALIAS_KINDS[kind]))
-    });
-    apps.chain(cmds).collect()
 }
 
 fn fallback_rows(c: &Config) -> Vec<String> {
@@ -1554,15 +1563,8 @@ fn build(hwnd: HWND, hinst: windows::Win32::Foundation::HINSTANCE, a: OpenArgs, 
         p.list(ID_FALLBACKS, &fallback_rows(c), &[name_w, opens_w], &["Name", "Opens", "Key"], 3, bar);
         sections.push(p.finish());
     }
-    // Aliases(自作コマンドもここ. K44)
-    {
-        let mut p = Page::new(&mut m, PAD, TOP, BODY_W);
-        p.title("Aliases");
-        p.group("", "Short words that open an app, a web page, a command, a file or a folder.");
-        let bar = vec![Bar::Button(ID_ALIAS_ADD, "Add"), Bar::Button(ID_ALIAS_EDIT, "Edit"), Bar::Button(ID_ALIAS_DEL, "Remove")];
-        p.list(ID_ALIASES, &alias_rows(c), &[110, 110], &["Word", "Kind", "Opens"], 12, bar);
-        sections.push(p.finish());
-    }
+    let mut aliases = aliases::Pane::new(&mut m, TOP);
+    sections.push(Section::default()); // Aliasesはタブとグループに合わせて並べる.
     sections.push(Section::default()); // Extensionsは開いたときの拡張の一覧から作る.
     // 下の帯
     m.parent = hwnd;
@@ -1581,12 +1583,17 @@ fn build(hwnd: HWND, hinst: windows::Win32::Foundation::HINSTANCE, a: OpenArgs, 
     let fonts = fonts_for(dpi);
     apply_fonts(&m.made, &fonts);
     parts::set_fonts(fonts[F_HINT as usize], fonts[F_BOLD as usize]);
+    aliases.refresh(c, hinst);
+    sections[aliases::SECTION] = aliases.section(&fonts, dpi);
+    let rows: Vec<_> = aliases.filter.rows(c).map(|row| aliases.cells(&row)).collect();
+    fill_list(item(hwnd, ID_ALIASES), &rows);
     let st = Settings {
         hwnd,
         launcher: a.launcher,
         action_scripts,
         action_script_signature,
         action_urls,
+        aliases,
         extensions: extensions::Pane::new(a.extensions, a.lists),
         pending_extension_focus: None,
         dpi,
@@ -1701,6 +1708,10 @@ impl Settings {
         apply_fonts(&self.made, &self.fonts);
         delete_fonts(&old);
         parts::set_fonts(self.fonts[F_HINT as usize], self.fonts[F_BOLD as usize]);
+        self.sections[aliases::SECTION] = self.aliases.section(&self.fonts, dpi);
+        if self.current == aliases::SECTION {
+            parts::set_decos(self.panel, self.sections[aliases::SECTION].deco.clone());
+        }
         self.layout();
     }
 
@@ -2018,39 +2029,15 @@ impl Settings {
         }
     }
 
-    fn alias_keys(&self) -> Vec<String> {
-        self.work.alias.keys().cloned().collect()
-    }
-
-    /// 一覧の番号から, アプリの呼び名か, Webページ・コマンドか
-    fn alias_at(&self, i: usize) -> Option<ShortRef> {
-        let keys = self.alias_keys();
-        match keys.get(i) {
-            Some(k) => Some(ShortRef::App(k.clone())),
-            None => (i - keys.len() < self.work.command.len()).then(|| ShortRef::Command(i - keys.len())),
-        }
-    }
-
     fn edit_selected(&self, id: i32) -> Option<Task> {
         let i = list_sel(item(self.hwnd, id))?;
         match id {
             ID_ALIASES => {
-                let orig = self.alias_at(i)?;
-                let mut sh = Short::default();
-                match &orig {
-                    ShortRef::App(k) => {
-                        sh.word = k.clone();
-                        sh.value = self.work.alias.get(k)?.clone();
-                    }
-                    ShortRef::Command(n) => {
-                        let c = self.work.command.get(*n)?;
-                        sh.word = c.name.clone();
-                        let (k, v) = c.target().unwrap_or((CommandKind::Url, ""));
-                        sh.kind = k as usize;
-                        sh.value = v.to_string();
-                    }
-                }
-                Some(Task::Editor(EditKind::Alias { orig: Some(orig), short: sh }))
+                let row = self.aliases.filter.rows(&self.work).nth(i)?;
+                let short = Short {
+                    word: row.word.into(), kind: row.kind as usize, value: row.opens.into(), group: row.group.into(),
+                };
+                Some(Task::Editor(EditKind::Alias { orig: Some(row.id), short }))
             }
             ID_OPENWITH => {
                 let o = self.work.open_with.get(i)?.clone();
@@ -2088,30 +2075,37 @@ impl Settings {
                 if short.value.is_empty() {
                     return Err(["Choose or type the app name.", "Type the web address.", "Type the command.", "Choose or type the file.", "Choose or type the folder."][short.kind.min(4)].into());
                 }
-                let same_app = self.work.alias.keys().any(|k| k.eq_ignore_ascii_case(word) && orig.as_ref() != Some(&ShortRef::App(k.clone())));
-                let same_cmd = self.work.command.iter().enumerate().any(|(i, c)| c.name.eq_ignore_ascii_case(word) && orig.as_ref() != Some(&ShortRef::Command(i)));
+                let same_app = self.work.alias.keys().any(|k| k.eq_ignore_ascii_case(word) && orig.as_ref() != Some(&AliasId::App(k.clone())));
+                let same_cmd = self.work.command.iter().enumerate().any(|(i, c)| c.name.eq_ignore_ascii_case(word) && orig.as_ref() != Some(&AliasId::Command(i)));
                 if same_app || same_cmd {
                     return Err(format!("\"{word}\" is already an alias."));
                 }
                 // 種類が変わったときは, 元の場所から消して移す
                 let mut at = None;
                 match orig {
-                    Some(ShortRef::App(k)) => {
+                    Some(AliasId::App(k)) => {
                         self.work.alias.remove(k);
+                        self.work.alias_group.remove(k);
                     }
-                    Some(ShortRef::Command(i)) if *i < self.work.command.len() => {
+                    Some(AliasId::Command(i)) if *i < self.work.command.len() => {
                         self.work.command.remove(*i);
                         at = Some(*i);
                     }
                     _ => {}
                 }
-                let row = if short.kind == 0 {
+                let id = if short.kind == 0 {
                     self.work.alias.insert(word.clone(), short.value.clone());
-                    self.alias_keys().iter().position(|k| k == word).unwrap_or(0)
+                    if short.group.is_empty() {
+                        self.work.alias_group.remove(word);
+                    } else {
+                        self.work.alias_group.insert(word.clone(), short.group.clone());
+                    }
+                    AliasId::App(word.clone())
                 } else {
                     let v = Some(short.value.clone());
                     let mut cmd = Command::default();
                     cmd.name.clone_from(word);
+                    cmd.group.clone_from(&short.group);
                     match short.kind {
                         1 => cmd.url = v,
                         3 => cmd.file = v,
@@ -2120,9 +2114,9 @@ impl Settings {
                     }
                     let i = at.unwrap_or(self.work.command.len());
                     self.work.command.insert(i, cmd);
-                    self.work.alias.len() + i
+                    AliasId::Command(i)
                 };
-                self.refresh_aliases(row);
+                self.refresh_aliases(Some(id), None);
             }
             EditKind::OpenWith { index, ow } => {
                 if ow.name.is_empty() {
@@ -2291,12 +2285,30 @@ impl Settings {
         self.update_edit_buttons();
     }
 
-    fn refresh_aliases(&self, sel: usize) {
+    fn refresh_aliases(&mut self, selected: Option<AliasId>, fallback: Option<usize>) {
+        let hinst = unsafe { GetModuleHandleW(None).unwrap_or_default() };
+        self.aliases.refresh(&self.work, hinst.into());
         let h = item(self.hwnd, ID_ALIASES);
-        let rows = alias_rows(&self.work);
-        fill_list(h, &rows);
-        if !rows.is_empty() {
-            unsafe { SendMessageW(h, LB_SETCURSEL, Some(WPARAM(sel.min(rows.len() - 1))), None) };
+        let mut rows = Vec::new();
+        let mut index = None;
+        for row in self.aliases.filter.rows(&self.work) {
+            if selected.as_ref() == Some(&row.id) {
+                index = Some(rows.len());
+            }
+            rows.push(self.aliases.cells(&row));
+        }
+        parts::set_list_columns(h, self.aliases.columns());
+        refill_selected(h, &rows, index.or(fallback));
+        let sec = self.aliases.section(&self.fonts, self.dpi);
+        if self.current == aliases::SECTION {
+            parts::set_decos(self.panel, sec.deco.clone());
+        }
+        self.sections[aliases::SECTION] = sec;
+        self.layout();
+        if self.current == aliases::SECTION {
+            for p in &self.sections[aliases::SECTION].pos {
+                unsafe { let _ = ShowWindow(p.hwnd, SW_SHOW); }
+            }
         }
     }
 
@@ -2348,20 +2360,34 @@ impl Settings {
             }
             return;
         }
-        match self.alias_at(i) {
-            Some(ShortRef::App(k)) => {
+        let id = self.aliases.filter.rows(&self.work).nth(i).map(|row| row.id);
+        match id {
+            Some(AliasId::App(k)) => {
                 self.work.alias.remove(&k);
+                self.work.alias_group.remove(&k);
             }
-            Some(ShortRef::Command(n)) => {
+            Some(AliasId::Command(n)) => {
                 self.work.command.remove(n);
             }
             None => {}
         }
-        self.refresh_aliases(i);
+        self.refresh_aliases(None, Some(i));
     }
 
     /// 部品からの知らせ. 押した, 選んだ, 打ち終えて離れたときは, 変わっていればすぐ反映する
     fn command(&mut self, id: i32, code: u32, source: HWND) -> Vec<Task> {
+        if code == BN_CLICKED && (aliases::ID_TAB..=aliases::ID_GROUP).contains(&id) {
+            if id == aliases::ID_GROUP {
+                if let Some(group) = self.aliases.group_at(source) {
+                    self.aliases.filter.group = group;
+                }
+            } else {
+                let kind = AliasKind::ALL.get((id - aliases::ID_TAB - 1) as usize).copied();
+                self.aliases.select_kind(kind);
+            }
+            self.refresh_aliases(None, Some(0));
+            return vec![];
+        }
         if id == ID_EXTENSIONS && code == LBN_SELCHANGE {
             return self.select_extension();
         }
@@ -2445,7 +2471,14 @@ impl Settings {
                 set_check(item(self.hwnd, ID_GPT_HIDE), d.hide_marks);
                 vec![]
             }
-            ID_ALIAS_ADD => vec![Task::Editor(EditKind::Alias { orig: None, short: Short::default() })],
+            ID_ALIAS_ADD => vec![Task::Editor(EditKind::Alias {
+                orig: None,
+                short: Short {
+                    kind: self.aliases.filter.kind.unwrap_or_default() as usize,
+                    group: self.aliases.filter.group.clone().unwrap_or_default(),
+                    ..Short::default()
+                },
+            })],
             ID_ALIAS_EDIT => self.edit_selected(ID_ALIASES).into_iter().collect(),
             ID_ALIAS_DEL => {
                 self.remove_selected(ID_ALIASES);
@@ -2730,24 +2763,18 @@ fn settings_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESU
 
 // ---------------------------------------------------------------- エイリアスと「別のアプリで開く」を直す小さな窓
 
-/// 一覧の中の場所
-#[derive(Clone, PartialEq)]
-enum ShortRef {
-    App(String),
-    Command(usize),
-}
-
 /// エイリアス. `kind`は`ALIAS_KINDS`の番号
 #[derive(Clone, Default)]
 struct Short {
     word: String,
     kind: usize,
     value: String,
+    group: String,
 }
 
 #[derive(Clone)]
 enum EditKind {
-    Alias { orig: Option<ShortRef>, short: Short },
+    Alias { orig: Option<AliasId>, short: Short },
     OpenWith { index: Option<usize>, ow: OpenWith },
     UrlAction { orig: ActionUrlRef, kind: RowKind, action: UrlAction },
     OpenExt { orig: Option<String>, ext: String, app: String },
@@ -2769,6 +2796,7 @@ struct Editor {
     fonts: [HFONT; 5],
     base: Vec<Deco>,
     groups: Vec<Group>,
+    alias_group: Option<aliases::GroupField>,
     apps: Vec<String>,
     open_with: Vec<String>,
 }
@@ -2781,11 +2809,14 @@ fn editor_show_mode(hwnd: HWND) {
     let mode = drop_sel(item(hwnd, E_KIND));
     // 隠すときにフォーカスが動いて呼び戻されるので, 借りたままにしない
     let Some((mut decos, groups)) = EDITOR.with(|e| {
-        e.borrow().as_ref().map(|e| (e.base.clone(), e.groups.iter().map(|g| (g.modes.contains(&mode), g.section.pos.clone(), g.section.deco.clone())).collect::<Vec<_>>()))
+        e.borrow().as_ref().map(|e| (e.base.clone(), e.groups.iter().map(|g| {
+            (g.modes.contains(&mode), g.section.pos.clone(), g.section.deco.clone(), g.section.h)
+        }).collect::<Vec<_>>()))
     }) else {
         return;
     };
-    for (on, pos, deco) in groups {
+    let mut bottom = 0;
+    for (on, pos, deco, end) in groups {
         for p in pos {
             unsafe {
                 let _ = ShowWindow(p.hwnd, if on { SW_SHOW } else { SW_HIDE });
@@ -2793,6 +2824,7 @@ fn editor_show_mode(hwnd: HWND) {
         }
         if on {
             decos.extend(deco);
+            bottom = bottom.max(end);
         }
     }
     let label = item(hwnd, E_VALUE_LABEL);
@@ -2809,6 +2841,11 @@ fn editor_show_mode(hwnd: HWND) {
         set_text(hint, &format!("Placeholders: {fields}"));
     }
     parts::set_decos(hwnd, decos);
+    EDITOR.with(|e| {
+        if let Some(field) = e.borrow().as_ref().and_then(|e| e.alias_group.as_ref()) {
+            field.show_kind(mode, bottom);
+        }
+    });
 }
 
 /// 打った文字を含むアプリだけを一覧に出す
@@ -2882,6 +2919,7 @@ fn open_editor(owner: HWND, kind: EditKind) {
     let full = FW - FORM_L;
     let mut p = Page::new(&mut m, X, 20, FW);
     let mut groups = vec![];
+    let mut alias_group = None;
     let mut bottom;
     let mut base;
     match &kind {
@@ -2923,6 +2961,15 @@ fn open_editor(owner: HWND, kind: EditKind) {
             p.y += CTL_H + 8;
             bottom = bottom.max(p.y);
             groups.push(Group { modes: &[3, 4], section: p.finish() });
+            let choices = with_settings(|s| AliasKind::ALL.map(|kind| {
+                hikidashi_core::aliases::group_counts(&s.work, kind).into_iter()
+                    .filter(|(name, _)| !name.is_empty())
+                    .map(|(name, _)| name.to_owned()).collect()
+            })).unwrap_or_default();
+            let mut p = Page::new(&mut m, X, bottom, FW);
+            alias_group = Some(aliases::GroupField::new(&mut p, &short.group, choices, dpi));
+            bottom = p.y;
+            base.pos.extend(p.finish().pos);
         }
         EditKind::OpenWith { ow, .. } => {
             p.form_edit("Name", E_NAME, &ow.name, full);
@@ -3055,7 +3102,7 @@ fn open_editor(owner: HWND, kind: EditKind) {
         let (x, y) = (or.left + ((or.right - or.left) - w) / 2, or.top + ((or.bottom - or.top) - h) / 2);
         let _ = SetWindowPos(hwnd, None, x, y, w, h, SWP_NOZORDER | SWP_NOACTIVATE);
     }
-    EDITOR.with(|e| *e.borrow_mut() = Some(Editor { hwnd, owner, kind, fonts, base: base.deco, groups, apps, open_with }));
+    EDITOR.with(|e| *e.borrow_mut() = Some(Editor { hwnd, owner, kind, fonts, base: base.deco, groups, alias_group, apps, open_with }));
     editor_show_mode(hwnd);
     if !item(hwnd, E_APPS).is_invalid() {
         editor_filter(hwnd);
@@ -3098,7 +3145,10 @@ fn editor_values(hwnd: HWND, kind: &EditKind) -> EditKind {
     match kind {
         EditKind::Alias { orig, .. } => EditKind::Alias {
             orig: orig.clone(),
-            short: Short { word: t(E_NAME), kind: k, value: if k == 0 { t(E_APP) } else { t(E_VALUE) } },
+            short: Short {
+                word: t(E_NAME), kind: k, value: if k == 0 { t(E_APP) } else { t(E_VALUE) },
+                group: text(item(hwnd, aliases::E_GROUP)),
+            },
         },
         EditKind::OpenWith { index, .. } => {
             let args = [String::new(), PASS_FOLDER.to_string(), t(E_ARGS)][k.min(2)].clone();

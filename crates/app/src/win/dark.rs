@@ -125,7 +125,7 @@ extern "system" fn apply_one(h: HWND, _: LPARAM) -> BOOL {
 
 pub(super) fn apply_control(h: HWND) {
     match class_name(h).as_str() {
-        "Edit" => set_theme(h, w!("DarkMode_CFD")),
+        "Edit" | "ComboBox" => set_theme(h, w!("DarkMode_CFD")),
         "ListBox" | "HikidashiPanel" => set_theme(h, w!("DarkMode_Explorer")),
         _ => {}
     }

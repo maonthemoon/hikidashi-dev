@@ -10,6 +10,8 @@ pub struct Config {
     pub prefix: Prefix,
     /// アプリの別名(J6). `ppt = "PowerPoint"`
     pub alias: BTreeMap<String, String>,
+    /// アプリの別名ごとのグループ. 設定画面の整理に使う.
+    pub alias_group: BTreeMap<String, String>,
     /// 自作コマンド(H2)
     pub command: Vec<Command>,
     pub apps: Apps,
@@ -609,6 +611,9 @@ pub enum KeyAction {
 pub struct Command {
     /// 打つ名前(例: `jira`)
     pub name: String,
+    /// 設定画面のグループ. 空ならグループなし.
+    #[serde(default)]
+    pub group: String,
     /// 前の版の表示名は読み捨てる(K109)
     #[serde(default, rename = "title")]
     _title: IgnoredAny,
@@ -776,6 +781,7 @@ impl Default for Config {
         Config {
             prefix: Prefix::default(),
             alias: BTreeMap::new(),
+            alias_group: BTreeMap::new(),
             command: vec![],
             apps: Apps::default(),
             files: Files::default(),
@@ -1079,6 +1085,13 @@ pub fn to_toml(c: &Config) -> String {
         line(&format!("{} = {}", key(k), q(v)));
     }
     line("");
+    if !c.alias_group.is_empty() {
+        line("[alias_group]");
+        for (k, v) in &c.alias_group {
+            line(&format!("{} = {}", key(k), q(v)));
+        }
+        line("");
+    }
     line("# Your own commands. \"url\" opens a web page ({q} is what you type after the name.");
     line("# With {q} it waits until you type something; use {q?} if it can be left empty).");
     line("# \"run\" runs a command. \"file\" and \"folder\" open that file or folder.");
@@ -1105,6 +1118,9 @@ pub fn to_toml(c: &Config) -> String {
         }
         if let Some(f) = &cmd.folder {
             line(&format!("folder = {}", q(f)));
+        }
+        if !cmd.group.is_empty() {
+            line(&format!("group = {}", q(&cmd.group)));
         }
         line("");
     }
