@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>確認(最新) · v0.2.38</title>
+  <title>確認(最新) · v0.2.39</title>
   <meta name="claude:search" content="Windows向けランチャーの実機確認チェックリストで, まだ確かめていない項目をひとまとめにしたもの. ChatGPTの先読み(ウィンドウが見えないか), MIPIの計算, オフラインのときのBox Driveを, 項目ごとにOK, NG, 気になる, 試せないで記録し, 結果をまとめてコピーできる.">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -58,12 +58,12 @@
 
   <main class="container" style="padding-block: var(--space-48) var(--space-32)">
     <header class="stack read" style="--stack: var(--space-16)">
-      <p class="eyebrow">確認(最新) · v0.2.38</p>
+      <p class="eyebrow">確認(最新) · v0.2.39</p>
       <h1>まだ確かめていない項目のまとめ</h1>
       <p class="lead"><strong>書いてあるとおりなら, 何も押さずに次へ進んでください.</strong> 違ったときだけ「NG」, 動くけれど引っかかるときは「気になる」を押すと, メモの欄が出ます. 試していない区分は「この区分は見ていない」を押します. 最後に「結果をコピー」の中身をチャットに貼ってください.</p>
       <ul class="prep">
-        <li>結果をもらっていない確認35(MIPI), 確認38(オフラインのときのBox), ウィンドウを動かす(K119)に, 作り直したChatGPT(K121)を足しました. どれもv0.2.38で試せます. ChatGPTの前の項目(G1〜G8. 先に開いておくやり方)はやめたので外しました.</li>
-        <li>e2eでは, MIPIで確認34の値が読めること, Boxのフォルダーが空のときに<code>Box Drive was not found</code>が出ること, 入力欄や行を押したまま動かすとウィンドウが動くこと, ChatGPT専用のブラウザー(ChromeとEdge)を開いて文が入ること, 開いたままの次の質問が新しいウィンドウになること, そのあと開いたブックマークがふだんのブラウザーに出ることを確かめました. 送るところはログインが要るので確かめていません.</li>
+        <li>結果をもらっていない確認35(MIPI), 確認38(オフラインのときのBox), ウィンドウを動かす(K119)に, 作り直したChatGPT(K121)を足しました. どれもv0.2.39で試せます. ChatGPTの前の項目(G1〜G8. 先に開いておくやり方)はやめたので外しました. ChatGPTの項目はv0.2.38から変わっていません.</li>
+        <li>e2eでは, MIPIで確認34の値が読めること, Boxのフォルダーが空のときに<code>Box Drive was not found</code>が出ること, 入力欄や行を押したまま動かすとウィンドウが動くこと, ChatGPT専用のブラウザー(ChromeとEdge)を開いて文が入ること, 開いたままの次の質問が新しいウィンドウになること, そのあと開いたブックマークがふだんのブラウザーに出ることを確かめました, Hikidashiを出しているときの<kbd>Alt</kbd>+<kbd>S</kbd>で設定画面, <kbd>Alt</kbd>+<kbd>M</kbd>でマニュアルが開くこと(v0.2.39)を確かめました. 送るところはログインが要るので確かめていません.</li>
         <li><code>git pull</code>してHikidashiを起動し直してから始めてください. ChatGPTとMIPIは社内につないだまま, Boxは次にオフラインで起動したときに試します. NGのときは, <code>%APPDATA%\Hikidashi\hikidashi.log</code>の終わりの方の行もメモに貼ってください.</li>
       </ul>
     </header>
@@ -142,7 +142,7 @@
       }
       function summary() {
         var r = tally();
-        var out = ["【確認(最新) v0.2.38】OK " + r.ok + " / NG " + r.ng + " / 気になる " + r.hm + " / 試せない " + r.skip + " / 見ていない " + r.unseen + "(全" + r.total + "件)"];
+        var out = ["【確認(最新) v0.2.39】OK " + r.ok + " / NG " + r.ng + " / 気になる " + r.hm + " / 試せない " + r.skip + " / 見ていない " + r.unseen + "(全" + r.total + "件)"];
         if (r.areas.length) out.push("見ていない: " + r.areas.join(", "));
         return out.concat(r.lines).join("\n");
       }

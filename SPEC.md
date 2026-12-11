@@ -60,6 +60,7 @@
 | `Ctrl+Alt+Enter` | 打った文字をGoogleで検索する | K23 |
 | 修飾キー+`Enter`の割り当て | ChatGPT, Google, 長い質問, 管理者として実行, ターミナルの5つは, 設定の`[keys]`(設定画面の`Hotkeys`)で`Ctrl+Enter`などの組み合わせを選べる. 「使わない」もできる. 同じ組み合わせを2つに使うと書き間違いにする. 割り当てのない組み合わせは何もしない | K23 |
 | `Ctrl+Shift+Enter` | 選んだアプリ・ファイル・設定を管理者として実行する | C2 |
+| `Alt+S` / `Alt+M` | 設定画面を開く / マニュアル(先頭)を開く. Hikidashiは隠れる(書きかけは残る). 書く窓でも効く. Hikidashiを出しているときだけで, ほかのアプリの`Alt+S`(Outlookの送信など)は奪わない. ログ`key: Alt+S opens the settings`, `key: Alt+M opens the manual`. `?`の一覧のキーの行にも出す | K122 |
 | `Tab` | 選んだ行を入力欄に入れる(補完). 拡張の候補, `%APPDATA%`とパスの中身, ファイルとフォルダーのパス, アプリなどの名前 | K52 |
 | 入力欄の終わりで`→` | 選んだ行の操作のメニューを出す. `←`か`Esc`で戻る(Flow Launcherと同じ. 前は`Tab`) | D7, K52 |
 | `↑` `↓`, `Ctrl+P` `Ctrl+N` | 行を選ぶ(端で反対側へ回る). 9行目からは一覧がスクロールする | C2 |
@@ -214,7 +215,7 @@
 - Windowsの操作(`system`): `Lock`, `Sleep`, `Empty Recycle Bin`, `Restart`, `Shut down`, `Sign out`, `Hikidashi settings`, `Turn off display`, `Restart Hikidashi`, `Hikidashi manual`の10件(最後はK91). `Enter`はふつうと同じく実行する(`Restart`, `Shut down`, `Sign out`は今と同じく2回押したときだけ).
 - 計算の例(`calc`): `= `のあとに打てる形を例の文で並べる. 進数(`0x1F`), dBm(`10dBm`), dB(`3dB`, `x2`), 反射(`vswr 1.5`, `vswr 10 il 2dB`, `gamma 0.2+j0.4`), インピーダンス(`50+j50@2G`, `100||7.958nH@2G`), リアクタンスと共振(`10nH@2.4G`, `10nH 1pF`), 四則演算, 拡張の`mipi`. `Enter`で例の文を計算のモードの入力欄に入れ, すぐ結果を出す(数を打ち直せばそのまま計算できる).
 - 検索の書き方(`syntax`): `kind:`は種類ごとに1行(11件と`kind:word,pdf`), `*.pdf`, `ext:`, `in:`, `modified:`, 条件(`&`, `|`, `!`, 括弧), `%APPDATA%`などのフォルダー, `:stats`. `Enter`でその書き方を入力欄に入れる(例: `kind:pdf `. 続けて名前を打てば探せる).
-- キー操作(`key`): `Ctrl+Alt+Space`(選択した文字で開く), `Shift+Enter`(長い質問), `Ctrl+Enter`(ChatGPT), `Ctrl+Alt+Enter`(Google), `Ctrl+Shift+Enter`(管理者として実行), `Tab`(補完), `→`(操作のメニュー), `Ctrl+S`(結果の保存), 空で`↑`(前に打った文字), パスの`\`の後ろで`Backspace`(親のフォルダー). 設定の`Hotkeys`で変えたキーはそのまま出す. `Enter`で同梱の`docs\manual.html`をそのキーの説明の場所でブラウザーで開く.
+- キー操作(`key`): `Ctrl+Alt+Space`(選択した文字で開く), `Shift+Enter`(長い質問), `Ctrl+Enter`(ChatGPT), `Ctrl+Alt+Enter`(Google), `Ctrl+Shift+Enter`(管理者として実行), `Tab`(補完), `→`(操作のメニュー), `Ctrl+S`(結果の保存), 空で`↑`(前に打った文字), パスの`\`の後ろで`Backspace`(親のフォルダー), `Alt+S`(設定画面), `Alt+M`(マニュアル. K122). 設定の`Hotkeys`で変えたキーはそのまま出す. `Enter`で同梱の`docs\manual.html`をそのキーの説明の場所でブラウザーで開く.
 - 並びは, キーワードのすぐあとにキー操作(K103. 前は最後で, `PageDown`を4回押しても届かなかった). キー操作には, 設定で割り当てる5つ(ChatGPT, Google, 長い質問, 管理者として実行, ターミナル)を割り当てがあれば全部出す.
 - 入れないもの: `→`のメニューの操作(`→`を押せば見られる), Windowsの設定のページ(約60件. 名前を打てば出る).
 - 行の文と別名は`crates/core/src/help.rs`(英語の文は相談のページの仮の文をもとに決めた). 計算のキーワードを空にした設定では計算の例を出さない. キー操作で開くマニュアルの場所は今ある節(`selection`, `longq`, `keys`, `web`, `tab`, `snap`, `paste`). 既定のブラウザーのexeに`file:///…/manual.html#id`を渡して開き, 引けなければ`#`なしで開く. キー操作の行では`Tab`, 入力欄の終わりの`→`, `Ctrl+S`は何もしない.
