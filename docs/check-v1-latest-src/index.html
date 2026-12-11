@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>v1の確認(最新) · 1.0.0-preview.2</title>
+  <title>v1の確認(最新) · 1.0.0-preview.3</title>
   <meta name="claude:search" content="Windows向けランチャーの実機確認チェックリスト. v1の試し版を普段のHikidashiと並べて動かし, 拡張になった機能, 拡張の許可, 設定画面, 会社の環境での動きを項目ごとにOK, NG, 気になる, 試せないで記録する. 結果はまとめてコピーできる.">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -58,15 +58,14 @@
 
   <main class="container" style="padding-block: var(--space-48) var(--space-32)">
     <header class="stack read" style="--stack: var(--space-16)">
-      <p class="eyebrow">v1の確認(最新) · 1.0.0-preview.2</p>
+      <p class="eyebrow">v1の確認(最新) · 1.0.0-preview.3</p>
       <h1>v1の試し版を普段のHikidashiと並べて使えるか</h1>
       <p class="lead"><strong>書いてあるとおりなら, 何も押さずに次へ進んでください.</strong> 違ったときだけ「NG」, 動くけれど引っかかるときは「気になる」を押すと, メモの欄が出ます. 時間がなくて飛ばした区分は「この区分は見ていない」を押してください. 最後に「結果をコピー」の中身をチャットに貼ってください.</p>
       <ul class="prep">
         <li>このページは, v1の試し版を出すたびに出し直します. OKになった項目は外し, まだの項目は残します. 区分の見出しの括弧は, どの決定の確認かです.</li>
-        <li>試し版は, 公開の<code>hikidashi</code>とは別に, 非公開の<code>hikidashi-dev</code>の<code>v1-preview</code>ブランチに置きました(中身は<code>bin\Hikidashi.exe</code>だけ). WSLのターミナルで次を打つと, Windowsのユーザーフォルダーの<code>hikidashi-v1</code>に入ります. WSLのgitは個人のアカウントの非公開のリポジトリをcloneできるので, ログインは要らない見込みです.<span class="sample bits" data-cmd="clone"></span></li>
-        <li>WSLでcloneできなかったときは, 個人のアカウントで<code>hikidashi-dev</code>だけを読めるトークン(fine-grained. Repository accessは<code>hikidashi-dev</code>だけ, PermissionsのContentsはRead-only)を作り, PowerShellで次を打ちます. ログインの画面ではブラウザーではなくトークンを選んで貼ります. URLに<code>maonthemoon@</code>を入れてあるのは, 会社のアカウントの資格情報を上書きさせないためです.<span class="sample bits" data-cmd="token"></span></li>
+        <li>試し版は, 開発用のリポジトリ<code>hikidashi-dev</code>の<code>v1-preview</code>ブランチに置きました(中身は<code>bin\Hikidashi.exe</code>だけ). <code>hikidashi-dev</code>は2026-12-11から公開にしたので, cloneにログインは要りません. PowerShellで次を打つと, ユーザーフォルダーの<code>hikidashi-v1</code>に入ります. 前の試し版をcloneしてあれば, 下の更新のとおり<code>git pull</code>だけで済みます.<span class="sample bits" data-cmd="token"></span></li>
         <li>起動は<code>Win+R</code>に<code>%USERPROFILE%\hikidashi-v1\bin\Hikidashi.exe</code>を貼ります. 更新は, 試し版をトレイから終了してから, cloneしたターミナルで<code>git pull</code>します. 試し版の設定とログは<code>%APPDATA%\Hikidashi-v1</code>(ログは<code>hikidashi.log</code>)にあり, いつものHikidashi(<code>%APPDATA%\Hikidashi</code>)には書き込みません.</li>
-        <li>拡張の行の種類と操作, 許可の行, 設定画面の拡張の一覧, <code>--ext-test</code>, 同梱の<code>k</code>, <code>cal</code>, <code>cb</code>, 試し版と並べての起動, いつもの設定を書き換える前の控え(<code>config.toml.bak-v0</code>), 許可の箱の長い行の折り返し, 届かないサーバーのファイルを開いても止まらないことは, テストとWindowsのe2eで確かめました. ここに並べたのは, 会社PCの本物のデータ, 速さ, 日本語入力, ChatGPTやOutlookとの連携, 会社の制限, 見た目など, 実機でしか分からないことです.</li>
+        <li>拡張の行の種類と操作, 許可の行, 設定画面の拡張の一覧, <code>--ext-test</code>, 同梱の<code>k</code>, <code>cal</code>, <code>cb</code>, 試し版と並べての起動, いつもの設定を書き換える前の控え(<code>config.toml.bak-v0</code>), 許可の箱の長い行の折り返し, 届かないサーバーのファイルを開いても止まらないこと, エイリアスのタブとグループでの絞り込みと保存, 設定の書き出しと読み込みのzipの中身, <code>ws</code>でメモ帳とエクスプローラーを保存して再現すること, 既定と違うアプリで開いていたファイルをそのアプリで開き直すことは, テストとWindowsのe2eで確かめました. ここに並べたのは, 会社PCの本物のデータ, 速さ, 日本語入力, ChatGPTやOutlookとの連携, 会社の制限, 見た目など, 実機でしか分からないことです.</li>
       </ul>
     </header>
 
@@ -86,7 +85,7 @@
       function c(t) { return "<code>" + esc(t) + "</code>" + cp(t); }
       // [番号, やること, こうなればOK]
       var AREAS = [
-        ["起動と初回に写す(X43)", "いつものHikidashi(v0.2系)を動かしたまま試します. この区分より後の「試し版を開く」は, P1で決めた試し版のホットキーで開くことです. 試し版はタスクトレイのアイコンのヒントが<code>Hikidashi 1.0.0-preview.2 (…)</code>の方です.", [
+        ["起動と初回に写す(X43)", "いつものHikidashi(v0.2系)を動かしたまま試します. この区分より後の「試し版を開く」は, P1で決めた試し版のホットキーで開くことです. 試し版はタスクトレイのアイコンのヒントが<code>Hikidashi 1.0.0-preview.3 (…)</code>の方です.", [
           ["P1", "いつものHikidashiを動かしたまま, 試し版を初めて起動する(上の始め方のとおり). ホットキーを聞かれたら, まずいつものHikidashiのホットキーを押し, 次にいつものと違うキー(例: <code>Ctrl+Alt+H</code>)を押す. Windowsの起動時に始めるかを聞かれたら「いいえ」", "いつものホットキーでは赤い字の<code>… is used by another app. Try another key.</code>が出て, 違うキーで<code>Hotkey set: …</code>になる. タスクトレイにHikidashiのアイコンが2つ並び, どちらも終わらない. いつものHikidashiは今までのホットキーで開く"],
           ["P2", "試し版を開き, 一番下の行を見る", "赤い字で<code>Selection hotkey Ctrl+Alt+Space is used by another app. Change it in Settings</code>が出る(キーはいつもの設定のもの). いつものHikidashiが同じキーを使っているので, 出るのが想定どおり. いつもの設定で選んだ文字で開くキーを空にしていれば出ない"],
           ["P3", "メモ帳などで文字を選び, 選んだ文字で開くキー(既定は<code>Ctrl+Alt+Space</code>)を押す", "いつものHikidashiが, 選んだ文字を入力欄に入れて開く. 試し版は開かない"],
@@ -150,6 +149,24 @@
           ["C1", "試し版で" + c("Restart Hikidashi") + "を打ち, 1行目が<code>Restart Hikidashi</code>なのを見てEnter. 起動し直したら" + c("gs 天気") + "を打って<code>↓</code>で行を選ぶ. 設定画面の<code>Extensions</code>で<code>Google候補(試し)</code>を選び, <code>Show</code>を押す", "試し版だけが起動し直す(いつものHikidashiは動いたまま). 右の欄が<code>Test secret: 保存済み(6文字)</code>のまま. 設定画面でも<code>abc123</code>が見える(会社PCでも, 暗号化した秘密を起動し直したあとに読める)"],
           ["C2", "エクスプローラーで, 試し版の索引に入っていない共有フォルダー(ネットワークドライブなど)を開いておく. PowerShellに" + cp("$share = (Read-Host \"共有フォルダーのパスを貼ってEnter\").Trim().Trim('\"')\nif ($share.Length -gt 3) { $share = $share.TrimEnd('\\') }\n$d = \"$env:APPDATA\\Hikidashi-v1\\scripts\"\nNew-Item -ItemType Directory -Force $d | Out-Null\n$s = \"# @hikidashi.title Check39 share`r`n# @hikidashi.keyword chk39s`r`n# @hikidashi.argument folder in=`\"$share`\"`r`nparam([string]`$Folder)`r`n`$Folder`r`n\"\n[IO.File]::WriteAllText(\"$d\\check39-share.ps1\", $s, [Text.UTF8Encoding]::new($true))\nGet-Content \"$d\\check39-share.ps1\" -Encoding UTF8 -TotalCount 3", "共有フォルダーのスクリプトを入れるコマンドをコピー") + "で写したものを貼ってEnter. <code>共有フォルダーのパスを貼ってEnter</code>と聞かれたら, エクスプローラーのアドレス欄のパスをコピーして貼ってEnter. 試し版で" + c("chk39s ") + "を打ち, その共有フォルダーの中のフォルダーの名前の一部を打つ. 見たらEscで閉じる", "PowerShellに<code>in=\"&lt;貼ったパス&gt;\"</code>の行が出る. 試し版では, その共有フォルダーの下のフォルダーだけが出る. 打ってから出るまでが1秒ほど. 遅いときは「気になる」にして, 何秒かかったかを書く"],
           ["C3", "Asana, Confluence, Teamsのワークフローなどへ通信する拡張を自分で入れている場合だけ(なければ「試せない」): 試し版でその拡張のキーワードを打って許可し, 一覧を出す. 一覧を返す拡張なら, 行で<code>→</code>を押してメニューの一番下の<code>Refresh list</code>を選ぶ", "会社のプロキシを通って一覧が出る. <code>Refresh list</code>のあとは, 一覧を出したまま下の帯に<code>Updating &lt;拡張の名前&gt;…</code>が出て, 読み終わると消える"]
+        ]],
+        ["エイリアスの種類のタブとグループ(X51, X55)", "設定画面の<code>Aliases</code>(エイリアス)の一覧を, 種類のタブとグループで絞れるようにしました. 絞り方と保存はe2eで確かめたので, ここでは会社PCの別名の数と日本語のグループ名での見え方を見ます.", [
+          ["L1", "試し版の設定画面(" + c("hikidashi settings") + ")で<code>Aliases</code>(エイリアス)を開き, 一覧の上のタブ<code>All</code>, <code>Apps</code>, <code>Web pages</code>, <code>Commands</code>, <code>Files</code>, <code>Folders</code>を順に押す", "どのタブにも件数が付き, <code>All</code>の数はほかのタブの合計と同じ. 押したタブは太字で, 下に色の線が付く. <code>All</code>以外のタブでは一覧の<code>Kind</code>の列が消える. 別名が多くても一覧とタブが重ならず, 字が切れない"],
+          ["L2", "<code>Folders</code>のタブで<code>Add</code>(追加)を押し, <code>Word</code>に" + c("chk51") + "を, 開く先によく使うフォルダーのパスを入れる. 一番下の<code>Group</code>(グループ)の欄に日本語入力で「あんけん」と打って「案件」に変換して確定し, 保存する", "<code>Group</code>の欄で, 変換中の字が欄の中に出て, 確定した字が化けない. 保存すると, タブの下に<code>All</code>, <code>案件 1</code>, <code>No group</code>(グループなし)のボタンが件数付きで並ぶ"],
+          ["L3", "<code>案件 1</code>のボタンを押す. 見たら<code>chk51</code>を選んで<code>Remove</code>(削除)を押す", "一覧が<code>chk51</code>の1行だけになり, 押したボタンは地の色が変わって太字になる. 消したあと<code>案件</code>のボタンがなくなる"]
+        ]],
+        ["設定の書き出しと読み込み(X52, X55)", "試し版の設定をzipに書き出し, 同じzipを読み込み直します. いつものHikidashiの設定には触れません. zipの中身と読み込みはe2eで確かめたので, ここでは会社PCの保存の画面と, 本物の設定のパスの書き換えを見ます.", [
+          ["S1", "試し版の設定画面の左下の<code>Export…</code>(書き出す…)を押す", "確かめの画面<code>Export settings</code>(設定を書き出す)が出て, 書き出す5行(設定と別名, 拡張, スクリプト, 辞書, ワークスペース)と件数, パスと秘密の扱いの説明が読める. 字が切れたり重なったりしない"],
+          ["S2", "確かめの画面の<code>Export…</code>を押し, 保存の画面でそのまま保存する", "保存の画面の初めの場所がデスクトップ(会社PCでデスクトップがOneDriveに移っていれば, そのデスクトップ)で, 名前は<code>Hikidashi-settings-&lt;今日の日付&gt;.zip</code>. 保存すると下の帯に<code>Exported settings to …</code>が出る"],
+          ["S3", "デスクトップのzipをエクスプローラーで開き, 中の<code>config.toml</code>をメモ帳で開く", "自分のユーザーフォルダーの下のパス(<code>C:\\Users\\&lt;名前&gt;\\…</code>. Boxのフォルダーなど)が<code>%USERPROFILE%\\…</code>になっている. ネットワークドライブ(<code>W:\\…</code>など)と共有フォルダー(<code>\\\\&lt;サーバー&gt;\\…</code>)のパスはそのまま"],
+          ["S4", "設定画面の<code>Import…</code>(読み込む…)を押し, S2のzipを選ぶ. 確かめの画面を読んで<code>Replace</code>(置き換える)を押す", "確かめの画面に, どのzipからかと, 今の設定を<code>backup-…</code>に控えることが出る(秘密を使う拡張があれば, その名前と, 秘密を入れ直す案内も). 置き換えると下の帯に<code>Imported settings from …</code>が出る. そのあと試し版でBoxのファイルや別名を打つと, 今までどおり出て開く"]
+        ]],
+        ["ワークスペースws(X53, X56)", "同梱の拡張<code>ws</code>で, 今開いている窓の並びを名前を付けて保存し, あとで同じものを開いて同じ位置に置きます. メモ帳とエクスプローラーで保存と再現ができることはe2eで確かめました. ここでは会社PCのExcel, Outlook, ブラウザーと2つ目の画面で見ます. ファイルの名前は窓のタイトルから取り, 試し版の索引で場所を探すので, 試し版で名前を打つと出るファイルを使います.", [
+          ["W1", "試し版で名前を打つと出るExcelのブックを1つ, Outlook, ChromeかEdgeで社内のページ, エクスプローラーでよく使うフォルダーを開く. 画面が2つあれば, 窓を両方の画面に分けて置く. 試し版で" + c("ws 確認朝") + "を打つ", "1行目が<code>Save current layout as “確認朝”</code>(今の配置を「確認朝」として保存)で, 2行目に窓の数, 画面の数, アプリの名前(5つまで)が出る. 打ってから待たずに出る"],
+          ["W2", "W1のままEnter. もう一度試し版を開いて" + c("ws ") + "を打ち, <code>確認朝</code>の行を選ぶ", "Enterで下の帯に<code>Saved 確認朝 · &lt;数&gt; windows</code>が出る. 一覧の<code>確認朝</code>の2行目は<code>&lt;数&gt; windows · &lt;数&gt; display(s) · saved &lt;月/日&gt;</code>. 右の欄に1行ずつ, アプリの名前と開いていたものの名前(Excelはブックの名前, ブラウザーはページの題, エクスプローラーはフォルダーの名前)が並ぶ. アプリの名前だけの行があれば「気になる」にして, どのアプリかを書く"],
+          ["W3", "Excel, ブラウザー, エクスプローラーの窓を閉じ, Outlookは開いたまま別の位置へ動かす. 試し版で" + c("ws ") + "を打って<code>確認朝</code>の行でEnter", "Excelが同じブックで, ブラウザーが同じページで, エクスプローラーが同じフォルダーで開き, それぞれ保存したときの画面と位置と大きさ(最大化していたものは最大化)になる. 拡大率(125%, 150%など)が違う画面の窓も同じ. Outlookは2つ目が開かず, 開いていた窓が保存した位置へ動く(20秒ほどかかることがある). 終わると下の帯に<code>Restored 確認朝 · opened … · moved …</code>が出る"],
+          ["W4", "画面が2つあるときだけ(なければ「試せない」): ノートPCの画面だけにして(外の画面のケーブルを抜くなど), W3と同じく窓を閉じてから" + c("ws ") + "で<code>確認朝</code>を再現する. 見たら画面を元に戻す", "外の画面にあった窓が, 主の画面の中に収まって開く(はみ出さない). 主の画面にあった窓は保存した位置"],
+          ["W5", "既定と違うアプリで開いているファイルがある場合だけ(なければ「試せない」. 例: 既定がEdgeのPDFをAcrobatで開く): 試し版で名前を打つと出るそのファイルを, そのアプリで開いて" + c("ws 確認昼") + "でEnterして保存する. そのアプリを閉じ, " + c("ws ") + "で<code>確認昼</code>の行でEnter", "そのファイルが, 既定のアプリ(Edgeなど)ではなく, 保存したときのアプリ(Acrobatなど)で開き, 保存した位置に置かれる"]
         ]]
       ];
       var V = { ng: "NG", hm: "気になる", skip: "試せない" };
@@ -170,7 +187,7 @@
       document.getElementById("areas").innerHTML = html;
       var CMD = {
         clone: "git clone -b v1-preview --single-branch https://github.com/maonthemoon/hikidashi-dev.git \"$(wslpath \"$(cmd.exe /c 'echo %USERPROFILE%' 2>/dev/null | tr -d '\\r')\")/hikidashi-v1\"",
-        token: "git clone -b v1-preview --single-branch https://maonthemoon@github.com/maonthemoon/hikidashi-dev.git \"$env:USERPROFILE\\hikidashi-v1\""
+        token: "git clone -b v1-preview --single-branch https://github.com/maonthemoon/hikidashi-dev.git \"$env:USERPROFILE\\hikidashi-v1\""
       };
       document.querySelectorAll("[data-cmd]").forEach(function (el) { el.innerHTML = c(CMD[el.dataset.cmd]); });
 
@@ -191,7 +208,7 @@
       }
       function summary() {
         var r = tally();
-        var out = ["【v1の確認(最新) 1.0.0-preview.2】OK " + r.ok + " / NG " + r.ng + " / 気になる " + r.hm + " / 試せない " + r.skip + " / 見ていない " + r.unseen + "(全" + r.total + "件)"];
+        var out = ["【v1の確認(最新) 1.0.0-preview.3】OK " + r.ok + " / NG " + r.ng + " / 気になる " + r.hm + " / 試せない " + r.skip + " / 見ていない " + r.unseen + "(全" + r.total + "件)"];
         if (r.areas.length) out.push("見ていない: " + r.areas.join(", "));
         return out.concat(r.lines).join("\n");
       }
