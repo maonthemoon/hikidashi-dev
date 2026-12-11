@@ -27,7 +27,7 @@
 - **大きさ:** 幅680px(画面の拡大率に合わせる). 高さは行の数に合わせて伸び縮みする.
 - **アイコン(K2, K49):** 画素を自分で整え(透明の値を掛け, 面積の平均で縮める), 縁が光らないようにする. 白っぽいだけのアイコンはライトで暗い板, 黒っぽいだけのものはダークで明るい板の上に72%の大きさで置く(`core/src/iconpx.rs`).
 - **色:** wakudoriと同じAnthropic風のライトテーマ. ダークはK39, K43(8章の設定画面). Windows 11では角を丸くする.
-- **入力欄:** Windows標準のテキストボックス(日本語入力のため). 案内は種類ごとに変わる(K51). 全部を探すとき, 何も打っていないときは`Search apps, files, bookmarks, or paste a path`と薄く出る.
+- **入力欄:** Windows標準のテキストボックス(日本語入力のため). 日本語入力の変換中の文字は, 日本語入力の小窓(白い地)を出さず(`WM_IME_SETCONTEXT`で`ISC_SHOWUICOMPOSITIONWINDOW`を外す), 入力欄の中のカーソルの位置に入力欄と同じ色で描き, 1pxの下線を引く. 後ろの文字は右へずらして描く. 選んでいる文字があれば, その頭から描く(変換で置き換わるため). カーソルは変換中の文字の中の位置へ動かし, 候補の一覧はその下に出す(`ImmSetCandidateWindow`. K123. wakudoriの編集の窓と同じ考え方). 案内は種類ごとに変わる(K51). 全部を探すとき, 何も打っていないときは`Search apps, files, bookmarks, or paste a path`と薄く出る.
 - **入力欄の下の線:** 1文字打つたびに, 一瞬クレイ色に光って消える(J2b). Windowsのアニメーションの設定がオフなら光らない.
 - **入力欄の左の印:** キーワードで種類を絞ったとき, 種類の名前と打つ語を並べた印が出る(`calc =`, `calendar cal`, `kill k`. 打つ語は名前より薄い色. 打つ語が空か名前と同じなら名前だけ. K3, K103). 絞っていないときは`All ▾`の印(実線の枠. K103. 前は点線の`mode`. 入力欄はいつも印の右). 印をクリックするとモードのボタンが出る(6.15).
 - **一覧:** 窓に見えるのは8行(A4). 200行まで持ち(K99. 2026-12-01に50行から増やした), 9行目からはスクロールで見る(右端に細い印. C2. 2026-11-24). 1行目に名前, 2行目に小さくパスなど. 左にアイコン, 右端に種類(A4, K2, K9).
@@ -123,7 +123,7 @@
   - ブラウザー: 設定のブラウザー(`[browser] browser`. `default`なら既定のブラウザー)がChromeならChrome, EdgeならEdge, それ以外(既定がほかのブラウザー)ならEdge. exeが見つからなければもう一方. どちらもなければ`clipboard`と同じ(`chatgpt: neither Chrome nor Edge was found, copied the question instead`). プロフィールは`%LOCALAPPDATA%\Hikidashi\ChatGPT\Chrome`か`…\Edge`(`--user-data-dir`). ログインはここに残る. ふだんのブラウザーとは別のプロセスなので, ふだんのブラウザーで開いたURLやブックマークは入らない.
   - `Enter`(ChatGPTに聞く操作のどれも): Hikidashiはすぐ隠れ, 裏のスレッドで次を行う. 書いている間には何もしない(先読みはしない).
     1. 専用のブラウザーが動いていれば(プロフィールの`hikidashi-port.txt`の番号の`/json/version`が答える), 操作の窓口(CDP)の`Target.createTarget`で`home`を新しいウィンドウで開く(`background: true`. ログ`chatgpt: opened a new window in the ChatGPT browser (Chrome, port N)`). 動いていなければ, 空いている番号を選んで`hikidashi-port.txt`に書き, `--remote-debugging-port=N --user-data-dir=… --no-first-run --no-default-browser-check --hide-crash-restore-bubble <home>`で起動する(`chatgpt: started the ChatGPT browser (Chrome, port N)`). 起動から20秒でタブが見つからなければ送れなかったとする.
-    2. ウィンドウは出すが前には出さない(起動の前に`LockSetForegroundWindow`をかけ, タブが見つかって300ms後に外す).
+    2. ウィンドウは出すが前には出さない(起動の前に`LockSetForegroundWindow`をかけ, 最大化が済んだら外す). ウィンドウは, `Enter`のときにHikidashiが出ていた画面(作業領域)の左上へ動かし(新しく出た専用のブラウザーの本体のウィンドウを`SetWindowPos`で), 操作の窓口の`Browser.setWindowBounds`で最大化する(K124. 前から最大化していれば一度元に戻してから動かす. ログ`chatgpt: maximized the window on the display at (x, y)`). 開いたままの次の質問の新しいウィンドウも同じ.
     3. 入力欄(`#prompt-textarea`, `textarea[name=prompt]`, `main [contenteditable=true]`, `textarea`の順に探す)を最長30秒待つ(`chatgpt: the input box is ready after N ms`). 選んで全部選び, `Input.insertText`で文を入れる. 入力欄の中身を読み, 打った文と同じか(改行, 前後と行末の空白, 幅のない文字の違いは見ない)を最長2秒確かめる(`chatgpt: the input box has the question (N chars)`). キーボードとクリップボードは使わないので, 待っている間にほかの操作をしてよい.
     4. `auto_send = false`なら, ここで止める(`chatgpt: put the question only (auto_send is off)`). でなければ`Input.dispatchKeyEvent`で`Enter`を送り, 5秒以内に送れたか(会話の行`[data-message-author-role]`ができる, URLが`/c/…`になる)を見る(`chatgpt: sent by Enter after N ms`). 送れなければ送るボタンを押し, 10秒見る(`chatgpt: sent by the send button after N ms`).
     5. 送れなかったら(入力欄が出ない, 文が入らない, 送れない), 文を入力欄に残し, クリップボードにも入れ, トレイの吹き出しで`Could not send to ChatGPT`と理由を出す(ログ`chatgpt: could not send (理由), the question (N chars) is on the clipboard`).
