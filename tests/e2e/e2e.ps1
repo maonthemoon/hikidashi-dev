@@ -1557,6 +1557,36 @@ try {
         Wait-Until { -not (Get-Launcher) } 3000 | Out-Null
         Check "26 落ちない" (-not $script:E2EProc.HasExited)
     } $reset
+
+    # K122: Hikidashiを出しているときのAlt+Sで設定画面, Alt+Mでマニュアル. 窓は隠れる. 書く窓でも同じ
+    Invoke-Case "28 Alt+SとAlt+M" {
+        $settingsWin = { Get-AppWindows | Where-Object { $_.Width -ge 500 -and $_.Height -ge 400 } | Select-Object -First 1 }
+        $opened = Open-Launcher
+        Check "28 窓が開く" $opened
+        if (-not $opened) { return }
+        Clear-Input
+        $n = (Get-Log).Length
+        [E2E]::Press(0x53, $VK.Alt)
+        Check "28a Alt+Sで設定画面が出る" (Wait-Until { [bool](& $settingsWin) } 6000)
+        Check "28a ランチャーは隠れる" (-not (Get-Launcher))
+        Check "28a ログ" ((Get-LogSince $n) -match "key: Alt\+S opens the settings")
+        Save-Screen "28a Alt+Sで設定画面" | Out-Null
+        [E2E]::Press($VK.F4, $VK.Alt)
+        Wait-Until { -not (& $settingsWin) } 3000 | Out-Null
+        # 書く窓でも
+        $opened = Open-Launcher
+        if (-not $opened) { Check "28b 窓が開く" $false; return }
+        Clear-Input
+        [E2E]::Type("c ")
+        Start-Sleep -Milliseconds 500
+        $n = (Get-Log).Length
+        [E2E]::Press(0x4D, $VK.Alt)
+        Check "28b 書く窓でAlt+Mでマニュアルを開く" (Wait-Until { (Get-LogSince $n) -match "key: Alt\+M opens the manual" } 3000)
+        Check "28b ランチャーは隠れる" (Wait-Until { -not (Get-Launcher) } 3000)
+        Start-Sleep -Seconds 2
+        Save-Screen "28b Alt+Mでマニュアル" | Out-Null
+        Check "28 落ちない" (-not $script:E2EProc.HasExited)
+    } $reset
 }
 catch {
     Check "例外: $_" $false
