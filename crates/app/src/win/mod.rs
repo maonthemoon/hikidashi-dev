@@ -19,6 +19,7 @@ mod ext_services;
 mod ext_test;
 mod file_open;
 mod icons;
+mod ime_inline;
 mod i18n;
 mod indexer;
 mod kind_actions;
@@ -5463,9 +5464,25 @@ fn edit_proc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM, _id: us
                 draw_cue(hwnd);
             }
             CUE_SHOWN.set(cue || overlay.is_some());
+            // 変換中の文字は, 日本語入力の小窓でなく入力欄の中に描く(K123. 変換中は薄い続きの字を出さない)
+            if ime_inline::active() {
+                ime_inline::paint(hwnd);
+            }
             return r;
         }
-        WM_IME_ENDCOMPOSITION => EDIT_IME.set(false),
+        WM_IME_SETCONTEXT => {
+            return unsafe { DefSubclassProc(hwnd, msg, wparam, ime_inline::set_context(lparam)) };
+        }
+        WM_IME_COMPOSITION => {
+            let r = unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) };
+            ime_inline::update(hwnd, lparam.0 as u32);
+            redraw_cue(hwnd);
+            return r;
+        }
+        WM_IME_ENDCOMPOSITION => {
+            EDIT_IME.set(false);
+            ime_inline::clear(hwnd);
+        }
         WM_MOUSEMOVE => {
             with_app(|app| app.hide_path_tip());
             // 入力欄を押したまま動かしても, ウィンドウを動かす(K119)
