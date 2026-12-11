@@ -84,6 +84,7 @@ v0.2系からv1に更新すると, 最初の起動で設定`%APPDATA%\Hikidashi\
 | `Ctrl+Enter` / `Ctrl+Alt+Enter` | 打った文字をChatGPTに聞く / Googleで検索する |
 | `Shift+Enter` | 長い質問を書くウィンドウにする(続けて`Enter`で送る) |
 | `Alt+Enter` | そのフォルダーにターミナルで入る |
+| `Alt+S` / `Alt+M` | 設定画面 / マニュアルを開く |
 | `Ctrl+Shift+Enter` | 管理者として実行する |
 | `Tab` | 選んだ行を入力欄に入れて, 続きを打つ |
 | `→`(入力欄の終わりで) | 操作を選ぶ(フォルダーを開く, パスをコピーなど) |

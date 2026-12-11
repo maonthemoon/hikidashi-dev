@@ -2266,6 +2266,9 @@ impl App {
         if self.capture {
             return self.capture_key(vk, ctrl, shift, alt, down(VK_LWIN) || down(VK_RWIN));
         }
+        if self.alt_shortcut(vk, ctrl, shift, alt) {
+            return true;
+        }
         if self.kind_actions.arguments.is_some() || self.kind_actions.inline.is_some() {
             return self.on_script_argument_key(vk, ctrl, shift, alt, repeat);
         }
@@ -2744,6 +2747,9 @@ impl App {
         let ctrl = down(VK_CONTROL);
         let shift = down(VK_SHIFT);
         let alt = sys || down(VK_MENU);
+        if self.alt_shortcut(vk, ctrl, shift, alt) {
+            return true;
+        }
         if alt {
             return vk == VK_RETURN.0;
         }
@@ -4246,6 +4252,22 @@ impl App {
             extensions: self.ext.settings.clone(),
             lists: self.lists.clone(),
         }
+    }
+
+    /// `Alt+S`で設定画面, `Alt+M`でマニュアルを開く(K122. Hikidashiを出しているときだけ. 書く窓でも). 窓は隠す(書きかけは残る)
+    fn alt_shortcut(&mut self, vk: u16, ctrl: bool, shift: bool, alt: bool) -> bool {
+        if !alt || ctrl || shift || !(vk == b'S' as u16 || vk == b'M' as u16) {
+            return false;
+        }
+        self.hide();
+        if vk == b'S' as u16 {
+            storage::log("key: Alt+S opens the settings");
+            self.open_settings();
+        } else {
+            storage::log("key: Alt+M opens the manual");
+            self.open_manual(None);
+        }
+        true
     }
 
     fn open_settings(&mut self) {
