@@ -2,7 +2,7 @@
 
 use crate::{ExtItem, ExtMeta, ExtRow, ItemKind, ItemWord, PermissionChanges, RowIcon, RowStyle, SettingKind, SettingValues, missing_setting};
 use hikidashi_core::catalog::Kind;
-use hikidashi_core::router::{Action, Icon, Mode, Row, RowKind, RowLookup, RowTag};
+use hikidashi_core::router::{Action, Icon, Mode, Row, RowKind, RowLookup, RowTag, Sym};
 use hikidashi_core::scripts::ListEntry;
 
 pub fn list_entry(row: &ExtItem) -> ListEntry {
@@ -28,6 +28,8 @@ pub fn apply_style(row: &mut Row, style: &RowStyle) {
             RowIcon::Calendar => Icon::Calendar,
             RowIcon::Clipboard => Icon::Clip,
             RowIcon::Calc => Icon::Calc,
+            RowIcon::Window => Icon::Kind(Kind::Window),
+            RowIcon::Add => Icon::Symbol(Sym::Add),
             RowIcon::File(path) => Icon::Path(path.clone()),
         };
     }
@@ -103,6 +105,9 @@ pub enum MenuGlyph {
 /// 拡張の操作を→のメニューに出す名前と印. 本体のモード(`kill`, `calendar`, `clipboard`)の拡張では,
 /// 本体が行を作っていたときと同じ名前と印にし, Enterと同じ貼り付けは出さない. Noneならメニューに出さない.
 pub fn menu_action<'a>(extension: &str, index: usize, title: &'a str) -> Option<(&'a str, MenuGlyph)> {
+    if extension == "workspace" {
+        return (title == "Delete workspace").then_some((title, MenuGlyph::Kill));
+    }
     match (Mode::from_extension_name(extension), index, title) {
         (Some(Mode::Kill), 0, "End") => Some(("Kill", MenuGlyph::Kill)),
         (Some(Mode::Clipboard), 0, "Paste") => None,
@@ -116,6 +121,9 @@ pub fn menu_action<'a>(extension: &str, index: usize, title: &'a str) -> Option<
 /// 拡張の行の→のメニューに, 行の文字のコピー(Enterで操作が動く行の題名)と種類ごとの操作を足すか.
 /// 予定と履歴のモードは, 本体が行を作っていたときと同じく題名のコピーを出さず, 予定は種類ごとの操作も出さない.
 pub fn menu_extras(extension: &str) -> (bool, bool) {
+    if extension == "workspace" {
+        return (false, false);
+    }
     match Mode::from_extension_name(extension) {
         Some(Mode::Calendar) => (false, false),
         Some(Mode::Clipboard) => (false, true),

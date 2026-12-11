@@ -1222,12 +1222,15 @@ fn draw_row(hdc: HDC, app: &mut App, row: &Row, index: Option<usize>, selected: 
     }
 }
 
-fn row_confirm<'a>(app: &App, row: &'a Row, selected: bool) -> Option<(&'a str, Cow<'static, str>)> {
+fn row_confirm<'a>(app: &'a App, row: &'a Row, selected: bool) -> Option<(&'a str, Cow<'a, str>)> {
     if !selected {
         return None;
     }
     if let Some(subtitle) = app.ext_kill_subtitle() {
         return Some((&row.name, subtitle));
+    }
+    if let Some((title, subtitle)) = app.ext_action_confirmation() {
+        return Some((title, Cow::Borrowed(subtitle)));
     }
     let target = app.confirm.as_deref()?;
     let Action::Item { source, index } = row.action else { return None };

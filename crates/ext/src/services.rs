@@ -71,6 +71,9 @@ pub trait Services: Send + Sync {
     fn windows(&self) -> Vec<crate::Window> {
         Vec::new()
     }
+    fn window_summaries(&self) -> Vec<crate::Window> {
+        self.windows()
+    }
     fn displays(&self) -> Vec<crate::Display> {
         Vec::new()
     }
@@ -101,6 +104,7 @@ pub(super) struct ExampleServices {
     pub processes: Vec<Json>,
     pub windows: Vec<Json>,
     pub displays: Vec<Json>,
+    pub data: Json,
     pub local_today: Option<i64>,
     pub utc_offset: Option<i64>,
     pub number: usize,
@@ -122,14 +126,23 @@ impl ServiceSource {
         }
     }
 
-    fn windows(&self) -> Json {
+    fn windows(&self, documents: bool) -> Json {
         match self {
-            Self::Host(host) => Json::Array(host.iter().flat_map(|host| host.windows()).enumerate().map(|(i, w)| json!({
-                "id": i + 1, "exe": w.exe, "title": w.title,
+            Self::Host(host) => Json::Array(host.iter().flat_map(|host| {
+                if documents { host.windows() } else { host.window_summaries() }
+            }).enumerate().map(|(i, w)| json!({
+                "id": i + 1, "exe": w.exe, "app": w.app, "title": w.title,
                 "x": w.bounds.x, "y": w.bounds.y, "w": w.bounds.w, "h": w.bounds.h,
-                "state": w.state.as_str(), "display": w.display, "document": w.document,
+                "state": w.state.as_str(), "display": w.display, "document": if documents { w.document } else { None },
             })).collect()),
-            Self::Example(e) => Json::Array(e.windows.clone()),
+            Self::Example(e) => Json::Array(e.windows.iter().cloned().map(|mut window| {
+                if !documents {
+                    if let Some(fields) = window.as_object_mut() {
+                        fields.insert("document".into(), Json::Null);
+                    }
+                }
+                window
+            }).collect()),
         }
     }
 
@@ -281,14 +294,26 @@ impl ServiceCall {
         let uses = &meta.uses;
         let name = meta.name.clone();
         self.bind_reader(object, "data", None, move |call, ctx, _| {
+            if let ServiceSource::Example(example) = &call.source {
+                return ctx.json_parse(example.data.to_string());
+            }
             let Some(root) = call.source.data_root() else { return Ok(Value::new_null(ctx)) };
             let bytes = crate::data::read(&root, &name)
                 .map_err(|err| Exception::throw_message(&ctx, &format!("Could not read extension data: {err}")))?;
             ctx.json_parse(bytes)
         })?;
         if uses.iter().any(|name| name == "windows") {
-            self.bind(object, uses, "windows", "windows", |call, _| Ok(call.source.windows()))?;
+            self.bind(object, uses, "windows", "windows", move |call, opts| {
+                let requested = option(opts, "documents")?.filter(|value| value.as_bool() == Some(false)).is_none();
+                let documents = action && requested;
+                Ok(call.source.windows(documents))
+            })?;
+            object.set("maxArrangeWindows", crate::windows::MAX_ARRANGE_WINDOWS)?;
             self.bind(object, uses, "displays", "windows", |call, _| Ok(call.source.displays()))?;
+            self.bind_reader(object, "workspaceBounds", None, |_, ctx, opts| {
+                let result = crate::windows::workspace_bounds(&ctx, opts)?;
+                ctx.json_parse(result.to_string())
+            })?;
         }
         self.bind(object, uses, "clipboardHistory", "clipboard-history", |call, opts| {
             Ok(call.source.clipboard_history(clip_limit(opts)?))

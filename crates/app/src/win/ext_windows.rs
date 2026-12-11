@@ -1,12 +1,14 @@
 //! 拡張から見える窓と画面, および操作で指定された窓の配置.
 
-use super::{file_open, storage, winlist};
+use super::{ext_documents, file_open, storage, winlist};
+use hikidashi_core::files::FileTable;
 use hikidashi_core::window_layout::{front_window, has_url_scheme, Rect};
 use hikidashi_ext::{Arrangement, Display, Window, WindowPlacement, WindowState};
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::path::Path;
 use std::process::Command;
-use std::sync::Mutex;
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 use windows::core::BOOL;
@@ -90,9 +92,13 @@ fn work_offset(info: &MONITORINFO) -> (i32, i32) {
     (info.rcWork.left - info.rcMonitor.left, info.rcWork.top - info.rcMonitor.top)
 }
 
-pub(super) fn windows() -> Vec<Window> {
+pub(super) fn windows(
+    tables: Option<&[Arc<FileTable>]>, descriptions: &mut HashMap<String, Option<String>>,
+) -> Vec<Window> {
     let monitors = monitors();
-    visible_windows().into_iter().filter_map(|win| {
+    let visible = visible_windows();
+    let documents = tables.map_or_else(|| vec![None; visible.len()], |tables| ext_documents::resolve(&visible, tables));
+    visible.into_iter().zip(documents).filter_map(|(win, document)| {
         let hwnd = HWND(win.hwnd as *mut _);
         let mut bounds = from_win32(placement(hwnd).ok()?.rcNormalPosition);
         // 最小化中も, 最小化する前の画面を使って作業領域座標を画面座標に直す.
@@ -109,7 +115,10 @@ pub(super) fn windows() -> Vec<Window> {
         } else {
             WindowState::Normal
         };
-        Some(Window { exe: win.exe, title: win.title, bounds, state, display, document: None })
+        let app = winlist::process_description(descriptions, &win.exe).unwrap_or_else(|| {
+            Path::new(&win.exe).file_stem().and_then(|name| name.to_str()).unwrap_or(&win.exe).to_string()
+        });
+        Some(Window { exe: win.exe, app, title: win.title, bounds, state, display, document })
     }).collect()
 }
 

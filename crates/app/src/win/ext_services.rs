@@ -1,6 +1,6 @@
 //! 拡張のレーンから本体の機能を使う.
 
-use super::{clipboard, ext_run, ext_windows, outlook, storage, util, winlist};
+use super::{clipboard, ext_run, ext_windows, indexer, outlook, storage, util, winlist};
 use hikidashi_core::{calendar, clip::{ClipEntry, ClipHistory, ClipKind}};
 use hikidashi_ext::{CalendarEvent, CalendarRange, CalendarStatus, ClipboardEntry, Process, RunCommand, RunError, RunResult, Services};
 use std::collections::HashMap;
@@ -13,6 +13,7 @@ struct Launcher {
     hwnd: isize,
     clips: Arc<Mutex<ClipHistory>>,
     cal: Arc<Mutex<outlook::Cal>>,
+    shared: Arc<indexer::Shared>,
 }
 
 pub(super) struct WindowsServices {
@@ -21,9 +22,9 @@ pub(super) struct WindowsServices {
 }
 
 impl WindowsServices {
-    pub fn launcher(hwnd: HWND, clips: Arc<Mutex<ClipHistory>>, cal: Arc<Mutex<outlook::Cal>>) -> Self {
+    pub fn launcher(hwnd: HWND, clips: Arc<Mutex<ClipHistory>>, cal: Arc<Mutex<outlook::Cal>>, shared: Arc<indexer::Shared>) -> Self {
         Self {
-            launcher: Some(Launcher { hwnd: hwnd.0 as isize, clips, cal }),
+            launcher: Some(Launcher { hwnd: hwnd.0 as isize, clips, cal, shared }),
             descriptions: Mutex::default(),
         }
     }
@@ -93,7 +94,17 @@ impl Services for WindowsServices {
     }
 
     fn windows(&self) -> Vec<hikidashi_ext::Window> {
-        ext_windows::windows()
+        let tables = self.launcher.as_ref().map_or_else(Vec::new, |launcher| {
+            let shared = &launcher.shared;
+            let mut tables = shared.user_tables.lock().unwrap().clone();
+            tables.extend(shared.tables.lock().unwrap().iter().flatten().cloned());
+            tables
+        });
+        ext_windows::windows(Some(&tables), &mut self.descriptions.lock().unwrap())
+    }
+
+    fn window_summaries(&self) -> Vec<hikidashi_ext::Window> {
+        ext_windows::windows(None, &mut self.descriptions.lock().unwrap())
     }
 
     fn displays(&self) -> Vec<hikidashi_ext::Display> {

@@ -8,6 +8,8 @@ pub enum RowIcon {
     Calendar,
     Clipboard,
     Calc,
+    Window,
+    Add,
     File(String),
 }
 
@@ -40,6 +42,8 @@ impl RowStyle {
                     Some("calendar") => Some(RowIcon::Calendar),
                     Some("clipboard") => Some(RowIcon::Clipboard),
                     Some("calc") => Some(RowIcon::Calc),
+                    Some("window") => Some(RowIcon::Window),
+                    Some("add") => Some(RowIcon::Add),
                     _ => value.get("file")?.as_str().map(|path| RowIcon::File(path.into())),
                 }
             }, &mut |message| {

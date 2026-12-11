@@ -1,6 +1,6 @@
 //! 拡張が扱う画面座標と, 配置先の窓の選び方.
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 pub struct Rect {
     pub x: i32,
     pub y: i32,
@@ -52,6 +52,37 @@ impl Rect {
     }
 }
 
+#[derive(serde::Deserialize)]
+pub struct SavedDisplay {
+    pub id: usize,
+    pub w: i32,
+    pub h: i32,
+}
+
+#[derive(serde::Deserialize)]
+pub struct CurrentDisplay {
+    #[serde(flatten)]
+    pub size: SavedDisplay,
+    pub work: Rect,
+    pub primary: bool,
+}
+
+/// 保存時の作業領域からの差を, 現在の画面の座標に戻す.
+pub fn workspace_bounds(relative: Rect, saved: Option<&SavedDisplay>, displays: &[CurrentDisplay]) -> Option<Rect> {
+    let usable = |display: &&CurrentDisplay| display.work.w > 0 && display.work.h > 0;
+    let matching = saved.and_then(|saved| {
+        displays.iter().filter(usable)
+            .filter(|display| display.size.w == saved.w && display.size.h == saved.h)
+            .find(|display| display.size.id == saved.id)
+            .or_else(|| displays.iter().filter(usable)
+                .find(|display| display.size.w == saved.w && display.size.h == saved.h))
+    });
+    let display = matching.or_else(|| displays.iter().filter(usable).find(|display| display.primary))?;
+    let work = display.work;
+    let bounds = Rect { x: work.x.saturating_add(relative.x), y: work.y.saturating_add(relative.y), ..relative };
+    Some(if matching.is_some() { bounds } else { bounds.fit_in(work) })
+}
+
 pub fn front_window<'a, T>(
     windows: &'a [T],
     before: &[isize],
@@ -86,6 +117,30 @@ pub fn is_exe_path(exe: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn workspace_uses_the_matching_display_and_its_current_work_origin() {
+        let saved = SavedDisplay { id: 2, w: 1920, h: 1080 };
+        let work = Rect { x: -1920, y: 32, w: 1920, h: 1048 };
+        let current = CurrentDisplay { size: SavedDisplay { id: 3, ..saved }, work, primary: false };
+        let relative = Rect { x: 160, y: 90, w: 900, h: 600 };
+        assert_eq!(workspace_bounds(relative, Some(&saved), &[current]),
+            Some(Rect { x: -1760, y: 122, ..relative }));
+    }
+
+    #[test]
+    fn workspace_moves_windows_from_a_missing_display_into_primary_work_area() {
+        let saved = SavedDisplay { id: 2, w: 1920, h: 1080 };
+        let current = [CurrentDisplay {
+            size: SavedDisplay { id: 1, w: 1280, h: 800 },
+            work: Rect { x: 48, y: 16, w: 1232, h: 744 }, primary: true,
+        }];
+        let relative = Rect { x: 900, y: 300, w: 600, h: 500 };
+        assert_eq!(workspace_bounds(relative, Some(&saved), &current),
+            Some(Rect { x: 680, y: 260, ..relative }));
+        let oversized = Rect { w: 1600, h: 900, ..relative };
+        assert_eq!(workspace_bounds(oversized, Some(&saved), &current), Some(current[0].work));
+    }
 
     #[test]
     fn only_a_new_window_of_the_requested_executable_is_selected() {

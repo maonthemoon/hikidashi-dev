@@ -95,7 +95,7 @@ impl FileTable {
         &self.names[s..self.name_end[i] as usize]
     }
 
-    fn lower(&self, id: u32) -> &str {
+    pub(crate) fn lower(&self, id: u32) -> &str {
         let i = id as usize;
         let s = if i == 0 { 0 } else { self.lower_end[i - 1] as usize };
         &self.lower[s..self.lower_end[i] as usize]

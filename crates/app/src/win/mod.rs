@@ -10,6 +10,7 @@ mod diag;
 mod dict;
 mod ext;
 mod ext_actions;
+mod ext_documents;
 mod ext_windows;
 mod ext_detail;
 mod ext_permission;
@@ -619,7 +620,7 @@ impl App {
         self.user_moved = false;
         self.menu = None;
         self.confirm = None;
-        self.ext_actions.cancel_kill();
+        self.ext_actions.cancel_confirmation();
         self.script_view = false;
         self.unpicked_view = false;
         let input_changed = self.ext.observe_input(self.input());
@@ -905,7 +906,7 @@ impl App {
         self.tables = tables;
         self.sel = selected;
         self.top = top;
-        self.check_ext_kill_selection();
+        self.check_ext_confirmation_selection();
         self.ensure_visible();
         self.layout();
         self.schedule_search_preload();
@@ -1210,7 +1211,7 @@ impl App {
     }
 
     fn on_ext_selection_changed(&mut self) {
-        self.ext_actions.cancel_kill();
+        self.ext_actions.cancel_confirmation();
         if self.ext.view || self.list_ext_row(self.sel).is_some() {
             self.schedule_search_preload();
         }
@@ -1534,7 +1535,7 @@ impl App {
         self.ext.reset();
         self.ext_detail.reset(self.hwnd);
         self.ext_actions.clear_result();
-        self.ext_actions.cancel_kill();
+        self.ext_actions.cancel_confirmation();
         self.list_view = None;
         self.ext_top = None;
         unsafe {
@@ -2203,7 +2204,7 @@ impl App {
         };
         // モード選択を開いたら, 実行確認を解除する.
         self.confirm = None;
-        self.ext_actions.cancel_kill();
+        self.ext_actions.cancel_confirmation();
         if ring.animating() && unsafe { SetTimer(Some(self.hwnd), TIMER_MODE_RING, 16, None) } == 0 {
             ring.finish_animation();
         }
@@ -2377,7 +2378,7 @@ impl App {
             }
             v if v == VK_ESCAPE.0 => {
                 self.confirm = None;
-                self.ext_actions.cancel_kill();
+                self.ext_actions.cancel_confirmation();
                 if std::mem::take(&mut self.ai_offer.showing) {
                     self.message = None;
                     self.dismiss_esc_held = true;
@@ -2595,7 +2596,7 @@ impl App {
         self.browse.reset();
         self.menu = None;
         self.confirm = None;
-        self.ext_actions.cancel_kill();
+        self.ext_actions.cancel_confirmation();
         self.message = None;
         self.mode = Mode::All;
         self.searcher.cancel();
@@ -3349,7 +3350,7 @@ impl App {
             }
             return;
         }
-        if mods == 0 && self.on_ext_kill_enter(repeat, by_keyboard) {
+        if mods == 0 && self.on_ext_confirmation_enter(repeat, by_keyboard) {
             return;
         }
         let text = self.edit_text();
@@ -6038,7 +6039,7 @@ pub fn run() {
         app.ext.settings.set_options(&app.config.ext);
         app.ext.settings.set_off(&app.config.extensions.off);
         app.ext.start(hwnd, Arc::new(ext_services::WindowsServices::launcher(
-            hwnd, app.clips.clone(), app.cal.clone(),
+            hwnd, app.clips.clone(), app.cal.clone(), app.shared.clone(),
         )));
         diag::start(hwnd);
         app.icons.start(hwnd);

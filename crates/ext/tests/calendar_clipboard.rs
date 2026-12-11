@@ -122,6 +122,8 @@ fn new_shown(name: &str, row: &ExtRow) -> Shown {
         Some(RowIcon::Calendar) => Icon::Calendar,
         Some(RowIcon::Clipboard) => Icon::Clip,
         Some(RowIcon::File(path)) => Icon::Path(path.clone()),
+        Some(RowIcon::Window) => Icon::Kind(hikidashi_core::catalog::Kind::Window),
+        Some(RowIcon::Add) => Icon::Symbol(hikidashi_core::router::Sym::Add),
         Some(RowIcon::Calc) | None => Icon::Calc,
     };
     // 本体(`ext.rs`の`make_row`)と同じく, しるしを書かなければコピーの`copy`か空

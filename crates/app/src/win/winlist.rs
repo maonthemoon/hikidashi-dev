@@ -279,8 +279,7 @@ pub fn extension_processes(own_window: isize, descriptions: &mut HashMap<String,
             (path, started_at)
         });
         let path = explorer_image.as_ref().filter(|_| is_explorer).cloned().unwrap_or(path);
-        let description = kill::description(&path, |path| cached_description(descriptions, path, file_description))
-            .unwrap_or_default();
+        let description = process_description(descriptions, &path).unwrap_or_default();
         let explorer = action.filter(|_| is_explorer).map(|action| hikidashi_ext::ExplorerProcess {
             action: action.tag(), folders: explorer.folders.len(),
         });
@@ -303,6 +302,10 @@ pub(super) fn killable_processes() -> Vec<(u32, String)> {
 pub(super) fn process_identity(pid: u32, exe: &str) -> Option<(u64, OwnedHandle)> {
     let (handle, path) = process_image(pid)?;
     Some((process_start(&handle, &path, exe)?, handle))
+}
+
+pub(super) fn process_description(descriptions: &mut HashMap<String, Option<String>>, path: &str) -> Option<String> {
+    kill::description(path, |path| cached_description(descriptions, path, file_description))
 }
 
 fn cached_description(

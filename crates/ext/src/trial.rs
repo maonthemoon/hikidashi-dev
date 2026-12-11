@@ -40,6 +40,7 @@ struct Example {
     expect: Option<Vec<ExpectedRow>>,
     action: Option<String>,
     expect_message: Option<String>,
+    expect_arrange: Option<serde_json::Value>,
     detail: bool,
 }
 
@@ -185,6 +186,8 @@ fn read_example(value: Value<'_>, index: usize, online: bool, guard: &Guard) -> 
             expect,
             action: field(obj, "action", &path, "a string")?,
             expect_message: field(obj, "expectMessage", &path, "a string")?,
+            expect_arrange: field::<Array>(obj, "expectArrange", &path, "an array")?
+                .map(|array| fixture_json(array.into_value(), &format!("{path}.expectArrange"))).transpose()?,
             detail: field(obj, "detail", &path, "a boolean")?.unwrap_or(false),
             ..Example::default()
         };
@@ -208,6 +211,9 @@ fn read_example(value: Value<'_>, index: usize, online: bool, guard: &Guard) -> 
             }
             example.services.windows = service_array(obj, "windows", &path)?;
             example.services.displays = service_array(obj, "displays", &path)?;
+            if let Some(data) = field::<Value>(obj, "data", &path, "JSON serializable")? {
+                example.services.data = fixture_json(data, &format!("{path}.data"))?;
+            }
             if let Some(settings) = field::<Value>(obj, "settings", &path, "an object")? {
                 let settings = as_record(&settings).ok_or_else(|| format!("{path}.settings must be an object"))?;
                 example.settings = settings.props::<String, String>().collect::<rquickjs::Result<_>>()
@@ -531,11 +537,27 @@ fn run_example(
         if config.action.is_none() && config.expect_message.is_some() {
             return Err("expectMessage requires action".into());
         }
+        if config.action.is_none() && config.expect_arrange.is_some() {
+            return Err("expectArrange requires action".into());
+        }
         if let Some(action) = &config.action {
             let not_found = || format!("no action {} on the first row", quoted(action));
             let row = &rows.first().ok_or_else(not_found)?.action;
             let index = row.actions.iter().position(|a| &a.run == action).ok_or_else(not_found)?;
             let outcome = record(runner.run_action(loaded, index, row.clone()), redactions)?;
+            if let Some(expected) = &config.expect_arrange {
+                let Some(ActionEffect::Arrange(arrangement)) = &outcome.effect else {
+                    return Err("action did not return arrange".into());
+                };
+                let actual: Vec<_> = arrangement.windows.iter().map(|window| serde_json::json!({
+                    "exe": window.exe, "document": window.document, "open": window.open,
+                    "x": window.bounds.x, "y": window.bounds.y, "w": window.bounds.w, "h": window.bounds.h,
+                    "state": window.state.as_str(),
+                })).collect();
+                if expected.as_array() != Some(&actual) {
+                    return Err(format!("arrange did not match expectArrange: {}", serde_json::Value::Array(actual)).into());
+                }
+            }
             if let Some(data) = outcome.data {
                 report.notes.push(format!("data saved ({} bytes)", data.len()));
             }

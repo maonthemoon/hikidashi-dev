@@ -26,6 +26,7 @@ const BUNDLED: &[(&str, &str)] = &[
     ("kill.js", include_str!("../../../../extensions/kill.js")),
     ("calendar.js", include_str!("../../../../extensions/calendar.js")),
     ("clipboard.js", include_str!("../../../../extensions/clipboard.js")),
+    ("workspace.js", include_str!("../../../../extensions/workspace.js")),
 ];
 
 /// 利用者の拡張のフォルダー(作らない)
@@ -518,7 +519,8 @@ impl Ext {
         (self.view && *current == generation).then_some(name.as_str())
     }
 
-    /// 入力が`keyword `で始まる拡張と, そのあとの文字. `taken`(接頭辞とスクリプトのkeyword. 小文字)と重なるものは使わない
+    /// 入力が`keyword `で始まる拡張と, そのあとの文字. `ws`はキーワードだけでも一覧を出す.
+    /// `taken`(接頭辞とスクリプトのkeyword. 小文字)と重なるものは使わない.
     /// `calc`(計算のモード)なら`meta.calc`のものだけ
     pub(super) fn find(&mut self, text: &str, taken: &[String], calc: bool) -> Option<(ExtMeta, String)> {
         let text = text.trim_start();
@@ -534,7 +536,7 @@ impl Ext {
             let head = text.get(..m.keyword.len())?;
             let rest = text.get(m.keyword.len()..)?;
             if head.to_lowercase() == kw && (rest.starts_with(char::is_whitespace)
-                || rest.is_empty() && (calc && !m.items || self.missing_setting(&m).is_some()))
+                || rest.is_empty() && (m.name == "workspace" || calc && !m.items || self.missing_setting(&m).is_some()))
             {
                 Some((m.clone(), rest.trim_start().to_string()))
             } else {

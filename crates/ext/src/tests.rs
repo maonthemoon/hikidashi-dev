@@ -1,4 +1,17 @@
 use super::*;
+
+#[test]
+fn bundled_workspace_examples_validate_restore_and_search_order() {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../extensions/workspace.js");
+    let report = test_extension(&path, &TestOptions::default());
+    assert_eq!(report.examples.len(), 6, "{report}");
+    assert!(report.examples.iter().all(|example| example.ok), "{report}");
+    let titles = |i: usize| report.examples[i].rows.iter().map(|row| row.title.as_str()).collect::<Vec<_>>();
+    assert_eq!(titles(0), ["午後の会議", "測定の日", "Save current layout…"]);
+    assert_eq!(titles(1), ["Save current layout as “測定”", "測定の日"]);
+    assert_eq!(titles(3), ["Replace “午後の会議”", "午後の会議"]);
+    assert!(report.examples[5].ok, "{report}");
+}
 use std::fs;
 use std::path::PathBuf;
 use std::sync::mpsc::{channel, Sender, TryRecvError};
@@ -38,7 +51,7 @@ fn 見本の拡張を読んで行が返る() {
     assert!(h.errors().is_empty(), "{:?}", h.errors());
     assert_eq!(load_warnings(&h), [("mipi".into(), "meta.api is missing. Add api: 1 to meta.".into())]);
     let l = h.list();
-    assert_eq!(l.len(), 4);
+    assert_eq!(l.len(), 5);
     let mipi = l.iter().find(|meta| meta.name == "mipi").unwrap();
     assert_eq!(mipi.keyword, "mipi");
     assert_eq!(mipi.title, "MIPI RFFE");
@@ -1033,7 +1046,7 @@ fn 一覧と操作で通信し行の無効な操作だけを落とす() {
     assert_eq!(list.skipped[0].0, 1);
     assert!(list.skipped[0].1.contains("missing"));
     let rows = list.rows.unwrap();
-    assert_eq!(rows[0].actions, [ExtAction { title: "Complete task".into(), run: "complete".into() }]);
+    assert_eq!(rows[0].actions, [ExtAction { title: "Complete task".into(), run: "complete".into(), confirm: None }]);
     let done = h.run_action("test", 0, &rows[0]).recv().unwrap();
     assert_eq!(done.result.unwrap(), ActionOutcome {
         message: "Completed: Task".into(), refresh: true, close: true, ..Default::default()
@@ -1074,7 +1087,7 @@ fn 検索の行を操作に渡し戻り値と例外を受け取る() {
         ("throw", Err("First line\nSecond line".into())),
     ] {
         let rows = run(&h, "test", id, None);
-        assert_eq!(rows[0].actions, [ExtAction { title: "Run".into(), run: "act".into() }]);
+        assert_eq!(rows[0].actions, [ExtAction { title: "Run".into(), run: "act".into(), confirm: None }]);
         assert_eq!(h.run_action("test", 0, &rows[0]).recv().unwrap().result, expected);
     }
 }
@@ -1192,7 +1205,7 @@ fn 大きすぎる応答を断りエラーとログから通信の機密を除�
 fn action_row(id: &str) -> ActionRow {
     ActionRow {
         id: id.into(), title: "Row".into(), subtitle: String::new(), value: String::new(),
-        kind: ItemKind::Text, actions: vec![ExtAction { title: "Run".into(), run: "act".into() }],
+        kind: ItemKind::Text, actions: vec![ExtAction { title: "Run".into(), run: "act".into(), confirm: None }],
         process_snapshot: Default::default(),
     }
 }
@@ -1588,6 +1601,20 @@ export function place(row) { return { arrange: cases[row.title] }; }
         let error = example.error.as_ref().unwrap_or_else(|| panic!("{} was accepted", example.input));
         assert!(error.message.contains(field), "{}: {}", example.input, error.message);
     }
+}
+
+#[test]
+fn arrange_accepts_null_document_as_missing_but_rejects_other_non_strings() {
+    let path = trial_source("arrange-null-document", r#"
+const valid = { exe: "C:\\Apps\\editor.exe", x: 0, y: 0, w: 600, h: 400 };
+export const meta = { api: 1, keyword: "win", uses: ["windows"],
+  examples: ["null", "number"].map(input => ({ input, action: "place" })) };
+export function search(input) { return [{ title: input, actions: [{ title: "Place", run: "place" }] }]; }
+export function place(row) { return { arrange: [{ ...valid, document: row.title === "null" ? null : 42 }] }; }
+"#);
+    let report = test_extension(&path, &TestOptions::default());
+    assert!(report.examples[0].ok, "{report}");
+    assert!(report.examples[1].error.as_ref().unwrap().message.contains("document"), "{report}");
 }
 
 #[test]

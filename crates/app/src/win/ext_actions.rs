@@ -39,6 +39,12 @@ struct KillConfirmation {
     close: bool,
 }
 
+struct ActionConfirmation {
+    extension: String,
+    row: ActionRow,
+    action: usize,
+}
+
 enum ArrangeUpdate {
     Progress(usize),
     Done(ext_windows::Report),
@@ -66,6 +72,7 @@ pub(super) struct State {
     arrangements: Vec<Arranging>,
     result: Option<Status>,
     kill: Option<KillConfirmation>,
+    confirmation: Option<ActionConfirmation>,
     kill_generation: u64,
     pub(super) display_id: u64,
 }
@@ -102,8 +109,9 @@ impl State {
         self.result.take().is_some()
     }
 
-    pub(super) fn cancel_kill(&mut self) {
+    pub(super) fn cancel_confirmation(&mut self) {
         self.kill = None;
+        self.confirmation = None;
         self.kill_generation = self.kill_generation.wrapping_add(1);
     }
 }
@@ -129,9 +137,12 @@ impl App {
         })
     }
 
-    pub(super) fn check_ext_kill_selection(&mut self) {
+    pub(super) fn check_ext_confirmation_selection(&mut self) {
         if self.ext_actions.kill.as_ref().is_some_and(|job| !self.is_selected_ext_row(&job.meta, &job.row)) {
-            self.ext_actions.cancel_kill();
+            self.ext_actions.cancel_confirmation();
+        }
+        if self.ext_actions.confirmation.is_some() && self.ext_action_confirmation().is_none() {
+            self.ext_actions.confirmation = None;
         }
     }
 
@@ -140,7 +151,42 @@ impl App {
         self.is_selected_ext_row(&job.meta, &job.row).then(|| kill::end_confirmation(job.targets.len()))
     }
 
+    pub(super) fn ext_action_confirmation(&self) -> Option<(&str, &str)> {
+        let pending = self.ext_actions.confirmation.as_ref()?;
+        let (meta, row) = self.ext_row(self.sel)?;
+        if self.nothing_selected() || meta.name != pending.extension || *row != pending.row {
+            return None;
+        }
+        let action = row.actions.get(pending.action)?;
+        Some((&action.title, action.confirm.as_deref()?))
+    }
+
+    pub(super) fn on_ext_confirmation_enter(&mut self, repeat: bool, by_keyboard: bool) -> bool {
+        self.check_ext_confirmation_selection();
+        if self.ext_actions.confirmation.is_some() {
+            if !repeat && by_keyboard {
+                let action = self.ext_actions.confirmation.take().unwrap().action;
+                self.run_ext_action_confirmed(self.sel, action);
+            }
+            return true;
+        }
+        self.on_ext_kill_enter(repeat, by_keyboard)
+    }
+
     pub(super) fn run_ext_action(&mut self, row_index: usize, action_index: usize) {
+        if let Some((meta, row)) = self.ext_row(row_index) {
+            if row.actions.get(action_index).is_some_and(|action| action.confirm.is_some()) {
+                let pending = ActionConfirmation { extension: meta.name.clone(), row: row.clone(), action: action_index };
+                self.ext_actions.cancel_confirmation();
+                self.ext_actions.confirmation = Some(pending);
+                self.layout();
+                return;
+            }
+        }
+        self.run_ext_action_confirmed(row_index, action_index);
+    }
+
+    fn run_ext_action_confirmed(&mut self, row_index: usize, action_index: usize) {
         let Some((meta, row)) = self.ext_row(row_index) else { return };
         if self.ext_actions.running.iter().any(|job| job.meta.name == meta.name)
             || self.ext_actions.arrangements.iter().any(|job| job.extension == meta.name)
@@ -176,7 +222,7 @@ impl App {
         };
         let reply = host.run_action(&meta.name, action_index, row.clone());
         self.ext_actions.clear_result();
-        self.ext_actions.cancel_kill();
+        self.ext_actions.cancel_confirmation();
         self.ext_actions.running.push(Running {
             meta, row, title, log_title, log_redactions, started: Instant::now(), reply,
             display_id: self.ext_actions.display_id, kill_generation: self.ext_actions.kill_generation,
@@ -364,6 +410,7 @@ impl App {
         if self.visible() && self.ext_actions.display_id == job.display_id && self.input() == job.input
             && self.ext.display_options().is_some_and(|(shown, _)| shown.name == job.meta.name)
         {
+            self.ext_detail.reset(self.hwnd);
             self.ext.cancel_delayed_search(self.hwnd);
             self.refresh();
         }
@@ -491,8 +538,7 @@ impl App {
         Ok(())
     }
 
-    pub(super) fn on_ext_kill_enter(&mut self, repeat: bool, by_keyboard: bool) -> bool {
-        self.check_ext_kill_selection();
+    fn on_ext_kill_enter(&mut self, repeat: bool, by_keyboard: bool) -> bool {
         if self.ext_actions.kill.is_none() {
             return false;
         }

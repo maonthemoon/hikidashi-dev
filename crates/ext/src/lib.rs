@@ -175,6 +175,7 @@ pub struct ExtRow {
 pub struct ExtAction {
     pub title: String,
     pub run: String,
+    pub confirm: Option<String>,
 }
 
 /// 操作と詳細に渡す行. `actions`はホスト側で関数を選ぶために使う.
@@ -1103,7 +1104,8 @@ fn read_item_actions<'js>(
             let obj: Object = array.get(i)?;
             let title: String = obj.get("title")?;
             let run: String = obj.get("run")?;
-            Ok::<_, rquickjs::Error>(ExtAction { title, run })
+            let confirm = string_field(&obj, "confirm")?.filter(|text| !text.is_empty());
+            Ok::<_, rquickjs::Error>(ExtAction { title, run, confirm })
         })();
         match action {
             Ok(action) if has_action(exports, &action.run) => actions.push(action),
@@ -1156,7 +1158,8 @@ fn rows_from_json(rows: &[serde_json::Value], exports: &Object<'_>, warnings: &m
             .filter_map(|action| {
                 let title = s(action, "title")?;
                 let run = s(action, "run")?;
-                has_action(exports, &run).then_some(ExtAction { title, run })
+                let confirm = nonempty(action, "confirm");
+                has_action(exports, &run).then_some(ExtAction { title, run, confirm })
             }).collect();
         let subtitle = s(o, "subtitle").unwrap_or_default();
         let style = RowStyle::read(o, &title, &subtitle, false, &mut |message| row_warning(warnings, i, message));

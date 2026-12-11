@@ -1,6 +1,8 @@
 use crate::{array_len, is_absolute_program_path, string_field};
-use hikidashi_core::window_layout::{has_url_scheme, is_program_document, Rect};
-use rquickjs::{Exception, Value};
+use hikidashi_core::window_layout::{self, has_url_scheme, is_program_document, CurrentDisplay, Rect, SavedDisplay};
+use rquickjs::{Ctx, Exception, Value};
+
+pub const MAX_ARRANGE_WINDOWS: usize = 100;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum WindowState {
@@ -21,6 +23,7 @@ impl WindowState {
 
 pub struct Window {
     pub exe: String,
+    pub app: String,
     pub title: String,
     pub bounds: Rect,
     pub state: WindowState,
@@ -51,11 +54,24 @@ pub struct WindowPlacement {
     pub open: bool,
 }
 
+pub(super) fn workspace_bounds<'js>(ctx: &Ctx<'js>, opts: Option<&Value<'js>>) -> rquickjs::Result<serde_json::Value> {
+    use serde_json::{from_str, from_value, Value as Json};
+
+    let invalid = || Exception::throw_message(ctx, "workspaceBounds needs relative coordinates and display sizes");
+    let text = ctx.json_stringify(opts.ok_or_else(invalid)?.clone())?.ok_or_else(invalid)?.to_string()?;
+    let mut options: Json = from_str(&text).map_err(|_| invalid())?;
+    let options = options.as_object_mut().ok_or_else(invalid)?;
+    let relative: Rect = from_value(options.remove("relative").unwrap_or_default()).map_err(|_| invalid())?;
+    let saved: Option<SavedDisplay> = from_value(options.remove("saved").unwrap_or_default()).map_err(|_| invalid())?;
+    let displays: Vec<CurrentDisplay> = from_value(options.remove("displays").unwrap_or_default()).map_err(|_| invalid())?;
+    Ok(serde_json::json!(window_layout::workspace_bounds(relative, saved.as_ref(), &displays)))
+}
+
 pub(super) fn read_arrangement(name: String, value: &Value<'_>) -> rquickjs::Result<Arrangement> {
     let error = |message: &str| Exception::throw_message(value.ctx(), message);
     let array = value.as_array().ok_or_else(|| error("arrange must be an array."))?;
     let len = array_len(array)?;
-    if len > 100 {
+    if len > MAX_ARRANGE_WINDOWS {
         return Err(error("arrange may contain at most 100 windows."));
     }
     let mut windows = Vec::with_capacity(len);
@@ -67,7 +83,8 @@ pub(super) fn read_arrangement(name: String, value: &Value<'_>) -> rquickjs::Res
         let exe = string_field(obj, "exe")?
             .filter(|exe| is_absolute_program_path(exe) && !exe.chars().any(char::is_control))
             .ok_or_else(|| invalid("exe (expected a full executable path)"))?;
-        let document = string_field(obj, "document")?;
+        let document_value: Value = obj.get("document")?;
+        let document = if document_value.is_null() { None } else { string_field(obj, "document")? };
         if document.as_ref().is_some_and(|doc| doc.is_empty() || doc.contains('\0')) {
             return Err(invalid("document (expected a file, folder, or URL)"));
         }
