@@ -1603,6 +1603,8 @@ try {
             try { Add-WindowsCapability -Online -Name "Language.Basic~~~ja-JP~0.0.1.0" -ErrorAction Stop | Out-Null } catch { Write-Host "  入れられない: $_" }
         }
         Write-Host ("  入れるのに " + [int]((Get-Date) - $t0).TotalSeconds + " 秒")
+        # 使う人の言語の一覧に日本語(Microsoft IME)を足す(入れただけでは切り替えられない)
+        try { $ll = New-WinUserLanguageList en-US; $ll.Add("ja-JP"); Set-WinUserLanguageList $ll -Force; Write-Host ("  言語: " + ((Get-WinUserLanguageList | ForEach-Object { $_.LanguageTag + "[" + ($_.InputMethodTips -join ",") + "]" }) -join " ")) } catch { Write-Host "  言語の一覧: $_" }
         if (-not ("ImeProbe" -as [type])) {
             Add-Type -TypeDefinition @"
 using System; using System.Runtime.InteropServices;
@@ -1623,6 +1625,10 @@ public static class ImeProbe {
         # 前に出ている窓(Hikidashi)の入力言語を日本語にし, 日本語入力をオンにする(VK_IME_ON)
         [ImeProbe]::PostMessage([ImeProbe]::GetForegroundWindow(), 0x50, [IntPtr]::Zero, $hkl) | Out-Null
         Start-Sleep -Milliseconds 800
+        $kl = (Get-Process -Id $script:E2EProc.Id | Out-Null)
+        [E2E]::Press(0x16)
+        Start-Sleep -Milliseconds 300
+        Save-Screen "29 日本語入力に切り替えた" | Out-Null
         [E2E]::Press(0x16)
         Start-Sleep -Milliseconds 500
         $n = (Get-Log).Length
