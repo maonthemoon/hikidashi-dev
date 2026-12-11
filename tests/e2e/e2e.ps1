@@ -1687,7 +1687,7 @@ try {
             $last = (($l -split "`n") | Where-Object { $_ -match "search: " } | Select-Object -Last 1)
             Write-Host "  $last"
             Check "v28e Googleだけなら1行" ($last -match "search: `"$none`" mode all rows 1 ")
-            Check "v28e ChatGPTが1番目でないので先読みしない" (-not ($l -match "chatgpt: preloading"))
+            Check "v28e ChatGPTのブラウザーを起動しない" (-not ($l -match "chatgpt: (started|opened)"))
             Close-Launcher
         } else { Check "v28e 窓が開く" $false }
         # 引数を取るスクリプトの行が出ているときは差し込みを出さない(X27). スクリプトは窓を出すときに読み直す
