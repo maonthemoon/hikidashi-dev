@@ -193,7 +193,7 @@ const MENU_KINDS: [RowKind; 3] = [RowKind::App, RowKind::File, RowKind::Folder];
 const KEY_LABELS: [&str; 5] = ["Ask ChatGPT", "Search Google", "Long question", "Run as admin", "Open in terminal"];
 const BROWSERS: [(&str, &str); 3] = [("default", "Windows default"), ("chrome", "Chrome"), ("edge", "Edge")];
 const OPEN_IN: [(&str, &str); 2] = [("window", "New window"), ("tab", "New tab")];
-const GPT_MODES: [(&str, &str); 2] = [("url", "Open ChatGPT and paste the question"), ("clipboard", "Copy, then open")];
+const GPT_MODES: [(&str, &str); 2] = [("url", "Type the question into ChatGPT"), ("clipboard", "Copy, then open")];
 const FALLBACK_HINT: &str = "Shown as rows when no result matches. The first one runs on Enter. Use {q} for what you typed.";
 const QUERY_HINT: &str = "Use {q} for what you typed.";
 /// 短い語で開くもの(エイリアス. K44)と, 「別のアプリで開く」の渡し方

@@ -468,7 +468,7 @@ impl App {
         match effect {
             ActionEffect::ChatGpt(text) => {
                 storage::log(&format!("ext: chatgpt {name} {} chars", text.chars().count()));
-                self.chatgpt_preload.ask_chatgpt(self.hwnd, &text, &self.config)
+                actions::ask_chatgpt(self.hwnd, &text, &self.config)
             }
             ActionEffect::Paste(text) => {
                 let previous = HWND(job.previous_window as *mut _);

@@ -337,7 +337,6 @@ impl App {
 
     // 入力や確認を表示している間も, 戻ったときの検索結果は残しておく.
     fn pause_search_for_action(&mut self) {
-        self.cancel_search_preload();
         self.gen += 1;
         self.pending = None;
         self.searcher.cancel();
