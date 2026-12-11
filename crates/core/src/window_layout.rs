@@ -114,9 +114,25 @@ pub fn is_exe_path(exe: &str) -> bool {
     std::path::Path::new(exe).extension().is_some_and(|ext| ext.eq_ignore_ascii_case("exe"))
 }
 
+/// ワークスペースの再現でファイルを開くとき, 保存したexeにファイルを渡して開くか(X56).
+/// 既定のアプリと同じなら関連付けで開く. 既定のアプリが分からないときも関連付けに任せる.
+pub fn opens_with_saved_exe(saved_exe: &str, default_exe: Option<&str>) -> bool {
+    let normalize = |path: &str| path.replace('/', "\\").to_lowercase();
+    default_exe.is_some_and(|default| normalize(default) != normalize(saved_exe))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_file_opened_by_another_app_than_the_default_uses_the_saved_exe() {
+        let acrobat = r"C:\Program Files\Adobe\Acrobat DC\Acrobat\Acrobat.exe";
+        let edge = r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe";
+        assert!(opens_with_saved_exe(acrobat, Some(edge)));
+        assert!(!opens_with_saved_exe(r"C:\Windows\System32\notepad.exe", Some(r"c:/windows/system32/NOTEPAD.EXE")));
+        assert!(!opens_with_saved_exe(acrobat, None));
+    }
 
     #[test]
     fn workspace_uses_the_matching_display_and_its_current_work_origin() {

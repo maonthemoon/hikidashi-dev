@@ -101,7 +101,7 @@ mod tests {
 }
 
 const PAIRS: &[(&str, &str)] = &[
-    ("Reads the windows that are open (app, title, position) and moves them", "開いているウィンドウのアプリ, タイトル, 位置を読み, ウィンドウを移動します"),
+    ("Reads the windows that are open (app, title, position), and opens and moves them", "開いているウィンドウのアプリ, タイトル, 位置を読み, ウィンドウを開いて移動します"),
     ("Arranging {}/{}…", "ウィンドウを配置中 {0}/{1}…"),
     ("Restored {} · opened {} · moved {} · could not place {}", "{0}を復元しました · 開いた窓 {1}件 · 移動した窓 {2}件 · 配置できなかったアプリ {3}"),
     ("Restored {} · opened {} · moved {}", "{0}を復元しました · 開いた窓 {1}件 · 移動した窓 {2}件"),

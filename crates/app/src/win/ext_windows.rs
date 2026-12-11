@@ -2,7 +2,7 @@
 
 use super::{ext_documents, file_open, storage, winlist};
 use hikidashi_core::files::FileTable;
-use hikidashi_core::window_layout::{front_window, has_url_scheme, Rect};
+use hikidashi_core::window_layout::{front_window, has_url_scheme, opens_with_saved_exe, Rect};
 use hikidashi_ext::{Arrangement, Display, Window, WindowPlacement, WindowState};
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::path::Path;
@@ -26,7 +26,9 @@ use windows::Win32::UI::WindowsAndMessaging::{
     SW_SHOWMAXIMIZED, SW_SHOWMINNOACTIVE, SW_SHOWNOACTIVATE, WINDOWPLACEMENT,
     SMTO_ABORTIFHUNG, WM_NULL,
 };
-use windows::Win32::Foundation::WPARAM;
+use windows::Win32::Foundation::{S_FALSE, S_OK, WPARAM};
+use windows::Win32::UI::Shell::{AssocQueryStringW, ASSOCF_NOTRUNCATE, ASSOCSTR_EXECUTABLE};
+use windows::core::{PCWSTR, PWSTR};
 
 // 別の配置が開いた窓を, 今の配置で開いた窓として拾わないよう, 1件ずつ処理する.
 static ARRANGING: Mutex<()> = Mutex::new(());
@@ -208,6 +210,21 @@ fn launch(request: &WindowPlacement) -> Result<(), String> {
                 command = Command::new(explorer);
                 command.arg(doc);
             } else {
+                // 既定と違うアプリで開いていたファイルは, 保存したexeに渡して開く(X56)
+                let default = default_exe(doc);
+                if opens_with_saved_exe(&request.exe, default.as_deref()) {
+                    command.arg(doc);
+                    if let Some(dir) = file_open::parent(doc) {
+                        command.current_dir(dir);
+                    }
+                    match command.spawn() {
+                        Ok(_) => {
+                            storage::log(&format!("windows: open \"{doc}\" with the saved app (default \"{}\")", default.unwrap_or_default()));
+                            return Ok(());
+                        }
+                        Err(err) => storage::log(&format!("windows: could not open \"{doc}\" with the saved app: {err}. Using the default app")),
+                    }
+                }
                 return file_open::in_sta(|| file_open::execute(doc, "open", "", file_open::parent(doc), false))
                     .map_err(|_| "Could not open the associated document".to_string());
             }
@@ -222,6 +239,25 @@ fn launch(request: &WindowPlacement) -> Result<(), String> {
         }
     }
     command.spawn().map(|_| ()).map_err(|err| format!("Could not start the application: {err}"))
+}
+
+/// ファイルの拡張子の既定の動作に関連付けられたexeを調べる. 分からなければ`None`.
+fn default_exe(document: &str) -> Option<String> {
+    let ext = Path::new(document).extension()?.to_str()?;
+    let ext: Vec<u16> = format!(".{ext}").encode_utf16().chain(Some(0)).collect();
+    let mut len = 0;
+    let flags = ASSOCF_NOTRUNCATE;
+    let result = unsafe { AssocQueryStringW(flags, ASSOCSTR_EXECUTABLE, PCWSTR(ext.as_ptr()), PCWSTR::null(), None, &mut len) };
+    if result != S_FALSE || len <= 1 {
+        return None;
+    }
+    let mut buf = vec![0u16; len as usize];
+    let result = unsafe { AssocQueryStringW(flags, ASSOCSTR_EXECUTABLE, PCWSTR(ext.as_ptr()), PCWSTR::null(), Some(PWSTR(buf.as_mut_ptr())), &mut len) };
+    if result != S_OK {
+        return None;
+    }
+    let end = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
+    Some(String::from_utf16_lossy(&buf[..end])).filter(|exe| !exe.is_empty())
 }
 
 fn elevated(pid: u32) -> windows::core::Result<bool> {
