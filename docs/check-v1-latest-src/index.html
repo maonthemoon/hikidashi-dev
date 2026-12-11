@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>v1の確認(最新) · 1.0.0-preview.1</title>
+  <title>v1の確認(最新) · 1.0.0-preview.2</title>
   <meta name="claude:search" content="Windows向けランチャーの実機確認チェックリスト. v1の試し版を普段のHikidashiと並べて動かし, 拡張になった機能, 拡張の許可, 設定画面, 会社の環境での動きを項目ごとにOK, NG, 気になる, 試せないで記録する. 結果はまとめてコピーできる.">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -58,7 +58,7 @@
 
   <main class="container" style="padding-block: var(--space-48) var(--space-32)">
     <header class="stack read" style="--stack: var(--space-16)">
-      <p class="eyebrow">v1の確認(最新) · 1.0.0-preview.1</p>
+      <p class="eyebrow">v1の確認(最新) · 1.0.0-preview.2</p>
       <h1>v1の試し版を普段のHikidashiと並べて使えるか</h1>
       <p class="lead"><strong>書いてあるとおりなら, 何も押さずに次へ進んでください.</strong> 違ったときだけ「NG」, 動くけれど引っかかるときは「気になる」を押すと, メモの欄が出ます. 時間がなくて飛ばした区分は「この区分は見ていない」を押してください. 最後に「結果をコピー」の中身をチャットに貼ってください.</p>
       <ul class="prep">
@@ -66,7 +66,7 @@
         <li>試し版は, 公開の<code>hikidashi</code>とは別に, 非公開の<code>hikidashi-dev</code>の<code>v1-preview</code>ブランチに置きました(中身は<code>bin\Hikidashi.exe</code>だけ). WSLのターミナルで次を打つと, Windowsのユーザーフォルダーの<code>hikidashi-v1</code>に入ります. WSLのgitは個人のアカウントの非公開のリポジトリをcloneできるので, ログインは要らない見込みです.<span class="sample bits" data-cmd="clone"></span></li>
         <li>WSLでcloneできなかったときは, 個人のアカウントで<code>hikidashi-dev</code>だけを読めるトークン(fine-grained. Repository accessは<code>hikidashi-dev</code>だけ, PermissionsのContentsはRead-only)を作り, PowerShellで次を打ちます. ログインの画面ではブラウザーではなくトークンを選んで貼ります. URLに<code>maonthemoon@</code>を入れてあるのは, 会社のアカウントの資格情報を上書きさせないためです.<span class="sample bits" data-cmd="token"></span></li>
         <li>起動は<code>Win+R</code>に<code>%USERPROFILE%\hikidashi-v1\bin\Hikidashi.exe</code>を貼ります. 更新は, 試し版をトレイから終了してから, cloneしたターミナルで<code>git pull</code>します. 試し版の設定とログは<code>%APPDATA%\Hikidashi-v1</code>(ログは<code>hikidashi.log</code>)にあり, いつものHikidashi(<code>%APPDATA%\Hikidashi</code>)には書き込みません.</li>
-        <li>拡張の行の種類と操作, 許可の行, 設定画面の拡張の一覧, <code>--ext-test</code>, 同梱の<code>k</code>, <code>cal</code>, <code>cb</code>, 試し版と並べての起動は, テストとWindowsのe2eで確かめました. ここに並べたのは, 会社PCの本物のデータ, 速さ, 日本語入力, ChatGPTやOutlookとの連携, 会社の制限, 見た目など, 実機でしか分からないことです.</li>
+        <li>拡張の行の種類と操作, 許可の行, 設定画面の拡張の一覧, <code>--ext-test</code>, 同梱の<code>k</code>, <code>cal</code>, <code>cb</code>, 試し版と並べての起動, いつもの設定を書き換える前の控え(<code>config.toml.bak-v0</code>), 許可の箱の長い行の折り返し, 届かないサーバーのファイルを開いても止まらないことは, テストとWindowsのe2eで確かめました. ここに並べたのは, 会社PCの本物のデータ, 速さ, 日本語入力, ChatGPTやOutlookとの連携, 会社の制限, 見た目など, 実機でしか分からないことです.</li>
       </ul>
     </header>
 
@@ -86,7 +86,7 @@
       function c(t) { return "<code>" + esc(t) + "</code>" + cp(t); }
       // [番号, やること, こうなればOK]
       var AREAS = [
-        ["起動と初回に写す(X43)", "いつものHikidashi(v0.2系)を動かしたまま試します. この区分より後の「試し版を開く」は, P1で決めた試し版のホットキーで開くことです. 試し版はタスクトレイのアイコンのヒントが<code>Hikidashi 1.0.0-preview.1 (…)</code>の方です.", [
+        ["起動と初回に写す(X43)", "いつものHikidashi(v0.2系)を動かしたまま試します. この区分より後の「試し版を開く」は, P1で決めた試し版のホットキーで開くことです. 試し版はタスクトレイのアイコンのヒントが<code>Hikidashi 1.0.0-preview.2 (…)</code>の方です.", [
           ["P1", "いつものHikidashiを動かしたまま, 試し版を初めて起動する(上の始め方のとおり). ホットキーを聞かれたら, まずいつものHikidashiのホットキーを押し, 次にいつものと違うキー(例: <code>Ctrl+Alt+H</code>)を押す. Windowsの起動時に始めるかを聞かれたら「いいえ」", "いつものホットキーでは赤い字の<code>… is used by another app. Try another key.</code>が出て, 違うキーで<code>Hotkey set: …</code>になる. タスクトレイにHikidashiのアイコンが2つ並び, どちらも終わらない. いつものHikidashiは今までのホットキーで開く"],
           ["P2", "試し版を開き, 一番下の行を見る", "赤い字で<code>Selection hotkey Ctrl+Alt+Space is used by another app. Change it in Settings</code>が出る(キーはいつもの設定のもの). いつものHikidashiが同じキーを使っているので, 出るのが想定どおり. いつもの設定で選んだ文字で開くキーを空にしていれば出ない"],
           ["P3", "メモ帳などで文字を選び, 選んだ文字で開くキー(既定は<code>Ctrl+Alt+Space</code>)を押す", "いつものHikidashiが, 選んだ文字を入力欄に入れて開く. 試し版は開かない"],
@@ -141,6 +141,11 @@
           ["D4", "<code>dic </code>のあとに" + c("lna") + "を打ち, 1行目でEnter. 一覧の<code>Search Google</code>を選んでEnter", "<code>Look up “LNA 低雑音増幅器”</code>の一覧に, <code>Ask ChatGPT</code>, <code>Search Google</code>, F2で足した<code>Search Wikipedia</code>, <code>Copy word</code>, <code>Copy reading</code>, <code>Copy description</code>が並ぶ. <code>Search Google</code>で<code>LNA 低雑音増幅器</code>のGoogle検索が開く"],
           ["D5", "会社の辞書のCSVを置いた場合だけ(なければ「試せない」): <code>dic </code>のあとに社内の語のよみや表記を打つ", "その語が出て, 2行目のよみと説明が化けない. 読めない行があれば, 下の帯に赤い字でファイルと行が出る(そのときは「気になる」にして文を書く)"]
         ]],
+        ["ネットワークドライブとBoxで止まらない(X42, X49)", "ファイルやフォルダーを開く処理を別のスレッドに移し, 開くまでの間も試し版が止まらないようにしました. 時間がかかる間は, 試し版を出したまま下の帯に<code>Opening …</code>を出します.", [
+          ["N1", "試し版で, 会社のネットワークドライブ(共有フォルダー)にあるよく開くファイルの名前を打って開く", "いつものHikidashiと同じくらいの速さで開き, 試し版が閉じる. 開くまでに時間がかかる間は, 試し版が出たまま下の帯に<code>Opening &lt;ファイル名&gt;…</code>が出る(すぐ開くときは見えない)"],
+          ["N2", "エクスプローラーのBoxのフォルダーで, 雲の印の付いたファイル(手元にまだ落としていない)の名前を控える. 試し版で" + c("bx ") + "のあとにその名前を打って開く. 開くのを待っている間に, 試し版で字を数文字打ってみる", "ダウンロードの間は, 試し版が出たまま下の帯に<code>Opening &lt;ファイル名&gt;…</code>が出る. 待っている間に打った字が入力欄に入る(試し版が止まらない). 落とし終わるとファイルが開き, 試し版が閉じる"],
+          ["N3", "VPNを切るなどして会社のサーバーにつながらないときだけ(できなければ「試せない」): ネットワークドライブのファイルのパス(例: <code>W:\\…\\資料.xlsx</code>)を試し版に貼ってEnter. 待っている間に字を数文字打ってみる", "2秒ほどで下の帯に<code>Server not responding: \\\\&lt;サーバー名&gt;</code>が出る. 待っている間も打った字が入力欄に入り, 試し版が止まらない"]
+        ]],
         ["会社の環境(X28, X29, X31)", "", [
           ["C1", "試し版で" + c("Restart Hikidashi") + "を打ち, 1行目が<code>Restart Hikidashi</code>なのを見てEnter. 起動し直したら" + c("gs 天気") + "を打って<code>↓</code>で行を選ぶ. 設定画面の<code>Extensions</code>で<code>Google候補(試し)</code>を選び, <code>Show</code>を押す", "試し版だけが起動し直す(いつものHikidashiは動いたまま). 右の欄が<code>Test secret: 保存済み(6文字)</code>のまま. 設定画面でも<code>abc123</code>が見える(会社PCでも, 暗号化した秘密を起動し直したあとに読める)"],
           ["C2", "エクスプローラーで, 試し版の索引に入っていない共有フォルダー(ネットワークドライブなど)を開いておく. PowerShellに" + cp("$share = (Read-Host \"共有フォルダーのパスを貼ってEnter\").Trim().Trim('\"')\nif ($share.Length -gt 3) { $share = $share.TrimEnd('\\') }\n$d = \"$env:APPDATA\\Hikidashi-v1\\scripts\"\nNew-Item -ItemType Directory -Force $d | Out-Null\n$s = \"# @hikidashi.title Check39 share`r`n# @hikidashi.keyword chk39s`r`n# @hikidashi.argument folder in=`\"$share`\"`r`nparam([string]`$Folder)`r`n`$Folder`r`n\"\n[IO.File]::WriteAllText(\"$d\\check39-share.ps1\", $s, [Text.UTF8Encoding]::new($true))\nGet-Content \"$d\\check39-share.ps1\" -Encoding UTF8 -TotalCount 3", "共有フォルダーのスクリプトを入れるコマンドをコピー") + "で写したものを貼ってEnter. <code>共有フォルダーのパスを貼ってEnter</code>と聞かれたら, エクスプローラーのアドレス欄のパスをコピーして貼ってEnter. 試し版で" + c("chk39s ") + "を打ち, その共有フォルダーの中のフォルダーの名前の一部を打つ. 見たらEscで閉じる", "PowerShellに<code>in=\"&lt;貼ったパス&gt;\"</code>の行が出る. 試し版では, その共有フォルダーの下のフォルダーだけが出る. 打ってから出るまでが1秒ほど. 遅いときは「気になる」にして, 何秒かかったかを書く"],
@@ -186,7 +191,7 @@
       }
       function summary() {
         var r = tally();
-        var out = ["【v1の確認(最新) 1.0.0-preview.1】OK " + r.ok + " / NG " + r.ng + " / 気になる " + r.hm + " / 試せない " + r.skip + " / 見ていない " + r.unseen + "(全" + r.total + "件)"];
+        var out = ["【v1の確認(最新) 1.0.0-preview.2】OK " + r.ok + " / NG " + r.ng + " / 気になる " + r.hm + " / 試せない " + r.skip + " / 見ていない " + r.unseen + "(全" + r.total + "件)"];
         if (r.areas.length) out.push("見ていない: " + r.areas.join(", "));
         return out.concat(r.lines).join("\n");
       }

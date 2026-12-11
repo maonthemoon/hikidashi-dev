@@ -172,7 +172,76 @@ function Start-WarmChrome {
 # タイトルにChatGPTを含む, 見えているブラウザーのウィンドウ
 function Get-GptWindows { @(Get-Process chrome, msedge -ErrorAction SilentlyContinue | ForEach-Object { [E2E]::Windows($_.Id) } | Where-Object { $_.Title -like "*ChatGPT*" }) }
 # ChatGPTへ聞いた処理の終わりのログ(K108の4〜7のどれか)
-$gptEnd = "chatgpt: (paste only|the input box does not match|could not paste|sent \(|could not confirm sending|not sending, ChatGPT)"
+$gptEnd = "chatgpt: (put the question only|sent by|could not send|copied and opened)"
+# K121: ChatGPT専用のブラウザーのプロセス(コマンドラインに専用のプロフィールのフォルダーがある)
+function Get-DedicatedPids { @(Get-CimInstance Win32_Process -Filter "Name='chrome.exe' OR Name='msedge.exe'" | Where-Object { $_.CommandLine -and $_.CommandLine -match [regex]::Escape("\Hikidashi\ChatGPT\") } | ForEach-Object { [string]$_.ProcessId }) }
+# ブラウザーの本体のウィンドウを全部(隠れているものも): "pid|visible|x|y|w|h|title"
+if (-not ("BrowserWins" -as [type])) {
+    Add-Type -TypeDefinition @"
+using System; using System.Collections.Generic; using System.Runtime.InteropServices; using System.Text;
+public static class BrowserWins {
+    delegate bool EnumProc(IntPtr h, IntPtr l);
+    [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc cb, IntPtr l);
+    [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+    [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr h, uint cmd);
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder s, int n);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
+    [StructLayout(LayoutKind.Sequential)] struct RECT { public int L, T, R, B; }
+    [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out RECT r);
+    public static string[] List() {
+        List<string> list = new List<string>();
+        EnumWindows(delegate(IntPtr h, IntPtr l) {
+            StringBuilder c = new StringBuilder(64); GetClassName(h, c, 64);
+            if (c.ToString() != "Chrome_WidgetWin_1" || GetWindow(h, 4) != IntPtr.Zero) return true;
+            StringBuilder t = new StringBuilder(256); GetWindowText(h, t, 256);
+            if (t.Length == 0) return true;
+            uint pid; GetWindowThreadProcessId(h, out pid);
+            RECT r; GetWindowRect(h, out r);
+            list.Add(pid + "|" + IsWindowVisible(h) + "|" + r.L + "|" + r.T + "|" + (r.R - r.L) + "|" + (r.B - r.T) + "|" + t);
+            return true;
+        }, IntPtr.Zero);
+        return list.ToArray();
+    }
+}
+"@
+}
+# ブラウザーのブックマーク(e2ebm Example -> https://example.com/)を書く. 初めての起動の案内も出さない(User Data\First Run)
+function Set-E2EBookmark([string]$Browser) {
+    $ud = if ($Browser -eq "edge") { Join-Path $env:LOCALAPPDATA "Microsoft\Edge\User Data" } else { Join-Path $env:LOCALAPPDATA "Google\Chrome\User Data" }
+    $dir = Join-Path $ud "Default"
+    New-Item -ItemType Directory -Force -Path $dir | Out-Null
+    New-Item -ItemType File -Force -Path (Join-Path $ud "First Run") | Out-Null
+    $kids = @(@{ type = "url"; name = "e2ebm Example"; url = "https://example.com/"; id = "931"; date_added = "13300000000000000" })
+    $json = @{ version = 1; roots = @{
+        bookmark_bar = @{ type = "folder"; name = "Bookmarks bar"; id = "930"; children = $kids }
+        other = @{ type = "folder"; name = "Other bookmarks"; id = "933"; children = @() }
+        synced = @{ type = "folder"; name = "Mobile bookmarks"; id = "934"; children = @() } } }
+    ($json | ConvertTo-Json -Depth 8) | Set-Content -Encoding utf8NoBOM (Join-Path $dir "Bookmarks")
+}
+# 専用のブラウザーの窓口のタブ(URLの並び)
+function Get-DedicatedTabs([string]$Port) {
+    $l = try { Invoke-RestMethod "http://127.0.0.1:$Port/json" -TimeoutSec 3 } catch { $null }
+    $o = @(); foreach ($t in $l) { if ($t.type -eq "page") { $o += $t.url } }; return ,$o
+}
+# Hikidashiでブックマークを開き, ふだんのブラウザーの見えるウィンドウに出て, 専用のブラウザーのタブが変わらないかを見る(K121)
+function Test-BookmarkBesideChatGpt([string]$Tag, [string]$Port) {
+    $before = Get-DedicatedTabs $Port
+    $ded = Get-DedicatedPids
+    if (-not (Open-Launcher)) { Check "$Tag 窓が開く" $false; return }
+    Clear-Input
+    [E2E]::Type("e2ebm")
+    Start-Sleep -Milliseconds 1500
+    [E2E]::Press($VK.Enter)
+    $ok = Wait-Until { @([BrowserWins]::List() | Where-Object { $f = $_ -split "\|"; $f[1] -eq "True" -and [int]$f[2] -gt -1000 -and $f[6] -like "*Example Domain*" -and $ded -notcontains $f[0] }).Count -gt 0 } 15000
+    Start-Sleep -Milliseconds 500
+    $after = Get-DedicatedTabs $Port
+    Write-Host ("  専用のブラウザーのタブ: " + ($before -join ", ") + " -> " + ($after -join ", "))
+    Write-Host ("  ウィンドウ: " + ([BrowserWins]::List() -join " / "))
+    Save-Screen "$Tag ブックマークを開いた" | Out-Null
+    Check "$Tag ブックマークはふだんのブラウザーの見えるウィンドウに出る" $ok
+    Check "$Tag 専用のブラウザーのタブは変わらない" (($before -join ",") -eq ($after -join ","))
+}
 function Show-GptLog([string]$l) { Write-Host ("  " + ((($l -split "`n") | Where-Object { $_ -match "chatgpt:|compose:" } | ForEach-Object { $_.Trim() }) -join " / ")) }
 # 窓の中の見えている部品のうち, 文字が$Patternに合う1つ目($Classでクラス名を絞る). なければ$null.
 # 設定画面の部品は, 足した部品で位置がずれる(v1-alias-move-wsのタブ)ので, 座標ではなく文字で探して押す
@@ -3829,13 +3898,9 @@ export function open(row, ctx) {
         Write-Host ("  " + ((((Get-LogSince $n) -split "`n") | Where-Object { $_ -match "compose:" }) -join " / "))
         Check "8a Shift+Enterで書く窓になる" $composed
         if (-not $composed) { return }
-        # K108: ブラウザーが既定(default)で, 既定のブラウザーがChromeでもEdgeでもない環境では先読みしない
-        $progId = (Get-ItemProperty "HKCU:\Software\Microsoft\Windows\Shell\Associations\UrlAssociations\https\UserChoice" -ErrorAction SilentlyContinue).ProgId
-        Write-Host "  既定のブラウザー: '$progId'"
-        if ("$progId" -notmatch "^(chrome|msedge)") {
-            Start-Sleep -Milliseconds 500
-            Check "8a 既定のブラウザーがChromeでもEdgeでもなければ先読みしない" (-not ((Get-LogSince $n) -match "chatgpt: preloading"))
-        }
+        # K121: 書く窓を出しただけでは, ChatGPTのブラウザーを起動しない(先読みはやめた)
+        Start-Sleep -Milliseconds 500
+        Check "8a 書く窓を出してもChatGPTのブラウザーを起動しない" (-not ((Get-LogSince $n) -match "chatgpt: (started|opened)"))
         Start-Sleep -Milliseconds 500
         Save-Screen "8a Shift+Enterで書く窓(文を引き継ぐ)" | Out-Null
         # ほかの窓(メモ帳)を前に出しても, 書く窓は見えたまま
@@ -3884,10 +3949,12 @@ export function open(row, ctx) {
         Check "8 落ちない" (-not $script:E2EProc.HasExited)
     } $reset
 
-    # K108: 書く窓を出したら, ChatGPTを見えないウィンドウで先に読み込む. Enterで出して貼り, 入ったのを確かめる(auto_send = falseなので送らない)
-    Invoke-Case "6 ChatGPTを見えないウィンドウで先に読み込む" {
+    # K121: Enterで, ChatGPT専用のプロフィールのブラウザー(Chrome)を起動し, 操作の窓口で質問を入れる(auto_send = falseなので送らない).
+    # ウィンドウは出すが前には出さない. 開いたままの次の質問は新しいウィンドウ. そのあとHikidashiで開いたブックマークは, ふだんのChromeに出る
+    Invoke-Case "6 ChatGPT専用のブラウザーに質問を入れる" {
         Start-WarmChrome
-        $orig = Merge-Config @("browser|browser = `"chrome`"")
+        Set-E2EBookmark "chrome"
+        $orig = Merge-Config @("browser|browser = `"chrome`"", "browser|open_in = `"tab`"")
         $opened = Open-Launcher
         Check "6 窓が開く" $opened
         if (-not $opened) { Restore-Config $orig; return }
@@ -3895,89 +3962,74 @@ export function open(row, ctx) {
         $n = (Get-Log).Length
         [E2E]::Type("c ")
         Wait-Until { (Get-LogSince $n) -match "compose: (shown|opened the draft)" } 3000 | Out-Null
-        # 隠すのは起動から150〜360ms後(試し). その間も打ち続け, 全部書く窓に入るかを見る
-        foreach ($ch in "e2e test".ToCharArray()) { [E2E]::Type([string]$ch); Start-Sleep -Milliseconds 60 }
-        Check "6a c で先読みを始める" (Wait-Until { (Get-LogSince $n) -match "chatgpt: preloading in a hidden window" } 3000)
-        Check "6a 見えないウィンドウに隠す" (Wait-Until { (Get-LogSince $n) -match "chatgpt: hid the preloaded window after \d+ ms" } 10000)
-        # ウィンドウが出た知らせで, 探す前に隠す(画面に一瞬見えないように. K117)
-        Check "6a 出たときに隠す" ((Get-LogSince $n) -match "chatgpt: hid the preloaded window after \d+ ms \(as it appeared")
-        # 作られた知らせで, 出る前に画面の外へ動かす(隠すまでの間に黒いウィンドウが見えないように. K117の続き)
-        Check "6a 作られたときに画面の外へ動かす" ((Get-LogSince $n) -match "chatgpt: hid the preloaded window after \d+ ms \([^)]*moved off the screen as it was created\)")
-        # ケース8の書きかけが残っていると`c `で書きかけが開き, 次の行に打った8文字が付く(貼る文は改行も1文字に数える)
+        [E2E]::Type("e2e test")
+        Start-Sleep -Milliseconds 300
+        Check "6a 書いている間はブラウザーを起動しない" (-not ((Get-LogSince $n) -match "chatgpt: (started|opened)"))
+        # ケース8の書きかけが残っていると`c `で書きかけが開き, 次の行に打った8文字が付く(改行も1文字に数える)
         $draft = [regex]::Match((Get-LogSince $n), "compose: opened the draft \((\d+) chars\)")
         $want = 8 + $(if ($draft.Success) { [int]$draft.Groups[1].Value + 1 } else { 0 })
-        Check "6b 隠したまま読み込む" (Wait-Until { (Get-LogSince $n) -match "chatgpt: the hidden window is ready after \d+ ms" } 20000)
-        Show-GptLog (Get-LogSince $n)
-        Check "6b ChatGPTのウィンドウは見えない" ((Get-GptWindows).Count -eq 0)
-        $l = Get-Launcher
-        Check "6b 書く窓が前のまま" ([bool]($l -and $l.Foreground))
-        Save-Screen "6b 書く窓(ChatGPTは隠れている)" | Out-Null
         $n = (Get-Log).Length
         [E2E]::Press($VK.Enter)
-        Wait-Until { (Get-LogSince $n) -match $gptEnd } 30000 | Out-Null
-        Start-Sleep -Milliseconds 500
+        Check "6a Enterでウィンドウが隠れる" (Wait-Until { -not (Get-Launcher) } 3000)
+        Wait-Until { (Get-LogSince $n) -match $gptEnd } 60000 | Out-Null
         $l = Get-LogSince $n
         Show-GptLog $l
-        Check "6c 読み込んだウィンドウを出す" ($l -match [regex]::Escape("chatgpt: showing the preloaded window (ready)"))
-        Check "6c 出す前に元の位置へ戻す" ($l -match "chatgpt: moved the preloaded window back to \(-?\d+, -?\d+\)")
-        $gw = @(Get-GptWindows | Where-Object { $_.Foreground })
-        Check "6c ChatGPTのウィンドウが画面の中にある" ($gw.Count -gt 0 -and $gw[0].X -gt -1000 -and $gw[0].Y -gt -1000)
-        Check "6c 打った文字が全部入って貼る($want 文字)" ($l -match "chatgpt: pasted $want chars after \d+ ms")
-        Check "6c 入力欄に入ったのを確かめる" ($l -match [regex]::Escape("chatgpt: the input box has the question ($want chars)"))
-        Check "6c auto_send = falseなら貼るだけ" ($l -match [regex]::Escape("chatgpt: paste only (auto_send is off)"))
-        Check "6c Enterを送らない" (-not ($l -match "chatgpt: sent Enter"))
-        Check "6c ChatGPTが前にある" (@(Get-GptWindows | Where-Object { $_.Foreground }).Count -gt 0)
-        Save-Screen "6c ChatGPTに貼った" | Out-Null
-        # 書く窓をEscで閉じても, 隠したウィンドウは残して次に使い回す
+        $m = [regex]::Match($l, "chatgpt: started the ChatGPT browser \(Chrome, port (\d+)\)")
+        Check "6a 専用のブラウザーを起動する" $m.Success
+        $port = $m.Groups[1].Value
+        Check "6a 入力欄に入ったのを確かめる($want 文字)" ($l -match [regex]::Escape("chatgpt: the input box has the question ($want chars)"))
+        Check "6a auto_send = falseなら入れるだけ" ($l -match [regex]::Escape("chatgpt: put the question only (auto_send is off)"))
+        Check "6a 送らない" (-not ($l -match "chatgpt: sent by"))
+        $gw = @(Get-GptWindows)
+        Write-Host ("  ChatGPTのウィンドウ: " + (($gw | ForEach-Object { "$($_.Title) fg=$($_.Foreground) $($_.X),$($_.Y)" }) -join " / "))
+        Check "6b ChatGPTのウィンドウが出る" ($gw.Count -gt 0)
+        Check "6b 前には出さない" (@($gw | Where-Object { $_.Foreground }).Count -eq 0)
+        Check "6b 専用のプロフィールで動く" ((Get-DedicatedPids).Count -gt 0)
+        Save-Screen "6b 専用のブラウザーに質問が入った" | Out-Null
+        # 6c ChatGPTのウィンドウが開いているときの次の質問は, 新しいウィンドウ(K121の2)
         $opened = Open-Launcher
-        Check "6d 窓が開く" $opened
-        if (-not $opened) { Restore-Config $orig; return }
+        if (-not $opened) { Check "6c 窓が開く" $false; Restore-Config $orig; return }
         Clear-Input
+        $q = "zzqq e2e second question"
+        [E2E]::Type($q)
+        Start-Sleep -Milliseconds 1000
         $n = (Get-Log).Length
-        [E2E]::Type("c ")
-        Check "6d c でもう一度先読みする" (Wait-Until { (Get-LogSince $n) -match "chatgpt: hid the preloaded window after \d+ ms" } 10000)
-        [E2E]::Press($VK.Esc)
-        Wait-Until { -not (Get-Launcher) } 3000 | Out-Null
-        $opened = Open-Launcher
-        Check "6e 窓が開く" $opened
-        if (-not $opened) { Restore-Config $orig; return }
-        Clear-Input
-        $n = (Get-Log).Length
-        [E2E]::Type("c ")
-        Check "6e Escのあとの c は隠したウィンドウを使い回す" (Wait-Until { (Get-LogSince $n) -match [regex]::Escape("chatgpt: reusing the hidden window") } 3000)
-        Check "6e 新しく開かない" (-not ((Get-LogSince $n) -match "chatgpt: preloading"))
-        Show-GptLog (Get-LogSince $n)
+        [E2E]::Press($VK.Enter)
+        Wait-Until { (Get-LogSince $n) -match $gptEnd } 60000 | Out-Null
+        $l = Get-LogSince $n
+        Show-GptLog $l
+        Check "6c 動いている専用のブラウザーに新しいウィンドウを開く" ($l -match "chatgpt: opened a new window in the ChatGPT browser \(Chrome, port $port\)")
+        Check "6c 入力欄に入ったのを確かめる" ($l -match [regex]::Escape("chatgpt: the input box has the question ($($q.Length) chars)"))
+        Check "6c ChatGPTのウィンドウが2つになる" (Wait-Until { @(Get-GptWindows).Count -ge 2 } 5000)
+        # 6d そのあとHikidashiで開いたブックマークは, ふだんのChromeに出る
+        Test-BookmarkBesideChatGpt "6d" $port
         Restore-Config $orig
         Check "6 落ちない" (-not $script:E2EProc.HasExited)
     } $reset
 
-    # K108(1=B): 書く窓でなくても, 検索で1番目がChatGPTの行になったら先読みを始める
-    Invoke-Case "23 検索の行から先読み" {
-        Start-WarmChrome
-        $orig = Merge-Config @("browser|browser = `"chrome`"", "debug|search_log = true")
+    # K121: 既定のブラウザーがEdgeの人. ふだんのEdgeが動いていないときにChatGPTに聞き, そのあと新しいウィンドウで開くブックマークがふだんのEdgeに出る
+    Invoke-Case "23 Edgeの専用のブラウザーとブックマーク" {
+        Get-Process msedge -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+        Start-Sleep -Seconds 2
+        Set-E2EBookmark "edge"
+        $orig = Merge-Config @("browser|browser = `"edge`"", "browser|open_in = `"window`"")
         $opened = Open-Launcher
         Check "23 窓が開く" $opened
         if (-not $opened) { Restore-Config $orig; return }
         Clear-Input
-        $q = "e2e question text"
-        $n = (Get-Log).Length
+        $q = "zzqq e2e edge question"
         [E2E]::Type($q)
-        Check "23a 検索の行から先読みを始める" (Wait-Until { (Get-LogSince $n) -match "chatgpt: preloading in a hidden window" } 3000)
-        $l = Get-LogSince $n
-        Write-Host ("  " + ((($l -split "`n") | Where-Object { $_ -match "search: " } | Select-Object -Last 1)))
-        Check "23a 書く窓は出さない" (-not ($l -match "compose: (shown|opened the draft)"))
-        Check "23a 隠したまま読み込む" (Wait-Until { (Get-LogSince $n) -match "chatgpt: the hidden window is ready after \d+ ms" } 20000)
-        Check "23a ChatGPTのウィンドウは見えない" ((Get-GptWindows).Count -eq 0)
-        Save-Screen "23a 検索(ChatGPTの行. 隠して読み込み済み)" | Out-Null
+        Start-Sleep -Milliseconds 1000
         $n = (Get-Log).Length
         [E2E]::Press($VK.Enter)
-        Wait-Until { (Get-LogSince $n) -match $gptEnd } 30000 | Out-Null
-        Start-Sleep -Milliseconds 500
+        Wait-Until { (Get-LogSince $n) -match $gptEnd } 60000 | Out-Null
         $l = Get-LogSince $n
         Show-GptLog $l
-        Check "23b 読み込んだウィンドウを出す" ($l -match "chatgpt: showing the preloaded window \((ready|loading)\)")
-        Check "23b 入力欄に入ったのを確かめる" ($l -match [regex]::Escape("chatgpt: the input box has the question ($($q.Length) chars)"))
-        Save-Screen "23b ChatGPTに貼った" | Out-Null
+        $m = [regex]::Match($l, "chatgpt: started the ChatGPT browser \(Edge, port (\d+)\)")
+        Check "23a Edgeの専用のブラウザーを起動する" $m.Success
+        Check "23a 入力欄に入ったのを確かめる" ($l -match [regex]::Escape("chatgpt: the input box has the question ($($q.Length) chars)"))
+        Save-Screen "23a Edgeの専用のブラウザーに質問が入った" | Out-Null
+        Test-BookmarkBesideChatGpt "23b" $m.Groups[1].Value
         Restore-Config $orig
         Check "23 落ちない" (-not $script:E2EProc.HasExited)
     } $reset

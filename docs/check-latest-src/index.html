@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>確認(最新) · v0.2.37</title>
+  <title>確認(最新) · v0.2.38</title>
   <meta name="claude:search" content="Windows向けランチャーの実機確認チェックリストで, まだ確かめていない項目をひとまとめにしたもの. ChatGPTの先読み(ウィンドウが見えないか), MIPIの計算, オフラインのときのBox Driveを, 項目ごとにOK, NG, 気になる, 試せないで記録し, 結果をまとめてコピーできる.">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -58,12 +58,12 @@
 
   <main class="container" style="padding-block: var(--space-48) var(--space-32)">
     <header class="stack read" style="--stack: var(--space-16)">
-      <p class="eyebrow">確認(最新) · v0.2.37</p>
+      <p class="eyebrow">確認(最新) · v0.2.38</p>
       <h1>まだ確かめていない項目のまとめ</h1>
       <p class="lead"><strong>書いてあるとおりなら, 何も押さずに次へ進んでください.</strong> 違ったときだけ「NG」, 動くけれど引っかかるときは「気になる」を押すと, メモの欄が出ます. 試していない区分は「この区分は見ていない」を押します. 最後に「結果をコピー」の中身をチャットに貼ってください.</p>
       <ul class="prep">
-        <li>確認33(ChatGPT), 確認35(MIPI), 確認38(オフラインのときのBox)で結果をもらっていない項目を, 1つにまとめました. 番号は元のページと同じです. どれもv0.2.37で試せます. v0.2.37では, ChatGPTを先に開くときにChromeの黒いウィンドウが一瞬見えるのを, もう一度直しました(G2). v0.2.36では, ウィンドウを左ボタンで押したまま動かせるようにしました(W1〜W3).</li>
-        <li>e2eでは, ChatGPTを見えないウィンドウで先に開いて貼ること, MIPIで確認34の値が読めること, Boxのフォルダーが空のときに<code>Box Drive was not found</code>が出ること, 先に開いたChatGPTのウィンドウが一度も画面に出ず(Actionsで8回), 出すときは元の位置に戻ること, 入力欄や行を押したまま動かすとウィンドウが動き, 続けて打った式が計算され, 出し直すと元の位置に戻ることを確かめました.</li>
+        <li>結果をもらっていない確認35(MIPI), 確認38(オフラインのときのBox), ウィンドウを動かす(K119)に, 作り直したChatGPT(K121)を足しました. どれもv0.2.38で試せます. ChatGPTの前の項目(G1〜G8. 先に開いておくやり方)はやめたので外しました.</li>
+        <li>e2eでは, MIPIで確認34の値が読めること, Boxのフォルダーが空のときに<code>Box Drive was not found</code>が出ること, 入力欄や行を押したまま動かすとウィンドウが動くこと, ChatGPT専用のブラウザー(ChromeとEdge)を開いて文が入ること, 開いたままの次の質問が新しいウィンドウになること, そのあと開いたブックマークがふだんのブラウザーに出ることを確かめました. 送るところはログインが要るので確かめていません.</li>
         <li><code>git pull</code>してHikidashiを起動し直してから始めてください. ChatGPTとMIPIは社内につないだまま, Boxは次にオフラインで起動したときに試します. NGのときは, <code>%APPDATA%\Hikidashi\hikidashi.log</code>の終わりの方の行もメモに貼ってください.</li>
       </ul>
     </header>
@@ -84,15 +84,14 @@
       function c(t) { return "<code>" + esc(t) + "</code>" + cp(t); }
       // [番号, やること, こうなればOK]
       var AREAS = [
-        ["ChatGPT(確認33. G2はK117, K120)", "設定の<code>Web</code>のブラウザーがChrome(<code>Windows default</code>なら既定のブラウザーがChrome)で, ChromeのChatGPTにログインしておきます. Hikidashiは, 書き始めたとき(一致がない文を打ったときも)にChatGPTを見えないウィンドウで開いておき, <kbd>Enter</kbd>でそのウィンドウを出して文を貼り, 入力欄に入ったのを確かめてから<kbd>Enter</kbd>を1回だけ押して送ります.", [
-          ["G1", "日本語入力で" + c("Hikidashiの確かめです. 返事はOKだけでよい") + "を打ち(一致がない文), 打ち終わったら<kbd>Enter</kbd>", "ChatGPTのウィンドウが出て, 文が入り, 1回だけ送られる(同じ質問が2つ並ばない. 入力欄に文が残らない)"],
-          ["G2", c("c ") + "で書く窓を出し, すぐに日本語で2〜3行書く(<kbd>Shift</kbd>+<kbd>Enter</kbd>で改行). 書いている間, 画面の下のタスクバーも見る", "打った字が全部書く窓に入る. ChatGPTのウィンドウ(黒い四角も)は画面にもタスクバーにも出ない(v0.2.37で, 作られたときに画面の外へ動かすように直しました). 一瞬でも見えたら「気になる」を押し, いつ(<code>c </code>を打ったとき, 1文字目を打ったときなど), どこに(ふだんのChromeの位置, 画面いっぱい, タスクバーのボタンだけなど), どれくらいの長さ見えたかをメモに書く"],
-          ["G3", "G2の続きで<kbd>Enter</kbd>", "改行を含めて文が入り, 1回だけ送られる"],
-          ["G4", c("OKだけ返して") + "をコピーしておき, " + c("c ") + "で書く窓を出して, すぐに<kbd>Ctrl</kbd>+<kbd>V</kbd>で貼り<kbd>Enter</kbd>(読み込みを待たない)", "ChatGPTのウィンドウがすぐ出て, 読み込みが済むと文が入り, 1回だけ送られる. 入るまで待たされると感じたら「気になる」"],
-          ["G5", c("c ") + "で書く窓を出し, 何も書かずに<kbd>Esc</kbd>. 少し待ってから, ふだんのChromeのウィンドウを右上の×で全部閉じ, Chromeを開き直す", "Chromeはふだんどおり開く. 隠していたChatGPTのウィンドウが勝手に出てこない(何か変わったことが起きたらメモに)"],
-          ["G6", "G5のあと, 一致がない文(" + c("OKだけ返して") + "など)を打って<kbd>Enter</kbd>", "ChatGPTのウィンドウが出て, 1回だけ送られる"],
-          ["G8", "ふだんのChromeを開いたまま, " + c("c ") + "で書く窓を出し, すぐ(1秒以内に)エクスプローラーなどほかのアプリのウィンドウをクリックする", "クリックしたアプリがすぐ前に出る. 数秒のあいだ前に出られなかったら「気になる」"],
-          ["G7", "G1〜G6, G8を通して", "自分でChatGPTを開いて打つより早く感じるか. 前(v0.2.28)の, 開いてから待つ感じがなくなったか"]
+        ["ChatGPT専用のブラウザー(K121)", "v0.2.38で, ChatGPTへの聞き方を作り直しました. 書いている間に先に開いておくのはやめ, <kbd>Enter</kbd>のときにChatGPT専用のブラウザー(ふだんのブラウザーとは別のプロフィール)を開き, 文を入れて送ります. 既定のブラウザーがChromeならChrome, EdgeならEdge, それ以外ならEdgeです. 先に, 設定の<code>Web</code>の<code>How to open ChatGPT</code>が<code>Type the question into ChatGPT</code>になっているかを見てください(前に<code>Copy, then open</code>にしていたら戻す).", [
+          ["C1", "一致がない文(" + c("Hikidashiの確かめです. 返事はOKだけでよい") + ")を打って<kbd>Enter</kbd>. 初めてなので, 開いたウィンドウでChatGPTにログインする", "新しいウィンドウでChatGPTが開く(ふだんのブラウザーとは別). ログインの画面なら, 右下に<code>Could not send to ChatGPT</code>の通知が出て, 文がクリップボードに入る. ログインしたら, そのウィンドウは閉じてよい"],
+          ["C2", "ログインのあと, もう一度C1の文を打って<kbd>Enter</kbd>. すぐにメモ帳などほかのアプリをクリックして, 文字を打ち続ける", "ChatGPTのウィンドウは出るが, 打っているアプリの前には出ない. 打っている字はそのアプリに入る. 少し待つと, ChatGPTに文が入って1回だけ送られる. 送られなかったり, 打っていた字がChatGPTに入ったりしたら「NG」"],
+          ["C3", c("c ") + "で書く窓を出し, 日本語で2〜3行書いて(<kbd>Shift</kbd>+<kbd>Enter</kbd>で改行)<kbd>Enter</kbd>", "改行を含めて文が入り, 1回だけ送られる"],
+          ["C4", "ChatGPTのウィンドウを開いたまま, 別の一致がない文(" + c("OKだけ返して") + ")で<kbd>Enter</kbd>", "新しいウィンドウでChatGPTが開き, 送られる(前のウィンドウの会話はそのまま)"],
+          ["C5", "ChatGPTのウィンドウを開いたまま, Hikidashiでふだんのブックマークを開く. 2画面で使っているときにも試す", "ブックマークはふだんのブラウザーに出る. ChatGPTのウィンドウにタブが増えない"],
+          ["C6", "ChatGPTのウィンドウを全部閉じてから, もう一度一致がない文で<kbd>Enter</kbd>", "ChatGPTが開いて送られる(ログインし直さなくてよい). 開くまでに何秒くらいかかったかをメモに書く"],
+          ["C7", "C1〜C6を通して", "ブラウザーで自分でChatGPTを開いて打つのと比べて, 使いたいと思えるか. 気になったことをメモに書く"]
         ]],
         ["MIPIの計算(確認35)", "入力はふだんの検索でも, 計算のモード(<code>= </code>)の中でもかまいません.", [
           ["M1", "会社の資料の表で, データの列だけ(SCLKの列は入れない)をExcelでコピーして" + c("mipi ") + "を打つ. 確認34で試した表とは別の表(別のコマンド)でも試す", "2行目に資料と同じ内容のまとめ(種類, SA, Addr, Data)と<code>From the clipboard · 2 rows per bit</code>, <code>parity OK</code>. その行で<kbd>Enter</kbd>してどこかに貼ると, まとめの文が貼られる. 読めなかった表があれば, 写した値をメモに貼る"],
@@ -143,7 +142,7 @@
       }
       function summary() {
         var r = tally();
-        var out = ["【確認(最新) v0.2.37】OK " + r.ok + " / NG " + r.ng + " / 気になる " + r.hm + " / 試せない " + r.skip + " / 見ていない " + r.unseen + "(全" + r.total + "件)"];
+        var out = ["【確認(最新) v0.2.38】OK " + r.ok + " / NG " + r.ng + " / 気になる " + r.hm + " / 試せない " + r.skip + " / 見ていない " + r.unseen + "(全" + r.total + "件)"];
         if (r.areas.length) out.push("見ていない: " + r.areas.join(", "));
         return out.concat(r.lines).join("\n");
       }
