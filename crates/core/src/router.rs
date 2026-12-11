@@ -2119,7 +2119,6 @@ mod tests {
         w.apps = Catalog::new(vec![Item::new(Kind::App, "Notepad", "", r"C:\notepad.lnk")]);
         let (_, rows) = run(&w, "unmatched search");
         assert_eq!(rows, [google_row("unmatched search", &w.cfg)]);
-        assert!(!crate::chatgpt::preload_for_search("unmatched search", Some(&rows[0].action)));
         let (_, rows) = run(&w, "Notepad");
         assert_eq!(names(&rows), ["Notepad"]);
         let (_, rows) = run(&w, "1200*1.1");

@@ -1,6 +1,6 @@
 //! コピーされたAIの回答を受け取り, Enterで操作のスクリプトとして保存する.
 
-use super::{clipboard, diag, i18n, kind_actions::NoticeTarget, scripts, settings, storage, util, App};
+use super::{actions, clipboard, diag, i18n, kind_actions::NoticeTarget, scripts, settings, storage, util, App};
 use hikidashi_core::aiprompt::{parse_ai_script, AiScript};
 use hikidashi_core::clip::ClipKind;
 use hikidashi_core::router::{Action, Icon, Row, RowKind, Sym};
@@ -33,7 +33,7 @@ fn subtitle(script: &AiScript) -> String {
 impl App {
     pub(super) fn ask_ai(&mut self, prompt: &str, watch_answer: bool) {
         storage::log(&format!("ai: asked chatgpt ({} chars)", prompt.chars().count()));
-        match self.chatgpt_preload.ask_chatgpt(self.hwnd, prompt, &self.config) {
+        match actions::ask_chatgpt(self.hwnd, prompt, &self.config) {
             Ok(()) if watch_answer => {
                 let until = Instant::now() + WATCH_DURATION;
                 let timer = unsafe { SetTimer(Some(self.hwnd), TIMER_AI_WATCH, WATCH_DURATION.as_millis() as u32, None) };

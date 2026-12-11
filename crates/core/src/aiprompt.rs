@@ -321,7 +321,6 @@ mod tests {
         let text = prompt(RowKind::File, &["s2p".into(), "csv".into()], request);
         assert!(SPEC.chars().count() <= 3000);
         assert!(text.ends_with(&format!("Kind: file\nExtensions: s2p csv\nUser request:\n{request}")));
-        assert!(crate::chatgpt::question_url("https://chatgpt.com/?q={q}", &text).is_some());
     }
 
     #[test]
