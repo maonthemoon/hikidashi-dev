@@ -3710,7 +3710,7 @@ export function open(row, ctx) {
                 [E2E]::Type("e2ewin x")
                 Check "v60a uses: windows の拡張は許可を聞く" (Wait-Until { (Get-LogSince $n) -match 'ext: ask allow e2ewin' } 5000)
                 Start-Sleep -Milliseconds 400
-                Save-Screen "v60a 許可の箱(Reads the windows that are open (app, title, position) and moves them)" | Out-Null
+                Save-Screen "v60a 許可の箱(Reads the windows that are open (app, title, position), and opens and moves them)" | Out-Null
                 [E2E]::Press($VK.Enter)
                 Check "v60a 許可した" (Wait-Until { (Get-LogSince $n) -match 'ext: allowed e2ewin ' } 3000)
             } else { Check "v60a 窓が開く" $false }
@@ -3873,6 +3873,35 @@ export function open(row, ctx) {
                 Save-Screen "v61b 再現したあと" | Out-Null
             } elseif ($saved) { Check "v61b 窓が開く" $false }
             Close-Launcher
+            # X56: 既定と違うアプリで開いていたファイルは, 保存したexeで開く. 既定がメモ帳でない.htmlを, メモ帳で開いていたとして再現する
+            if ($saved -and $wn) {
+                $page = Join-Path $wsBase "e2ews-page.html"
+                "<p>e2e ws</p>" | Set-Content $page
+                Get-Process notepad -ErrorAction SilentlyContinue | Stop-Process -Force
+                Close-ShellWindows "*e2ews-dir*"
+                Wait-Until { -not (Get-NotepadWindow) } 5000 | Out-Null
+                $ws = Get-Content $wsFile -Raw | ConvertFrom-Json
+                $e = @($ws.workspaces) | Where-Object { $_.name -eq "e2e朝" } | Select-Object -First 1
+                $wh = @($e.windows) | Where-Object { "$($_.exe)" -match 'notepad\.exe$' } | Select-Object -First 1
+                $wh.document = $page
+                $e.windows = @($wh)
+                $ws | ConvertTo-Json -Depth 10 | Set-Content -Encoding utf8NoBOM $wsFile
+                if (Open-Launcher) {
+                    $l = Search-Text "ws " 3000
+                    $n = (Get-Log).Length
+                    [E2E]::Press($VK.Enter)
+                    $done = Wait-Until { (Get-LogSince $n) -match 'windows: arrange done \d+/\d+ \d+ms' } 60000
+                    $l = Get-LogSince $n
+                    Write-Host ("  " + ((($l -split "`n") | Where-Object { $_ -match "windows: " } | ForEach-Object { $_.Trim() }) -join " / "))
+                    Check "v61c ログ windows: open e2ews-page.html with the saved app" ($l -match 'windows: open ".*e2ews-page\.html" with the saved app \(default ".+"\)')
+                    Check "v61c ログ windows: arrange done 1/1" ($done -and $l -match 'windows: arrange done 1/1 \d+ms')
+                    Check "v61c .htmlをメモ帳で開く" (Wait-Until { [bool](Get-NotepadWindow "*e2ews-page*") } 5000)
+                    Close-Launcher
+                    Start-Sleep -Milliseconds 300
+                    Save-Screen "v61c .htmlをメモ帳で開いた" | Out-Null
+                } else { Check "v61c 窓が開く" $false }
+                Close-Launcher
+            }
         } finally {
             Get-Process notepad -ErrorAction SilentlyContinue | Stop-Process -Force
             Close-ShellWindows "*" $shellBefore
