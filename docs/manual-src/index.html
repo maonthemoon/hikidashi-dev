@@ -382,14 +382,15 @@ git clone https://github.com/maonthemoon/hikidashi.git</code></pre>
         <h2 id="web">ChatGPT, Google, ブックマーク</h2>
         <div class="demo" data-scenes="chat"></div>
         <ul>
-          <li><strong>ChatGPT</strong>: ふだんブラウザーで使っているChatGPTに聞きます(APIキーは要りません). 一致が1つもないときは, 右端が<code>ChatGPT</code>の1行だけが出ます. <kbd>Enter</kbd>でChatGPTのウィンドウが出て, 打った文字が入力欄に貼られ, 送られます. 一致があるときは, <kbd>Ctrl</kbd>+<kbd>Enter</kbd>で同じように聞けます. 画像は渡せません. 画像を付けたいときは, 開いたChatGPTに自分で貼ります.</li>
+          <li><strong>ChatGPT</strong>: ふだんブラウザーで使っているChatGPTに聞きます(APIキーは要りません). 一致が1つもないときは, 右端が<code>ChatGPT</code>の1行だけが出ます. <kbd>Enter</kbd>でChatGPTのウィンドウが出て, 打った文字が入力欄に入り, 送られます. 一致があるときは, <kbd>Ctrl</kbd>+<kbd>Enter</kbd>で同じように聞けます. 画像は渡せません. 画像を付けたいときは, 開いたChatGPTに自分で貼ります.</li>
           <li><strong>Google</strong>: 先頭に<code>g </code>を打って<kbd>Enter</kbd>か, <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Enter</kbd>で, 打った文字をGoogleで検索します. どのキーに何をさせるかは, <a href="#settings">設定</a>の<code>Hotkeys</code>で変えられます.</li>
           <li><strong>ブックマーク</strong>: ChromeとEdgeのブックマークを名前で探します(ある方だけ). 2行目の頭に<code>Chrome ·</code>か<code>Edge ·</code>が出て, 開くとそのブラウザーで開きます. ブックマークを足したら, 次にウィンドウを出したときに読み直します.</li>
         </ul>
         <p>どれも, 初めはWindowsの既定のブラウザーで開きます. <a href="#settings">設定</a>の<code>Web</code>で, ChromeかEdgeに決めたり, 新しいウィンドウで開くか新しいタブで開くかを選んだりできます. ChromeとEdgeは, そこで決めたプロフィールで開きます.</p>
-        <p>ブラウザーがChromeかEdgeなら, Hikidashiは長い質問を書き始めたときや, 一致がなくChatGPTの行が1番目になったときに, ChatGPTを見えないウィンドウで開いておきます. <kbd>Enter</kbd>を押したときには読み込みが済んでいるので, ページを待たずに聞けます. 聞かずにやめたときは, 見えないまま残しておき, 次に聞くときに使います. Hikidashiを終えると閉じます.</p>
-        <p>Hikidashiが送るのは, 入力欄に打った文が入ったのを確かめてからで, <kbd>Enter</kbd>を押すのは1回だけです. 確かめられなかったときは, 貼ったまま止めるので, 文を見て自分で送ります. 送るのは自分にしたいときは, <a href="#settings">設定</a>の<code>Web</code>で<code>Send automatically</code>を外します. 貼るところまでで止まります.</p>
-        <p>ChromeとEdge以外のブラウザーでは, 打った文字を入力欄に入れたChatGPTを開くだけで, 送るのは自分です. ChatGPTのアカウントによっては, 文を入れて開いたとたんにChatGPTが自分で送ることがあります. 入力欄に文が入らないときや, 送られてしまうのを避けたいときは, <code>How to open ChatGPT</code>を<code>Copy, then open</code>にします. 打った文字をコピーしてChatGPTを開くので, 貼り付けて送ります.</p>
+        <p>ChatGPTに聞くときは, ChatGPT専用のブラウザーを開きます. ふだんのブラウザーとは別のプロフィール(ログインや履歴を入れておく場所. <code>%LOCALAPPDATA%\Hikidashi\ChatGPT</code>の中)で動くブラウザーで, 既定のブラウザーがChromeならChrome, EdgeならEdge, それ以外ならEdgeを使います. 初めて使うときは, 開いたウィンドウでChatGPTにログインしてください. ログインはそのプロフィールに残ります.</p>
+        <p><kbd>Enter</kbd>を押すとHikidashiはすぐ隠れ, 裏でブラウザーを起動して, 読み込みが済んだら打った文を入力欄に入れて送ります. ウィンドウは出ますが, 使っているアプリの前には出ないので, 待っている間もほかの作業を続けられます. キーボードやクリップボードは使わないので, 待っている間に打ったりコピーしたりしてもかまいません. ChatGPTのウィンドウが開いているときに次を聞くと, 新しいウィンドウで開きます. ChatGPTのウィンドウを閉じると, 専用のブラウザーも終わります.</p>
+        <p>送ったかは, 会話が始まったことで確かめます. 送れなかったとき(ログインが切れていたときなど)は, 文を入力欄に残し, 同じ文をクリップボードにも入れて, 右下の通知で知らせます. 送るのは自分にしたいときは, <a href="#settings">設定</a>の<code>Web</code>で<code>Send automatically</code>を外します. 入力欄に入れるところまでで止まります.</p>
+        <p>専用のブラウザーを使わず, いつものブラウザーで聞きたいときは, <code>How to open ChatGPT</code>を<code>Copy, then open</code>にします. 打った文字をコピーしてChatGPTを開くので, 貼り付けて送ります.</p>
 
         <h3 id="longq">長い質問</h3>
         <div class="demo" data-scenes="long"></div>
@@ -398,7 +399,7 @@ git clone https://github.com/maonthemoon/hikidashi.git</code></pre>
           <table>
             <thead><tr><th>キー</th><th>起きること</th></tr></thead>
             <tbody>
-              <tr><td><kbd>Enter</kbd></td><td>ChatGPTに聞く. 1行の質問と同じく, 書いた文をChatGPTの入力欄に貼って送ります(<a href="#web">ChatGPT</a>). ChromeとEdge以外のブラウザーで, とても長いとき(日本語でおよそ1,300字より長いとき)は文をコピーしてChatGPTを開くので, 入力欄に貼ります. そのときは下の帯に<code>Too long for a link. Enter copies it and opens ChatGPT</code>と前もって出ます</td></tr>
+              <tr><td><kbd>Enter</kbd></td><td>ChatGPTに聞く. 1行の質問と同じく, 書いた文をChatGPTの入力欄に入れて送ります(<a href="#web">ChatGPT</a>). 長さの上限はありません</td></tr>
               <tr><td><kbd>Shift</kbd>+<kbd>Enter</kbd></td><td>改行. 箇条書き(<code>- </code>, <code>1. </code>, <code>- [ ] </code>, <code>&gt; </code>)の行なら, 次の行に印が付きます. 印だけの行で押すと箇条書きを終えます</td></tr>
               <tr><td><kbd>Tab</kbd>, <kbd>Shift</kbd>+<kbd>Tab</kbd></td><td>箇条書きの行を字下げする, 戻す</td></tr>
               <tr><td><kbd>Ctrl</kbd>+<kbd>B</kbd>, <kbd>Ctrl</kbd>+<kbd>I</kbd></td><td>選んだ文字を太字(<code>**</code>), 斜体(<code>*</code>)にする</td></tr>
@@ -667,8 +668,8 @@ export function search(query) {
               <tr><td><code>[wsl] distro</code></td><td>WSLのどのディストリビューションを使うか. 空なら既定</td><td><code>""</code></td></tr>
               <tr><td><code>[browser] browser</code>, <code>open_in</code></td><td>開くブラウザー(<code>"default"</code>, <code>"chrome"</code>, <code>"edge"</code>)と, 新しいウィンドウ(<code>"window"</code>)か新しいタブ(<code>"tab"</code>)か</td><td><code>"default"</code>, <code>"window"</code></td></tr>
               <tr><td><code>[browser] chrome_profile</code>, <code>edge_profile</code>, <code>chrome_exe</code>, <code>edge_exe</code></td><td>ChromeとEdgeのプロフィールと場所(場所は空なら自動で探す). 前の版の<code>[chrome]</code>は読んでここに移す</td><td><code>"Default"</code>, <code>""</code></td></tr>
-              <tr><td><code>[chatgpt] mode</code></td><td><code>"url"</code>はChatGPTを開いて打った文字を入力欄に入れる(ChromeとEdgeは見えないウィンドウで先に開いておき, 貼る). <code>"clipboard"</code>はコピーして開く</td><td><code>"url"</code></td></tr>
-              <tr><td><code>[chatgpt] auto_send</code></td><td>入力欄に貼った文が入ったのを確かめてから, <kbd>Enter</kbd>を1回押して送る(ChromeとEdgeのとき). <code>false</code>なら貼るだけ</td><td><code>true</code></td></tr>
+              <tr><td><code>[chatgpt] mode</code></td><td><code>"url"</code>はChatGPT専用のブラウザーを開いて打った文字を入れる. <code>"clipboard"</code>はコピーしてChatGPTを開く</td><td><code>"url"</code></td></tr>
+              <tr><td><code>[chatgpt] auto_send</code></td><td>入力欄に文が入ったのを確かめてから送る(<code>mode = "url"</code>のとき). <code>false</code>なら入れるだけ</td><td><code>true</code></td></tr>
               <tr><td><code>[chatgpt] url</code>, <code>home</code>, <code>[google] url</code></td><td>開くページ. <code>{q}</code>は打った文字に置き換わる. <code>home</code>はコピーして開くときのページ</td><td>ChatGPTとGoogle検索</td></tr>
               <tr><td><code>[chatgpt] hide_marks</code></td><td>長い質問で, カーソルのない行のMarkdownの記号を隠す. <code>false</code>なら薄く見せる</td><td><code>true</code></td></tr>
               <tr><td><code>[tools] terminal</code></td><td><kbd>Alt</kbd>+<kbd>Enter</kbd>で使うターミナル(<code>[[open_with]]</code>の名前). 空ならWezTerm, Windows Terminalの順で入っているもの</td><td><code>""</code></td></tr>
