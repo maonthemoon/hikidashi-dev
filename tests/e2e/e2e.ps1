@@ -1613,6 +1613,7 @@ public static class ImeProbe {
 }
 "@
         }
+        $orig = Merge-Config @("debug|search_log = true")
         $hkl = [ImeProbe]::LoadKeyboardLayout("00000411", 1)
         Write-Host "  日本語のキー配列: $hkl"
         $opened = Open-Launcher
@@ -1642,6 +1643,7 @@ public static class ImeProbe {
         Check "29c 確定した文字で探す" ($l -match 'search: "[^"]*[一-龥ぁ-んァ-ン]')
         [E2E]::Press(0x1A)
         [E2E]::Press($VK.Esc)
+        Restore-Config $orig
         Check "29 落ちない" (-not $script:E2EProc.HasExited)
     } $reset
 }
