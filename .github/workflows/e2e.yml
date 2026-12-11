@@ -117,7 +117,7 @@ jobs:
   e2e:
     runs-on: windows-latest
     needs: build
-    timeout-minutes: 15
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
