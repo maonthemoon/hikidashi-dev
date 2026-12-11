@@ -1593,6 +1593,57 @@ try {
         Save-Screen "28b Alt+Mでマニュアル" | Out-Null
         Check "28 落ちない" (-not $script:E2EProc.HasExited)
     } $reset
+
+    # K123: 日本語入力で変換中の文字が, 日本語入力の白い小窓でなく入力欄の中に描かれるか(日本語入力をActionsのマシンに入れて試す)
+    Invoke-Case "29 日本語入力の変換中の文字" {
+        $t0 = Get-Date
+        $cap = Get-WindowsCapability -Online -Name "Language.Basic~~~ja-JP~0.0.1.0" -ErrorAction SilentlyContinue
+        Write-Host "  ja-JPの基本: $($cap.State)"
+        if ($cap -and $cap.State -ne "Installed") {
+            try { Add-WindowsCapability -Online -Name "Language.Basic~~~ja-JP~0.0.1.0" -ErrorAction Stop | Out-Null } catch { Write-Host "  入れられない: $_" }
+        }
+        Write-Host ("  入れるのに " + [int]((Get-Date) - $t0).TotalSeconds + " 秒")
+        if (-not ("ImeProbe" -as [type])) {
+            Add-Type -TypeDefinition @"
+using System; using System.Runtime.InteropServices;
+public static class ImeProbe {
+    [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint msg, IntPtr w, IntPtr l);
+    [DllImport("user32.dll")] public static extern IntPtr LoadKeyboardLayout(string id, uint flags);
+}
+"@
+        }
+        $hkl = [ImeProbe]::LoadKeyboardLayout("00000411", 1)
+        Write-Host "  日本語のキー配列: $hkl"
+        $opened = Open-Launcher
+        Check "29 窓が開く" $opened
+        if (-not $opened) { return }
+        Clear-Input
+        # 前に出ている窓(Hikidashi)の入力言語を日本語にし, 日本語入力をオンにする(VK_IME_ON)
+        [ImeProbe]::PostMessage([ImeProbe]::GetForegroundWindow(), 0x50, [IntPtr]::Zero, $hkl) | Out-Null
+        Start-Sleep -Milliseconds 800
+        [E2E]::Press(0x16)
+        Start-Sleep -Milliseconds 500
+        $n = (Get-Log).Length
+        foreach ($k in "KAIGI".ToCharArray()) { [E2E]::Press([byte][char]$k); Start-Sleep -Milliseconds 120 }
+        Start-Sleep -Milliseconds 800
+        Save-Screen "29a かいぎを打った(変換中)" | Out-Null
+        $l = Get-LogSince $n
+        Write-Host ("  " + (($l -split "`r?`n" | Where-Object { $_ -match "ime:" }) -join " / "))
+        Check "29a 変換の知らせが入力欄に届く" ($l -match "ime: (start composition|composition)")
+        [E2E]::Press($VK.Space)
+        Start-Sleep -Milliseconds 800
+        Save-Screen "29b Spaceで変換(候補)" | Out-Null
+        [E2E]::Press($VK.Enter)
+        Start-Sleep -Milliseconds 1200
+        Save-Screen "29c Enterで確定" | Out-Null
+        $l = Get-LogSince $n
+        Write-Host ("  " + (($l -split "`r?`n" | Where-Object { $_ -match "ime:|search:" } | Select-Object -Last 4) -join " / "))
+        Check "29c 確定した文字で探す" ($l -match 'search: "[^"]*[一-龥ぁ-んァ-ン]')
+        [E2E]::Press(0x1A)
+        [E2E]::Press($VK.Esc)
+        Check "29 落ちない" (-not $script:E2EProc.HasExited)
+    } $reset
 }
 catch {
     Check "例外: $_" $false
