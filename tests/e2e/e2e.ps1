@@ -1,12 +1,12 @@
 # Hikidashi.exeを本物のWindows(GitHub Actionsのwindows-latest)で動かし, 操作の結果を確かめる.
 #   pwsh -File tests\e2e\e2e.ps1 -Exe out\Hikidashi.exe [-Cases "2,5,14"]
 # %APPDATA%\Hikidashiを消して書き換え, キーとマウスを動かすので, 自分のPCでは動かさない.
-# -Cases: 空なら外のサービスに頼るケース(6, 23 ChatGPT)を除いて全部, allなら全部, 番号を並べればその番号だけ(K97)
+# -Cases: 空なら外のサービスに頼るケース(6, 23 ChatGPT)と, 日本語入力を入れるケース(29. 10分ほどかかる)を除いて全部, allなら全部, 番号を並べればその番号だけ(K97)
 param([string]$Exe = "out\Hikidashi.exe", [string]$Cases = "")
 
 . (Join-Path $PSScriptRoot "e2e-lib.ps1")
 Assert-E2EEnvironment
-Select-E2ECases $Cases -External @("6", "23")
+Select-E2ECases $Cases -External @("6", "23", "29")
 
 # --- 準備: 前の状態を消し, ホットキーと「自動起動を聞いた」を書いておく(初めての起動の質問を出さない)
 $cfgDir = Join-Path $env:APPDATA "Hikidashi"
@@ -1615,7 +1615,7 @@ public static class ImeProbe {
 }
 "@
         }
-        $orig = Merge-Config @("debug|search_log = true")
+        $orig = Merge-Config @("debug|search_log = true", "ui|theme = `"dark`"")
         $hkl = [ImeProbe]::LoadKeyboardLayout("00000411", 1)
         Write-Host "  日本語のキー配列: $hkl"
         $opened = Open-Launcher
@@ -1635,6 +1635,8 @@ public static class ImeProbe {
         foreach ($k in "KAIGI".ToCharArray()) { [E2E]::Press([byte][char]$k); Start-Sleep -Milliseconds 120 }
         Start-Sleep -Milliseconds 800
         Save-Screen "29a かいぎを打った(変換中)" | Out-Null
+        Start-Sleep -Milliseconds 600
+        Save-Screen "29a かいぎを打った(変換中. 0.6秒後)" | Out-Null
         $l = Get-LogSince $n
         Write-Host ("  " + (($l -split "`r?`n" | Where-Object { $_ -match "ime:" }) -join " / "))
         Check "29a 変換の知らせが入力欄に届く" ($l -match "ime: (start composition|composition)")
