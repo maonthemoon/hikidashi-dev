@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>v1の確認(最新) · 1.0.0-preview.3</title>
+  <title>v1の確認(最新) · 1.0.0-preview.4</title>
   <meta name="claude:search" content="Windows向けランチャーの実機確認チェックリスト. v1の試し版を普段のHikidashiと並べて動かし, 拡張になった機能, 拡張の許可, 設定画面, 会社の環境での動きを項目ごとにOK, NG, 気になる, 試せないで記録する. 結果はまとめてコピーできる.">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -58,7 +58,7 @@
 
   <main class="container" style="padding-block: var(--space-48) var(--space-32)">
     <header class="stack read" style="--stack: var(--space-16)">
-      <p class="eyebrow">v1の確認(最新) · 1.0.0-preview.3</p>
+      <p class="eyebrow">v1の確認(最新) · 1.0.0-preview.4</p>
       <h1>v1の試し版を普段のHikidashiと並べて使えるか</h1>
       <p class="lead"><strong>書いてあるとおりなら, 何も押さずに次へ進んでください.</strong> 違ったときだけ「NG」, 動くけれど引っかかるときは「気になる」を押すと, メモの欄が出ます. 時間がなくて飛ばした区分は「この区分は見ていない」を押してください. 最後に「結果をコピー」の中身をチャットに貼ってください.</p>
       <ul class="prep">
@@ -70,7 +70,7 @@
           </ul>
         </li>
         <li>起動は<code>Win+R</code>に<code>%USERPROFILE%\hikidashi-v1\bin\Hikidashi.exe</code>を貼ります. 試し版の設定とログは<code>%APPDATA%\Hikidashi-v1</code>(ログは<code>hikidashi.log</code>)にあり, いつものHikidashi(<code>%APPDATA%\Hikidashi</code>)には書き込みません.</li>
-        <li>拡張の行の種類と操作, 許可の行, 設定画面の拡張の一覧, <code>--ext-test</code>, 同梱の<code>k</code>, <code>cal</code>, <code>cb</code>, 試し版と並べての起動, いつもの設定を書き換える前の控え(<code>config.toml.bak-v0</code>), 許可の箱の長い行の折り返し, 届かないサーバーのファイルを開いても止まらないこと, エイリアスのタブとグループでの絞り込みと保存, 設定の書き出しと読み込みのzipの中身, <code>ws</code>でメモ帳とエクスプローラーを保存して再現すること, 既定と違うアプリで開いていたファイルをそのアプリで開き直すことは, テストとWindowsのe2eで確かめました. ここに並べたのは, 会社PCの本物のデータ, 速さ, 日本語入力, ChatGPTやOutlookとの連携, 会社の制限, 見た目など, 実機でしか分からないことです.</li>
+        <li>拡張の行の種類と操作, 許可の行, 設定画面の拡張の一覧, <code>--ext-test</code>, 同梱の<code>k</code>, <code>cal</code>, <code>cb</code>, 試し版と並べての起動, いつもの設定を書き換える前の控え(<code>config.toml.bak-v0</code>), 許可の箱の長い行の折り返し, 届かないサーバーのファイルを開いても止まらないこと, エイリアスのタブとグループでの絞り込みと保存, 設定の書き出しと読み込みのzipの中身, <code>ws</code>でメモ帳とエクスプローラーを保存して再現すること, 既定と違うアプリで開いていたファイルをそのアプリで開き直すこと, ChatGPTの専用のブラウザーに文を入れて送り最大化して出すこと, <code>Alt+S</code>と<code>Alt+M</code>, 日本語入力の変換中の文字を入力欄の中に描くことは, テストとWindowsのe2eで確かめました. ここに並べたのは, 会社PCの本物のデータ, 速さ, 日本語入力, ChatGPTやOutlookとの連携, 会社の制限, 見た目など, 実機でしか分からないことです.</li>
       </ul>
     </header>
 
@@ -90,7 +90,7 @@
       function c(t) { return "<code>" + esc(t) + "</code>" + cp(t); }
       // [番号, やること, こうなればOK]
       var AREAS = [
-        ["起動と初回に写す(X43)", "いつものHikidashi(v0.2系)を動かしたまま試します. この区分より後の「試し版を開く」は, P1で決めた試し版のホットキーで開くことです. 試し版はタスクトレイのアイコンのヒントが<code>Hikidashi 1.0.0-preview.3 (…)</code>の方です.", [
+        ["起動と初回に写す(X43)", "いつものHikidashi(v0.2系)を動かしたまま試します. この区分より後の「試し版を開く」は, P1で決めた試し版のホットキーで開くことです. 試し版はタスクトレイのアイコンのヒントが<code>Hikidashi 1.0.0-preview.4 (…)</code>の方です.", [
           ["P1", "いつものHikidashiを動かしたまま, 試し版を初めて起動する(上の始め方のとおり). ホットキーを聞かれたら, まずいつものHikidashiのホットキーを押し, 次にいつものと違うキー(例: <code>Ctrl+Alt+H</code>)を押す. Windowsの起動時に始めるかを聞かれたら「いいえ」", "いつものホットキーでは赤い字の<code>… is used by another app. Try another key.</code>が出て, 違うキーで<code>Hotkey set: …</code>になる. タスクトレイにHikidashiのアイコンが2つ並び, どちらも終わらない. いつものHikidashiは今までのホットキーで開く"],
           ["P2", "試し版を開き, 一番下の行を見る", "赤い字で<code>Selection hotkey Ctrl+Alt+Space is used by another app. Change it in Settings</code>が出る(キーはいつもの設定のもの). いつものHikidashiが同じキーを使っているので, 出るのが想定どおり. いつもの設定で選んだ文字で開くキーを空にしていれば出ない"],
           ["P3", "メモ帳などで文字を選び, 選んだ文字で開くキー(既定は<code>Ctrl+Alt+Space</code>)を押す", "いつものHikidashiが, 選んだ文字を入力欄に入れて開く. 試し版は開かない"],
@@ -173,7 +173,7 @@
           ["W4", "画面が2つあるときだけ(なければ「試せない」): ノートPCの画面だけにして(外の画面のケーブルを抜くなど), W3と同じく窓を閉じてから" + c("ws ") + "で<code>確認朝</code>を再現する. 見たら画面を元に戻す", "外の画面にあった窓が, 主の画面の中に収まって開く(はみ出さない). 主の画面にあった窓は保存した位置"],
           ["W5", "既定と違うアプリで開いているファイルがある場合だけ(なければ「試せない」. 例: 既定がEdgeのPDFをAcrobatで開く): 試し版で名前を打つと出るそのファイルを, そのアプリで開いて" + c("ws 確認昼") + "でEnterして保存する. そのアプリを閉じ, " + c("ws ") + "で<code>確認昼</code>の行でEnter", "そのファイルが, 既定のアプリ(Edgeなど)ではなく, 保存したときのアプリ(Acrobatなど)で開き, 保存した位置に置かれる"]
         ]],
-        ["v0.2系から引き継いだ確認(K113, K116, K119, K121, K123〜K125. K126)", "v0.2系はv0.2.43で止めたので, v0.2系の確認(最新)でまだ結果をもらっていない項目を, ここで試し版で見ます(番号の頭のVは, v0.2系のページの番号). 1.0.0-preview.3に入っているのはVC1〜VC6, VM, VO, VW. VC8, VC9(ChatGPTのウィンドウを実行した画面で最大化, 送ったあとに書きかけを消す)とVI1〜VI3(日本語入力の変換中の文字)は, 次の試し版から入ります.", [
+        ["v0.2系から引き継いだ確認(K113, K116, K119, K121, K123〜K125. K126)", "v0.2系はv0.2.43で止めたので, v0.2系の確認(最新)でまだ結果をもらっていない項目を, ここで試し版で見ます(番号の頭のVは, v0.2系のページの番号). 1.0.0-preview.4から, VC8, VC9(ChatGPTのウィンドウを実行した画面で最大化, 送ったあとに書きかけを消す)とVI1〜VI3(日本語入力の変換中の文字)も試せます.", [
           ["VC1", "一致がない文(" + c("Hikidashiの確かめです. 返事はOKだけでよい") + ")を打って<kbd>Enter</kbd>. 初めてなので, 開いたウィンドウでChatGPTにログインする", "新しいウィンドウでChatGPTが開く(ふだんのブラウザーとは別). ログインの画面なら, 右下に<code>Could not send to ChatGPT</code>の通知が出て, 文がクリップボードに入る. ログインしたら, そのウィンドウは閉じてよい"],
           ["VC2", "ログインのあと, もう一度VC1の文を打って<kbd>Enter</kbd>. すぐにメモ帳などほかのアプリをクリックして, 文字を打ち続ける", "ChatGPTのウィンドウは出るが, 打っているアプリの前には出ない. 打っている字はそのアプリに入る. 少し待つと, ChatGPTに文が入って1回だけ送られる. 送られなかったり, 打っていた字がChatGPTに入ったりしたら「NG」"],
           ["VC3", c("c ") + "で書く窓を出し, 日本語で2〜3行書いて(<kbd>Shift</kbd>+<kbd>Enter</kbd>で改行)<kbd>Enter</kbd>", "改行を含めて文が入り, 1回だけ送られる"],
@@ -234,7 +234,7 @@
       }
       function summary() {
         var r = tally();
-        var out = ["【v1の確認(最新) 1.0.0-preview.3】OK " + r.ok + " / NG " + r.ng + " / 気になる " + r.hm + " / 試せない " + r.skip + " / 見ていない " + r.unseen + "(全" + r.total + "件)"];
+        var out = ["【v1の確認(最新) 1.0.0-preview.4】OK " + r.ok + " / NG " + r.ng + " / 気になる " + r.hm + " / 試せない " + r.skip + " / 見ていない " + r.unseen + "(全" + r.total + "件)"];
         if (r.areas.length) out.push("見ていない: " + r.areas.join(", "));
         return out.concat(r.lines).join("\n");
       }
