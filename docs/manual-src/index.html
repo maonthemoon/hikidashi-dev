@@ -81,12 +81,17 @@
           <li><a href="#kill">プロセスを終わらせる</a></li>
           <li><a href="#system">Windowsの設定と操作</a></li>
           <li><a href="#calc">計算</a></li>
+          <li><a href="#dict">辞書を引く</a></li>
           <li><a href="#clip">クリップボードの履歴</a></li>
           <li><a href="#snap">結果を保存する</a></li>
           <li><a href="#cal">Outlookの予定</a></li>
+          <li><a href="#ws">ワークスペース</a></li>
           <li><a href="#selection">選択した文字で開く</a></li>
           <li><a href="#command">エイリアス</a></li>
-          <li><a href="#scripts">スクリプトと拡張</a></li>
+          <li><a href="#scripts">スクリプト</a></li>
+          <li><a href="#actions">操作を足す</a></li>
+          <li><a href="#extensions">拡張を使う</a></li>
+          <li><a href="#ext-create">拡張を作る</a></li>
         </ul>
       </div>
       <div class="nav-group">
@@ -147,8 +152,8 @@
         <h3 id="limits">できないこと</h3>
         <ul>
           <li>名前だけを探します. ファイルの中身は探しません.</li>
-          <li>拡張を探して入れるストアはありません. 自分で書いた<a href="#scripts">スクリプトと拡張</a>は足せます.</li>
-          <li>ウィンドウの整列と切り替え, 定型文, 単位や通貨の換算, 絵文字の入力はありません.</li>
+          <li>拡張を探して入れるストアはありません. 自分で書いた<a href="#scripts">スクリプト</a>と<a href="#extensions">拡張</a>, 人からもらった拡張のファイルは足せます.</li>
+          <li>ウィンドウの切り替え, キーで左右に並べるような整列, 定型文, 単位や通貨の換算, 絵文字の入力はありません. 決めたアプリを開いて保存した配置に戻すことはできます(<a href="#ws">ワークスペース</a>).</li>
           <li>ChatGPTの答えはブラウザーに出ます. ウィンドウの中では読めません.</li>
           <li>ランチャーのウィンドウの文字は英語です. 設定画面とトレイのメニューは日本語にできます.</li>
         </ul>
@@ -160,7 +165,7 @@
           <li><strong>探す</strong>: ホットキーを押し, <code>kaigi</code>と打ちます. 「会議」の付くファイルとフォルダーが出ます. <kbd>↑</kbd> <kbd>↓</kbd>で選び, <kbd>Enter</kbd>で開きます.</li>
           <li><strong>もう一度開く</strong>: またホットキーを押すと, 前の<code>kaigi</code>が選ばれた状態で残っています. <kbd>Enter</kbd>で同じものが開きます.</li>
           <li><strong>貼って開く</strong>: ホットキーを押し, コピーしておいたパスを貼って<kbd>Enter</kbd>を押します. 前の文字は消さなくてよく, そのまま上書きされます.</li>
-          <li><strong>聞く</strong>: ホットキーを押し, 聞きたいことを打ちます. 一致がなければ<kbd>Enter</kbd>, 一致があるときは<kbd>Ctrl</kbd>+<kbd>Enter</kbd>を押すと, 文が入ったChatGPTが開きます. 自分で<kbd>Enter</kbd>を押して送ります.</li>
+          <li><strong>聞く</strong>: ホットキーを押し, 聞きたいことを打ちます. 一致がなければ<kbd>Enter</kbd>, 一致があるときは<kbd>Ctrl</kbd>+<kbd>Enter</kbd>を押すと, ChatGPTが開いて文が送られます.</li>
         </ol>
 
         <h2 id="install">インストール</h2>
@@ -217,6 +222,9 @@ git clone https://github.com/maonthemoon/hikidashi.git</code></pre>
         </ol>
         <p>設定, 学習, 入力の履歴はそのまま残ります. 終了せずに別のフォルダーの新しいexeを起動したときは, 動いている古いものが終わって入れ替わり, ウィンドウの一番下に<code>Hikidashi was updated</code>と出ます. v0.2.15までのZIPは置き方が違うので, そこから更新するときは古いフォルダーの中身を消してから展開してください(自動起動の登録先は, 新しいexeを起動すると直ります).</p>
         <p>gitで入れた場合は, <code>Quit</code>で終了し, <code>git pull</code>してから<code>bin\Hikidashi.exe</code>をダブルクリックします. 前の版が<code>%LOCALAPPDATA%\Hikidashi</code>に写したexeは, 新しい版を起動すると終わって消えます.</p>
+        <h3 id="update-v1">v0.2系から上げるとき</h3>
+        <p>v1はv0.2系の設定をそのまま読むので, 上げるときに設定を直す必要はありません. 逆向きは違い, v1で設定を一度でも保存すると(設定画面で変える, モードのボタンを並べ替えるなど), その<code>config.toml</code>はv0.2系では読めなくなります. そのため, v1を初めて起動したときに, 今の設定<code>%APPDATA%\Hikidashi\config.toml</code>を同じフォルダーの<code>config.toml.bak-v0</code>に写して控えにします. 控えがすでにあれば写さないので, 控えはいつも最初のv0.2系の設定です. 学習と入力の履歴は形が同じなので, v0.2系に戻してもそのまま使えます.</p>
+        <p>v0.2系に戻すときは, v1を<code>Quit</code>で終了し, <code>config.toml</code>を消して, <code>config.toml.bak-v0</code>の名前を<code>config.toml</code>に変えてから, v0.2系を起動します. v1で変えた設定は戻りません.</p>
 
         <h2 id="search">探して開く</h2>
         <div class="demo" data-scenes="app"></div>
@@ -350,9 +358,21 @@ git clone https://github.com/maonthemoon/hikidashi.git</code></pre>
               <tr><td>ブックマーク</td><td><code>Open</code>, <code>Copy URL</code></td></tr>
               <tr><td>プロセス</td><td><code>Kill</code>, <code>Open file location</code>, <code>Copy path</code></td></tr>
               <tr><td>設定</td><td><code>Open</code>, <code>Run as administrator</code>(コントロールパネルの項目だけ)</td></tr>
-              <tr><td>ChatGPT</td><td><code>Ask ChatGPT</code>, <code>Search Google</code>, <code>Copy text</code></td></tr>
+              <tr><td>ChatGPT, Google(<a href="#fallback">一致がないときの行</a>)</td><td><code>Ask ChatGPT</code>, <code>Search Google</code>, <code>Copy text</code></td></tr>
             </tbody>
           </table>
+        </div>
+
+        <p>表の操作の下には, 自分で足した操作が<code>Your actions</code>の小見出しの下に並びます(<a href="#actions">操作を足す</a>). ブックマークの行と, 計算の答えやスクリプトの出力のような文字の行にも足せます. 一覧を読み直せる行(<a href="#extensions">拡張</a>の一覧など)では, 一番下に<code>Refresh list</code>が出ます.</p>
+        <h3 id="open-enter">Enterで開くアプリを決める</h3>
+        <p><kbd>Enter</kbd>を押すと, ファイルはWindowsでその拡張子に決めてあるアプリ(関連付け)で, フォルダーはExplorerで開きます. 拡張子ごとに別のアプリで開きたいときは, <a href="#settings">設定</a>の<code>Apps</code>の<code>Open with Enter</code>で<code>Add</code>を押し, 拡張子(<code>s2p</code>のように<code>.</code>を付けずに)と, 同じページの「別のアプリで開く」の一覧にあるアプリを選びます. 一覧にないアプリは, 先にその一覧に足します. やめるときは<code>Remove</code>です. フォルダーを開くアプリは<code>Folders open in</code>で選びます. こうしたファイルやフォルダーの行を選ぶと, 下の案内が<code>Enter Open in VS Code</code>のように変わります. <a href="#config-file">設定ファイル</a>では次のように書きます.</p>
+        <div class="codeblock">
+          <button class="copy-btn" type="button">コピー</button>
+          <pre><code>[open]
+folder = "VS Code"
+
+[open.ext]
+s2p = "VS Code"</code></pre>
         </div>
 
         <h2 id="paste">パスを貼って開く</h2>
@@ -373,7 +393,8 @@ git clone https://github.com/maonthemoon/hikidashi.git</code></pre>
         <ul>
           <li>前後の空白, 引用符(<code>"</code> <code>'</code> <code>「」</code>など), <code>&lt;&gt;</code>, 末尾の句読点は取ってから読みます. 複数行を貼ったときは1行目を使います.</li>
           <li><code>C:\Users\me\</code>のように<code>\</code>で終わるパスでは, そのフォルダーの中身も出ます. フォルダーの行で<kbd>Tab</kbd>を押すと中に入り, <code>\</code>の後ろで<kbd>Backspace</kbd>を押すと1つ上のフォルダーに戻ります.</li>
-          <li>ないパスは2行目に<code>Not found</code>と出ます. 共有フォルダーとWSLのパスは, 届かないと待たされるので, あるかどうかを確かめずに出します.</li>
+          <li>ないパスは2行目に<code>Not found</code>と出ます. 共有フォルダー(割り当てたネットワークドライブを含む)は, サーバーに届くと分かるまでは, あるかどうかを確かめずに出します. 届くと分かったら確かめ直し, なければ<code>Not found</code>に変えます. WSLのパスは確かめずに出します.</li>
+          <li>開く間はウィンドウが出たままで, 下に<code>Opening 見積.xlsx…</code>と出ます. 開けたらウィンドウは隠れます. サーバーに2秒でつながらないときは<code>Server not responding: \\server</code>と出て, ウィンドウは残ります. 開いている間も画面は止まらないので, ほかの行を開いたり<kbd>Esc</kbd>で閉じたりできます.</li>
           <li>WSLのフォルダーも, <kbd>Enter</kbd>ではExplorerで開きます. ターミナルでそのフォルダーに入るときは<kbd>Alt</kbd>+<kbd>Enter</kbd>です(WSLの中のそのフォルダーに入ります).</li>
           <li>BoxのWebのURL(<code>https://….box.com/file/...</code>. 社内のツールで作ったリンクもこの形)を貼ると, Box Driveの手元のファイルに引いて, ファイルの行を出します. <kbd>Enter</kbd>でExcelやPowerPointなど, いつものアプリで開きます. Box Driveにないときは, 2行目が<code>Not found in Box Drive · Open in browser</code>になり, ブラウザーで開きます.</li>
           <li>Boxの共有リンク(<code>https://….box.com/s/...</code>)は, 手元のファイルとしては開けません. どのファイルか手元では分からないので, ブラウザーで開きます.</li>
@@ -383,8 +404,8 @@ git clone https://github.com/maonthemoon/hikidashi.git</code></pre>
         <h2 id="web">ChatGPT, Google, ブックマーク</h2>
         <div class="demo" data-scenes="chat"></div>
         <ul>
-          <li><strong>ChatGPT</strong>: ふだんブラウザーで使っているChatGPTに聞きます(APIキーは要りません). 一致が1つもないときは, 右端が<code>ChatGPT</code>の1行だけが出ます. <kbd>Enter</kbd>でChatGPTのウィンドウが出て, 打った文字が入力欄に入り, 送られます. 一致があるときは, <kbd>Ctrl</kbd>+<kbd>Enter</kbd>で同じように聞けます. 画像は渡せません. 画像を付けたいときは, 開いたChatGPTに自分で貼ります.</li>
-          <li><strong>Google</strong>: 先頭に<code>g </code>を打って<kbd>Enter</kbd>か, <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Enter</kbd>で, 打った文字をGoogleで検索します. どのキーに何をさせるかは, <a href="#settings">設定</a>の<code>Hotkeys</code>で変えられます.</li>
+          <li><strong>ChatGPT</strong>: ふだんブラウザーで使っているChatGPTに聞きます(APIキーは要りません). 一致が1つもないときは, 1行目が打った文字, 2行目が<code>Ask ChatGPT</code>の行が一番上に出ます(<a href="#fallback">一致がないときの行</a>). <kbd>Enter</kbd>でChatGPTのウィンドウが出て, 打った文字が入力欄に入り, 送られます. 一致があるときは, <kbd>Ctrl</kbd>+<kbd>Enter</kbd>で同じように聞けます. 画像は渡せません. 画像を付けたいときは, 開いたChatGPTに自分で貼ります.</li>
+          <li><strong>Google</strong>: 先頭に<code>g </code>を打って<kbd>Enter</kbd>か, <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Enter</kbd>で, 打った文字をGoogleで検索します. 一致がないときは, ChatGPTの行の下に2行目が<code>Search Google</code>の行も出ます. どのキーに何をさせるかは, <a href="#settings">設定</a>の<code>Hotkeys</code>で変えられます.</li>
           <li><strong>ブックマーク</strong>: ChromeとEdgeのブックマークを名前で探します(ある方だけ). 2行目の頭に<code>Chrome ·</code>か<code>Edge ·</code>が出て, 開くとそのブラウザーで開きます. ブックマークを足したら, 次にウィンドウを出したときに読み直します.</li>
         </ul>
         <p>どれも, 初めはWindowsの既定のブラウザーで開きます. <a href="#settings">設定</a>の<code>Web</code>で, ChromeかEdgeに決めたり, 新しいウィンドウで開くか新しいタブで開くかを選んだりできます. ChromeとEdgeは, そこで決めたプロフィールで開きます.</p>
@@ -392,6 +413,30 @@ git clone https://github.com/maonthemoon/hikidashi.git</code></pre>
         <p><kbd>Enter</kbd>を押すとHikidashiはすぐ隠れ, 裏でブラウザーを起動して, 読み込みが済んだら打った文を入力欄に入れて送ります. ウィンドウは, Hikidashiを出していた画面で最大化して出ますが, 使っているアプリの前には出ないので, 待っている間もほかの作業を続けられます. キーボードやクリップボードは使わないので, 待っている間に打ったりコピーしたりしてもかまいません. ChatGPTのウィンドウが開いているときに次を聞くと, 新しいウィンドウで開きます. ChatGPTのウィンドウを閉じると, 専用のブラウザーも終わります.</p>
         <p>送ったかは, 会話が始まったことで確かめます. 送ったあとは, ChatGPTが入力欄の文を覚えておく書きかけを消すので, 次に開いたChatGPTに前の文は残りません. 送れなかったとき(ログインが切れていたときなど)は, 文を入力欄に残し, 同じ文をクリップボードにも入れて, 右下の通知で知らせます. 送るのは自分にしたいときは, <a href="#settings">設定</a>の<code>Web</code>で<code>Send automatically</code>を外します. 入力欄に入れるところまでで止まります.</p>
         <p>専用のブラウザーを使わず, いつものブラウザーで聞きたいときは, <code>How to open ChatGPT</code>を<code>Copy, then open</code>にします. 打った文字をコピーしてChatGPTを開くので, 貼り付けて送ります.</p>
+
+        <h3 id="fallback">一致がないときの行</h3>
+        <p>ふつうの検索で一致が1つもないときは, 打った文字を渡す先が行で並びます. 初めはChatGPT(2行目<code>Ask ChatGPT</code>), Google(2行目<code>Search Google</code>)の順です. 1番目の行が選ばれているので, 初めの並びなら<kbd>Enter</kbd>でChatGPTに聞きます(<a href="#web">ChatGPT</a>に書いた動き). 社内のWikiの検索のように, 打った文字をURLに入れて開くページも足せます. 足した行の2行目は<code>Search Wiki</code>のように<code>Search</code>と名前です.</p>
+        <p>並べる先と順は, <a href="#settings">設定</a>の<code>Web</code>の<code>When nothing matches</code>で決めます(変えるとすぐ反映されます). <code>Add…</code>で名前, URL(打った文字を入れる所に<code>{q}</code>), キー(一致があっても<kbd>Shift</kbd>+<kbd>Alt</kbd>+<kbd>Enter</kbd>などでその先を開く. 省けます)を入れ, <code>Move up</code>, <code>Move down</code>で並べ替えます. 1番目の行が<kbd>Enter</kbd>で開くものになります. ChatGPTやGoogleを<code>Remove</code>で外したあとに戻すときは, <code>Add…</code>の名前に<code>ChatGPT</code>か<code>Google</code>と打ちます.</p>
+        <p>次のときは, 一致がなくてもこれらの行は出ません.</p>
+        <ul>
+          <li><code>f </code>などのキーワードで種類を絞ったとき. <code>g </code>と<code>c </code>は, GoogleかChatGPTに渡す1行だけを出す別のモードです.</li>
+          <li><code>:</code>, <code>*</code>, <code>&amp;</code>などを使った検索の式を打ったとき(<a href="#filter">ファイルを条件で絞る</a>)と, 計算の式として読めるとき.</li>
+          <li>引数を取る<a href="#scripts">スクリプト</a>の名前に続けて文字を打ったとき(例: <code>note 買い物</code>). スクリプトに渡すつもりで打った文字なので, ほかへ送らないようにしています.</li>
+        </ul>
+        <div class="codeblock">
+          <button class="copy-btn" type="button">コピー</button>
+          <pre><code>[[fallback]]
+builtin = "chatgpt"
+
+[[fallback]]
+name = "Wiki"
+url = "https://wiki.example.com/search?q={q}"
+key = "Shift+Alt+Enter"
+
+[[fallback]]
+builtin = "google"</code></pre>
+        </div>
+        <p>上は, 同じ並びを<a href="#config-file">設定ファイル</a>に書いた例です. <code>builtin = "chatgpt"</code>の行はHikidashiに初めからあるChatGPTの行を, <code>builtin = "google"</code>はGoogleの行を, その位置に置きます. <code>[[fallback]]</code>を1つでも書くと, 書いたものだけが並ぶので, ChatGPTとGoogleも残すときは<code>builtin</code>の行を書きます. どれも出したくないときは, ファイルの先頭(どの<code>[…]</code>よりも前)に<code>fallback = []</code>と書きます. この一覧は<a href="#dict">辞書を引く</a>ときの調べる先にも使います.</p>
 
         <h3 id="longq">長い質問</h3>
         <div class="demo" data-scenes="long"></div>
@@ -418,7 +463,7 @@ git clone https://github.com/maonthemoon/hikidashi.git</code></pre>
         <p><code>w </code>に続けて名前の一部を打つと, WSLのホームのファイルとフォルダーが出ます. 開き方はふだんのファイルと同じです. WSLの一覧は, 初めて<code>w </code>を打ったときと, 前に読んでから5分たっていたときに読み直します. 読んでいる間は一番下に<code>Reading WSL…</code>と出て, 前の一覧で探せます. WSLを使わない日はWSLを起こしません. WSLが入っていないPCでは, <code>w </code>と打つと<code>WSL is not installed</code>と出ます(Box Driveがないときと, サインインしていないとき(オフラインなど)の<code>bx </code>は<code>Box Drive was not found</code>).</p>
 
         <h2 id="kill">プロセスを終わらせる</h2>
-        <p><code>k </code>と打つと, 動いているソフトが1つ1行で出ます. 続けてソフトの名前, exe名, ウィンドウのタイトルの一部を打つと絞れます. <kbd>Enter</kbd>を押すと, そのソフトのプロセスを全部終わらせます. 2つ以上のプロセスをまとめた行(右端が<code>kill 2</code>など)と, ウィンドウのないプロセスの行は, 1回目の<kbd>Enter</kbd>では終わらせず, 2行目が<code>Press Enter again to end 2 processes</code>になります. もう一度<kbd>Enter</kbd>を押すと終わります(保存していないメモ帳などをまとめて終わらせないため). <kbd>→</kbd>のメニューの<code>Kill</code>は1回で終わらせます. ただし<code>k </code>だけを打ったときは, どの行も選ばれていない形で出るので, <kbd>Enter</kbd>を押しても何も終わりません(うっかり終わらせないため). <kbd>↓</kbd>かクリックで行を選んでから押します. 固まったExcelを落とすときなどに使います. 右端の<code>kill</code>がクレイ色なのは, ほかの行と違って開くのではなく終わらせることを示すためです.</p>
+        <p><code>k </code>と打つと, 動いているソフトが1つ1行で出ます. 続けてソフトの名前, exe名, ウィンドウのタイトルの一部を打つと絞れます. <kbd>Enter</kbd>を押すと, そのソフトのプロセスを全部終わらせます. 2つ以上のプロセスをまとめた行(右端が<code>kill 2</code>など)と, ウィンドウのないプロセスの行は, 1回目の<kbd>Enter</kbd>では終わらせず, 2行目が<code>Press Enter again to end 2 processes</code>になります. もう一度<kbd>Enter</kbd>を押すと終わります(保存していないメモ帳などをまとめて終わらせないため). <kbd>→</kbd>のメニューの<code>Kill</code>も, 同じ確認を出します. ただし<code>k </code>だけを打ったときは, どの行も選ばれていない形で出るので, <kbd>Enter</kbd>を押しても何も終わりません(うっかり終わらせないため). <kbd>↓</kbd>かクリックで行を選んでから押します. 固まったExcelを落とすときなどに使います. 右端の<code>kill</code>がクレイ色なのは, ほかの行と違って開くのではなく終わらせることを示すためです.</p>
         <ul>
           <li>同じexeのプロセスは, ウィンドウのあるなしにかかわらず1行にまとまります. 裏で動いているプロセス(Teamsの裏のプロセスや, ウィンドウを閉じたあとに残った<code>EXCEL.EXE</code>)も一緒に終わります.</li>
           <li>1行目はソフトの名前です. exeに書かれた説明をWindowsの言語で出すので, 日本語のWindowsではメモ帳は<code>メモ帳</code>と出ます. 説明が読めないものはexe名です.</li>
@@ -426,6 +471,8 @@ git clone https://github.com/maonthemoon/hikidashi.git</code></pre>
           <li>何も打っていないときの並びは, ウィンドウのあるソフトが先, そのあとウィンドウのないソフトで, それぞれ名前の順です. このときはどの行も選ばれておらず, <kbd>Enter</kbd>を押しても何も終わりません. <kbd>↓</kbd>で選ぶか, 名前を打ってから<kbd>Enter</kbd>を押します.</li>
           <li>権限が足りないときは, UAC(管理者の確認)が出ます.</li>
           <li><code>svchost.exe</code>など, Windowsの動作に欠かせないプロセスは出ません.</li>
+          <li><code>k </code>を打つたびに, 動いているソフトを読み直します. 読んでいる間は<code>Loading…</code>の行が出ます.</li>
+          <li><code>k</code>は同梱の拡張(<code>kill.js</code>)で動いています. 使わないときは, <a href="#extensions">設定の<code>Extensions</code></a>でオフにできます. <a href="#cal">Outlookの予定</a>と<a href="#clip">クリップボードの履歴</a>も同じです.</li>
         </ul>
         <p>エクスプローラーを終わらせるとデスクトップとタスクバーも消えるため, エクスプローラーの行では, 状態によって<kbd>Enter</kbd>で起きることを変えます. 右端の文字で見分けます.</p>
         <div class="table-wrap">
@@ -522,21 +569,60 @@ git clone https://github.com/maonthemoon/hikidashi.git</code></pre>
           <li>Masked Writeのコマンドの8ビットは公開されていないので入っていません. 設定ファイルの<code>[ext.mipi]</code>に<code>masked_write</code>を書くと使えます. この値は「設定プロンプトをコピー」の文には入りません.</li>
         </ul>
 
+        <h2 id="dict">辞書を引く</h2>
+        <p>部署で使う略語や品番などを自分の辞書のファイルにしておくと, <code>dic </code>に続けて打って引けます. よみ, 表記, 説明のどれにでも一致し, 説明だけで一致した行は後ろに並びます. 行は, 1行目が表記, 2行目が<code>よみ · 説明</code>, 右端が<code>dict</code>です. <code>dic </code>だけのときは, 全部の語をファイルの順に並べます.</p>
+        <p>行で<kbd>Enter</kbd>か<kbd>→</kbd>を押すと, <code>Look up “低雑音増幅器”</code>の一覧に変わります. 上は<a href="#fallback">一致がないときの行</a>と同じ調べる先(初めはChatGPTとGoogle. 足した社内のWikiなども)で, 下は<code>Copy word</code>, <code>Copy reading</code>, <code>Copy description</code>です. 調べる先に渡すのは表記で, よみが英字なら前に付けます(例: <code>LNA 低雑音増幅器</code>). キーを決めた調べる先は, 一覧を出さずにそのキーで開けます.</p>
+        <p>辞書のファイルは<code>%APPDATA%\Hikidashi\extensions\dict</code>に置きます(<a href="#settings">設定</a>の<code>Import…</code>で<code>.csv</code>か<code>.tsv</code>を選んでも, ここに写します). ウィンドウを出すたびに, 変わったファイルを読み直します.</p>
+        <ul>
+          <li><code>.csv</code>は<code>よみ,表記,説明</code>の3列, <code>.tsv</code>と<code>.txt</code>はタブで区切った同じ3列です. 説明は省けます. 1行目が<code>よみ</code>か<code>reading</code>で始まれば見出しとして飛ばし, <code>#</code>で始まる行も飛ばします.</li>
+          <li>よみは, ひらがなか, 英字を含む英数字です(<code>ていざつおん</code>, <code>LNA</code>).</li>
+          <li>文字コードはUTF-8かShift_JISです. Excelで保存したCSVもそのまま読めます.</li>
+          <li>読めない行は飛ばし, <code>dic </code>を打ったときに下に<code>terms.csv line 12: the reading must be hiragana or letters (skipped)</code>のように最初の1か所を出します.</li>
+        </ul>
+        <div class="codeblock">
+          <button class="copy-btn" type="button">コピー</button>
+          <pre><code>よみ,表記,説明
+ていざつおん,低雑音増幅器,LNA
+LNA,低雑音増幅器,受信の初段</code></pre>
+        </div>
+        <p>辞書の語は, ふつうの検索でローマ字から漢字に広げるときにも使います.</p>
+
         <h2 id="clip">クリップボードの履歴</h2>
         <p><code>cb </code>と打つと, コピーした文字とファイルが新しい順に出ます. 続けて打つと絞れます. <kbd>Enter</kbd>で, 前に使っていたアプリに貼り付けます. <kbd>→</kbd>では, コピーだけ(<code>Copy</code>)と, 履歴から消す(<code>Delete from history</code>)を選べます.</p>
         <ul>
           <li>覚えるのは200件までで, メモリの中だけに置きます. Hikidashiを終了すると消えます. 画像は覚えません.</li>
           <li>パスワード管理ソフトなどが「記録しないで」と印を付けたものは覚えません.</li>
-          <li>使わないときは, <a href="#settings">設定</a>の<code>Search</code>の<code>Clipboard history</code>をオフにします.</li>
+          <li>使わないときは, <a href="#settings">設定</a>の<code>Search</code>の<code>Clipboard history</code>をオフにします(履歴を取らなくなります).</li>
         </ul>
 
         <h2 id="snap">結果を保存する</h2>
-        <p>計算, 拡張(<code>mipi</code>など), スクリプトの結果が出ているときに<kbd>Ctrl</kbd>+<kbd>S</kbd>を押すと, 打った文字と結果の行をまとめて保存します. 下の帯に<code>Saved: vswr 1.5 → 13.98 dB (+3 rows)</code>のように, 打った文字, 1行目の結果, 残りの行の数が出ます. 同じ文字をもう一度保存すると, 新しい方に置き換わります(100件まで).</p>
-        <p><code>snap </code>と打つと, 保存したものが新しい順に出ます. 1行目は<code>vswr 1.5 → 13.98 dB</code>のように, 打った文字と1行目の結果です. 続けて打つと, 打った文字と結果で絞れます. <kbd>Enter</kbd>で保存したときの結果をそのまま出し, その中で<kbd>Enter</kbd>を押すとその行をコピーします. 入力欄が空のときの<kbd>Backspace</kbd>で一覧に戻ります. <kbd>→</kbd>では<code>Copy all</code>(全部の行をコピー)と<code>Delete</code>(消す)を選べます.</p>
+        <p>計算, 拡張(<code>mipi</code>など), スクリプトの結果や, ふつうの検索, 辞書の一覧が出ているときに<kbd>Ctrl</kbd>+<kbd>S</kbd>を押すと, 打った文字と出ている行をまとめて保存します. <code>k</code>, ChatGPT, Googleのモード, <code>?</code>の一覧, <a href="#fallback">一致がないときの行</a>は保存しません. 下の帯に<code>Saved: vswr 1.5 → 13.98 dB (+3 rows)</code>のように, 打った文字, 1行目の結果, 残りの行の数が出ます. 同じ文字をもう一度保存すると, 新しい方に置き換わります(100件まで).</p>
+        <p><code>snap </code>と打つと, 保存したものが新しい順に出ます. 1行目は<code>vswr 1.5 → 13.98 dB</code>のように, 打った文字と1行目の結果です. 続けて打つと, 打った文字と結果で絞れます. <kbd>Enter</kbd>で保存したときの結果をそのまま出します. その中の行で<kbd>Enter</kbd>を押すと, ファイル, フォルダー, アプリ, URLは開き, 辞書の語は調べる先の一覧を出し, 計算などの文字はコピーします. もうないファイルは2行目が<code>Not found</code>になります. 入力欄が空のときの<kbd>Backspace</kbd>で一覧に戻ります. <kbd>→</kbd>では<code>Copy all</code>(全部の行をコピー)と<code>Delete</code>(消す)を選べます.</p>
 
         <h2 id="cal">Outlookの予定</h2>
         <p><code>cal </code>と打つと, Outlookの予定表から7日前から14日後までの予定が, 始まりの時刻の順に出ます. 開いたときは今日の最初の予定が一番上に見え, 次の予定(今かかっている予定を含む)が選ばれています. 先週の予定は<kbd>↑</kbd>かスクロールで見られます. 終わった予定は薄い色で出ます. 語を打つと, 件名と場所にその語を含む予定を前後14日から探します. <kbd>Enter</kbd>でOutlookでその予定を開き, <kbd>→</kbd>の<code>Copy</code>で<code>11/27 (Fri) 10:00-11:00 定例 @ 会議室A</code>の形の1行をコピーします.</p>
         <p>前に読んだ予定は設定のフォルダーの<code>calendar.json</code>に残し, Hikidashiを起動し直した直後でもすぐに出してから, 裏でOutlookを読み直します. 読み直している間は一覧の下に<code>Updating from Outlook…</code>が出ます. 読めなかったときは一覧を消さず, 一覧の下に<code>Could not read Outlook · showing appointments read at 09:12</code>(いつ読んだ予定か)が出ます. 読めなかったあとは, 次に<code>cal</code>の一覧を開いたときに読み直します. 読めたあとは5分ごとに読み直します. 予定を一度も読めていないときは<code>Outlook is not available</code>と理由が出ます. 詳しくは<code>hikidashi.log</code>の<code>calendar:</code>の行を見てください.</p>
+
+        <h2 id="ws">ワークスペース</h2>
+        <p>作業ごとに開くアプリ, ファイル, フォルダー, Webページと, そのウィンドウの位置を保存しておき, まとめて開き直せます. ここではこのまとまりをワークスペースと呼びます.</p>
+        <ul>
+          <li><strong>保存する</strong>: 使うウィンドウを並べてから, <code>ws 定例</code>のように<code>ws </code>に続けて名前を打ちます. 一番上に<code>Save current layout as “定例”</code>の行(2行目は<code>3 windows on 2 displays: Notepad, File Explorer</code>のように保存するウィンドウ)が出るので, <kbd>Enter</kbd>で保存します. 同じ名前があると行が<code>Replace “定例”</code>になり, 上書きします.</li>
+          <li><strong>開き直す</strong>: <code>ws </code>と打つと, 保存したワークスペースが新しい順に並びます(2行目は<code>3 windows · 2 displays · saved 12/9</code>). 行で<kbd>Enter</kbd>を押すと, 保存したものを新しく開き(同じものがすでに開いていても, もう1つ開きます), 保存した画面の位置と大きさに置きます. 進む間は下に<code>Arranging 2/3…</code>, 終わると<code>Restored 定例 · opened 3 · moved 0</code>のように出ます.</li>
+          <li><strong>消す</strong>: 行で<kbd>→</kbd>の<code>Delete workspace</code>を選び, もう一度<kbd>Enter</kbd>を押します. 消したものは戻せません.</li>
+        </ul>
+        <p>開いていたものは次のように見分けます. 見分けられなかったウィンドウは, アプリだけを開きます.</p>
+        <ul>
+          <li>Explorerは, 表示しているフォルダー.</li>
+          <li>ChromeとEdgeは, ウィンドウのタイトルのページをブラウザーの履歴と照らしたURL. 新しいウィンドウで開きます.</li>
+          <li>そのほかのアプリは, タイトルにあるパスかファイル名. ファイル名だけのときは, <a href="#index">探す範囲</a>に同じ名前のファイルが1つだけあるときに決まります. 関連付けと違うアプリ(<code>.html</code>をメモ帳など)で開いていたファイルは, 保存したアプリで開きます.</li>
+        </ul>
+        <ul>
+          <li>最小化しているウィンドウは保存しません. 最大化していたものは最大化で戻します.</li>
+          <li>保存したときと同じ解像度の画面があればそこに, なければ主の画面に収めて置きます.</li>
+          <li>2つ目のウィンドウを開けないアプリは, 出ているウィンドウを動かします. 管理者として動いているアプリと応答しないアプリは動かせず, 終わりの文に<code>could not place …</code>と出ます.</li>
+          <li>タブの並び, ウィンドウの重なりの順, 画面の拡大率は戻しません. 1つのワークスペースに入るウィンドウは100個までです.</li>
+          <li>保存したものは<code>%APPDATA%\Hikidashi\extensions\data\workspace.json</code>に入ります. <code>ws</code>は同梱の拡張(<code>workspace.js</code>)なので, 使わないときは<a href="#extensions">設定の<code>Extensions</code></a>でオフにできます.</li>
+        </ul>
 
         <h2 id="selection">選択した文字で開く</h2>
         <p>ほかのアプリで文字を選び, <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Space</kbd>を押すと, その文字を入れてウィンドウが出ます. 2行以上なら, <a href="#longq">長い質問</a>のウィンドウに入ります. 選んだパスを開く, 分からない語をChatGPTに聞く, といった使い方ができます. キーは<a href="#settings">設定</a>の<code>Hotkeys</code>で変えられます.</p>
@@ -574,10 +660,26 @@ folder = 'C:\Users\me\Documents\会議'</code></pre>
           <li><strong>ファイルやフォルダー</strong>: 足すウィンドウの<code>Kind</code>で<code>File</code>か<code>Folder</code>を選び, <code>Browse…</code>で選びます(パスを貼ってもよい). <code>mitsumori</code>と打つと, 1行目が<code>mitsumori</code>, 2行目が<code>見積.xlsx</code>のパスの行が出て, <kbd>Enter</kbd>で開きます. <kbd>→</kbd>で, 検索で出たファイルと同じメニュー(<code>Open folder</code>, <code>Copy path</code>など)が出ます.</li>
           <li><strong><code>run</code>にパスだけ</strong>: <code>run</code>にパスだけを書いたものも, 直接開きます(<code>cmd.exe</code>を通さないので速い). <code>explorer "…"</code>や<code>start "" "…"</code>と書いたものも同じです.</li>
         </ul>
+        <h3 id="alias-groups">種類のタブとグループ</h3>
+        <p>設定画面の<code>Aliases</code>の一覧の上には, <code>All</code>, <code>Apps</code>, <code>Web pages</code>, <code>Commands</code>, <code>Files</code>, <code>Folders</code>のタブが件数付きで並び, 選んだ種類だけを出します. エイリアスが増えたときに, 直したいものを見つけるためのものです.</p>
+        <p>さらに分けたいときは, 足すウィンドウの一番下の<code>Group</code>にグループの名前(<code>案件A</code>など)を打ちます. 同じ種類のグループは選択肢にも出ます. 種類のタブを選ぶと, その下に<code>All 12</code>, <code>案件A 4</code>, <code>No group 8</code>のようなボタンが出て, 押すとそのグループだけになります. グループを消すには, そのグループのエイリアスを全部ほかのグループにするか, <code>Group</code>を空にします. タブとグループは設定画面で探すためのもので, 入力欄で打って探すときには使いません. 打って開く動きは変わりません.</p>
+        <div class="codeblock">
+          <button class="copy-btn" type="button">コピー</button>
+          <pre><code>[alias]
+ppt = "PowerPoint"
 
-        <h2 id="scripts">スクリプトと拡張</h2>
-        <h3 id="script-folder">スクリプト</h3>
-        <p><code>%APPDATA%\Hikidashi\scripts</code>フォルダーに置いた<code>.ps1</code>, <code>.bat</code>, <code>.cmd</code>, <code>.py</code>が一覧に出ます(フォルダーは自分で作ります). <kbd>Enter</kbd>で実行し, 出力がウィンドウに並びます. 行を選んで<kbd>Enter</kbd>でその行を, <kbd>→</kbd>で全部をコピーできます. 30秒で打ち切ります.</p>
+[alias_group]
+ppt = "Office"
+
+[[command]]
+name = "jira"
+url = "https://jira.example.com/browse/{q}"
+group = "案件A"</code></pre>
+        </div>
+        <p>上は<a href="#config-file">設定ファイル</a>に書くときの形です. アプリのエイリアスのグループは<code>[alias_group]</code>に<code>語 = グループの名前</code>で, ほかは<code>[[command]]</code>の<code>group</code>に書きます.</p>
+
+        <h2 id="scripts">スクリプト</h2>
+        <p><code>%APPDATA%\Hikidashi\scripts</code>フォルダーに置いた<code>.ps1</code>, <code>.bat</code>, <code>.cmd</code>, <code>.py</code>が一覧に出ます(フォルダーは自分で作るか, 設定の<code>Actions</code>の<code>Open scripts folder</code>で作ります). <kbd>Enter</kbd>で実行し, 出力がウィンドウに並びます. 行を選んで<kbd>Enter</kbd>でその行を, <kbd>→</kbd>で全部をコピーできます. 30秒で打ち切ります.</p>
         <p>ファイルの先頭30行のコメントに, 次のように書けます(どれも省けます).</p>
         <div class="codeblock">
           <button class="copy-btn" type="button">コピー</button>
@@ -591,24 +693,128 @@ Get-PSDrive -PSProvider FileSystem | ForEach-Object { "$($_.Name): $([math]::Rou
             <tbody>
               <tr><td><code>@hikidashi.title</code></td><td>一覧に出す名前. なければファイル名</td></tr>
               <tr><td><code>@hikidashi.keyword</code></td><td>打つ語</td></tr>
-              <tr><td><code>@hikidashi.argument</code></td><td>語のあとに打った文字を, 引数として渡す</td></tr>
+              <tr><td><code>@hikidashi.argument</code></td><td>動かすときに聞く入力. 5つまで書けます(<a href="#script-input">スクリプトの入力</a>)</td></tr>
+              <tr><td><code>@hikidashi.for</code></td><td>検索の一覧ではなく, 行の<kbd>→</kbd>のメニューに出す操作にする(<a href="#actions">操作を足す</a>)</td></tr>
+              <tr><td><code>@hikidashi.wait</code></td><td>操作のスクリプトの待ち方(<a href="#actions">操作を足す</a>)</td></tr>
+              <tr><td><code>@hikidashi.python</code></td><td>使うPythonのパス. 書かなければ<code>py -3</code>, なければ<code>python</code></td></tr>
               <tr><td><code>@hikidashi.mode list</code></td><td>出力を一覧として覚え, 語と空白のあとに打って絞る(<code>keyword</code>が要る)</td></tr>
               <tr><td><code>@hikidashi.refresh 30m</code></td><td>一覧を作り直す間隔(<code>30m</code>, <code>2h</code>)</td></tr>
             </tbody>
           </table>
         </div>
-        <h3 id="extensions">JavaScriptの拡張</h3>
-        <p>打つたびに答えを出すものは, JavaScriptで足せます. <code>%APPDATA%\Hikidashi\extensions</code>フォルダーに<code>.js</code>を置くと, ウィンドウを出すたびに読み直します. 書き方の見本は, リポジトリの<code>extensions/mipi.js</code>です.</p>
+        <p>置いたスクリプトを初めて動かすときと, 中身が変わったあとに初めて動かすときは, 動かさずに確認の行を出します. 2行目が<code>Press Enter again to run it. This is the first time it runs.</code>で, その下にスクリプトの場所と先頭の12行が出ます. 13行目より後ろは, 出ている場所のファイルをメモ帳などで開いて見ます. 中身を確かめたら, もう一度<kbd>Enter</kbd>で動かします. <kbd>Esc</kbd>でやめます. 人からもらったスクリプトを, 中身を見ないまま動かさないためです.</p>
+
+        <h3 id="script-input">スクリプトの入力</h3>
+        <p>入力1つにつき1行, <code>@hikidashi.argument</code>の後ろに入力の名前を書くと, 動かすときに入力欄でその値を聞き, 引数として書いた順に渡します. 名前の後ろに<code>?</code>を付けた入力は省けます. 名前の後ろには, 下に書く指定(<code>in=</code>, 拡張子, <code>choices=</code>など)を続けられます. 次の例の入力は, 報告書のファイル, 送り先のフォルダー, 省けるメモの3つです.</p>
         <div class="codeblock">
           <button class="copy-btn" type="button">コピー</button>
-          <pre><code>export const meta = { title: "文字数", keyword: "len" };
-export function search(query) {
-  return [{ title: String([...query].length), subtitle: "文字", copy: String([...query].length) }];
-}</code></pre>
+          <pre><code># @hikidashi.title  報告書を写す
+# @hikidashi.keyword  rep
+# @hikidashi.argument  file 報告書 in="%USERPROFILE%\Documents" .xlsx
+# @hikidashi.argument  folder 送り先
+# @hikidashi.argument  メモ? choices=下書き,確定</code></pre>
         </div>
-        <p>ファイルやネットワークには触れません. 1回0.2秒で打ち切ります. <code>meta</code>に<code>calc: true</code>を書くと計算のモードでも, <code>clipboard: true</code>を書くとクリップボードの文字も使えます.</p>
+        <p>聞き方は2つあります.</p>
+        <ul>
+          <li><strong>1つずつ聞く</strong>: <code>rep</code>と打ってスクリプトの行で<kbd>Enter</kbd>を押すと, 入力欄の左に<code>報告書を写す ›</code>と<code>1/3</code>が出て, 欄に何を入れるかが薄く出ます. 入れて<kbd>Enter</kbd>で次の入力へ進み, 最後の<kbd>Enter</kbd>で動かします. <kbd>Esc</kbd>で前の入力に戻ります. 下の帯の上には, 渡すコマンドの形が出ます.</li>
+          <li><strong>続けて打つ</strong>: <code>rep 見積 送り先</code>のように, 語のあとに空白で区切って打ちます. 最後の入力は残りの文字を全部使います. 空白を含む値は<code>"</code>で囲みます.</li>
+        </ul>
+        <p>入力の名前の最初の語が<code>file</code>, <code>folder</code>, <code>app</code>, <code>url</code>のときは, その入力でふつうの検索が使え, その種類の行だけが出ます(2つ目からの語は表示の名前です). 選んだ行のパスかURLを渡します. 打った文字をそのまま渡すときは, 一番下の<code>Use “…”</code>の行を選びます. 何も打っていないときは, 前に使った値が5件まで出ます. <code>in=</code>を付けるとその場所の下だけを探し(<code>~/</code>で始めるとWSLの中), <code>file</code>には<code>.xlsx</code>のように拡張子も付けられます. 続けて打つときは空白が次の入力への区切りになるので, 空白を含む語で探すときは<code>(見積 2025)</code>のように<code>( )</code>で囲みます. 囲んだ中は, ふつうの検索と同じに探します.</p>
+        <p>種類でない入力には, <code>choices=a,b,c</code>(選択肢. 打った文字の続きが薄く出て<kbd>Tab</kbd>で入る)か, <code>list=キーワード</code>(一覧のスクリプトや拡張の行を候補にする)を付けられます. どの入力も, 空のときは前に入れた値が薄く出て, <kbd>Tab</kbd>か<kbd>→</kbd>で使えます.</p>
+
         <h3 id="query">ほかのアプリから開く</h3>
         <p><code>Hikidashi.exe --query "kaigi"</code>を実行すると, その文字を入れてウィンドウが出ます. 動いていなければ起動します.</p>
+
+        <h2 id="actions">操作を足す</h2>
+        <p>行の<kbd>→</kbd>のメニューに, 自分の操作を足せます. 足した操作は, 本体の操作の下の<code>Your actions</code>の小見出しの下に並びます. 足せるのは, Webページを開く操作と, スクリプトを動かす操作の2つです. どちらも, ファイル, フォルダー, アプリ, URL(ブックマークなど), 文字(計算の答えなど)のどの種類の行に出すかを決めます.</p>
+        <h3 id="actions-url">Webページを開く操作</h3>
+        <p><a href="#settings">設定</a>の<code>Actions</code>で<code>Add URL action…</code>を押し, 名前, 出す種類(<code>Shown on</code>), URLを入れます. URLの中の<code>{path}</code>などが, 行の値に置き換わります. 使えるものはURLの欄の下に出ます. 表の下は, 設定ファイルに書くときの形です.</p>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>出す種類</th><th>使えるもの</th></tr></thead>
+            <tbody>
+              <tr><td>ファイル, フォルダー, アプリ</td><td><code>{path}</code>(パス), <code>{name}</code>(名前), <code>{folder}</code>(入っているフォルダー)</td></tr>
+              <tr><td>URL</td><td><code>{url}</code></td></tr>
+              <tr><td>文字</td><td><code>{text}</code></td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="codeblock">
+          <button class="copy-btn" type="button">コピー</button>
+          <pre><code>[[kind.text.actions]]
+title = "Wikiで探す"
+url = "https://wiki.example.com/search?text={text}"</code></pre>
+        </div>
+        <h3 id="actions-script">スクリプトを動かす操作</h3>
+        <p><a href="#scripts">スクリプト</a>の先頭に<code>@hikidashi.for</code>と出す種類(<code>file</code>, <code>folder</code>, <code>app</code>, <code>url</code>, <code>text</code>)を書くと, 検索の一覧には出ず, その種類の行の<kbd>→</kbd>のメニューに出ます. <code>file</code>の後ろに拡張子を並べると, その拡張子のファイルにだけ出ます. 1つ目の引数に行の値(パス, URL, 文字)を, その後ろに<a href="#script-input">入力</a>の値を渡します. 作業フォルダーは, フォルダーの行ならそのフォルダー, ファイルの行なら入っているフォルダーです. 下の例では, <code>$Folder</code>にフォルダーのパスが, <code>$Name</code>に入力した名前が入ります.</p>
+        <div class="codeblock">
+          <button class="copy-btn" type="button">コピー</button>
+          <pre><code># @hikidashi.title  このフォルダーをzipにする
+# @hikidashi.for  folder
+# @hikidashi.argument  zipの名前
+# @hikidashi.wait  none
+param([string]$Folder, [string]$Name)
+$zip = Join-Path (Split-Path $Folder) "$Name.zip"
+Compress-Archive -Path $Folder -DestinationPath $zip
+$zip</code></pre>
+        </div>
+        <p><code>@hikidashi.wait</code>で, 動かしたあとどうするかを決めます.</p>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>書くもの</th><th>動き</th></tr></thead>
+            <tbody>
+              <tr><td><code>output</code>(書かないとき)</td><td>出力が終わるまで待ち, ウィンドウに並べる. 30秒で打ち切る</td></tr>
+              <tr><td><code>start</code></td><td>動かしたらすぐ閉じる. 出力は見ない</td></tr>
+              <tr><td><code>none</code></td><td>下に<code>Started · …</code>と出してから閉じる. 時間の上限はなく, 終わったら通知する(下)</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p><code>none</code>の操作が終わると, 右下の通知に<code>このフォルダーをzipにする · Finished in 14s</code>(失敗なら<code>Failed (exit 1) after 18s</code>)と, 出力の最後の1行が出ます. 最後の1行がファイルのパスなら, 通知を押すとそれを開きます(上の例ではできたzip). 失敗したときは, 通知を押すと出力の記録(<code>%LOCALAPPDATA%\Hikidashi\runs</code>)を開きます.</p>
+        <p>足した操作は, 設定の<code>Actions</code>の<code>Your actions</code>に並びます. Webページを開く操作は<code>Edit</code>, <code>Remove</code>で直したり消したりできます. スクリプトの操作は, スクリプトのフォルダーのファイルを直すか消します.</p>
+        <p>同梱の操作として, フォルダーの行に<code>Open WSL here</code>(そのフォルダーでWSLを開く)があります. 初めはオフで, 設定の<code>Actions</code>の<code>Built-in actions</code>でオンにします.</p>
+        <h3 id="actions-ai">AIに操作を作ってもらう</h3>
+        <ol>
+          <li>設定の<code>Actions</code>で<code>Create with AI…</code>を押し, 出す種類(<code>For</code>. ファイルなら拡張子も)と, したいこと(<code>What should it do?</code>)を書いて<code>Ask ChatGPT</code>を押します. 書き方の決まりを付けた頼む文が, <a href="#web">ChatGPT</a>に送られます.</li>
+          <li>ChatGPTの答えのスクリプトをコピーします. それから30分の間にコピーすると, 右下に<code>Save as an action? · …</code>の通知が出ます.</li>
+          <li>通知を押すか, Hikidashiを出すと<code>Save as an action: …</code>の1行が出るので, <kbd>Enter</kbd>でスクリプトのフォルダーに保存します. 初めて動かすときは, ほかのスクリプトと同じく確認の行が出ます.</li>
+        </ol>
+
+        <h2 id="extensions">拡張を使う</h2>
+        <p>拡張は, 打った文字に合わせて行を出したり, 社内のサービスに問い合わせたりするJavaScriptのファイル(<code>.js</code>)です. 1つのファイルが1つの機能で, 拡張ごとに決まった語(キーワード. 例: <code>tasks</code>)に続けて空白と語を打って使います. Hikidashiに初めから入っている拡張(ここでは同梱の拡張と呼びます)もあり, <a href="#kill"><code>k</code></a>, <a href="#cal"><code>cal</code></a>, <a href="#clip"><code>cb</code></a>, <a href="#ws"><code>ws</code></a>, <a href="#calc-mipi"><code>mipi</code></a>がそうです.</p>
+        <h3 id="ext-install">入れる</h3>
+        <p>もらった<code>.js</code>を<code>%APPDATA%\Hikidashi\extensions</code>に置きます(<a href="#settings">設定</a>の<code>Import…</code>で選んでも, ここに写します). 次にウィンドウを出したときから使えるので, 起動し直す必要はありません. 同梱の拡張と同じ名前のファイル(<code>kill.js</code>など)を置くと, 置いたファイルが同梱のものの代わりに動き, 自分で入れた拡張と同じく許可も聞きます. 置いたファイルを消すと同梱のものに戻ります. 拡張のキーワードは<code>?</code>の一覧に出ます. 使わなくなった拡張は, ファイルを消すか, 設定の<code>Extensions</code>でオフにします.</p>
+        <h3 id="ext-allow">許可する</h3>
+        <p>打った文字を外へ送る, クリップボードや予定を読む, プログラムを動かすといった拡張は, 初めてキーワードを打ったときに一覧の代わりに<code>Allow 拡張の名前?</code>の行を出し, 何をするかを箱に並べます(例: <code>Sends what you type to https://…</code>, <code>Reads your Outlook calendar</code>, <code>Runs …</code>). 読んで<kbd>Enter</kbd>を押すと許可します. 許可するまでは何も送りません. <kbd>Esc</kbd>で抜けると許可しないままで, 次に打つとまた聞きます. 拡張を新しくして, できることが増えたときも, 増えた行に<code>New</code>を付けて聞き直します. 同梱の拡張は聞きません.</p>
+        <p>許可を取り消すには, 設定の<code>Extensions</code>でその拡張を選び, <code>Revoke</code>を押します.</p>
+        <h3 id="ext-settings">設定の<code>Extensions</code></h3>
+        <p>入っている拡張が, 名前, キーワード, 状態で並びます. 状態は, <code>OK</code>(使える), <code>Needs setup</code>(要る設定が空), <code>Not allowed</code>(まだ許可していない), <code>Error</code>(ファイルを読み込めない), <code>Off</code>(オフにしてある)のどれかです. 行の頭のチェックをクリックすると, オンとオフが切り替わります. 拡張を選ぶと, 下に許可の欄と拡張の設定の欄(プロジェクトの番号やトークンなど)が出ます. <code>*</code>の付いた欄が空のままだと, キーワードを打ったときに<code>Set up 拡張の名前</code>の行が出て, <kbd>Enter</kbd>でこの欄を開きます. トークンのような秘密の値は, このPCの自分のアカウントでだけ読めるよう暗号化して<code>%APPDATA%\Hikidashi\secrets.dat</code>に置き, <code>config.toml</code>には書きません.</p>
+        <p>読み込めない拡張は状態が<code>Error</code>になり, 選ぶとエラーの文(ファイルの行と列)と<code>Open file</code>, <code>Copy error</code>が出ます.</p>
+        <h3 id="ext-use">使うときの表示</h3>
+        <ul>
+          <li>社内のサービスに問い合わせる拡張は, 打つのが止まってから問い合わせます. 待つ間は前の結果のまま, 下に<code>Searching 拡張の名前…</code>と出ます.</li>
+          <li>行で<kbd>Enter</kbd>を押したり<kbd>→</kbd>で拡張の操作(<code>Complete task</code>など)を選んだりすると, 終わるまで下に<code>Complete task…</code>と出ます. 終わると, 既定ではウィンドウが開いたままで, 下に結果の1行が出ます. 拡張がウィンドウを閉じるものは, 右下の通知に結果を出します.</li>
+          <li>一覧を持つ拡張は, 初めて打ったときに一覧を読み(<code>Loading…</code>), そのあとは拡張が決めた間隔で読み直します(読み直す間は下に<code>Updating 拡張の名前…</code>). すぐ読み直すときは<kbd>→</kbd>の<code>Refresh list</code>を選びます.</li>
+          <li>詳しい内容を持つ行を選ぶと, ウィンドウが右に広がり, 本文が出ます.</li>
+          <li>エラーは, 赤い文字で<code>拡張の名前: エラーの文</code>と出ます.</li>
+        </ul>
+
+        <h2 id="ext-create">拡張を作る</h2>
+        <p>拡張はJavaScriptで書きます. 書き方の決まりは, Hikidashiが<code>%APPDATA%\Hikidashi\extensions\AGENTS.md</code>に書き出しています. AIに渡すための仕様書で, Hikidashiを起動したときとウィンドウを出したときに, 版に合わせて書き直します. このファイルに書き足したことは消えるので, 自分のメモは別のファイルに書きます. そのフォルダーでCodexやCopilotなどを動かせば, AIがこのファイルを読んで拡張を書きます.</p>
+        <h3 id="ext-create-ai">ChatGPTに作ってもらう</h3>
+        <ol>
+          <li>設定の<code>Extensions</code>で<code>Create with AI…</code>を押し, したいこと(<code>What should it do?</code>)を書きます. 一覧で拡張を選んでから押し, <code>Change tasks.js</code>にチェックを付けると, そのファイルを直してもらう頼み方になります(今の中身と, エラーや<code>Test</code>の結果も渡します). 動かなかった拡張を直してもらうときに使います.</li>
+          <li><code>Ask ChatGPT</code>を押すと, 仕様書を付けた頼む文がChatGPTに送られます. ほかのAIに頼むときは<code>Copy prompt</code>でコピーして貼ります.</li>
+          <li>答えは<code>// file: tasks.js</code>で始まる1つのファイルです. その名前で<code>extensions</code>フォルダーに保存します(設定の<code>Open folder</code>で開けます).</li>
+        </ol>
+        <h3 id="ext-test">試す</h3>
+        <p>設定の<code>Extensions</code>で拡張を選んで<code>Test</code>を押すと, 拡張に書いてある試しの例(入力, 作り物の応答, 出るはずの行)で動かし, 結果を出します. 本当には通信しないので, 社内のサービスにつながらない所でも試せます. コマンドプロンプトやWSLからは次のように試せます. <code>Hikidashi.exe</code>は入れたフォルダーの<code>bin</code>にあるもので, <code>AGENTS.md</code>に, このPCのexeの場所を入れた文があります. 出力は<code>example 1 "": OK, 1 rows, 12 ms</code>のような行で, 失敗すると, ファイルの行と列, 何が違うか, 直し方の<code>hint:</code>が出ます.</p>
+        <div class="codeblock">
+          <button class="copy-btn" type="button">コピー</button>
+          <pre><code>Hikidashi.exe --ext-test tasks.js</code></pre>
+        </div>
+        <p>後ろに試す文字を足すとその文字で動かし, <code>--online</code>を付けると, このPCの設定と秘密の値を使って本当に通信します.</p>
+        <h3 id="ext-share">配る</h3>
+        <p>渡すのは<code>.js</code>のファイル1つです. 秘密の値はファイルにも<code>config.toml</code>にも入らないので, 受け取った人が自分の値を設定の<code>Extensions</code>で入れます. 外へ送る拡張は, 受け取った人が初めて使うときに許可を聞かれます.</p>
 
         <h2 id="tray">タスクトレイのメニュー</h2>
         <p>タスクトレイのアイコンをクリックすると, ウィンドウが出ます. 右クリックでメニューが出ます. アイコンにポインターを置くと, <code>Hikidashi 0.2.27 (Ctrl+Alt+Space)</code>のように版とホットキーが出ます.</p>
@@ -638,17 +844,32 @@ export function search(query) {
               <tr><td><code>Hotkeys</code></td><td>ホットキー(<code>Change</code>), 修飾キーを足した<kbd>Enter</kbd>で何をするか</td></tr>
               <tr><td><code>Keywords</code></td><td>種類を絞るキーワード. 空にするとその種類を使わない. 下の<code>Mode buttons</code>で, 入力欄の左の印をクリックしたときに出すモードを5個まで選ぶ(枠をクリックしてメニューから選ぶ, 右端の<code>×</code>で外す, ドラッグで並べ替える)</td></tr>
               <tr><td><code>Search</code></td><td>最近使ったものを出すか, クリップボードの履歴, 検索するフォルダー(<code>Files and folders to search</code>), 中の<code>.exe</code>とショートカットをアプリとして出すフォルダー(<code>Folders with apps</code>. ホームの<code>.exe</code>が全部アプリに混ざらないよう, 検索するフォルダーとは分けてある), 除外するフォルダー(中も全部), 除外する名前(<code>node_modules</code>など. どこにあっても, WSLの中でも除外される. <code>*.tmp</code>のように<code>*</code>も使える). 除外する名前は<code>Restore defaults</code>で初めの一覧に戻る. BoxとWSLのホームは自動で見つける</td></tr>
-              <tr><td><code>Apps</code></td><td><kbd>→</kbd>の「別のアプリで開く」の一覧(名前, exe, 渡し方. exeが空ならVS Code, WezTerm, Windows Terminalを名前から探す), <kbd>Alt</kbd>+<kbd>Enter</kbd>で使うターミナル</td></tr>
-              <tr><td><code>Actions</code></td><td><kbd>→</kbd>の操作の一覧に出すもの. 行が項目, 列がアプリ・ファイル・フォルダーのチェック</td></tr>
-              <tr><td><code>Web</code></td><td>開くブラウザー(既定のブラウザー, Chrome, Edge), 新しいウィンドウか新しいタブか, ChromeとEdgeのプロフィール, ChatGPTの開き方(<code>How to open ChatGPT</code>)と, 自動で送るか(<code>Send automatically</code>)</td></tr>
-              <tr><td><code>Aliases</code></td><td>短い語で開くもの. アプリ(<code>ppt</code>でPowerPointなど), Webページ(<code>jira ABC-123</code>など), コマンド, ファイル, フォルダー. <code>Add</code>, <code>Edit</code>(行のダブルクリックでも), <code>Remove</code></td></tr>
+              <tr><td><code>Apps</code></td><td><kbd>→</kbd>の「別のアプリで開く」の一覧(名前, exe, 渡し方. exeが空ならVS Code, WezTerm, Windows Terminalを名前から探す), <kbd>Alt</kbd>+<kbd>Enter</kbd>で使うターミナル, <kbd>Enter</kbd>で別のアプリで開く拡張子(<code>Open with Enter</code>)とフォルダー(<code>Folders open in</code>. <a href="#open-enter">Enterで開くアプリを決める</a>)</td></tr>
+              <tr><td><code>Actions</code></td><td><kbd>→</kbd>の操作の一覧に出す本体の操作(行が項目, 列がアプリ・ファイル・フォルダーのチェック)と, 自分で足した操作(<code>Your actions</code>. <code>Create with AI…</code>, <code>Add URL action…</code>, <code>Open scripts folder</code>. <a href="#actions">操作を足す</a>), 同梱の操作(<code>Built-in actions</code>)</td></tr>
+              <tr><td><code>Web</code></td><td>開くブラウザー(既定のブラウザー, Chrome, Edge), 新しいウィンドウか新しいタブか, ChromeとEdgeのプロフィール, ChatGPTの開き方(<code>How to open ChatGPT</code>)と, 自動で送るか(<code>Send automatically</code>), 一致がないときに並べる先(<code>When nothing matches</code>. <a href="#fallback">一致がないときの行</a>)</td></tr>
+              <tr><td><code>Aliases</code></td><td>短い語で開くもの. アプリ(<code>ppt</code>でPowerPointなど), Webページ(<code>jira ABC-123</code>など), コマンド, ファイル, フォルダー. <code>Add</code>, <code>Edit</code>(行のダブルクリックでも), <code>Remove</code>. 種類のタブとグループで絞れる(<a href="#alias-groups">種類のタブとグループ</a>)</td></tr>
+              <tr><td><code>Extensions</code></td><td>入っている拡張のオンとオフ, 許可, 拡張の設定, <code>Create with AI…</code>, <code>Test</code>(<a href="#ext-settings">設定の<code>Extensions</code></a>)</td></tr>
             </tbody>
           </table>
         </div>
         <p>間違い(同じキーワードが2つある, 空白が入っているなど)のある欄は前の値のままになり, 下に赤く出ます. <code>Close</code>か<kbd>Esc</kbd>で閉じます.</p>
+        <h3 id="transfer">書き出しと読み込み</h3>
+        <p>設定画面の下の左の<code>Export…</code>で, 設定を1つのzipに書き出せます. 別のPCに移すときや, 控えを取っておくときに使います. 入るのは, 設定(<code>config.toml</code>. エイリアスとキーワードを含む), 拡張とその設定, スクリプト, 辞書, ワークスペースです. ユーザーフォルダーの中のパスは<code>%USERPROFILE%</code>に置き換えるので, ユーザー名の違うPCでも使えます. トークンなどの秘密の値, 学習, 入力の履歴, 拡張の許可は入りません.</p>
+        <p><code>Import…</code>で読み込みます. 選んだファイルで動きが変わります.</p>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>選ぶもの</th><th>動き</th></tr></thead>
+            <tbody>
+              <tr><td>書き出したzip(展開したときは, 中の<code>config.toml</code>)</td><td>設定, 拡張, スクリプト, 辞書, ワークスペースを全部置き換える. このPCで足していたものも, zipになければなくなる(控えには残る)</td></tr>
+              <tr><td>そのほかの<code>config.toml</code></td><td>設定だけを置き換える</td></tr>
+              <tr><td>拡張の<code>.js</code>, 辞書の<code>.csv</code> <code>.tsv</code>, スクリプト</td><td>その1つを足す. 同じ名前があれば上書きする</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p>置き換える前に, 今のものを<code>%APPDATA%\Hikidashi\backup-20261212-093000</code>のようなフォルダーに写して残します. 戻すときは, そのフォルダーの中身を<code>%APPDATA%\Hikidashi</code>に写します. 読み込んだ拡張とスクリプトは, 初めて使うときにもう一度許可や確認を聞きます. 秘密の値が要る拡張は, 確認の窓に名前が出るので, 設定の<code>Extensions</code>で入れ直します. 読み込んだらすぐ反映され, 起動し直す必要はありません. zipには社内のURLやパスも入るので, 人に渡すときは中身に気を付けてください.</p>
 
         <h3 id="config-file">設定ファイル</h3>
-        <p>設定は<code>%APPDATA%\Hikidashi\config.toml</code>に保存されます. 設定画面の左下の<code>Open config file</code>でメモ帳で開け, 直して保存するとすぐ反映されます. <code>Copy setup prompt</code>(設定プロンプトをコピー)を押すと, ChatGPTなどのAIに設定を直してもらうための文が, 書き方の決まりと今の設定ごとコピーされます. AIに貼って希望を書き, 返ってきた全文をこのファイルに貼って保存します. 今の設定(フォルダーの場所やWebのアドレス)もAIに渡るので, 貼る前に確かめてください. 初めて起動したときに, 説明のコメント付きで作ります.</p>
+        <p>設定は<code>%APPDATA%\Hikidashi\config.toml</code>に保存されます. 設定画面の下の<code>Open config file</code>でメモ帳で開け, 直して保存するとすぐ反映されます. <code>Copy setup prompt</code>(設定プロンプトをコピー)を押すと, ChatGPTなどのAIに設定を直してもらうための文が, 書き方の決まりと今の設定ごとコピーされます. AIに貼って希望を書き, 返ってきた全文をこのファイルに貼って保存します. 今の設定(フォルダーの場所やWebのアドレス)もAIに渡るので, 貼る前に確かめてください. 初めて起動したときに, 説明のコメント付きで作ります.</p>
         <div class="callout callout--warning">
           <span class="callout__icon" aria-hidden="true">!</span>
           <div><p>設定画面で変えると, ファイルを書き直します. 自分で書き足した<code>#</code>の行(メモ)は消えます.</p></div>
@@ -657,9 +878,9 @@ export function search(query) {
           <table>
             <thead><tr><th>項目</th><th>内容</th><th>初期値</th></tr></thead>
             <tbody>
-              <tr><td><code>[prefix]</code></td><td>種類を絞るキーワード. 空にすると使わない(<code>app</code>, <code>file</code>, <code>bookmark</code>, <code>kill</code>, <code>wsl</code>, <code>box</code>, <code>google</code>, <code>chatgpt</code>, <code>clipboard</code>, <code>calc</code>. 前の版の<code>window</code>は<code>wsl</code>として読む)</td><td><code>a</code> <code>f</code> <code>b</code> <code>k</code> <code>w</code> <code>bx</code> <code>g</code> <code>c</code> <code>cb</code> <code>=</code></td></tr>
-              <tr><td><code>[alias]</code></td><td>アプリのエイリアス(<code>ppt = "PowerPoint"</code>)</td><td>なし</td></tr>
-              <tr><td><code>[[command]]</code></td><td>Webページ, コマンド, ファイル, フォルダーを開くエイリアス. <code>name</code>と, <code>url</code>, <code>run</code>, <code>file</code>, <code>folder</code>のどれか1つ. 前の版の<code>title</code>(表示名)は読み捨てます</td><td>なし</td></tr>
+              <tr><td><code>[prefix]</code></td><td>種類を絞るキーワード. 空にすると使わない(<code>app</code>, <code>file</code>, <code>bookmark</code>, <code>kill</code>, <code>wsl</code>, <code>box</code>, <code>google</code>, <code>chatgpt</code>, <code>clipboard</code>, <code>calc</code>, <code>dict</code>. 前の版の<code>window</code>は<code>wsl</code>として読む)</td><td><code>a</code> <code>f</code> <code>b</code> <code>k</code> <code>w</code> <code>bx</code> <code>g</code> <code>c</code> <code>cb</code> <code>=</code> <code>dic</code></td></tr>
+              <tr><td><code>[alias]</code>, <code>[alias_group]</code></td><td>アプリのエイリアス(<code>ppt = "PowerPoint"</code>)と, そのグループ(<code>ppt = "Office"</code>)</td><td>なし</td></tr>
+              <tr><td><code>[[command]]</code></td><td>Webページ, コマンド, ファイル, フォルダーを開くエイリアス. <code>name</code>と, <code>url</code>, <code>run</code>, <code>file</code>, <code>folder</code>のどれか1つ. 前の版の<code>title</code>(表示名)は読み捨てます. <code>group</code>でグループ</td><td>なし</td></tr>
               <tr><td><code>[apps] extra_dirs</code></td><td>中のexeをアプリとして出すフォルダー(持ち運び用のツールなど)</td><td><code>[]</code></td></tr>
               <tr><td><code>[files] roots</code></td><td>索引を作るフォルダー. 設定画面で選ぶと<code>C:\Users\…</code>のような実際のパスで書きます(<code>%USERPROFILE%</code>なども読めます)</td><td>ユーザーフォルダー(<code>C:\Users\あなたの名前</code>)</td></tr>
               <tr><td><code>[files] skip_dirs</code></td><td>索引に入れないフォルダー(場所で指定. 中も全部入れない)</td><td><code>[]</code></td></tr>
@@ -675,12 +896,18 @@ export function search(query) {
               <tr><td><code>[chatgpt] hide_marks</code></td><td>長い質問で, カーソルのない行のMarkdownの記号を隠す. <code>false</code>なら薄く見せる</td><td><code>true</code></td></tr>
               <tr><td><code>[tools] terminal</code></td><td><kbd>Alt</kbd>+<kbd>Enter</kbd>で使うターミナル(<code>[[open_with]]</code>の名前). 空ならWezTerm, Windows Terminalの順で入っているもの</td><td><code>""</code></td></tr>
               <tr><td><code>[[open_with]]</code></td><td><kbd>→</kbd>の「別のアプリで開く」. <code>name</code>, <code>exe</code>(空なら名前から探す), <code>args</code>(<code>{path}</code>はファイルかフォルダー, <code>{dir}</code>はフォルダー. 空ならいつもの渡し方)</td><td>VS Code, WezTerm, Windows Terminal</td></tr>
+              <tr><td><code>[open] folder</code>, <code>[open.ext]</code></td><td><kbd>Enter</kbd>でフォルダーを開くアプリと, 拡張子ごとに開くアプリ(<code>[[open_with]]</code>の名前. <a href="#open-enter">Enterで開くアプリを決める</a>)</td><td>なし(関連付けとExplorer)</td></tr>
+              <tr><td><code>[[fallback]]</code></td><td>一致がないときに並べる先. <code>builtin</code>(<code>"chatgpt"</code>, <code>"google"</code>)か, <code>name</code>, <code>url</code>(<code>{q}</code>を含む), <code>key</code>(<a href="#fallback">一致がないときの行</a>)</td><td>ChatGPT, Google</td></tr>
+              <tr><td><code>[[kind.file.actions]]</code>など</td><td><kbd>→</kbd>に足すWebページを開く操作. <code>kind.</code>の後ろは<code>file</code>, <code>folder</code>, <code>app</code>, <code>url</code>, <code>text</code>. <code>title</code>と<code>url</code>(<a href="#actions-url">Webページを開く操作</a>)</td><td>なし</td></tr>
+              <tr><td><code>[actions] builtin</code></td><td>オンにする同梱の操作(<code>"wsl_here"</code>)</td><td><code>[]</code></td></tr>
+              <tr><td><code>[extensions] off</code></td><td>オフにした拡張(ファイル名から<code>.js</code>を除いたもの)</td><td><code>[]</code></td></tr>
+              <tr><td><code>[ext.拡張の名前]</code></td><td>拡張の設定の値. 秘密の値はここではなく<code>secrets.dat</code>に暗号化して置く</td><td>なし</td></tr>
               <tr><td><code>[menu] app</code>, <code>file</code>, <code>folder</code></td><td><kbd>→</kbd>の操作の一覧に出すもの. <code>copy_file</code>, <code>new_window</code>, <code>open_with</code>, <code>reveal</code>, <code>copy_path</code>, <code>copy_wsl_path</code>, <code>admin</code>, <code>explorer</code>から選ぶ</td><td>アプリ4つ, ファイル3つ, フォルダー2つ</td></tr>
               <tr><td><code>[search] recent</code>, <code>clipboard_history</code></td><td>入力欄が空のとき最近使ったものを出すか, クリップボードの履歴を残すか</td><td><code>false</code>, <code>true</code></td></tr>
               <tr><td><code>[hotkeys] selection</code></td><td>選択した文字で開くホットキー. 空なら使わない</td><td><code>"Ctrl+Alt+Space"</code></td></tr>
               <tr><td><code>[ui] language</code></td><td>設定画面とトレイのメニューの言語(<code>"auto"</code>, <code>"ja"</code>, <code>"en"</code>)</td><td><code>"auto"</code></td></tr>
               <tr><td><code>[ui] theme</code></td><td>ランチャーのウィンドウ, 長い質問を書くウィンドウ, 設定画面, トレイのメニューの色(<code>"auto"</code>: Windowsの「既定のアプリモード」に合わせる, <code>"light"</code>, <code>"dark"</code>)</td><td><code>"auto"</code></td></tr>
-              <tr><td><code>[ui] mode_buttons</code></td><td>入力欄の左の印をクリックしたときに出すモード. 上から順に5個まで. 名前は<code>[prefix]</code>の左側(<code>app</code>, <code>file</code>, <code>bookmark</code>, <code>kill</code>, <code>wsl</code>, <code>box</code>, <code>google</code>, <code>chatgpt</code>, <code>clipboard</code>, <code>calc</code>, <code>snapshot</code>, <code>calendar</code>). <code>[]</code>なら<code>All</code>と<code>More</code>だけ</td><td><code>['file', 'box', 'calc', 'chatgpt', 'calendar']</code></td></tr>
+              <tr><td><code>[ui] mode_buttons</code></td><td>入力欄の左の印をクリックしたときに出すモード. 上から順に5個まで. 名前は<code>[prefix]</code>の左側(<code>app</code>, <code>file</code>, <code>bookmark</code>, <code>kill</code>, <code>wsl</code>, <code>box</code>, <code>google</code>, <code>chatgpt</code>, <code>clipboard</code>, <code>calc</code>, <code>snapshot</code>, <code>calendar</code>, <code>dict</code>). <code>[]</code>なら<code>All</code>と<code>More</code>だけ</td><td><code>['file', 'box', 'calc', 'chatgpt', 'calendar']</code></td></tr>
             </tbody>
           </table>
         </div>
@@ -727,8 +954,16 @@ search_log = true</code></pre>
               <tr><td><code>%APPDATA%\Hikidashi\snapshots.json</code></td><td><kbd>Ctrl</kbd>+<kbd>S</kbd>で保存した結果(100件まで)</td></tr>
               <tr><td><code>%APPDATA%\Hikidashi\apps.txt</code></td><td>見つけたアプリの一覧</td></tr>
               <tr><td><code>%APPDATA%\Hikidashi\hikidashi.log</code></td><td>索引の件数と時間, エラーの記録. 512KBを超えたら作り直す</td></tr>
-              <tr><td><code>%APPDATA%\Hikidashi\scripts</code>, <code>extensions</code></td><td><a href="#scripts">スクリプトと拡張</a>(自分で作る)</td></tr>
-              <tr><td><code>%LOCALAPPDATA%\Hikidashi\extensions</code></td><td>同梱の拡張(MIPI RFFE)の写し</td></tr>
+              <tr><td><code>%APPDATA%\Hikidashi\calendar.json</code></td><td>前に読んだOutlookの予定</td></tr>
+              <tr><td><code>%APPDATA%\Hikidashi\scripts</code></td><td><a href="#scripts">スクリプト</a>(自分で置く)</td></tr>
+              <tr><td><code>%APPDATA%\Hikidashi\trusted.tsv</code>, <code>argmemo.tsv</code></td><td>確認して動かしたスクリプトの中身, スクリプトの入力ごとに前に入れた値(5件まで)</td></tr>
+              <tr><td><code>%APPDATA%\Hikidashi\extensions</code></td><td><a href="#extensions">拡張</a>(自分で置く). <code>AGENTS.md</code>はHikidashiが書くAI向けの仕様書</td></tr>
+              <tr><td><code>%APPDATA%\Hikidashi\extensions\data</code>, <code>dict</code></td><td>拡張が保存したデータ(<a href="#ws">ワークスペース</a>の<code>workspace.json</code>など), <a href="#dict">辞書</a></td></tr>
+              <tr><td><code>%APPDATA%\Hikidashi\ext-allowed.json</code></td><td>拡張に出した許可</td></tr>
+              <tr><td><code>%APPDATA%\Hikidashi\secrets.dat</code></td><td>拡張の秘密の値. このPCの自分のアカウントでだけ読めるよう暗号化してある</td></tr>
+              <tr><td><code>%APPDATA%\Hikidashi\config.toml.bak-v0</code>, <code>backup-…</code></td><td>v0.2系の設定の控え(<a href="#update-v1">v0.2系から上げるとき</a>), 読み込む前の控え(<a href="#transfer">書き出しと読み込み</a>)</td></tr>
+              <tr><td><code>%LOCALAPPDATA%\Hikidashi\extensions</code></td><td>同梱の拡張(<code>kill.js</code>, <code>calendar.js</code>, <code>clipboard.js</code>, <code>workspace.js</code>, <code>mipi.js</code>)の写し. 起動のたびに書き直す</td></tr>
+              <tr><td><code>%LOCALAPPDATA%\Hikidashi\runs</code></td><td>待たない操作が失敗したときの出力(新しい20件)</td></tr>
               <tr><td><code>%LOCALAPPDATA%\Hikidashi\SKK-JISYO.L</code></td><td>ネットから取ってきた辞書. <code>data</code>に辞書がないときだけ(<a href="#faq-romaji">ローマ字で日本語の名前が出ない</a>)</td></tr>
             </tbody>
           </table>
@@ -748,7 +983,7 @@ search_log = true</code></pre>
         <p>使えます. ホットキーを別のキーにしてください. 日本語のファイルともらったパスはHikidashi, 拡張やウィンドウの整列, 中身の検索はほかのランチャーと分けられます. <kbd>Alt</kbd>+<kbd>Space</kbd>をHikidashiで使うときは, 先に相手の設定で外します(<a href="#faq-alt-space">引き継ぐ</a>).</p>
 
         <h3 id="faq-network">打った文字や使い方を, どこかに送る?</h3>
-        <p>検索, 学習, 履歴, クリップボードは手元だけで扱い, 利用状況も送りません. Hikidashiが自分から通信するのは, 辞書が見つからず, 取ってくるときだけです(<a href="#faq-romaji">ローマ字</a>). ChatGPTへの質問とGoogle検索は, ブラウザーで開くので, 打った文字がそのサイトに渡ります. 一致がないときの<kbd>Enter</kbd>もChatGPTに送るので, 送りたくない文字を打ったときは<kbd>Esc</kbd>で閉じてください.</p>
+        <p>検索, 学習, 履歴, クリップボードは手元だけで扱い, 利用状況も送りません. Hikidashi本体が自分から通信するのは, 辞書が見つからず, 取ってくるときだけです(<a href="#faq-romaji">ローマ字</a>). 自分で入れた拡張は, 許可したときだけ, 許可の箱に書いてある送り先に打った文字を送ります(<a href="#ext-allow">許可する</a>). ChatGPTへの質問とGoogle検索は, ブラウザーで開くので, 打った文字がそのサイトに渡ります. 一致がないときの<kbd>Enter</kbd>もChatGPTに送るので, 送りたくない文字を打ったときは<kbd>Esc</kbd>で閉じてください.</p>
         <p>クリップボードの履歴はメモリの中だけで, 終了すると消えます. 入力の履歴と長い質問の文は, このPCのファイルに残ります(<a href="#files">保存されるファイル</a>).</p>
 
         <h3 id="faq-alt-space">PowerToysからAlt+Spaceを引き継ぐ</h3>
@@ -787,6 +1022,7 @@ search_log = true</code></pre>
           <li><a href="#hotkey">ホットキーの登録</a></li>
           <li><a href="#autostart">Windowsと一緒に起動</a></li>
           <li><a href="#update">更新する</a></li>
+          <li class="toc__sub"><a href="#update-v1">v0.2系から上げるとき</a></li>
           <li><a href="#search">探して開く</a></li>
           <li class="toc__sub"><a href="#match">一致のしかた</a></li>
           <li class="toc__sub"><a href="#rows">一覧の見かた</a></li>
@@ -795,8 +1031,10 @@ search_log = true</code></pre>
           <li class="toc__sub"><a href="#recent">最近使ったもの</a></li>
           <li><a href="#keys">キー操作</a></li>
           <li><a href="#tab">開き方を選ぶ</a></li>
+          <li class="toc__sub"><a href="#open-enter">Enterで開くアプリを決める</a></li>
           <li><a href="#paste">パスを貼って開く</a></li>
           <li><a href="#web">ChatGPT, Google, ブックマーク</a></li>
+          <li class="toc__sub"><a href="#fallback">一致がないときの行</a></li>
           <li class="toc__sub"><a href="#longq">長い質問</a></li>
           <li><a href="#wsl">WSLのファイルを探す</a></li>
           <li><a href="#kill">プロセスを終わらせる</a></li>
@@ -805,19 +1043,44 @@ search_log = true</code></pre>
           <li class="toc__sub"><a href="#calc-base">進数</a></li>
           <li class="toc__sub"><a href="#calc-rf">RF</a></li>
           <li class="toc__sub"><a href="#calc-mipi">MIPI RFFE</a></li>
+          <li><a href="#dict">辞書を引く</a></li>
           <li><a href="#clip">クリップボードの履歴</a></li>
           <li><a href="#snap">結果を保存する</a></li>
           <li><a href="#cal">Outlookの予定</a></li>
+          <li><a href="#ws">ワークスペース</a></li>
           <li><a href="#selection">選択した文字で開く</a></li>
           <li><a href="#command">エイリアス</a></li>
-          <li><a href="#scripts">スクリプトと拡張</a></li>
+          <li class="toc__sub"><a href="#alias-groups">種類のタブとグループ</a></li>
+          <li><a href="#scripts">スクリプト</a></li>
+          <li class="toc__sub"><a href="#script-input">スクリプトの入力</a></li>
+          <li class="toc__sub"><a href="#query">ほかのアプリから開く</a></li>
+          <li><a href="#actions">操作を足す</a></li>
+          <li class="toc__sub"><a href="#actions-url">Webページを開く操作</a></li>
+          <li class="toc__sub"><a href="#actions-script">スクリプトを動かす操作</a></li>
+          <li class="toc__sub"><a href="#actions-ai">AIに操作を作ってもらう</a></li>
+          <li><a href="#extensions">拡張を使う</a></li>
+          <li class="toc__sub"><a href="#ext-install">入れる</a></li>
+          <li class="toc__sub"><a href="#ext-allow">許可する</a></li>
+          <li class="toc__sub"><a href="#ext-settings">設定の<code>Extensions</code></a></li>
+          <li class="toc__sub"><a href="#ext-use">使うときの表示</a></li>
+          <li><a href="#ext-create">拡張を作る</a></li>
+          <li class="toc__sub"><a href="#ext-create-ai">ChatGPTに作ってもらう</a></li>
+          <li class="toc__sub"><a href="#ext-test">試す</a></li>
+          <li class="toc__sub"><a href="#ext-share">配る</a></li>
           <li><a href="#tray">タスクトレイのメニュー</a></li>
           <li><a href="#settings">設定</a></li>
+          <li class="toc__sub"><a href="#transfer">書き出しと読み込み</a></li>
           <li class="toc__sub"><a href="#config-file">設定ファイル</a></li>
           <li><a href="#index">探す範囲</a></li>
           <li><a href="#files">保存されるファイル</a></li>
           <li><a href="#uninstall">アンインストール</a></li>
           <li><a href="#faq">よくある質問</a></li>
+          <li class="toc__sub"><a href="#faq-other">PowerToysやRaycastなどと一緒に使える?</a></li>
+          <li class="toc__sub"><a href="#faq-network">打った文字や使い方を, どこかに送る?</a></li>
+          <li class="toc__sub"><a href="#faq-alt-space">PowerToysからAlt+Spaceを引き継ぐ</a></li>
+          <li class="toc__sub"><a href="#faq-not-found">ファイルが出てこない</a></li>
+          <li class="toc__sub"><a href="#faq-romaji">ローマ字で日本語の名前が出ない</a></li>
+          <li class="toc__sub"><a href="#faq-log">動きがおかしいとき</a></li>
         </ul>
       </nav>
     </aside>

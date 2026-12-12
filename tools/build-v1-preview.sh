@@ -67,7 +67,16 @@ grep -q -a "$HOME" "$EXE" && echo "警告: exeに手元のパス($HOME)が残っ
 mkdir -p "$PREV/bin" "$PREV/data" "$PREV/docs"
 cp "$EXE" "$PREV/bin/Hikidashi.exe"
 cp data/SKK-JISYO.L data/SKK-JISYO.L-COPYING.txt "$PREV/data/"
-cp docs/manual.html "$PREV/docs/manual.html"
+# マニュアルの左上と見出しの上の版は, 作った時の`Cargo.toml`(wip/v1は0.2系の版のまま)なので, 試し版の版に差し替えて写す
+python3 - "$VER" docs/manual.html "$PREV/docs/manual.html" <<'EOF'
+import re, sys
+ver, src, dst = sys.argv[1:4]
+s = open(src, encoding="utf-8").read()
+s, n = re.subn(r'(<p class="(?:nav-group__title|docs-eyebrow)">Hikidashi )[0-9][0-9A-Za-z.\-]*(</p>)', lambda m: m.group(1) + ver + m.group(2), s)
+if n == 0:
+    raise SystemExit("マニュアルに版の表記が見つからない")
+open(dst, "w", encoding="utf-8").write(s)
+EOF
 cp LICENSE THIRD-PARTY-NOTICES.txt "$PREV/"
 # ブラウザーで1つ落とせば済むZIP. 名前は版によらず同じにして, 落とす場所(URL)を変えない. ZIPは1重(K81)
 python3 - "$PREV" <<'EOF'
