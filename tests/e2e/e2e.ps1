@@ -4015,7 +4015,7 @@ export function open(row, ctx) {
         Write-Host ("  ChatGPTのウィンドウ: " + (($gw | ForEach-Object { "$($_.Title) fg=$($_.Foreground) $($_.X),$($_.Y)" }) -join " / "))
         Check "6b ChatGPTのウィンドウが出る" ($gw.Count -gt 0)
         Check "6b 前には出さない" (@($gw | Where-Object { $_.Foreground }).Count -eq 0)
-        Check "6b 実行した画面で最大化する(K124)" (($l -match "chatgpt: maximized the window on the display") -and (Test-Maximized ($gw | Select-Object -First 1)))
+        Check "6b 実行した画面で最大化する(K124)" (($l -match "chatgpt: maximized the window on the display") -and (Wait-Until { Test-Maximized (Get-GptWindows | Select-Object -First 1) } 5000))
         Check "6b 専用のプロフィールで動く" ((Get-DedicatedPids).Count -gt 0)
         Save-Screen "6b 専用のブラウザーに質問が入った" | Out-Null
         # 6c ChatGPTのウィンドウが開いているときの次の質問は, 新しいウィンドウ(K121の2)
@@ -4033,7 +4033,7 @@ export function open(row, ctx) {
         Check "6c 動いている専用のブラウザーに新しいウィンドウを開く" ($l -match "chatgpt: opened a new window in the ChatGPT browser \(Chrome, port $port\)")
         Check "6c 入力欄に入ったのを確かめる" ($l -match [regex]::Escape("chatgpt: the input box has the question ($($q.Length) chars)"))
         Check "6c ChatGPTのウィンドウが2つになる" (Wait-Until { @(Get-GptWindows).Count -ge 2 } 5000)
-        Check "6c 新しいウィンドウも最大化する" (($l -match "chatgpt: maximized the window on the display") -and @(Get-GptWindows | Where-Object { Test-Maximized $_ }).Count -ge 2)
+        Check "6c 新しいウィンドウも最大化する" (($l -match "chatgpt: maximized the window on the display") -and (Wait-Until { @(Get-GptWindows | Where-Object { Test-Maximized $_ }).Count -ge 2 } 5000))
         Check "6c 前には出さない" (@(Get-GptWindows | Where-Object { $_.Foreground }).Count -eq 0)
         # 6d そのあとHikidashiで開いたブックマークは, ふだんのChromeに出る
         Test-BookmarkBesideChatGpt "6d" $port
@@ -4062,7 +4062,7 @@ export function open(row, ctx) {
         $m = [regex]::Match($l, "chatgpt: started the ChatGPT browser \(Edge, port (\d+)\)")
         Check "23a Edgeの専用のブラウザーを起動する" $m.Success
         Check "23a 入力欄に入ったのを確かめる" ($l -match [regex]::Escape("chatgpt: the input box has the question ($($q.Length) chars)"))
-        Check "23a 最大化する" (($l -match "chatgpt: maximized the window on the display") -and (Test-Maximized (Get-GptWindows | Select-Object -First 1)))
+        Check "23a 最大化する" (($l -match "chatgpt: maximized the window on the display") -and (Wait-Until { Test-Maximized (Get-GptWindows | Select-Object -First 1) } 5000))
         Save-Screen "23a Edgeの専用のブラウザーに質問が入った" | Out-Null
         Test-BookmarkBesideChatGpt "23b" $m.Groups[1].Value
         Restore-Config $orig
