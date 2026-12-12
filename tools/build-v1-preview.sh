@@ -3,7 +3,7 @@
 # 使い方: dev/tools/build-v1-preview.sh N
 # 元はdevにpushしたwip/v1. Cargo.tomlの版は一時的なworktreeの中だけで書き換え, wip/v1にはcommitしない
 # (wip/v1の版を変えると, mainを取り込むたびに版の行がぶつかるため).
-# v1-previewのチェックアウトは ../hikidashi-v1-preview (orphanのブランチ. 中身はbin/Hikidashi.exeとREADME.mdだけ).
+# v1-previewのチェックアウトは ../hikidashi-v1-preview (orphanのブランチ. 中身はリリースのZIPと同じファイル, それをまとめたHikidashi-v1-preview.zip, README.md).
 set -eu
 N="${1:?使い方: build-v1-preview.sh N (1.0.0-preview.N の N)}"
 VER="1.0.0-preview.$N"
@@ -62,10 +62,24 @@ CFLAGS_x86_64_pc_windows_gnu="-ffile-prefix-map=$HOME=/home" RUSTFLAGS="--remap-
 EXE="$TARGET/x86_64-pc-windows-gnu/release/hikidashi.exe"
 grep -q -a "$VER" "$EXE" || { echo "exeに版 $VER が見つからない" >&2; exit 1; }
 grep -q -a "$HOME" "$EXE" && echo "警告: exeに手元のパス($HOME)が残っている" >&2
-mkdir -p "$PREV/bin"
+# リリースのZIPと同じ置き方で, 動かすのに要るファイルを全部置く(X57. .github/workflows/build.ymlのpackageと同じ).
+# 辞書(GPL)はexeに入れず data/ に置く(K35, K82). マニュアルは docs/manual.html(K46)
+mkdir -p "$PREV/bin" "$PREV/data" "$PREV/docs"
 cp "$EXE" "$PREV/bin/Hikidashi.exe"
+cp data/SKK-JISYO.L data/SKK-JISYO.L-COPYING.txt "$PREV/data/"
+cp docs/manual.html "$PREV/docs/manual.html"
+cp LICENSE THIRD-PARTY-NOTICES.txt "$PREV/"
+# ブラウザーで1つ落とせば済むZIP. 名前は版によらず同じにして, 落とす場所(URL)を変えない. ZIPは1重(K81)
+python3 - "$PREV" <<'EOF'
+import pathlib, sys, zipfile
+root = pathlib.Path(sys.argv[1])
+files = ["bin/Hikidashi.exe", "data/SKK-JISYO.L", "data/SKK-JISYO.L-COPYING.txt", "docs/manual.html", "LICENSE", "THIRD-PARTY-NOTICES.txt"]
+with zipfile.ZipFile(root / "Hikidashi-v1-preview.zip", "w", zipfile.ZIP_DEFLATED) as z:
+    for f in files:
+        z.write(root / f, f)
+EOF
 cd "$PREV"
-git add bin/Hikidashi.exe
+git add bin/Hikidashi.exe data docs/manual.html LICENSE THIRD-PARTY-NOTICES.txt Hikidashi-v1-preview.zip README.md
 # TRAILERがあればcommitメッセージの終わりに足す(AIが作るときの署名など)
 git commit -q -m "$VER (wip/v1 $SHORT)" ${TRAILER:+-m "$TRAILER"}
 git push -q dev HEAD:v1-preview
