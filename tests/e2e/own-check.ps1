@@ -1,0 +1,681 @@
+# 自前のWindowsのPCで, v1の確認(最新)の項目のうち会社の環境に頼らないものを確かめる(X62).
+# ログで判定できるものはCheckし, 見た目は画像(Hikidashiのウィンドウの周り)を司令塔が見る.
+# 触るのは, 作業用のフォルダー(%USERPROFILE%\sandbox\hikidashi)と試し版の設定(%APPDATA%\Hikidashi-v1)だけ.
+# 試し版の設定は始めに控えを取り, 終わったら戻す. いつものHikidashi(v0.2系)は起動するだけで, 設定は書かない.
+# 開いたメモ帳, エクスプローラー, Chromeのウィンドウは, このスクリプトが開いたものだけを閉じる.
+# PowerShell 5.1で動かす. タスクスケジューラーで, ログインしている画面の側に起動させる.
+param(
+    [string]$Cases = "P,K,E,T,F,A,D,L,S,W,N",
+    [string]$Exe = (Join-Path $env:USERPROFILE "hikidashi-v1\bin\Hikidashi.exe"),
+    [string]$Out = (Join-Path $env:USERPROFILE ("hikidashi-v1\check\" + (Get-Date -Format "yyyyMMdd-HHmmss")))
+)
+
+New-Item -ItemType Directory -Force -Path $Out | Out-Null
+$env:E2E_SCREENS = $Out
+. (Join-Path $PSScriptRoot "e2e-lib.ps1")
+$ErrorActionPreference = "Continue"
+[Console]::OutputEncoding = [Text.Encoding]::UTF8
+
+$sb = Join-Path $env:USERPROFILE "sandbox\hikidashi"
+$cfgDir = Join-Path $env:APPDATA "Hikidashi-v1"
+$cfg = Join-Path $cfgDir "config.toml"
+$log = Join-Path $cfgDir "hikidashi.log"
+$extDir = Join-Path $cfgDir "extensions"
+$scriptDir = Join-Path $cfgDir "scripts"
+$dictDir = Join-Path $extDir "dict"
+$utf8 = New-Object System.Text.UTF8Encoding $false
+$utf8Bom = New-Object System.Text.UTF8Encoding $true
+$exePath = (Resolve-Path $Exe).Path
+$want = @($Cases -split '[,\s]+' | Where-Object { $_ })
+function Want([string]$c) { $want -contains $c }
+
+function Get-Log { if (Test-Path $log) { [IO.File]::ReadAllText($log) } else { "" } }
+function Get-LogSince([int]$n) { $l = Get-Log; if ($l.Length -gt $n) { $l.Substring($n) } else { "" } }
+function Get-Launcher { Get-AppWindows | Where-Object { $_.Width -ge 300 -and $_.ClassName -ne "tooltips_class32" -and $_.Title -notlike "*settings*" -and $_.Title -notlike "*設定*" -and $_.Title -notlike "*mode buttons*" } | Select-Object -First 1 }
+function Get-Settings { Get-AppWindows | Where-Object { $_.Width -ge 500 -and $_.Height -ge 400 } | Select-Object -First 1 }
+function Write-Text([string]$Path, [string]$Text, $Enc = $utf8) { New-Item -ItemType Directory -Force -Path (Split-Path $Path) | Out-Null; [IO.File]::WriteAllText($Path, $Text, $Enc) }
+
+# 指定したプロセス(既定は試し版)のウィンドウを全部囲む範囲だけを撮る
+function Save-Shot([string]$Name, [int[]]$Pids = @()) {
+    if ($Pids.Count -eq 0 -and $script:E2EProc) { $Pids = @($script:E2EProc.Id) }
+    $ws = @($Pids | ForEach-Object { [E2E]::Windows($_) } | Where-Object { $_.Width -gt 40 -and $_.Height -gt 20 })
+    if ($ws.Count -eq 0) { return (Save-Screen $Name) }
+    $v = [E2E]::VirtualScreen(); $m = 24
+    $x1 = [Math]::Max($v[0], ($ws | ForEach-Object { $_.X } | Measure-Object -Minimum).Minimum - $m)
+    $y1 = [Math]::Max($v[1], ($ws | ForEach-Object { $_.Y } | Measure-Object -Minimum).Minimum - $m)
+    $x2 = [Math]::Min($v[0] + $v[2], ($ws | ForEach-Object { $_.X + $_.Width } | Measure-Object -Maximum).Maximum + $m)
+    $y2 = [Math]::Min($v[1] + $v[3], ($ws | ForEach-Object { $_.Y + $_.Height } | Measure-Object -Maximum).Maximum + $m)
+    $script:E2EShotNo++
+    $path = Join-Path $Out ("{0:D2}_{1}.png" -f $script:E2EShotNo, ($Name -replace '[\\/:*?"<>|\s]', '_'))
+    $bmp = New-Object System.Drawing.Bitmap ([int]($x2 - $x1)), ([int]($y2 - $y1))
+    try {
+        $g = [System.Drawing.Graphics]::FromImage($bmp)
+        try { $g.CopyFromScreen([int]$x1, [int]$y1, 0, 0, $bmp.Size) } finally { $g.Dispose() }
+        $bmp.Save($path, [System.Drawing.Imaging.ImageFormat]::Png)
+    } finally { $bmp.Dispose() }
+    return $path
+}
+function Open-Launcher {
+    for ($i = 0; $i -lt 4; $i++) {
+        $l = Get-Launcher
+        if ($l -and $l.Foreground) { return $true }
+        [E2E]::Press($VK.F12, $VK.Ctrl)
+        Wait-Until { $w = Get-Launcher; $w -and $w.Foreground } 2000 | Out-Null
+    }
+    $l = Get-Launcher
+    return [bool]($l -and $l.Foreground)
+}
+function Close-Launcher { for ($i = 0; $i -lt 3 -and (Get-Launcher); $i++) { [E2E]::Press($VK.Esc); Wait-Until { -not (Get-Launcher) } 400 | Out-Null } }
+function Clear-Input { [E2E]::Press($VK.A, $VK.Ctrl); [E2E]::Press($VK.Back); Start-Sleep -Milliseconds 200 }
+function Wait-LogQuiet([int]$Ms, [int]$Quiet = 300) {
+    $sw = [Diagnostics.Stopwatch]::StartNew()
+    $size = { $f = Get-Item $log -ErrorAction SilentlyContinue; if ($f) { $f.Length } else { 0 } }
+    $len = & $size; $since = 0
+    while ($sw.ElapsedMilliseconds -lt $Ms) {
+        Start-Sleep -Milliseconds 50
+        $l = & $size
+        if ($l -ne $len) { $len = $l; $since = $sw.ElapsedMilliseconds }
+        elseif ($sw.ElapsedMilliseconds - $since -ge $Quiet) { return }
+    }
+}
+function Get-LastSearch([int]$n) { ((Get-LogSince $n) -split "`n") | Where-Object { $_ -match 'search: "' } | Select-Object -Last 1 }
+# 入力を空にして打ち, 検索のログが落ち着くまで待って, 最後のsearch:の行を返す
+function Search-Text([string]$Text, [int]$Ms = 2500) {
+    Clear-Input; [E2E]::Press($VK.Back); Start-Sleep -Milliseconds 200
+    $n = (Get-Log).Length
+    [E2E]::Type($Text)
+    Wait-Until { (Get-LogSince $n) -match 'search: "' } $Ms | Out-Null
+    Wait-LogQuiet 1500 400
+    $last = Get-LastSearch $n
+    Write-Host "  $Text -> $last"
+    return $last
+}
+function Get-MenuAfter([int]$n) {
+    Wait-Until { (Get-LogSince $n) -match "(?m)^\d+ menu: " } 3000 | Out-Null
+    Start-Sleep -Milliseconds 300
+    $m = ([regex]::Match((Get-LogSince $n), '(?m)(?<=^\d+ )menu: [^\r\n]*')).Value
+    Write-Host "  $m"
+    return $m
+}
+function Select-MenuItem([string]$Line, [string]$Title) {
+    $items = ([regex]::Match($Line, 'items=(.*)$')).Groups[1].Value -split ' \| '
+    $i = [array]::IndexOf($items, $Title)
+    if ($i -lt 0) { return $false }
+    for ($k = 0; $k -lt $i; $k++) { [E2E]::Press($VK.Down); Start-Sleep -Milliseconds 120 }
+    Start-Sleep -Milliseconds 300
+    return $true
+}
+function Find-Child($Win, [string]$Pattern, [string]$Class = "") {
+    if (-not $Win) { return $null }
+    @([E2E]::VisibleChildren($Win.Handle) | Where-Object { ($Class -eq "" -or $_.ClassName -eq $Class) -and $_.Title -match $Pattern }) | Select-Object -First 1
+}
+# 画面の右下(Windowsの通知が出る所)だけを撮る
+function Save-Corner([string]$Name) {
+    $v = [E2E]::VirtualScreen(); $w = 720; $h = 420
+    $script:E2EShotNo++
+    $path = Join-Path $Out ("{0:D2}_{1}.png" -f $script:E2EShotNo, ($Name -replace '[\\/:*?"<>|\s]', '_'))
+    $bmp = New-Object System.Drawing.Bitmap $w, $h
+    try { $g = [System.Drawing.Graphics]::FromImage($bmp); try { $g.CopyFromScreen($v[0] + $v[2] - $w, $v[1] + $v[3] - $h, 0, 0, $bmp.Size) } finally { $g.Dispose() }; $bmp.Save($path, [System.Drawing.Imaging.ImageFormat]::Png) } finally { $bmp.Dispose() }
+    return $path
+}
+function Click-Child($c) { [E2E]::Click([int]($c.X + $c.Width / 2), [int]($c.Y + $c.Height / 2), $false) }
+# 試し版の設定を書き換え, 読み直すのを待つ
+function Set-Config([string]$Text) {
+    $n = (Get-Log).Length
+    [IO.File]::WriteAllText($cfg, $Text, $utf8)
+    Wait-Until { (Get-LogSince $n) -match " config" } 6000 | Out-Null
+    Wait-LogQuiet 2500 600
+}
+function Add-ConfigText([string]$Extra) { Set-Config ((([IO.File]::ReadAllText($cfg)).TrimEnd()) + "`n`n" + $Extra.Trim() + "`n") }
+function Open-Settings {
+    if (-not (Open-Launcher)) { return $null }
+    Search-Text "hikidashi settings" | Out-Null
+    [E2E]::Press($VK.Enter)
+    if (-not (Wait-Until { [bool](Get-Settings) } 6000)) { return $null }
+    Start-Sleep -Milliseconds 800
+    return (Get-Settings)
+}
+# 設定画面の左の区分を上からi番目にする(1: General ... 7: Web, 8: Aliases, 9: Extensions)
+function Open-SettingsPage([int]$Index) {
+    $w = Get-Settings
+    if (-not $w) { $w = Open-Settings }
+    if (-not $w) { return $null }
+    [E2E]::Click($w.X + 60, $w.Y + 70, $false); Start-Sleep -Milliseconds 300
+    [E2E]::Press(0x24)
+    for ($i = 1; $i -lt $Index; $i++) { [E2E]::Press($VK.Down); Start-Sleep -Milliseconds 120 }
+    Start-Sleep -Milliseconds 900
+    return (Get-Settings)
+}
+function Close-Settings { if (Get-Settings) { [E2E]::Press($VK.F4, $VK.Alt); Wait-Until { -not (Get-Settings) } 3000 | Out-Null } }
+if (-not ("ImeKey" -as [type])) {
+    Add-Type -TypeDefinition @"
+using System; using System.Runtime.InteropServices; using System.Text;
+public static class ImeKey {
+    [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint msg, IntPtr w, IntPtr l);
+    [DllImport("user32.dll")] public static extern IntPtr LoadKeyboardLayout(string id, uint flags);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr SendMessage(IntPtr h, uint msg, IntPtr w, StringBuilder l);
+    [DllImport("user32.dll")] public static extern IntPtr SendMessage(IntPtr h, uint msg, IntPtr w, IntPtr l);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindowEx(IntPtr p, IntPtr a, string cls, string title);
+    public static string TextOf(IntPtr h) {
+        int n = (int)SendMessage(h, 0x000E, IntPtr.Zero, IntPtr.Zero);
+        var sb = new StringBuilder(n + 2); SendMessage(h, 0x000D, (IntPtr)(n + 1), sb); return sb.ToString();
+    }
+}
+"@
+}
+function Set-ImeOn {
+    $hkl = [ImeKey]::LoadKeyboardLayout("00000411", 1)
+    [ImeKey]::PostMessage([ImeKey]::GetForegroundWindow(), 0x50, [IntPtr]::Zero, $hkl) | Out-Null
+    Start-Sleep -Milliseconds 500
+    [E2E]::Press(0x16); Start-Sleep -Milliseconds 500
+}
+function Set-ImeOff { [E2E]::Press(0x1A); Start-Sleep -Milliseconds 300 }
+function Type-Keys([string]$Letters) { foreach ($k in $Letters.ToUpper().ToCharArray()) { if ($k -eq ' ') { [E2E]::Press($VK.Space) } else { [E2E]::Press([byte][char]$k) }; Start-Sleep -Milliseconds 110 } }
+# このスクリプトが開いたプロセスを覚えて, 最後に閉じる
+$script:Opened = @()
+function Start-Mine([string]$File, [string[]]$ArgList = @()) {
+    $p = if ($ArgList.Count) { Start-Process $File -ArgumentList $ArgList -PassThru } else { Start-Process $File -PassThru }
+    $script:Opened += $p
+    Start-Sleep -Milliseconds 1500
+    return $p
+}
+function Get-TopWindows { $r = @(); foreach ($p in Get-Process) { try { $r += [E2E]::Windows($p.Id) | Where-Object { $_.Title } | ForEach-Object { [pscustomobject]@{ Pid = $p.Id; Name = $p.ProcessName; Win = $_ } } } catch { } }; $r }
+function Close-Window($w) { [E2E]::Post($w.Handle, 0x0010) | Out-Null } # WM_CLOSE
+
+# --- 作業用のフォルダーのファイル
+$files = @(
+    "chk-会議資料\定例会議_議事録_2026-12.txt",
+    "chk-会議資料\定例会議_議事録_2026-11.txt",
+    "chk-見積\見積書_A社_2026-12.txt",
+    "chk-folder\one.txt", "chk-folder\two.txt", "chk-folder\three.txt",
+    "chk-memo.txt"
+)
+foreach ($f in $files) { Write-Text (Join-Path $sb $f) "hikidashi own-check" }
+Write-Text (Join-Path $sb "chk-page.html") "<!doctype html><title>chk page</title><p>hikidashi own-check</p>"
+
+# --- 試し版の設定の控え
+$backup = Join-Path $sb ("backup-v1-" + (Get-Date -Format "yyyyMMdd-HHmmss"))
+Get-Process Hikidashi -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exePath } | Stop-Process -Force
+Start-Sleep -Milliseconds 800
+$hadCfg = Test-Path $cfgDir
+if ($hadCfg) { robocopy $cfgDir $backup /MIR /NFL /NDL /NJH /NJS /NP | Out-Null; "backup: $backup" }
+
+# いつものHikidashi(v0.2系)
+$v0Exe = $null
+$run = (Get-ItemProperty "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run" -ErrorAction SilentlyContinue).Hikidashi
+if ($run -and $run -match '^"([^"]+)"') { $v0Exe = $Matches[1] }
+$v0Started = $null
+function Get-V0 { Get-Process Hikidashi -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path -ne $exePath } | Select-Object -First 1 }
+# state.txtのホットキー(例: Alt+Space)を押す
+$v0Hotkey = ""
+$st = Join-Path $env:APPDATA "Hikidashi\state.txt"
+if (Test-Path $st) { $m = [regex]::Match([IO.File]::ReadAllText($st), '(?m)^hotkey\s*=\s*"?([^"\r\n]+)'); if ($m.Success) { $v0Hotkey = $m.Groups[1].Value.Trim() } }
+"v0: $v0Exe hotkey=$v0Hotkey"
+function Press-Hotkey([string]$Spec) {
+    $mods = @(); $key = 0
+    foreach ($p in $Spec -split '\+') {
+        switch -regex ($p.Trim()) {
+            '^Ctrl$' { $mods += $VK.Ctrl } '^Alt$' { $mods += $VK.Alt } '^Shift$' { $mods += $VK.Shift } '^Win$' { $mods += [byte]0x5B }
+            '^Space$' { $key = $VK.Space } '^F(\d+)$' { $key = [byte](0x6F + [int]$Matches[1]) } '^[A-Z0-9]$' { $key = [byte][char]$p.Trim() }
+        }
+    }
+    if ($key) { [E2E]::Press([byte]$key, [byte[]]$mods) }
+}
+
+function Start-Preview {
+    Start-App $exePath -Ms 2500 | Out-Null
+    Wait-Until { (Get-Log) -match "user index:" } 60000 | Out-Null
+    Start-Sleep -Milliseconds 1000
+}
+
+try {
+    # ===== P: 初めての起動と, いつものHikidashiと並べて動かす(X43)
+    if (Want "P") {
+        if ($v0Exe -and -not (Get-V0)) { $v0Started = Start-Process $v0Exe -PassThru; Start-Sleep -Seconds 4 }
+        $v0 = Get-V0
+        Check "P0 いつものHikidashiが動いている" ([bool]$v0)
+        Remove-Item $cfgDir -Recurse -Force -ErrorAction SilentlyContinue
+        Start-App $exePath -Ms 2500 | Out-Null
+        Wait-Until { [bool](Get-Launcher) } 15000 | Out-Null
+        Start-Sleep -Milliseconds 1000
+        Save-Shot "P1a 初めての起動(ホットキーを聞く)" | Out-Null
+        $l = Get-Launcher
+        if ($l -and -not $l.Foreground) { [E2E]::Click($l.X + 400, $l.Y + 30, $false); Start-Sleep -Milliseconds 500 }
+        $n = (Get-Log).Length
+        if ($v0Hotkey) { Press-Hotkey $v0Hotkey; Start-Sleep -Milliseconds 1200; Save-Shot "P1b いつものホットキーを押した" | Out-Null }
+        [E2E]::Press($VK.F12, $VK.Ctrl); Start-Sleep -Milliseconds 1500
+        Save-Shot "P1c Ctrl+F12を押した(自動起動を聞く)" | Out-Null
+        $box = Get-AppWindows | Where-Object { $_.ClassName -eq "#32770" } | Select-Object -First 1
+        if ($box) { [E2E]::Press($VK.N); Start-Sleep -Milliseconds 800 }
+        Check "P1 試し版はv0.2系の設定と拡張を写す" ((Get-Log) -match "copied|copy")
+        Write-Host ("  " + ((((Get-Log) -split "`n") | Where-Object { $_ -match "copied|copy|hotkey" } | Select-Object -First 6) -join " / "))
+        if (Get-Launcher) { [E2E]::Press($VK.F12, $VK.Ctrl); Wait-Until { -not (Get-Launcher) } 3000 | Out-Null }
+        Wait-Until { (Get-Log) -match "user index:" } 60000 | Out-Null
+        Start-Sleep -Milliseconds 1500
+        # 以後のために, 検索のログを書く
+        Add-ConfigText "[debug]`nsearch_log = true"
+        # P2: 選んだ文字で開くキーがいつものと重なっている知らせ
+        if (Open-Launcher) { Clear-Input; Start-Sleep -Milliseconds 600; Save-Shot "P2 試し版を開いた(一番下の行)" | Out-Null }
+        Check "P2 選んだ文字で開くキーの重なりをログに書く" ((Get-Log) -match "(?i)selection hotkey")
+        Close-Launcher
+        # P3: メモ帳で選んで Ctrl+Alt+Space → いつものHikidashiが開く
+        $np = Start-Mine "notepad.exe"
+        [E2E]::Type("hikidashi own-check selection"); [E2E]::Press($VK.A, $VK.Ctrl); Start-Sleep -Milliseconds 300
+        [E2E]::Press($VK.Space, $VK.Ctrl, $VK.Alt); Start-Sleep -Milliseconds 1800
+        $v0 = Get-V0
+        if ($v0) { Save-Shot "P3 選んだ文字で開いた(いつものHikidashi)" @($v0.Id) | Out-Null }
+        Check "P3 試し版は開かない" (-not (Get-Launcher))
+        [E2E]::Press($VK.Esc); Start-Sleep -Milliseconds 500
+        # P4: 試し版の選んだ文字で開くキーを外す(設定画面のClearと同じ設定)
+        $t = [IO.File]::ReadAllText($cfg)
+        $t = if ($t -match '(?m)^\[hotkeys\]') { if ($t -match '(?m)^\s*selection\s*=') { [regex]::Replace($t, '(?m)^\s*selection\s*=.*$', 'selection = ""') } else { [regex]::Replace($t, '(?m)^\[hotkeys\][ \t\r]*$', "[hotkeys]`nselection = `"`"") } } else { $t.TrimEnd() + "`n`n[hotkeys]`nselection = `"`"`n" }
+        Set-Config $t
+        if (Open-Launcher) { Clear-Input; Start-Sleep -Milliseconds 600; Save-Shot "P4 キーを外したあと(一番下の行)" | Out-Null }
+        Close-Launcher
+        if ($np -and -not $np.HasExited) { $np | Stop-Process -Force }
+        # P5: いつものHikidashiと同じものが出るか(入力の履歴の新しい3つで比べる)
+        $hist = Join-Path $env:APPDATA "Hikidashi\history.txt"
+        $qs = if (Test-Path $hist) { @([IO.File]::ReadAllLines($hist) | Where-Object { $_.Trim() -and $_.Length -lt 40 } | Select-Object -Last 3) } else { @() }
+        $qs += "snap "
+        foreach ($q in $qs) {
+            $v0 = Get-V0
+            if ($v0 -and $v0Hotkey) {
+                Press-Hotkey $v0Hotkey; Start-Sleep -Milliseconds 800
+                [E2E]::Press($VK.A, $VK.Ctrl); [E2E]::Type($q); Start-Sleep -Milliseconds 1500
+                Save-Shot "P5 いつもの $q" @($v0.Id) | Out-Null
+                [E2E]::Press($VK.Esc); Start-Sleep -Milliseconds 500
+            }
+            if (Open-Launcher) { Search-Text $q | Out-Null; Save-Shot "P5 試し版 $q" | Out-Null }
+            Close-Launcher
+        }
+    } else {
+        Start-Preview
+        Add-ConfigText "[debug]`nsearch_log = true"
+    }
+    if (-not (Get-Process -Id $script:E2EProc.Id -ErrorAction SilentlyContinue)) { Start-Preview }
+
+    # ===== K: 拡張になったcb, k(X39〜X41)
+    if (Want "K") {
+        Set-Clipboard -Value "会議の議事録の下書きです.`r`n2行目: 次回は12/20です."
+        Start-Sleep -Milliseconds 600
+        Set-Clipboard -Path (Join-Path $sb "chk-memo.txt")
+        Start-Sleep -Milliseconds 600
+        if (Open-Launcher) { Search-Text "cb " | Out-Null; Save-Shot "K1 cb(ファイルと2行の文)" | Out-Null }
+        Close-Launcher
+        $np = Start-Mine "notepad.exe"
+        if (Open-Launcher) {
+            Search-Text "cb 議事録" | Out-Null
+            [E2E]::Press($VK.Enter); Start-Sleep -Milliseconds 1500
+        }
+        $np.Refresh()
+        $edit = [ImeKey]::FindWindowEx($np.MainWindowHandle, [IntPtr]::Zero, "Edit", $null)
+        $txt = if ($edit -ne [IntPtr]::Zero) { [ImeKey]::TextOf($edit) } else { "" }
+        Write-Host "  メモ帳の中身: $($txt.Replace("`r`n", ' / '))"
+        Check "K2 cbの行でEnterすると前のアプリ(メモ帳)に貼る(改行も)" ($txt -match "議事録の下書き" -and $txt -match "2行目")
+        if (-not $np.HasExited) { $np | Stop-Process -Force }
+        $np = Start-Mine "notepad.exe"
+        if (Open-Launcher) {
+            Search-Text "k " | Out-Null; Start-Sleep -Milliseconds 1500
+            Save-Shot "K3a k(空. どれも選ばれていない)" | Out-Null
+            $last = Search-Text "k notepad"
+            Save-Shot "K3b k notepad" | Out-Null
+            [E2E]::Press($VK.Enter)
+            Check "K3 メモ帳の行のEnterでメモ帳が終わる" (Wait-Until { $np.HasExited } 5000)
+        }
+        Close-Launcher
+        if (Open-Launcher) {
+            $last = Search-Text "k msedge"
+            $n = (Get-Log).Length
+            [E2E]::Press($VK.Enter); Start-Sleep -Milliseconds 1200
+            Save-Shot "K4 数の付いた行で1回Enter(確認)" | Out-Null
+            Write-Host ("  " + (((Get-LogSince $n) -split "`n" | Where-Object { $_ -match "kill" }) -join " / "))
+            Check "K4 2つ以上のプロセスは1回目で終わらせず確認する" ((Get-LogSince $n) -match "kill ask" -or $last -notmatch "kill \d")
+            [E2E]::Press($VK.Esc); Start-Sleep -Milliseconds 400
+        }
+        Close-Launcher
+    }
+
+    # ===== E: 拡張の許可と設定画面のExtensions(X31〜X33)
+    if (Want "E") {
+        $gs = @'
+// 確認の試しの拡張. Googleの検索候補を出す
+const api = "https://suggestqueries.google.com/complete/";
+export const meta = {
+  api: 1, keyword: "gs", title: "Google候補(試し)", net: [api],
+  settings: [{ key: "memo", label: "Test secret", secret: true }],
+  examples: [{ input: "hikidashi", detail: true, settings: { memo: "abc" },
+    http: [{ url: api + "search", json: ["hikidashi", ["hikidashi launcher", "hikidashi 意味"]] }],
+    expect: ["hikidashi launcher", "hikidashi 意味"] }],
+};
+export function search(query, ctx) {
+  if (!query.trim()) return [];
+  const r = ctx.http({ url: api + "search?client=firefox&hl=ja&ie=utf-8&oe=utf-8&q=" + encodeURIComponent(query) });
+  if (r.status !== 200) throw new Error("Google returned HTTP " + r.status);
+  return JSON.parse(r.text)[1].map(s => ({
+    title: s, subtitle: "Google候補 · Enterで検索",
+    url: "https://www.google.com/search?q=" + encodeURIComponent(s),
+  }));
+}
+export function detail(row, ctx) {
+  const memo = ctx.settings.memo || "";
+  return "「" + row.title + "」をGoogleで検索します.\n\nTest secret: " + (memo ? "保存済み(" + memo.length + "文字)" : "未設定");
+}
+'@
+        Write-Text (Join-Path $extDir "gsuggest.js") $gs
+        if (Open-Launcher) {
+            $n = (Get-Log).Length
+            Clear-Input; [E2E]::Type("gs "); Start-Sleep -Milliseconds 1500
+            Check "E1 許可を聞く" ((Get-LogSince $n) -match "ext: ask allow gsuggest")
+            Save-Shot "E1 Allow Google候補(試し)? と箱" | Out-Null
+            [E2E]::Press($VK.Enter); Start-Sleep -Milliseconds 800
+            Check "E2a 許可した" ((Get-LogSince $n) -match "ext: allowed gsuggest")
+            Clear-Input; [E2E]::Type("gs "); Start-Sleep -Milliseconds 300
+            Set-ImeOn; Type-Keys "tenki"; Start-Sleep -Milliseconds 500; [E2E]::Press($VK.Space); Start-Sleep -Milliseconds 500; [E2E]::Press($VK.Enter); Set-ImeOff
+            Start-Sleep -Milliseconds 2500
+            Save-Shot "E2 gs 天気(Googleの候補)" | Out-Null
+            Write-Host ("  " + (((Get-LogSince $n) -split "`n" | Where-Object { $_ -match "ext: (http|search)" } | Select-Object -Last 3) -join " / "))
+            Check "E2 候補が出る(通信した)" ((Get-LogSince $n) -match "ext: http GET https://suggestqueries")
+            # E3: 速く打って途中を消す
+            Clear-Input; [E2E]::Type("gs hikidashi launcher"); foreach ($i in 1..4) { [E2E]::Press($VK.Back) }; [E2E]::Type("cher"); Start-Sleep -Milliseconds 2000
+            Save-Shot "E3 速く打って打ち直した" | Out-Null
+            Clear-Input; [E2E]::Type("gs "); Set-ImeOn; Type-Keys "tenki"; [E2E]::Press($VK.Space); Start-Sleep -Milliseconds 400; [E2E]::Press($VK.Enter); Set-ImeOff
+            Start-Sleep -Milliseconds 2000
+            [E2E]::Press($VK.Down); Start-Sleep -Milliseconds 2000
+            Save-Shot "E4 2行目を選んだ(右の欄)" | Out-Null
+        }
+        Close-Launcher
+        $w = Open-SettingsPage 9
+        if ($w) {
+            Save-Shot "E5 Extensions" | Out-Null
+            $lb = @([E2E]::VisibleChildren($w.Handle) | Where-Object { $_.ClassName -match "ListBox|SysListView32" }) | Where-Object { @([E2E]::ListTexts($_.Handle) | Where-Object { $_ -match "Google" }).Count -gt 0 } | Select-Object -First 1
+            if ($lb) {
+                $items = @([E2E]::ListTexts($lb.Handle)); $idx = 0; for ($i = 0; $i -lt $items.Count; $i++) { if ($items[$i] -match "Google") { $idx = $i } }
+                [E2E]::Focus($lb.Handle) | Out-Null; [E2E]::Press(0x24); for ($i = 0; $i -lt $idx; $i++) { [E2E]::Press($VK.Down) }
+                Start-Sleep -Milliseconds 800
+                Save-Shot "E5b Google候補(試し)を選んだ" | Out-Null
+                $w = Get-Settings
+                $test = Find-Child $w '^Test$' "Button"
+                if ($test) { Click-Child $test; Start-Sleep -Milliseconds 4000; Save-Shot "E6 Testを押した" | Out-Null }
+                Check "E6 Testのボタンがある" ([bool]$test)
+            } else { Check "E5 拡張の一覧が見つかる" $false }
+        }
+        Close-Settings
+        # E8: オフにすると出ない(設定画面のチェックと同じ設定)
+        Add-ConfigText "[extensions]`noff = [`"gsuggest`"]"
+        if (Open-Launcher) { $n = (Get-Log).Length; $last = Search-Text "gs tenki"; Save-Shot "E8a オフにした" | Out-Null; Check "E8 オフにすると候補を問い合わせない" (-not ((Get-LogSince $n) -match "ext: http GET https://suggestqueries")) }
+        Close-Launcher
+        Set-Config ([regex]::Replace([IO.File]::ReadAllText($cfg), '(?ms)^\[extensions\]\s*\r?\noff = \["gsuggest"\]\s*', ''))
+        # E9: 壊れた拡張
+        Write-Text (Join-Path $extDir "broken.js") "// わざと読めなくした拡張`nexport const meta = { api: 1, keyword: `"brk`", title: `"壊れた拡張(試し)`" };`nexport function search(query) {`n  return [{ title: query ];`n}`n"
+        $w = Open-SettingsPage 9
+        if ($w) {
+            $lb = @([E2E]::VisibleChildren($w.Handle) | Where-Object { $_.ClassName -match "ListBox|SysListView32" }) | Where-Object { @([E2E]::ListTexts($_.Handle) | Where-Object { $_ -match "broken" }).Count -gt 0 } | Select-Object -First 1
+            if ($lb) {
+                $items = @([E2E]::ListTexts($lb.Handle)); $idx = 0; for ($i = 0; $i -lt $items.Count; $i++) { if ($items[$i] -match "broken") { $idx = $i } }
+                [E2E]::Focus($lb.Handle) | Out-Null; [E2E]::Press(0x24); for ($i = 0; $i -lt $idx; $i++) { [E2E]::Press($VK.Down) }
+                Start-Sleep -Milliseconds 800
+                Save-Shot "E9 壊れた拡張を選んだ" | Out-Null
+                $copy = Find-Child (Get-Settings) '^Copy error$' "Button"
+                if ($copy) { Set-Clipboard -Value "-"; Click-Child $copy; Start-Sleep -Milliseconds 600; $c = Get-Clipboard -Raw; Write-Host "  Copy error: $c"; Check "E9 Copy errorで行と列つきのエラー" ($c -match "broken\.js:\d+:\d+") }
+                else { Check "E9 Copy errorのボタンがある" $false }
+            } else { Check "E9 壊れた拡張が一覧に出る" $false }
+        }
+        Close-Settings
+        Remove-Item (Join-Path $extDir "broken.js") -Force -ErrorAction SilentlyContinue
+    }
+
+    # ===== T: --ext-test(X34)
+    if (Want "T") {
+        $gsPath = Join-Path $extDir "gsuggest.js"
+        if (Test-Path $gsPath) {
+            $o1 = & cmd.exe /c "`"$exePath`" --ext-test `"$gsPath`" 2>&1"
+            Write-Host ("  T1: " + ($o1 -join " / ")); Check "T1 --ext-testで例がOK" (($o1 -join "`n") -match "1 examples, 0 failed")
+            $o2 = & cmd.exe /c "`"$exePath`" --ext-test `"$gsPath`" 天気 2>&1"
+            Write-Host ("  T2: " + ($o2 -join " / ")); Check "T2 入力を足すとその文字で動かす(通信なしなので通信のエラーか0行)" ($o2.Count -gt 0)
+            $o3 = & cmd.exe /c "`"$exePath`" --ext-test `"$gsPath`" 天気 --online 2>&1"
+            Write-Host ("  T3: " + ($o3 -join " / ")); Check "T3 --onlineで本当に通信して候補が出る" (($o3 -join "`n") -match "天気")
+            ($o1 + "----" + $o2 + "----" + $o3) | Set-Content -Encoding UTF8 (Join-Path $Out "ext-test.txt")
+        } else { Check "T 拡張がある(Eを先に)" $false }
+    }
+
+    # ===== F: 一致がないときの行(X26)
+    if (Want "F") {
+        if (Open-Launcher) {
+            Clear-Input; Set-ImeOn; Type-Keys "asitanokaiginogidai"; [E2E]::Press($VK.Space); Start-Sleep -Milliseconds 500; [E2E]::Press($VK.Enter); Set-ImeOff
+            Start-Sleep -Milliseconds 1500
+            Save-Shot "F1 一致がない日本語の文" | Out-Null
+        }
+        Close-Launcher
+        $t = [IO.File]::ReadAllText($cfg)
+        Add-ConfigText "[[fallback]]`nbuiltin = `"chatgpt`"`n`n[[fallback]]`nbuiltin = `"google`"`n`n[[fallback]]`nname = `"Wikipedia`"`nurl = `"https://ja.wikipedia.org/w/index.php?search={q}`""
+        if (Open-Launcher) {
+            Clear-Input; Set-ImeOn; Type-Keys "asitanokaiginogidai"; [E2E]::Press($VK.Space); Start-Sleep -Milliseconds 500; [E2E]::Press($VK.Enter); Set-ImeOff
+            Start-Sleep -Milliseconds 1500
+            [E2E]::Press($VK.Down); [E2E]::Press($VK.Down); Start-Sleep -Milliseconds 500
+            Save-Shot "F3a Wikipediaの行を選んだ" | Out-Null
+            $n = (Get-Log).Length
+            [E2E]::Press($VK.Enter); Start-Sleep -Milliseconds 2500
+            Write-Host ("  " + (((Get-LogSince $n) -split "`n" | Where-Object { $_ -match "open|url|wikipedia" } | Select-Object -Last 3) -join " / "))
+            Check "F3 Wikipediaで打った日本語のまま開く" ((Get-LogSince $n) -match "wikipedia\.org/w/index\.php\?search=%E")
+        }
+        Close-Launcher
+        Set-Config $t
+    }
+
+    # ===== A: 操作とスクリプトの入力(X24, X29)
+    if (Want "A") {
+        Write-Text (Join-Path $scriptDir "check39-count.ps1") "# @hikidashi.title Check39 count`n# @hikidashi.for folder`n# @hikidashi.wait none`n# @hikidashi.argument メモ`nparam([string]`$Path, [string]`$Memo)`nStart-Sleep -Seconds 5`n`$n = @(Get-ChildItem -LiteralPath `$Path -File).Count`n`"`$Memo - `$n files`"`n" $utf8Bom
+        Write-Text (Join-Path $scriptDir "check39.ps1") "# @hikidashi.title Check39 inputs`n# @hikidashi.keyword chk39`n# @hikidashi.argument folder`n# @hikidashi.argument 種類 choices=議事録,見積書,報告書`n# @hikidashi.argument メモ?`nparam([string]`$Folder, [string]`$Kind, [string]`$Memo)`n`"`$Kind / `$Memo / `$Folder`" | Set-Content -Encoding UTF8 `"$sb\chk39-out.txt`"`n`"`$Kind / `$Memo / `$Folder`"`n" $utf8Bom
+        Start-Sleep -Milliseconds 1500
+        if (Open-Launcher) {
+            Search-Text "chk-folder" | Out-Null
+            $n = (Get-Log).Length
+            [E2E]::Press($VK.Right)
+            $m = Get-MenuAfter $n
+            if (Select-MenuItem $m "Check39 count") {
+                [E2E]::Press($VK.Enter); Start-Sleep -Milliseconds 1000
+                Save-Shot "A2a 初めての確認の行" | Out-Null
+                [E2E]::Press($VK.Enter); Start-Sleep -Milliseconds 1000
+                Set-ImeOn; Type-Keys "tesuto"; Start-Sleep -Milliseconds 600
+                Save-Shot "A2b メモの欄で変換中" | Out-Null
+                [E2E]::Press($VK.Enter); Set-ImeOff; Start-Sleep -Milliseconds 300
+                $n2 = (Get-Log).Length
+                [E2E]::Press($VK.Enter); Start-Sleep -Milliseconds 400
+                Save-Shot "A2c Started の帯" | Out-Null
+                Check "A2 待たない操作が終わって通知する" (Wait-Until { (Get-LogSince $n2) -match "(?i)finished|notify|exit 0" } 15000)
+                Start-Sleep -Milliseconds 800
+                Save-Corner "A2d 終わりの通知" | Out-Null
+            } else { Check "A2 →のメニューにCheck39 countがある" $false }
+        }
+        Close-Launcher
+        Remove-Item (Join-Path $sb "chk39-out.txt") -Force -ErrorAction SilentlyContinue
+        if (Open-Launcher) {
+            Clear-Input; [E2E]::Type("chk39 chk-fo"); Start-Sleep -Milliseconds 1500
+            Save-Shot "A3 chk39 の後にフォルダーの名前" | Out-Null
+            [E2E]::Press($VK.Space); Start-Sleep -Milliseconds 300
+            Set-ImeOn; Type-Keys "gizi"; Start-Sleep -Milliseconds 600
+            Save-Shot "A4a 種類の欄で変換中" | Out-Null
+            [E2E]::Press($VK.Space); Start-Sleep -Milliseconds 400; [E2E]::Press($VK.Enter); Set-ImeOff; Start-Sleep -Milliseconds 400
+            Save-Shot "A4b 議事と確定したあと" | Out-Null
+            [E2E]::Press($VK.Tab); Start-Sleep -Milliseconds 400
+            Save-Shot "A4c Tabで続きを入れた" | Out-Null
+            [E2E]::Press($VK.Space); Start-Sleep -Milliseconds 300
+            Set-ImeOn; Type-Keys "mijikaibun"; [E2E]::Press($VK.Space); Start-Sleep -Milliseconds 400; [E2E]::Press($VK.Enter); Set-ImeOff
+            [E2E]::Press($VK.Enter); Start-Sleep -Milliseconds 1000
+            Save-Shot "A5a 初めての確認の行" | Out-Null
+            [E2E]::Press($VK.Enter); Start-Sleep -Milliseconds 3000
+            Save-Shot "A5b 出力" | Out-Null
+            $o = if (Test-Path (Join-Path $sb "chk39-out.txt")) { [IO.File]::ReadAllText((Join-Path $sb "chk39-out.txt")) } else { "" }
+            Write-Host "  chk39: $o"
+            Check "A5 種類, メモ, フォルダーが渡る" ($o -match "議事録" -and $o -match "chk-folder")
+        }
+        Close-Launcher
+    }
+
+    # ===== D: 辞書モード(X28)
+    if (Want "D") {
+        $rows = "よみ,表記,説明`r`nLNA,低雑音増幅器,Low Noise Amplifier. 受信の最初の増幅器`r`nていれい,定例会議,毎週の部内の会議`r`n"
+        New-Item -ItemType Directory -Force -Path $dictDir | Out-Null
+        [IO.File]::WriteAllText((Join-Path $dictDir "check39.csv"), $rows, [Text.Encoding]::GetEncoding(932))
+        if (Open-Launcher) { Search-Text "dic " | Out-Null; Save-Shot "D2 dic(Shift_JISのCSV)" | Out-Null }
+        Close-Launcher
+        [IO.File]::WriteAllText((Join-Path $dictDir "check39.csv"), $rows, $utf8Bom)
+        if (Open-Launcher) { Search-Text "dic " | Out-Null; Save-Shot "D3 dic(UTF-8のCSV)" | Out-Null }
+        Close-Launcher
+        if (Open-Launcher) {
+            Search-Text "dic lna" | Out-Null
+            $n = (Get-Log).Length
+            [E2E]::Press($VK.Enter)
+            $m = Get-MenuAfter $n
+            Save-Shot "D4 Look up の一覧" | Out-Null
+            Check "D4 調べる先とコピーが並ぶ" ($m -match "Ask ChatGPT" -and $m -match "Search Google" -and $m -match "Copy word")
+            [E2E]::Press($VK.Esc)
+        }
+        Close-Launcher
+    }
+
+    # ===== L: エイリアスの種類のタブとグループ(X55)
+    if (Want "L") {
+        $t = [IO.File]::ReadAllText($cfg)
+        Add-ConfigText "[[command]]`nname = `"chk51`"`nfolder = '$sb\chk-folder'`ngroup = `"案件`""
+        $w = Open-SettingsPage 8
+        if ($w) {
+            Save-Shot "L1a Aliases(All)" | Out-Null
+            foreach ($tab in "Apps", "Web pages", "Commands", "Files", "Folders") {
+                $b = Find-Child (Get-Settings) ("^" + [regex]::Escape($tab) + "( \d+)?$")
+                if ($b) { Click-Child $b; Start-Sleep -Milliseconds 700; Save-Shot "L1 タブ $tab" | Out-Null } else { Write-Host "  タブ $tab が見つからない" }
+            }
+            $g = Find-Child (Get-Settings) '^案件 \d+$'
+            Check "L2 Foldersのタブに案件のボタン" ([bool]$g)
+            if ($g) { Click-Child $g; Start-Sleep -Milliseconds 700; Save-Shot "L3 案件のボタンを押した" | Out-Null }
+        }
+        Close-Settings
+        Set-Config $t
+    }
+
+    # ===== S: 設定の書き出しと読み込み(X55)
+    if (Want "S") {
+        $zip = Join-Path $sb "chk-export.zip"
+        Remove-Item $zip -Force -ErrorAction SilentlyContinue
+        $w = Open-Settings
+        $b = Find-Child $w '^Export'
+        if ($b) {
+            Click-Child $b; Start-Sleep -Milliseconds 1200
+            Save-Shot "S1 Export settings の確かめ" | Out-Null
+            $dlg = Get-AppWindows | Where-Object { $_.Title -match "Export settings|設定を書き出す" } | Select-Object -First 1
+            $ok = if ($dlg) { Find-Child $dlg '^Export' "Button" } else { $null }
+            if ($ok) {
+                Click-Child $ok; Start-Sleep -Milliseconds 1500
+                Save-Shot "S2a 保存の画面" | Out-Null
+                Set-Clipboard -Value $zip
+                [E2E]::Press($VK.A, $VK.Ctrl); [E2E]::Press($VK.V, $VK.Ctrl); Start-Sleep -Milliseconds 300; [E2E]::Press($VK.Enter)
+                Check "S2 zipができる" (Wait-Until { Test-Path $zip } 6000)
+            } else { Check "S1 確かめの画面のExport…がある" $false }
+        } else { Check "S1 Export…のボタンがある" $false }
+        Close-Settings
+        if (Test-Path $zip) {
+            Add-Type -AssemblyName System.IO.Compression.FileSystem
+            $z = [IO.Compression.ZipFile]::OpenRead($zip)
+            try {
+                $names = @($z.Entries | ForEach-Object { $_.FullName }); Write-Host ("  zip: " + ($names -join ", "))
+                $e = $z.Entries | Where-Object { $_.FullName -eq "config.toml" } | Select-Object -First 1
+                $sr = New-Object IO.StreamReader($e.Open()); $c = $sr.ReadToEnd(); $sr.Close()
+                Check "S3 ユーザーフォルダーのパスは%USERPROFILE%に" (-not ($c -match [regex]::Escape($env:USERPROFILE)))
+                Check "S3 秘密は入らない" (-not ($names -contains "secrets.dat"))
+            } finally { $z.Dispose() }
+            $w = Open-Settings
+            $b = Find-Child $w '^Import'
+            if ($b) {
+                Click-Child $b; Start-Sleep -Milliseconds 1500
+                Set-Clipboard -Value $zip
+                [E2E]::Press($VK.A, $VK.Ctrl); [E2E]::Press($VK.V, $VK.Ctrl); Start-Sleep -Milliseconds 300; [E2E]::Press($VK.Enter); Start-Sleep -Milliseconds 1500
+                Save-Shot "S4a 読み込みの確かめ" | Out-Null
+                $dlg = Get-AppWindows | Where-Object { $_.ClassName -eq "#32770" -or $_.Title -match "Import" } | Select-Object -First 1
+                $rep = if ($dlg) { Find-Child $dlg '^Replace' "Button" } else { $null }
+                if ($rep) { Click-Child $rep; Start-Sleep -Milliseconds 2500; Save-Shot "S4b 読み込んだあと" | Out-Null }
+                Check "S4 読み込む前の控え(backup-)ができる" (@(Get-ChildItem $cfgDir -Directory -Filter "backup-*" -ErrorAction SilentlyContinue).Count -gt 0)
+            } else { Check "S4 Import…のボタンがある" $false }
+            Close-Settings
+        }
+    }
+
+    # ===== W: ワークスペース(X56)
+    if (Want "W") {
+        $before = @(Get-TopWindows | ForEach-Object { $_.Win.Handle })
+        $np = Start-Mine "notepad.exe" @("`"$sb\chk-memo.txt`"")
+        Start-Process explorer.exe "`"$sb\chk-folder`""; Start-Sleep -Seconds 2
+        $chrome = "C:\Program Files\Google\Chrome\Application\chrome.exe"
+        if (Test-Path $chrome) { Start-Process $chrome "--new-window https://example.com/"; Start-Sleep -Seconds 4 }
+        $np2 = Start-Mine "notepad.exe" @("`"$sb\chk-page.html`"")
+        $mine = @(Get-TopWindows | Where-Object { $before -notcontains $_.Win.Handle -and $_.Name -match "^(notepad|explorer|chrome)$" })
+        Write-Host ("  開いたウィンドウ: " + (($mine | ForEach-Object { "$($_.Name): $($_.Win.Title)" }) -join " / "))
+        if (Open-Launcher) {
+            Search-Text "ws 確認朝" | Out-Null
+            Save-Shot "W1 ws 確認朝(保存する行)" | Out-Null
+            $n = (Get-Log).Length
+            [E2E]::Press($VK.Enter); Start-Sleep -Milliseconds 1500
+            Save-Shot "W2a 保存した" | Out-Null
+            Search-Text "ws " | Out-Null
+            Save-Shot "W2b ws の一覧" | Out-Null
+        }
+        Close-Launcher
+        $wsFile = Join-Path $extDir "data\workspace.json"
+        Check "W2 workspace.jsonに保存" ((Test-Path $wsFile) -and ([IO.File]::ReadAllText($wsFile) -match "確認朝"))
+        foreach ($x in $mine) { Close-Window $x.Win }
+        Start-Sleep -Seconds 2
+        $before2 = @(Get-TopWindows | ForEach-Object { $_.Win.Handle })
+        if (Open-Launcher) {
+            Search-Text "ws 確認朝" | Out-Null
+            [E2E]::Press($VK.Down); Start-Sleep -Milliseconds 200
+            $n = (Get-Log).Length
+            [E2E]::Press($VK.Enter)
+            Check "W3 再現が終わる" (Wait-Until { (Get-LogSince $n) -match "(?i)restored|arrange" } 30000)
+            Start-Sleep -Seconds 3
+            Save-Screen "W3 再現したあと(画面全体)" | Out-Null
+            Write-Host ("  " + (((Get-LogSince $n) -split "`n" | Where-Object { $_ -match "windows:|arrange|Restored" } | Select-Object -Last 8) -join " / "))
+            Check "W5 既定と違うアプリ(メモ帳)でhtmlを開き直す" ((Get-LogSince $n) -match 'with the saved app')
+        }
+        Close-Launcher
+        $again = @(Get-TopWindows | Where-Object { $before2 -notcontains $_.Win.Handle -and $_.Name -match "^(notepad|explorer|chrome)$" })
+        Write-Host ("  再現したウィンドウ: " + (($again | ForEach-Object { "$($_.Name): $($_.Win.Title)" }) -join " / "))
+        foreach ($x in $again) { Close-Window $x.Win }
+        Start-Sleep -Seconds 1
+    }
+
+    # ===== N: 届かないサーバーのファイルで止まらない(X49)
+    if (Want "N") {
+        if (Open-Launcher) {
+            Clear-Input
+            Set-Clipboard -Value "\\10.255.255.1\share\資料.xlsx"
+            [E2E]::Press($VK.V, $VK.Ctrl); Start-Sleep -Milliseconds 1200
+            Save-Shot "N3a 届かないパスを貼った" | Out-Null
+            $n = (Get-Log).Length
+            [E2E]::Press($VK.Enter); Start-Sleep -Milliseconds 400
+            Save-Shot "N3b Enterの直後(Opening)" | Out-Null
+            Start-Sleep -Seconds 3
+            Save-Shot "N3c 3秒後" | Out-Null
+            Write-Host ("  " + (((Get-LogSince $n) -split "`n" | Where-Object { $_ -match "open|probe|server" } | Select-Object -Last 4) -join " / "))
+            Check "N3 開けず, ウィンドウは残る" ([bool](Get-Launcher))
+        }
+        Close-Launcher
+    }
+    Check "落ちない" (-not $script:E2EProc.HasExited)
+}
+catch {
+    Check "例外: $_" $false
+}
+finally {
+    Set-ImeOff
+    Close-Launcher
+    Close-Settings
+    if ($script:E2EProc -and -not $script:E2EProc.HasExited) { $script:E2EProc | Stop-Process -Force }
+    foreach ($p in $script:Opened) { if ($p -and -not $p.HasExited) { $p | Stop-Process -Force -ErrorAction SilentlyContinue } }
+    if ($v0Started -and -not $v0Started.HasExited) { $v0Started | Stop-Process -Force }
+    Copy-Item $log (Join-Path $Out "hikidashi.log") -ErrorAction SilentlyContinue
+    Start-Sleep -Milliseconds 800
+    # 試し版の設定を始めの状態に戻す
+    if ($hadCfg) { robocopy $backup $cfgDir /MIR /NFL /NDL /NJH /NJS /NP | Out-Null; "restored from $backup" }
+}
+Write-E2ETimes
+"done failed=$($script:E2EFailed)" | Set-Content (Join-Path $Out "done.txt")
