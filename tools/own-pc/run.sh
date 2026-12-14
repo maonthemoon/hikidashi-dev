@@ -7,14 +7,14 @@ NAME="$1"; shift; ARGS="$*"
 . "$HOME/.config/own-pc.env"; KEY="-i $OWN_PC_KEY -o IdentitiesOnly=yes"
 H="$OWN_PC"
 mkdir -p "$W/up"
-for f in e2e-lib.ps1 "$NAME.ps1"; do printf '\xef\xbb\xbf' | cat - "$SRC/$f" > "$W/up/$f"; done
+for f in e2e-lib.ps1 "$NAME.ps1"; do printf '\357\273\277' | cat - "$SRC/$f" > "$W/up/$f"; done
 scp -q $KEY "$W/up/e2e-lib.ps1" "$W/up/$NAME.ps1" $H:hikidashi-v1/tools/
 TAG=$(date +%Y%m%d-%H%M%S)
 "$S/winps.sh" <<PS | grep -v CLIXML
 \$t = "\$env:USERPROFILE\hikidashi-v1\tools"
-\$out = "\$env:USERPROFILE\hikidashi-v1\runs\\$TAG"
+\$out = "\$env:LOCALAPPDATA\hikidashi-own\runs\\$TAG"
 \$me = [Security.Principal.WindowsIdentity]::GetCurrent().Name
-\$a = New-ScheduledTaskAction -Execute "cmd.exe" -Argument "/c powershell.exe -NoProfile -ExecutionPolicy Bypass -File \`"\$t\\$NAME.ps1\`" $ARGS -Out \`"\$out\`" > \`"\$t\\$NAME-$TAG.log\`" 2>&1" -WorkingDirectory \$t
+\$a = New-ScheduledTaskAction -Execute "powershell.exe" -Argument "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -Command \`"& '\$t\\$NAME.ps1' $ARGS -Out '\$out' *> '\$t\\$NAME-$TAG.log'\`"" -WorkingDirectory \$t
 \$p = New-ScheduledTaskPrincipal -UserId \$me -LogonType Interactive -RunLevel Limited
 \$s = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Hours 1) -MultipleInstances IgnoreNew
 Register-ScheduledTask -TaskName hk-own -Action \$a -Principal \$p -Settings \$s -Force | Out-Null
@@ -24,10 +24,10 @@ PS
 # 終わるまで待つ(done.txt)
 i=0
 until "$S/winps.sh" <<PS 2>/dev/null | grep -q yes
-if (Test-Path "\$env:USERPROFILE\hikidashi-v1\runs\\$TAG\done.txt") { "yes" } elseif ((Get-ScheduledTask -TaskName hk-own).State -ne "Running" -and $i -gt 3) { "yes" } else { "no" }
+if (Test-Path "\$env:LOCALAPPDATA\hikidashi-own\runs\\$TAG\done.txt") { "yes" } elseif ((Get-ScheduledTask -TaskName hk-own).State -ne "Running" -and $i -gt 3) { "yes" } else { "no" }
 PS
 do i=$((i+1)); [ $i -gt 120 ] && { echo timeout; break; }; sleep 15; done
 mkdir -p "$W/runs"
-scp -q -r $KEY "$H:hikidashi-v1/runs/$TAG" "$W/runs/" || true
+scp -q -r $KEY "$H:AppData/Local/hikidashi-own/runs/$TAG" "$W/runs/" || true
 scp -q $KEY "$H:hikidashi-v1/tools/$NAME-$TAG.log" "$W/runs/$TAG/" || true
 echo "$W/runs/$TAG"
