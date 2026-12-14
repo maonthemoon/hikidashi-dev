@@ -115,7 +115,7 @@ fn execute(command: &RunCommand, deadline: Option<Instant>, cancel: &AtomicBool)
     let mut code = 0;
     unsafe { GetExitCodeProcess(handle(&process_handle), &mut code) }
         .map_err(|err| failed("read exit code", err))?;
-    let result = RunResult { code: code as i32, stdout: decode(&out, scripts::system_cp), stderr: decode(&err, scripts::system_cp) };
+    let result = RunResult { code: code as i32, stdout: decode(&out, scripts::console_cp), stderr: decode(&err, scripts::console_cp) };
     check()?;
     let limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
     unsafe { SetInformationJobObject(handle(&job), JobObjectExtendedLimitInformation,

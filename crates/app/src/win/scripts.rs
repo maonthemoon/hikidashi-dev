@@ -11,9 +11,11 @@ use std::os::windows::fs::OpenOptionsExt;
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime};
+use windows::core::w;
 use windows::Win32::Globalization::{MultiByteToWideChar, CP_ACP, MULTI_BYTE_TO_WIDE_CHAR_FLAGS};
+use windows::Win32::System::Registry::{RegGetValueW, HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ};
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 /// 読む出力の大きさの上限(バイト)
@@ -110,17 +112,46 @@ pub fn load() -> Vec<Script> {
     out
 }
 
-/// システムのコードページ(ANSI)で読む
-pub(super) fn system_cp(bytes: &[u8]) -> String {
+/// Windowsに設定されたコードページ(レジストリの`Nls\CodePage`の`ACP`か`OEMCP`). 読めなければ`CP_ACP`.
+/// exeの設定(`hikidashi.manifest`の`activeCodePage`)でこのプロセスの`CP_ACP`と`CP_OEMCP`はUTF-8になるので,
+/// それで読むとShift_JISの出力が化ける(2026-12-14. 自前のPCでスクリプトの出力の日本語が化けた)
+fn windows_code_page(oem: bool) -> u32 {
+    static ACP: OnceLock<u32> = OnceLock::new();
+    static OEMCP: OnceLock<u32> = OnceLock::new();
+    let read = || {
+        let name = if oem { w!("OEMCP") } else { w!("ACP") };
+        let mut buf = [0u16; 16];
+        let mut size = std::mem::size_of_val(&buf) as u32;
+        let r = unsafe {
+            RegGetValueW(HKEY_LOCAL_MACHINE, w!(r"SYSTEM\CurrentControlSet\Control\Nls\CodePage"), name, RRF_RT_REG_SZ,
+                None, Some(buf.as_mut_ptr().cast()), Some(&mut size))
+        };
+        let s = String::from_utf16_lossy(&buf[..buf.iter().position(|&c| c == 0).unwrap_or(buf.len())]);
+        if r.is_ok() { s.trim().parse().unwrap_or(CP_ACP) } else { CP_ACP }
+    };
+    *if oem { OEMCP.get_or_init(read) } else { ACP.get_or_init(read) }
+}
+
+fn decode_with(bytes: &[u8], cp: u32) -> String {
     unsafe {
-        let n = MultiByteToWideChar(CP_ACP, MULTI_BYTE_TO_WIDE_CHAR_FLAGS(0), bytes, None);
+        let n = MultiByteToWideChar(cp, MULTI_BYTE_TO_WIDE_CHAR_FLAGS(0), bytes, None);
         if n <= 0 {
             return String::from_utf8_lossy(bytes).into_owned();
         }
         let mut buf = vec![0u16; n as usize];
-        let m = MultiByteToWideChar(CP_ACP, MULTI_BYTE_TO_WIDE_CHAR_FLAGS(0), bytes, Some(&mut buf));
+        let m = MultiByteToWideChar(cp, MULTI_BYTE_TO_WIDE_CHAR_FLAGS(0), bytes, Some(&mut buf));
         String::from_utf16_lossy(&buf[..m.max(0) as usize])
     }
+}
+
+/// ファイルの中身を, Windowsに設定されたコードページ(ANSI. メモ帳の「ANSI」)で読む
+pub(super) fn system_cp(bytes: &[u8]) -> String {
+    decode_with(bytes, windows_code_page(false))
+}
+
+/// プログラムの出力を, Windowsに設定されたコンソールのコードページ(OEM)で読む. PowerShellとcmdはこれで書く
+pub(super) fn console_cp(bytes: &[u8]) -> String {
+    decode_with(bytes, windows_code_page(true))
 }
 
 fn base(mut c: Command) -> Command {
@@ -364,8 +395,8 @@ fn collect_output(mut child: Child, bounded: bool) -> (RunOutcome, Instant) {
     }
     let out = out.lock().unwrap().take().unwrap_or_default();
     let err = err.lock().unwrap().take().unwrap_or_default();
-    o.stdout = scripts::decode(&out, system_cp);
-    o.stderr = scripts::decode(&err, system_cp);
+    o.stdout = scripts::decode(&out, console_cp);
+    o.stderr = scripts::decode(&err, console_cp);
     (o, finished)
 }
 
