@@ -120,7 +120,7 @@ const PAIRS: &[(&str, &str)] = &[
     ("{} windows on {} displays", "画面{1}台に窓{0}個"),
     ("{} windows on 1 display", "画面1台に窓{0}個"),
     ("Saved {} · {} windows", "「{0}」を保存しました · 窓{1}個"),
-    ("Opens the apps, files, folders and pages, and puts each window back.", "アプリ, ファイル, フォルダー, ページを開き, 保存した位置に窓を戻します."),
+    ("Opens the apps and puts each window back. Files, folders and pages are not reopened.", "アプリを開き, 保存した位置と大きさに窓を戻します. ファイル, フォルダー, ページは開き直しません."),
     ("Restore workspace", "ワークスペースを復元"),
     ("Delete workspace", "ワークスペースを削除"),
     ("Press Enter again to delete", "もう一度Enterを押すと削除します"),

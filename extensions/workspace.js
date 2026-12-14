@@ -36,8 +36,8 @@ export const meta = {
         { input: "午後の会議", data: exampleData, windows: exampleWindows, displays: [primary, secondary],
             expect: ["Replace “午後の会議”", "午後の会議"], action: "save", expectMessage: "Saved 午後の会議 · 2 windows" },
         { input: "", data: exampleData, displays: [primary], action: "restore", expectArrange: [
-            { exe: notes.exe, document: notes.document, open: true, x: 80, y: 40, w: 600, h: 550, state: "normal" },
-            { exe: folder.exe, document: folder.document, open: true, x: 440, y: 260, w: 840, h: 500, state: "max" },
+            { exe: notes.exe, document: null, open: true, x: 80, y: 40, w: 600, h: 550, state: "normal" },
+            { exe: folder.exe, document: null, open: true, x: 440, y: 260, w: 840, h: 500, state: "max" },
         ] },
         { input: "many", data: exampleData, windows: Array.from({ length: 101 }, (_, i) => ({ ...notes, title: "Window " + i })),
             displays: [primary], action: "save", expectMessage: "Saved many · 100 windows" },
@@ -48,8 +48,8 @@ function savedWorkspaces(ctx) {
     return ctx.data()?.workspaces ?? [];
 }
 
-function activeWindows(ctx, documents) {
-    return ctx.windows({ documents }).filter(window => window.state !== "min");
+function activeWindows(ctx) {
+    return ctx.windows().filter(window => window.state !== "min");
 }
 
 function displayCount(count) {
@@ -117,7 +117,7 @@ export function search(query, ctx) {
 
 export function save(row, ctx) {
     const name = row.id.slice("save:".length);
-    const windows = activeWindows(ctx, true);
+    const windows = activeWindows(ctx);
     const savedWindows = windows.slice(0, ctx.maxArrangeWindows);
     const ids = new Set(savedWindows.map(window => window.display));
     const screens = ctx.displays().filter(display => ids.has(display.id));
@@ -127,28 +127,22 @@ export function save(row, ctx) {
     const workspace = {
         name, saved: ctx.now().time,
         displays: screens.map(({ id, w, h }) => ({ id, w, h })),
-        windows: savedWindows.map(({ exe, app, document, display, x, y, w, h, state }) => {
+        // 開いていたファイルやページは覚えない. 戻すのはアプリと窓の位置と大きさだけ(X64)
+        windows: savedWindows.map(({ exe, app, display, x, y, w, h, state }) => {
             const work = byId.get(display).work;
-            return { exe, app, document, display, x: x - work.x, y: y - work.y, w, h, state };
+            return { exe, app, display, x: x - work.x, y: y - work.y, w, h, state };
         }),
     };
     const workspaces = [workspace, ...savedWorkspaces(ctx).filter(saved => saved.name !== name)];
     return { data: { workspaces }, message: "Saved " + name + " · " + savedWindows.length + " windows", refresh: true };
 }
 
-function documentName(document) {
-    if (/^[a-z][a-z\d+.-]*:\/\//i.test(document) && !/^[a-z]:/i.test(document)) {
-        return document.replace(/^[^:]+:\/\//, "");
-    }
-    return document.replace(/[\\/]+$/, "").split(/[\\/]/).pop();
-}
-
 export function detail(row, ctx) {
     const workspace = savedWorkspaces(ctx).find(workspace => "workspace:" + workspace.name === row.id);
     if (!workspace) return "";
     return [
-        ...workspace.windows.map(({ app, document }) => document ? app + "  " + documentName(document) : app),
-        "Opens the apps, files, folders and pages, and puts each window back.",
+        ...workspace.windows.map(({ app }) => app),
+        "Opens the apps and puts each window back. Files, folders and pages are not reopened.",
     ].join("\n");
 }
 
@@ -157,14 +151,15 @@ export function restore(row, ctx) {
     if (!workspace) return { message: "This workspace is no longer saved", refresh: true };
     const displays = ctx.displays();
     const arrange = [];
-    for (const { exe, document, display, x, y, w, h, state } of workspace.windows) {
+    // 前の版で保存したファイルやページ(document)は使わない(X64)
+    for (const { exe, display, x, y, w, h, state } of workspace.windows) {
         const bounds = ctx.workspaceBounds({
             relative: { x, y, w, h },
             saved: workspace.displays.find(saved => saved.id === display),
             displays,
         });
         if (!bounds) return { message: "Could not identify a display" };
-        arrange.push({ exe, document, ...bounds, state, open: true });
+        arrange.push({ exe, ...bounds, state, open: true });
     }
     return { name: workspace.name, arrange };
 }

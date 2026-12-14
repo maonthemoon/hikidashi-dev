@@ -33,6 +33,29 @@ use windows::core::{PCWSTR, PWSTR};
 // 別の配置が開いた窓を, 今の配置で開いた窓として拾わないよう, 1件ずつ処理する.
 static ARRANGING: Mutex<()> = Mutex::new(());
 const OPEN_TIMEOUT: Duration = Duration::from_secs(20);
+/// 2つ目の窓を開けなかったアプリのexe(小文字, 1行に1つ). 次からは, 開いていれば起動せずに動かす(X64)
+const SINGLE_FILE: &str = "single-window-apps.txt";
+
+fn single_path() -> std::path::PathBuf {
+    storage::data_dir().join(SINGLE_FILE)
+}
+
+fn is_single(exe: &str) -> bool {
+    std::fs::read_to_string(single_path()).is_ok_and(|text| text.lines().any(|line| line.trim().eq_ignore_ascii_case(exe)))
+}
+
+fn remember_single(exe: &str) {
+    if is_single(exe) {
+        return;
+    }
+    use std::io::Write;
+    let result = std::fs::OpenOptions::new().create(true).append(true).open(single_path())
+        .and_then(|mut file| writeln!(file, "{}", exe.to_lowercase()));
+    match result {
+        Ok(()) => storage::log(&format!("windows: \"{exe}\" opened no second window; next time it is moved without starting")),
+        Err(err) => storage::log(&format!("windows: could not remember \"{exe}\": {err}")),
+    }
+}
 const POLL_INTERVAL: Duration = Duration::from_millis(100);
 
 fn from_win32(r: RECT) -> Rect {
@@ -176,7 +199,12 @@ fn place(request: &WindowPlacement) -> Result<bool, String> {
     };
     let open = request.open || request.document.is_some();
     let mut opened = false;
-    let target = if open {
+    // 2つ目を開けないと分かっているアプリは, 開いていれば起動せずにそれを動かす(X64)
+    let known_single = open && request.document.is_none() && is_single(&request.exe);
+    let existing = if known_single { find(&[]) } else { None };
+    let target = if let Some(win) = existing {
+        win
+    } else if open {
         let before: Vec<_> = winlist::visible_windows(0).into_iter().map(|win| win.hwnd).collect();
         launch(request)?;
         let deadline = Instant::now() + OPEN_TIMEOUT;
@@ -187,7 +215,12 @@ fn place(request: &WindowPlacement) -> Result<bool, String> {
             }
             let remaining = deadline.saturating_duration_since(Instant::now());
             if remaining.is_zero() {
-                break find(&[]).ok_or("No matching window appeared within 20 seconds")?;
+                let win = find(&[]).ok_or("No matching window appeared within 20 seconds")?;
+                // 起動しても新しい窓が出ず, 前からの窓があるアプリは, 2つ目を開けないアプリとして覚える
+                if request.document.is_none() {
+                    remember_single(&request.exe);
+                }
+                break win;
             }
             thread::sleep(POLL_INTERVAL.min(remaining));
         }
