@@ -425,6 +425,8 @@ const PAIRS: &[(&str, &str)] = &[
     ("Allowed {}: sends what you type to {}", "{0}に許可: 打った文字を{1}に送る"),
     ("Allowed {}", "{0}に許可"),
     ("Revoke", "取り消す"),
+    ("Show", "表示"),
+    ("Hide", "隠す"),
     ("Nothing is sent until you allow it.", "許可するまで何も送りません."),
     ("Allow", "許可する"),
     ("Needs setup", "要設定"),

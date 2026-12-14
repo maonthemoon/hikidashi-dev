@@ -1172,8 +1172,9 @@ fn draw_row(hdc: HDC, app: &mut App, row: &Row, index: Option<usize>, selected: 
         draw_glyph(hdc, app, g, ix, iy, isz, color, false);
     }
     // 右端の種類(K9). killはクレイ色
-    let _d = super::diag::doing("paint row text");
+    let _d = super::diag::doing("paint row confirm");
     let confirmation = row_confirm(app, row, selected);
+    let _d = super::diag::doing("paint row tag");
     let confirm = confirmation.is_some();
     // `?`の一覧のキーワードの行は, 種類の代わりにキーワードのタグ(K74)
     let tx = if let Some((kw, space)) = help::keyword_chip(row) {
@@ -1186,6 +1187,7 @@ fn draw_row(hdc: HDC, app: &mut App, row: &Row, index: Option<usize>, selected: 
         tx
     };
 
+    let _d = super::diag::doing("paint row name");
     let nx = row_text_left(pad, d);
     let max_w = tx - s(12, d) - nx;
     let name_h = text_height(hdc, app.fonts.name);
@@ -1210,6 +1212,7 @@ fn draw_row(hdc: HDC, app: &mut App, row: &Row, index: Option<usize>, selected: 
     } else {
         draw_name(hdc, app, name, positions, nx, top, max_w, color, confirm, accent_match);
     }
+    let _d = super::diag::doing("paint row sub");
     if let Some(mut src) = sub_rect {
         let sub_color = if ask_permission {
             p.accent_text

@@ -56,7 +56,7 @@ impl Field {
             SendMessageW(self.input, EM_SETPASSWORDCHAR, Some(WPARAM(mask)), None);
             let _ = InvalidateRect(Some(self.input), None, true);
         }
-        set_raw_text(button, if shown { "Hide" } else { "Show" });
+        set_raw_text(button, &tr(if shown { "Hide" } else { "Show" }));
     }
 
     fn edited_value(&self, old_option: &str) -> Option<String> {
