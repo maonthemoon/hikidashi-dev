@@ -819,7 +819,7 @@ export function detail(row, ctx) {
         $w = Open-SettingsPage 6
         $b = if ($w) { Find-Child $w '^(Create with AI…|AIで作る…)$' } else { $null }
         if ($b) {
-            Click-Child $b; Start-Sleep -Milliseconds 1200
+            [E2E]::Post($b.Handle, 0x00F5) | Out-Null; Start-Sleep -Milliseconds 1200  # BM_CLICK(ボタンが画面の外でも押せる)
             Save-Shot "T7a AIで作るの窓(操作)" | Out-Null
             Write-Host ("  窓: " + ((Get-AppWindows | ForEach-Object { $_.ToString() }) -join " / "))
             $dlg = Get-AppWindows | Where-Object { $_.Title -match "AI" } | Select-Object -First 1
