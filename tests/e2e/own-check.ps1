@@ -818,7 +818,9 @@ export function detail(row, ctx) {
         if ($b) {
             Click-Child $b; Start-Sleep -Milliseconds 1200
             Save-Shot "T7a AIで作るの窓(操作)" | Out-Null
-            $dlg = Get-AppWindows | Where-Object { $_.Width -lt 900 -and $_.Height -lt 900 -and $_.Title } | Select-Object -Last 1
+            Write-Host ("  窓: " + ((Get-AppWindows | ForEach-Object { $_.ToString() }) -join " / "))
+            $dlg = Get-AppWindows | Where-Object { $_.Title -match "AI" } | Select-Object -First 1
+            if (-not $dlg) { Check "T7 AIで作るの窓が出る" $false; Close-Settings; return }
             $edits = @([E2E]::VisibleChildren($dlg.Handle) | Where-Object { $_.ClassName -eq "Edit" })
             Write-Host ("  窓の欄: " + (($edits | ForEach-Object { "$($_.X),$($_.Y) $($_.Width)x$($_.Height)" }) -join " / "))
             if ($edits.Count -ge 2) {
