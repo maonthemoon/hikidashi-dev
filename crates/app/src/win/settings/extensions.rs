@@ -1,5 +1,6 @@
 //! 設定画面のExtensionsの一覧と, 選んだ拡張の項目.
 
+use super::super::i18n::tr;
 use super::{
     actions, apply_fonts, button_w, drop_sel, ensure_visible, list_sel, parts, refill_selected,
     s, set_raw_text, storage, text, tint, EditKind, Kind, Maker, Page, Settings, Status, Task, BODY_W, CTL_H,
@@ -236,18 +237,18 @@ impl Settings {
         self.remove_extension_controls(0);
         let mut maker = self.extension_maker();
         let mut page = Page::new(&mut maker, PAD, 16, BODY_W);
-        let title = page.m.raw_label("Extensions", F_HEAD);
+        let title = page.m.raw_label(&section_title(), F_HEAD);
         page.at(title, page.x, page.y, page.w, 30);
         page.y += 36;
         let rows = self.extensions.rows(&self.orig);
         if rows.is_empty() {
-            let message = format!("No extensions. Put .js files in {}", ext::user_dir().display());
+            let message = tr(&format!("No extensions. Put .js files in {}", ext::user_dir().display()));
             let hint = page.m.raw(w!("STATIC"), &message, (SS_LEFT.0 | SS_NOPREFIX.0) as u32, WINDOW_EX_STYLE(0), -1, F_HINT);
             tint(hint, |p| p.text_tertiary);
             page.at(hint, page.x, page.y, page.w, 44);
             page.y += 44;
         } else {
-            add_note(&mut page, &format!("Extensions in {}. Ones you added run only after you allow them.", ext::user_dir_display()), 34);
+            add_note(&mut page, &tr(&format!("Extensions in {}. Ones you added run only after you allow them.", ext::user_dir_display())), 34);
             page.list(ID_EXTENSIONS, &rows, &[BODY_W - 240, 104], &[], LIST_ROWS, vec![]);
         }
         let section = page.finish();
@@ -302,7 +303,7 @@ impl Settings {
             let heading = page.m.raw_label(name, F_BOLD);
             let heading_width = button_w(name, LABEL_W).min(BODY_W * 2 / 3);
             page.at(heading, PAD, page.y, heading_width, 24);
-            let subtitle = page.m.raw_label(if entry.meta.is_some() { &file } else { "Couldn't load" }, F_HINT);
+            let subtitle = page.m.raw_label(&if entry.meta.is_some() { file.to_string() } else { tr("Couldn't load") }, F_HINT);
             tint(subtitle, |p| p.text_tertiary);
             page.at(subtitle, PAD + heading_width + FIELD_GAP, page.y, BODY_W - heading_width - FIELD_GAP, 24);
             page.y += 32;
@@ -314,13 +315,13 @@ impl Settings {
                 add_permission(&mut page, entry, &self.extensions.grants, &self.fonts, self.dpi);
             }
             match self.extensions.trials.get(&entry.name) {
-                Some(Trial::Running { .. }) => add_note(&mut page, "Testing…", 28),
+                Some(Trial::Running { .. }) => add_note(&mut page, &tr("Testing…"), 28),
                 Some(Trial::Done { ok, text, .. }) => add_report(&mut page, text, *ok),
                 None => {}
             }
             let specs = entry.meta.as_ref().map_or(&[][..], |meta| &meta.settings);
             if entry.meta.is_some() && specs.is_empty() {
-                add_note(&mut page, "No settings", 28);
+                add_note(&mut page, &tr("No settings"), 28);
             }
             let options = self.orig.ext.get(&entry.name);
             let secrets = self.extensions.secrets.get(&entry.name);
@@ -331,7 +332,7 @@ impl Settings {
                 add_field(&mut page, spec, value.map_or("", String::as_str))
             }).collect();
             if fields.iter().any(|field| field.toggle.is_some()) {
-                let note = page.m.raw_label("Secrets are encrypted on this PC.", F_HINT);
+                let note = page.m.raw_label(&tr("Secrets are encrypted on this PC."), F_HINT);
                 tint(note, |p| p.text_tertiary);
                 page.at(note, PAD, page.y, BODY_W, 22);
                 page.y += 28;
@@ -581,14 +582,14 @@ fn add_permission(page: &mut Page<'_>, entry: &ExtensionFile, grants: &Grants, f
         Access::Allowed => {
             let Some(grant) = grants.get(&entry.name) else { return };
             let destinations = meta.net.iter().map(|url| url.split('?').next().unwrap_or(url)).collect::<Vec<_>>().join(", ");
-            let summary = if destinations.is_empty() && meta.clipboard {
+            let summary = tr(&if destinations.is_empty() && meta.clipboard {
                 format!("Allowed {}: reads the clipboard", grant.date)
             } else if destinations.is_empty() {
                 format!("Allowed {}", grant.date)
             } else {
                 let clipboard = if meta.clipboard { " and reads the clipboard" } else { "" };
                 format!("Allowed {}: sends what you type to {destinations}{clipboard}", grant.date)
-            };
+            });
             let width = BODY_W - 90;
             let height = label_height(&summary, width).max(CTL_H);
             let label = page.m.raw(w!("STATIC"), &summary, (SS_LEFT.0 | SS_NOPREFIX.0) as u32, WINDOW_EX_STYLE(0), -1, F_HINT);
@@ -608,7 +609,7 @@ fn add_permission(page: &mut Page<'_>, entry: &ExtensionFile, grants: &Grants, f
             page.y += 8;
             page.deco(Kind::Card, PAD, top, BODY_W, page.y - top);
             page.y += 8;
-            let note = page.m.raw_label("Nothing is sent until you allow it.", F_HINT);
+            let note = page.m.raw_label(&tr("Nothing is sent until you allow it."), F_HINT);
             tint(note, |p| p.text_tertiary);
             page.at(note, PAD + 82, page.y + 4, BODY_W - 82, 24);
             add_buttons(page, &[(ID_EXT_ALLOW, "Allow")]);
@@ -739,4 +740,9 @@ fn add_field(page: &mut Page<'_>, spec: &SettingSpec, value: &str) -> Field {
     };
     field.set_shown(false);
     field
+}
+
+/// 区分の名前. 「Extensions」の訳は拡張子の欄(AIで作る窓)で「拡張子」に使っているので, 区分だけ別に訳す
+pub(super) fn section_title() -> String {
+    if super::super::i18n::is_ja() { "拡張".into() } else { "Extensions".into() }
 }

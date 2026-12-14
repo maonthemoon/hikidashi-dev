@@ -797,7 +797,7 @@ fn common_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> Option<L
                     (ODT_LISTBOX, ID_SIDE) => {
                         let i = d.itemID as usize;
                         let label = SECTIONS.get(i).copied().unwrap_or("");
-                        let label = if i == EXTENSIONS_SECTION { label.into() } else { tr(label) };
+                        let label = if i == EXTENSIONS_SECTION { extensions::section_title() } else { tr(label) };
                         parts::draw_side_item(d, &label);
                     }
                     (ODT_LISTBOX, ID_EXTENSIONS) => parts::draw_extension_item(d),

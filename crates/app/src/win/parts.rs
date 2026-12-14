@@ -955,7 +955,9 @@ unsafe fn draw_list_cells(d: &DRAWITEMSTRUCT, extension: bool) {
                 }, DT_RIGHT),
                 _ => (font, p.text, DT_LEFT),
             };
-            draw_text(hdc, cell, font, color, RECT { left: x, right: right - s(8, dpi), ..r }, DT_VCENTER | align | DT_END_ELLIPSIS);
+            // 状態(OK, Needs setup, …)は描くときだけ訳す. 一覧の文字は英語のまま持つ("Off"で見分けるため)
+            let shown = if extension && i == 2 { tr(cell) } else { cell.to_string() };
+            draw_text(hdc, &shown, font, color, RECT { left: x, right: right - s(8, dpi), ..r }, DT_VCENTER | align | DT_END_ELLIPSIS);
             x = right;
         }
     });

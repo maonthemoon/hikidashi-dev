@@ -69,7 +69,7 @@ fn confirm_import(hwnd: HWND, path: &Path, prepared: &PreparedImport, backup: &s
             path.file_stem().unwrap_or(path.as_os_str()).to_string_lossy().into_owned()
         };
         let from = match prepared.manifest.as_ref().and_then(|m| m.month_day()) {
-            Some(date) => format!("From {name} (exported {date} on another PC)."),
+            Some(date) => format!("From {name} (exported {date})."),
             None => format!("From {name}."),
         };
         let secret_names: Vec<_> = prepared.extensions().filter_map(|p| hikidashi_ext::inspect_file(&p))
