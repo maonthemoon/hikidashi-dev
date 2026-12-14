@@ -379,14 +379,42 @@ impl ChatGptBrowser {
     }
 
     /// 前に起動した専用のブラウザーが動いていれば, その窓口の番号
+    /// 覚えている窓口の番号. ファイルがなければNone
+    fn saved_port(&self) -> Option<u16> {
+        std::fs::read_to_string(self.port_file()).ok()?.trim().parse().ok()
+    }
+
+    /// 動いているブラウザーの窓口の番号. 番号に接続できれば, 返事が遅くても動いているとみなす
+    /// (ログインした画面で重いとき, 0.5秒で返事がないのを止まったと見て起動し直し, 動いている方に吸い込まれて窓口が開かなくなった. 2026-12-15)
     fn running_port(&self) -> Option<u16> {
-        let port: u16 = std::fs::read_to_string(self.port_file()).ok()?.trim().parse().ok()?;
-        cdp::http_json(port, "/json/version", Duration::from_millis(500)).ok().map(|_| port)
+        self.saved_port().filter(|&port| port_open(port))
+    }
+}
+
+/// 127.0.0.1のその番号に接続できるか
+fn port_open(port: u16) -> bool {
+    std::net::TcpStream::connect_timeout(&std::net::SocketAddr::from(([127, 0, 0, 1], port)), Duration::from_millis(500)).is_ok()
+}
+
+impl ChatGptBrowser {
+    /// 動いているブラウザーに新しい窓を開き, そのタブの窓口を返す
+    fn open_window(&self, port: u16, home: &str) -> Result<(u16, String), String> {
+        let s = Duration::from_secs(5);
+        let version = cdp::http_json(port, "/json/version", s)?;
+        let ws = version.get("webSocketDebuggerUrl").and_then(Value::as_str).ok_or("no browser endpoint")?;
+        let mut browser = cdp::Session::connect(port, ws, s)?;
+        let r = browser.call("Target.createTarget", json!({ "url": home, "newWindow": true, "background": true }), s)?;
+        browser.close();
+        let id = r.get("targetId").and_then(Value::as_str).ok_or("no target id")?;
+        log(&format!("chatgpt: opened a new window in the ChatGPT browser ({}, port {port})", self.browser.label()));
+        Ok((port, format!("ws://127.0.0.1:{port}/devtools/page/{id}")))
     }
 }
 
 const CHATGPT_START_WAIT: Duration = Duration::from_secs(20);
 const CHATGPT_INPUT_WAIT: Duration = Duration::from_secs(30);
+/// Enterのあと, 送れるまで待つ長さ(送るボタンを押し直しながら)
+const CHATGPT_SEND_WAIT: Duration = Duration::from_secs(60);
 
 /// 空いている番号(すぐ閉じてブラウザーに渡す)
 fn free_port() -> Result<u16, String> {
@@ -408,20 +436,12 @@ fn poll_until<T>(deadline: Instant, interval_ms: u64, mut read: impl FnMut() -> 
 
 /// ChatGPTのタブの窓口(`ws://…/devtools/page/…`)を用意する. 動いていなければ起動し, 動いていれば新しいウィンドウを開く(K121の2)
 fn open_chatgpt_page(target: &ChatGptBrowser, home: &str, started: Instant) -> Result<(u16, String), String> {
-    let s = Duration::from_secs(5);
     if let Some(port) = target.running_port() {
-        let version = cdp::http_json(port, "/json/version", s)?;
-        let ws = version.get("webSocketDebuggerUrl").and_then(Value::as_str).ok_or("no browser endpoint")?;
-        let mut browser = cdp::Session::connect(port, ws, s)?;
-        let r = browser.call("Target.createTarget", json!({ "url": home, "newWindow": true, "background": true }), s)?;
-        browser.close();
-        let id = r.get("targetId").and_then(Value::as_str).ok_or("no target id")?;
-        log(&format!("chatgpt: opened a new window in the ChatGPT browser ({}, port {port})", target.browser.label()));
-        return Ok((port, format!("ws://127.0.0.1:{port}/devtools/page/{id}")));
+        return target.open_window(port, home);
     }
     std::fs::create_dir_all(&target.dir).map_err(|e| e.to_string())?;
+    let old_port = target.saved_port();
     let port = free_port()?;
-    std::fs::write(target.port_file(), port.to_string()).map_err(|e| e.to_string())?;
     std::process::Command::new(&target.exe)
         .arg(format!("--remote-debugging-port={port}"))
         .arg(format!("--user-data-dir={}", target.dir.display()))
@@ -439,9 +459,18 @@ fn open_chatgpt_page(target: &ChatGptBrowser, home: &str, started: Instant) -> R
             let url = t.get("url").and_then(Value::as_str).unwrap_or("");
             (page && url.contains(&host)).then(|| t.get("webSocketDebuggerUrl").and_then(Value::as_str).map(str::to_owned)).flatten()
         })
-    })
-    .ok_or("the ChatGPT browser did not open the page")?;
-    Ok((port, page))
+    });
+    if let Some(page) = page {
+        // ページが開けてから番号を覚える(開けない番号を覚えると, 次から毎回起動し直して失敗した)
+        std::fs::write(target.port_file(), port.to_string()).map_err(|e| e.to_string())?;
+        return Ok((port, page));
+    }
+    // 同じプロフィールのブラウザーが動いていると, 起動はそちらに吸い込まれ, 新しい番号の窓口は開かない. 前の番号で開く
+    if let Some(old) = old_port.filter(|&p| p != port && port_open(p)) {
+        log(&format!("chatgpt: the new browser did not open port {port}; using the running one (port {old})"));
+        return target.open_window(old, home);
+    }
+    Err("the ChatGPT browser did not open the page".into())
 }
 
 /// 専用のブラウザーのChatGPTのタブに質問を入れて送る. 送れたことを会話の行で確かめる
@@ -461,17 +490,29 @@ fn send_to_chatgpt(target: &ChatGptBrowser, home: &str, text: &str, auto_send: b
             return Err("the input box did not appear (log in to ChatGPT in that window)".to_owned());
         }
         log(&format!("chatgpt: the input box is ready after {} ms", started.elapsed().as_millis()));
-        if tab.eval(&cdp::chatgpt_focus_input())? != json!(true) {
-            return Err("could not focus the input box".into());
-        }
-        tab.call("Input.insertText", json!({ "text": text.replace("\r\n", "\n") }), Duration::from_secs(10))?;
         let n = text.chars().count();
-        let typed = poll_until(Instant::now() + Duration::from_secs(2), 50, || {
-            let v = tab.eval(&cdp::chatgpt_input_text()).ok()?;
-            v.as_str().filter(|actual| input_matches_question(actual, text)).map(|_| ())
-        });
+        // 読み込みの途中では, 入れた文が入力欄に残らないことがある. 入っていなければ入れ直す(最長15秒. 2026-12-15)
+        let insert_until = Instant::now() + Duration::from_secs(15);
+        let mut tries = 0;
+        let typed = loop {
+            tries += 1;
+            if tab.eval(&cdp::chatgpt_focus_input())? != json!(true) {
+                return Err("could not focus the input box".into());
+            }
+            tab.call("Input.insertText", json!({ "text": text.replace("\r\n", "\n") }), Duration::from_secs(10))?;
+            let ok = poll_until(Instant::now() + Duration::from_secs(2), 50, || {
+                let v = tab.eval(&cdp::chatgpt_input_text()).ok()?;
+                v.as_str().filter(|actual| input_matches_question(actual, text)).map(|_| ())
+            });
+            if ok.is_some() || Instant::now() >= insert_until {
+                break ok;
+            }
+        };
         if typed.is_none() {
             return Err(format!("the input box does not have the question ({n} chars)"));
+        }
+        if tries > 1 {
+            log(&format!("chatgpt: put the question again ({tries} tries)"));
         }
         log(&format!("chatgpt: the input box has the question ({n} chars)"));
         if !auto_send {
@@ -479,20 +520,35 @@ fn send_to_chatgpt(target: &ChatGptBrowser, home: &str, text: &str, auto_send: b
             return Ok(());
         }
         let sent = |tab: &mut cdp::Session, wait: Duration| poll_until(Instant::now() + wait, 100, || tab.eval(cdp::CHATGPT_SENT).ok().filter(|v| v == &json!(true))).is_some();
+        // 送るボタンが押せる形になるのを待ってから送る(入れた文をChatGPTが受け取る前のEnterは空振りする)
+        let can_send = poll_until(Instant::now() + Duration::from_secs(10), 100, || tab.eval(&cdp::chatgpt_send_ready()).ok().filter(|v| v == &json!(true)));
+        if can_send.is_some() {
+            log(&format!("chatgpt: the send button is ready after {} ms", started.elapsed().as_millis()));
+            std::thread::sleep(Duration::from_millis(300));
+        }
         let key = |kind: &str| json!({ "type": kind, "key": "Enter", "code": "Enter", "windowsVirtualKeyCode": 13, "nativeVirtualKeyCode": 13, "text": if kind == "keyDown" { "\r" } else { "" } });
         tab.call("Input.dispatchKeyEvent", key("keyDown"), Duration::from_secs(5))?;
         tab.call("Input.dispatchKeyEvent", key("keyUp"), Duration::from_secs(5))?;
-        if sent(&mut tab, Duration::from_secs(5)) {
-            log(&format!("chatgpt: sent by Enter after {} ms", started.elapsed().as_millis()));
-            clear_draft(&mut tab);
-            return Ok(());
+        // ログインした画面は, 会話の一覧などを読み込んでいる間, Enterや送るボタンが効かないことがある(2026-12-15).
+        // 送れるまで最長30秒見続け, 送れていなければ3秒おきに押せる送るボタンを押し直す. 送れると入力欄が空になりボタンも消えるので, 2回は送らない
+        let deadline = Instant::now() + CHATGPT_SEND_WAIT;
+        let mut clicks = 0;
+        let mut next_click = Instant::now() + Duration::from_secs(3);
+        while Instant::now() < deadline {
+            if sent(&mut tab, Duration::from_millis(200)) {
+                let by = if clicks == 0 { "Enter".to_owned() } else { format!("the send button ({clicks} clicks)") };
+                log(&format!("chatgpt: sent by {by} after {} ms", started.elapsed().as_millis()));
+                clear_draft(&mut tab);
+                return Ok(());
+            }
+            if Instant::now() >= next_click {
+                if tab.eval(&cdp::chatgpt_click_send())? == json!(true) {
+                    clicks += 1;
+                }
+                next_click = Instant::now() + Duration::from_secs(3);
+            }
         }
-        if tab.eval(cdp::CHATGPT_CLICK_SEND)? == json!(true) && sent(&mut tab, Duration::from_secs(10)) {
-            log(&format!("chatgpt: sent by the send button after {} ms", started.elapsed().as_millis()));
-            clear_draft(&mut tab);
-            return Ok(());
-        }
-        Err("could not send (the question is left in the input box)".into())
+        Err(format!("could not send in {} s (the question is left in the input box)", CHATGPT_SEND_WAIT.as_secs()))
     })();
     tab.close();
     result

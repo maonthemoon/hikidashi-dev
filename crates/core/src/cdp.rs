@@ -282,8 +282,18 @@ pub const CHATGPT_SENT: &str = "location.pathname.startsWith('/c/') || document.
 /// 送ったあとに残ると, 次に開いたChatGPTの入力欄に前の文が戻るため(K125. ログインなしでは`oai/apps/lightweight-web/composerDraft/v1`)
 pub const CHATGPT_CLEAR_DRAFT: &str = "(() => { const ks = Object.keys(localStorage).filter(k => k.includes('composerDraft')); ks.forEach(k => localStorage.removeItem(k)); return ks.length; })()";
 
+/// 送るボタンの候補のうち, 見えていて押せるもの(ログインした画面では, 押せない同じ名前のボタンが先に見つかることがある)
+const CHATGPT_SEND_BUTTON: &str = "[...document.querySelectorAll('[data-testid=send-button], #composer-submit-button, button[aria-label*=Send], button[aria-label*=送信]')].find(b => !b.disabled && b.offsetParent)";
+
+/// 送るボタンが押せる形になったか(入れた文をChatGPTが受け取ったしるし. ログインした画面は重く, 入れた直後のEnterは空振りした. 2026-12-15)
+pub fn chatgpt_send_ready() -> String {
+    format!("!!{CHATGPT_SEND_BUTTON}")
+}
+
 /// 送るボタンを押す. 押せたらtrue
-pub const CHATGPT_CLICK_SEND: &str = "(() => { const b = document.querySelector('[data-testid=send-button], #composer-submit-button, button[aria-label*=Send], button[aria-label*=送信]'); if (!b || b.disabled) return false; b.click(); return true; })()";
+pub fn chatgpt_click_send() -> String {
+    format!("(() => {{ const b = {CHATGPT_SEND_BUTTON}; if (!b) return false; b.click(); return true; }})()")
+}
 
 #[cfg(test)]
 mod tests {
