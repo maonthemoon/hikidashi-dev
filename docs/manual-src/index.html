@@ -604,23 +604,22 @@ LNA,低雑音増幅器,受信の初段</code></pre>
         <p>前に読んだ予定は設定のフォルダーの<code>calendar.json</code>に残し, Hikidashiを起動し直した直後でもすぐに出してから, 裏でOutlookを読み直します. 読み直している間は一覧の下に<code>Updating from Outlook…</code>が出ます. 読めなかったときは一覧を消さず, 一覧の下に<code>Could not read Outlook · showing appointments read at 09:12</code>(いつ読んだ予定か)が出ます. 読めなかったあとは, 次に<code>cal</code>の一覧を開いたときに読み直します. 読めたあとは5分ごとに読み直します. 予定を一度も読めていないときは<code>Outlook is not available</code>と理由が出ます. 詳しくは<code>hikidashi.log</code>の<code>calendar:</code>の行を見てください.</p>
 
         <h2 id="ws">ワークスペース</h2>
-        <p>作業ごとに開くアプリ, ファイル, フォルダー, Webページと, そのウィンドウの位置を保存しておき, まとめて開き直せます. ここではこのまとまりをワークスペースと呼びます.</p>
+        <p>作業ごとに使うアプリと, そのウィンドウの位置と大きさを保存しておき, まとめて開き直せます. ここではこのまとまりをワークスペースと呼びます. 戻すのはアプリとウィンドウの位置と大きさだけで, アプリの中で開いていたファイル, フォルダー, ページは開き直しません. エクスプローラーはホームで, ブラウザーは新しいウィンドウで開きます.</p>
         <ul>
           <li><strong>保存する</strong>: 使うウィンドウを並べてから, <code>ws 定例</code>のように<code>ws </code>に続けて名前を打ちます. 一番上に<code>Save current layout as “定例”</code>の行(2行目は<code>3 windows on 2 displays: Notepad, File Explorer</code>のように保存するウィンドウ)が出るので, <kbd>Enter</kbd>で保存します. 同じ名前があると行が<code>Replace “定例”</code>になり, 上書きします.</li>
-          <li><strong>開き直す</strong>: <code>ws </code>と打つと, 保存したワークスペースが新しい順に並びます(2行目は<code>3 windows · 2 displays · saved 12/9</code>). 行で<kbd>Enter</kbd>を押すと, 保存したものを新しく開き(同じものがすでに開いていても, もう1つ開きます), 保存した画面の位置と大きさに置きます. 進む間は下に<code>Arranging 2/3…</code>, 終わると<code>Restored 定例 · opened 3 · moved 0</code>のように出ます.</li>
+          <li><strong>開き直す</strong>: <code>ws </code>と打つと, 保存したワークスペースが新しい順に並びます(2行目は<code>3 windows · 2 displays · saved 12/9</code>). 行で<kbd>Enter</kbd>を押すと, 保存したアプリを開き, 保存した位置と大きさに置きます. 進む間は下に<code>Arranging 2/3…</code>, 終わると<code>Restored 定例 · opened 3 · moved 0</code>のように出ます.</li>
           <li><strong>消す</strong>: 行で<kbd>→</kbd>の<code>Delete workspace</code>を選び, もう一度<kbd>Enter</kbd>を押します. 消したものは戻せません.</li>
         </ul>
-        <p>開いていたものは次のように見分けます. 見分けられなかったウィンドウは, アプリだけを開きます.</p>
+        <p>アプリの開き方は, アプリが2つ目のウィンドウを開けるかで変わります.</p>
         <ul>
-          <li>Explorerは, 表示しているフォルダー.</li>
-          <li>ChromeとEdgeは, ウィンドウのタイトルのページをブラウザーの履歴と照らしたURL. 新しいウィンドウで開きます.</li>
-          <li>そのほかのアプリは, タイトルにあるパスかファイル名. ファイル名だけのときは, <a href="#index">探す範囲</a>に同じ名前のファイルが1つだけあるときに決まります. 関連付けと違うアプリ(<code>.html</code>をメモ帳など)で開いていたファイルは, 保存したアプリで開きます.</li>
+          <li>2つ目を開けるアプリ(メモ帳, エクスプローラー, ブラウザーなど)は, すでに開いていても新しく起動して置きます.</li>
+          <li>2つ目を開けないアプリ(常駐するアプリなど)は, 開いていればそのウィンドウを動かし, 開いていなければ起動してから動かします. 初めてのアプリは, 起動して新しいウィンドウが出るかを最長20秒待って見分け, 出なかったアプリを覚えておきます(<code>single-window-apps.txt</code>). 次からは待ちません.</li>
         </ul>
         <ul>
           <li>最小化しているウィンドウは保存しません. 最大化していたものは最大化で戻します.</li>
           <li>保存したときと同じ解像度の画面があればそこに, なければ主の画面に収めて置きます.</li>
-          <li>2つ目のウィンドウを開けないアプリは, 出ているウィンドウを動かします. 管理者として動いているアプリと応答しないアプリは動かせず, 終わりの文に<code>could not place …</code>と出ます.</li>
-          <li>タブの並び, ウィンドウの重なりの順, 画面の拡大率は戻しません. 1つのワークスペースに入るウィンドウは100個までです.</li>
+          <li>管理者として動いているアプリと応答しないアプリは動かせず, 終わりの文に<code>could not place …</code>と出ます.</li>
+          <li>ウィンドウの重なりの順と画面の拡大率は戻しません. 1つのワークスペースに入るウィンドウは100個までです.</li>
           <li>保存したものは<code>%APPDATA%\Hikidashi\extensions\data\workspace.json</code>に入ります. <code>ws</code>は同梱の拡張(<code>workspace.js</code>)なので, 使わないときは<a href="#extensions">設定の<code>Extensions</code></a>でオフにできます.</li>
         </ul>
 
@@ -960,6 +959,7 @@ search_log = true</code></pre>
               <tr><td><code>%APPDATA%\Hikidashi\extensions</code></td><td><a href="#extensions">拡張</a>(自分で置く). <code>AGENTS.md</code>はHikidashiが書くAI向けの仕様書</td></tr>
               <tr><td><code>%APPDATA%\Hikidashi\extensions\data</code>, <code>dict</code></td><td>拡張が保存したデータ(<a href="#ws">ワークスペース</a>の<code>workspace.json</code>など), <a href="#dict">辞書</a></td></tr>
               <tr><td><code>%APPDATA%\Hikidashi\ext-allowed.json</code></td><td>拡張に出した許可</td></tr>
+              <tr><td><code>%APPDATA%\Hikidashi\single-window-apps.txt</code></td><td>2つ目のウィンドウを開けなかったアプリ(<a href="#ws">ワークスペース</a>で, 開いていれば起動せずに動かす)</td></tr>
               <tr><td><code>%APPDATA%\Hikidashi\secrets.dat</code></td><td>拡張の秘密の値. このPCの自分のアカウントでだけ読めるよう暗号化してある</td></tr>
               <tr><td><code>%APPDATA%\Hikidashi\config.toml.bak-v0</code>, <code>backup-…</code></td><td>v0.2系の設定の控え(<a href="#update-v1">v0.2系から上げるとき</a>), 読み込む前の控え(<a href="#transfer">書き出しと読み込み</a>)</td></tr>
               <tr><td><code>%LOCALAPPDATA%\Hikidashi\extensions</code></td><td>同梱の拡張(<code>kill.js</code>, <code>calendar.js</code>, <code>clipboard.js</code>, <code>workspace.js</code>, <code>mipi.js</code>)の写し. 起動のたびに書き直す</td></tr>
