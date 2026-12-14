@@ -69,6 +69,8 @@ function Open-Launcher {
     for ($i = 0; $i -lt 4; $i++) {
         $l = Get-Launcher
         if ($l -and $l.Foreground) { return $true }
+        # 出ているのに前に出ていない(流しているスクリプトの見えない窓が前にあるとき)は, 入力欄をクリックして前に出す
+        if ($l) { [E2E]::Click($l.X + 500, $l.Y + 40, $false); if (Wait-Until { $w = Get-Launcher; $w -and $w.Foreground } 1000) { return $true } }
         [E2E]::Press($VK.F12, $VK.Ctrl)
         Wait-Until { $w = Get-Launcher; $w -and $w.Foreground } 2000 | Out-Null
     }
