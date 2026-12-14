@@ -421,7 +421,7 @@ export function detail(row, ctx) {
                 Start-Sleep -Milliseconds 800
                 Save-Shot "E5b Google候補(試し)を選んだ" | Out-Null
                 $w = Get-Settings
-                $test = Find-Child $w '^Test$' "Button"
+                $test = Find-Child $w '^(Test|試す)$' "Button"
                 if ($test) { Click-Child $test; Start-Sleep -Milliseconds 4000; Save-Shot "E6 Testを押した" | Out-Null }
                 Check "E6 Testのボタンがある" ([bool]$test)
             } else { Check "E5 拡張の一覧が見つかる" $false }
@@ -442,7 +442,7 @@ export function detail(row, ctx) {
                 [E2E]::Focus($lb.Handle) | Out-Null; [E2E]::Press(0x24); for ($i = 0; $i -lt $idx; $i++) { [E2E]::Press($VK.Down) }
                 Start-Sleep -Milliseconds 800
                 Save-Shot "E9 壊れた拡張を選んだ" | Out-Null
-                $copy = Find-Child (Get-Settings) '^Copy error$' "Button"
+                $copy = Find-Child (Get-Settings) '^(Copy error|エラーをコピー)$' "Button"
                 if ($copy) { Set-Clip -Value "-"; Click-Child $copy; Start-Sleep -Milliseconds 600; $c = Get-Clip; Write-Host "  Copy error: $c"; Check "E9 Copy errorで行と列つきのエラー" ($c -match "broken\.js:\d+:\d+") }
                 else { Check "E9 Copy errorのボタンがある" $false }
             } else { Check "E9 壊れた拡張が一覧に出る" $false }
