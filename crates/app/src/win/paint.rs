@@ -1152,9 +1152,13 @@ fn draw_row(hdc: HDC, app: &mut App, row: &Row, index: Option<usize>, selected: 
     let ask_permission = index.is_none() && app.ext.permission.is_some();
     let (path, g) = icon_of(row);
     let drawn = frame.is_some() || match (&path, &row.icon) {
-        (Some(p), _) => app.icons.draw(hdc, p, ix, iy),
+        (Some(p), _) => {
+            let _d = super::diag::doing(format!("paint icon {p}"));
+            app.icons.draw(hdc, p, ix, iy)
+        }
         // ブックマークはサイトのアイコン(favicon. 2026-11-24)
         (None, Icon::Favicon(url)) => {
+            let _d = super::diag::doing("paint favicon");
             let png = app.favicons.lock().unwrap().get(url).cloned();
             app.icons.draw_png(hdc, url, png.as_deref(), ix, iy)
         }
@@ -1163,10 +1167,12 @@ fn draw_row(hdc: HDC, app: &mut App, row: &Row, index: Option<usize>, selected: 
     if ask_permission {
         draw_shield(hdc, ix, iy, isz, pal().accent_text);
     } else if !drawn {
+        let _d = super::diag::doing("paint glyph");
         let color = if matches!(row.action, Action::SaveAiScript) { pal().accent_text } else { pal().text_secondary };
         draw_glyph(hdc, app, g, ix, iy, isz, color, false);
     }
     // 右端の種類(K9). killはクレイ色
+    let _d = super::diag::doing("paint row text");
     let confirmation = row_confirm(app, row, selected);
     let confirm = confirmation.is_some();
     // `?`の一覧のキーワードの行は, 種類の代わりにキーワードのタグ(K74)
