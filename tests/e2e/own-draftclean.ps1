@@ -14,7 +14,7 @@ foreach ($b in @(@("chrome", $chrome), @("msedge", $edge))) {
     if (-not $w) { continue }
     [E2E]::Focus($w.Handle) | Out-Null; Start-Sleep -Milliseconds 600
     [E2E]::Press($VK.Esc); Start-Sleep -Milliseconds 300
-    [E2E]::Click($w.X + [int]($w.Width / 2), $w.Y + [int]($w.Height * 0.5), $false); Start-Sleep -Milliseconds 400
+    [E2E]::Click($w.X + [int]($w.Width / 2), $w.Y + [int]($w.Height * 0.57), $false); Start-Sleep -Milliseconds 400
     [E2E]::Press($VK.A, $VK.Ctrl); [E2E]::Press(0x2E); Start-Sleep -Seconds 3
     Save-Screen ("消したあと " + $b[0]) | Out-Null
     [E2E]::Post($w.Handle, 0x0010) | Out-Null
