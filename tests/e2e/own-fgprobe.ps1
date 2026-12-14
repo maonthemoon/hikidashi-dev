@@ -10,8 +10,9 @@ $r = @()
 $exePath = (Resolve-Path $Exe).Path
 Get-Process Hikidashi -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exePath } | Stop-Process -Force
 Start-Sleep 1
-$p = Start-Process $exePath -PassThru
+$p = Start-Process $exePath -ArgumentList "--autostart" -PassThru
 Start-Sleep 6
+$r += "after start (--autostart): " + (Fg) + " launcher=" + ((@([E2E]::Windows($p.Id)) | ForEach-Object { $_.ToString() }) -join ' ; ')
 $r += "after start: " + (Fg)
 # デスクトップをクリックして, デスクトップを前にする
 [E2E]::Click(900, 700, $false); Start-Sleep -Milliseconds 800
@@ -20,6 +21,9 @@ $r += "after desktop click: " + (Fg)
 $r += "after hotkey 1: " + (Fg) + " launcher=" + ((@([E2E]::Windows($p.Id)) | ForEach-Object { $_.ToString() }) -join ' ; ')
 Save-Screen "after hotkey 1" | Out-Null
 [E2E]::Type("abc"); Start-Sleep -Milliseconds 600
+[E2E]::Press($VK.F12, $VK.Ctrl); Start-Sleep -Milliseconds 1500
+$r += "after hotkey 1b: " + (Fg) + " launcher=" + ((@([E2E]::Windows($p.Id)) | ForEach-Object { $_.ToString() }) -join ' ; ')
+Save-Screen "after hotkey 1b" | Out-Null
 $r += "typed abc"
 Save-Screen "after typing" | Out-Null
 [E2E]::Press($VK.Esc); Start-Sleep -Milliseconds 600
