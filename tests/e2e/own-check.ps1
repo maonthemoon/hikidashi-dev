@@ -816,6 +816,37 @@ export function detail(row, ctx) {
             } else { Check "T5 ChatGPTに聞くのボタンがある" $false }
         } else { Check "T5 AIで作るのボタンがある" $false }
         Close-Settings
+        Close-Launcher
+        Close-GptWins
+    }
+
+    # ===== GT: AIで操作を作る流れ(T7, T8. Gのあとに)
+    Run-Section "GT" {
+        $gptEnd = "chatgpt: (put the question only|sent by|could not send|copied and opened)"
+        # 専用のブラウザー(専用のプロフィール)の窓. 題は会話の名前になるので, 題では探さない
+        function Get-GptWins { @(Get-CimInstance Win32_Process -Filter "Name='msedge.exe' OR Name='chrome.exe'" | Where-Object { $_.CommandLine -match [regex]::Escape("\Hikidashi\ChatGPT\") -and $_.CommandLine -notmatch '--type=' } | ForEach-Object { [E2E]::Windows([int]$_.ProcessId) } | Where-Object { $_.Width -gt 300 -and $_.Title }) }
+        function Close-GptWins { foreach ($w in Get-GptWins) { Close-Window $w }; Wait-Until { (Get-GptWins).Count -eq 0 } 8000 | Out-Null; Start-Sleep -Milliseconds 1500 }
+        function Show-Gpt([string]$l) { Write-Host ("  " + ((($l -split "`n") | Where-Object { $_ -match "chatgpt:" } | ForEach-Object { $_.Trim() }) -join " / ")) }
+        # ChatGPTのウィンドウの範囲だけを撮る(最大化していれば画面全体)
+        function Shot-Gpt([string]$Name) {
+            $w = Get-GptWins | Select-Object -Last 1
+            if (-not $w) { Save-Screen $Name | Out-Null; return }
+            $r = [E2E]::Rect($w.Handle); $v = [E2E]::VirtualScreen()
+            $x1 = [Math]::Max($v[0], $r[0]); $y1 = [Math]::Max($v[1], $r[1]); $x2 = [Math]::Min($v[0] + $v[2], $r[0] + $r[2]); $y2 = [Math]::Min($v[1] + $v[3], $r[1] + $r[3])
+            $script:E2EShotNo++
+            $path = Join-Path $Out ("{0:D2}_{1}.png" -f $script:E2EShotNo, ($Name -replace '[\\/:*?"<>|\s]', '_'))
+            $bmp = New-Object System.Drawing.Bitmap ([int]($x2 - $x1)), ([int]($y2 - $y1))
+            try { $g = [System.Drawing.Graphics]::FromImage($bmp); try { $g.CopyFromScreen([int]$x1, [int]$y1, 0, 0, $bmp.Size) } finally { $g.Dispose() }; $bmp.Save($path, [System.Drawing.Imaging.ImageFormat]::Png) } finally { $bmp.Dispose() }
+        }
+        function Ask([string]$Text) {
+            if (-not (Open-Launcher)) { return "" }
+            Clear-Input; [E2E]::Type($Text); Start-Sleep -Milliseconds 1200
+            $n = (Get-Log).Length; $sw = [Diagnostics.Stopwatch]::StartNew()
+            [E2E]::Press($VK.Enter)
+            Wait-Until { (Get-LogSince $n) -match $gptEnd } 60000 | Out-Null
+            $l = Get-LogSince $n; Show-Gpt $l; Write-Host "  送るまで $($sw.ElapsedMilliseconds) ms"
+            return $l
+        }
         # T7: 設定画面の操作メニューのAIで作る(For は初めのFiles, 拡張子txt)
         $w = Open-SettingsPage 6
         $b = if ($w) { Find-Child $w '^(Create with AI…|AIで作る…)$' } else { $null }
@@ -829,7 +860,8 @@ export function detail(row, ctx) {
             Write-Host ("  窓の欄: " + (($edits | ForEach-Object { "$($_.X),$($_.Y) $($_.Width)x$($_.Height)" }) -join " / "))
             if ($edits.Count -ge 2) {
                 Click-Child $edits[0]; [E2E]::Type("txt")
-                Click-Child ($edits | Sort-Object Height -Descending | Select-Object -First 1); [E2E]::Type("ファイルの行数を数えて出す")
+                Click-Child ($edits | Sort-Object Height -Descending | Select-Object -First 1); Start-Sleep -Milliseconds 300
+                Set-Clip -Value "ファイルの行数を数えて出す"; [E2E]::Press($VK.V, $VK.Ctrl)
             }
             Start-Sleep -Milliseconds 500
             Save-Shot "T7b 書いたところ" | Out-Null
@@ -857,7 +889,6 @@ export function detail(row, ctx) {
         Write-Host ("  " + (((Get-LogSince $n) -split "`n" | Where-Object { $_ -match "ai|save|script" } | Select-Object -Last 5) -join " / "))
         Check "T8 スクリプトのフォルダーに保存する" (Test-Path (Join-Path $scriptDir "count-lines.ps1"))
         Close-Launcher
-        Close-GptWins
     }
 
     # ===== C: 長い質問の2行目(撮影で2行目の字が描かれていなかった. 待てば出るかを見る)
