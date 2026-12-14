@@ -669,6 +669,51 @@ export function detail(row, ctx) {
         Start-Sleep -Seconds 1
     }
 
+    # ===== X: 2つ目の窓を開けないアプリを覚えて, 次は待たずに動かす(X64). Tailscaleの窓で見る
+    Run-Section "X" {
+        $ts = Get-Process tailscale-ipn -ErrorAction SilentlyContinue | ForEach-Object { [E2E]::Windows($_.Id) } | Where-Object { $_.Width -gt 300 } | Select-Object -First 1
+        if (-not $ts) { Check "X Tailscaleの窓が出ている" $false; return }
+        $orig = [E2E]::Rect($ts.Handle)
+        "Tailscaleの窓: " + ($orig -join ",")
+        Remove-Item (Join-Path $cfgDir "single-window-apps.txt") -Force -ErrorAction SilentlyContinue
+        $np = Start-Mine "notepad.exe"
+        $mineNp = @($np.Id)
+        try {
+            if (Open-Launcher) { Search-Text "ws 確認X" | Out-Null; [E2E]::Press($VK.Enter); Start-Sleep -Milliseconds 1500 }
+            Close-Launcher
+            # 再現で開き直すのをメモ帳とTailscaleだけにする(ほかの窓は使っている人のもの)
+            $wsFile = Join-Path $extDir "data\workspace.json"
+            $ws = [IO.File]::ReadAllText($wsFile) | ConvertFrom-Json
+            $e = @($ws.workspaces) | Where-Object { $_.name -eq "確認X" } | Select-Object -First 1
+            $e.windows = @(@($e.windows) | Where-Object { "$($_.exe)" -match '(notepad|tailscale-ipn)\.exe$' })
+            Write-Text $wsFile ($ws | ConvertTo-Json -Depth 10)
+            Write-Host ("  保存した窓: " + ((@($e.windows) | ForEach-Object { "$($_.app) $($_.x),$($_.y) $($_.w)x$($_.h)" }) -join " / "))
+            Check "X 保存した窓にTailscaleとメモ帳がある" (@($e.windows).Count -eq 2)
+            foreach ($round in 1, 2) {
+                [E2E]::Move($ts.Handle, $orig[0] + 160, $orig[1] + 90, $orig[2], $orig[3]) | Out-Null
+                Start-Sleep -Milliseconds 500
+                $beforeNp = @(Get-Process notepad -ErrorAction SilentlyContinue | ForEach-Object { $_.Id })
+                $n = (Get-Log).Length
+                $sw = [Diagnostics.Stopwatch]::StartNew()
+                if (Open-Launcher) { Search-Text "ws 確認X" | Out-Null; [E2E]::Press($VK.Down); Start-Sleep -Milliseconds 200; [E2E]::Press($VK.Enter) }
+                $done = Wait-Until { (Get-LogSince $n) -match 'windows: arrange done' } 60000
+                $ms = $sw.ElapsedMilliseconds
+                $l = Get-LogSince $n
+                Write-Host ("  $round 回目 ($ms ms): " + ((($l -split "`n") | Where-Object { $_ -match "windows: " } | ForEach-Object { $_.Trim() }) -join " / "))
+                $r = [E2E]::Rect($ts.Handle)
+                Check "X$round Tailscaleが保存した位置に戻る" ($done -and [Math]::Abs($r[0] - $orig[0]) -le 8 -and [Math]::Abs($r[1] - $orig[1]) -le 8)
+                if ($round -eq 1) { Check "X1 2つ目を開けないアプリとして覚える" ($l -match 'tailscale-ipn\.exe" opened no second window') }
+                if ($round -eq 2) { Check "X2 2回目は待たずに動かす(5秒以内)" ($done -and $ms -lt 5000 -and $l -match 'placed "tailscale-ipn\.exe" moved') }
+                $mineNp += @(Get-Process notepad -ErrorAction SilentlyContinue | Where-Object { $beforeNp -notcontains $_.Id } | ForEach-Object { $_.Id })
+                Close-Launcher
+                Save-Screen "X$round 再現したあと" | Out-Null
+            }
+        } finally {
+            [E2E]::Move($ts.Handle, $orig[0], $orig[1], $orig[2], $orig[3]) | Out-Null
+            foreach ($id in $mineNp) { Stop-Process -Id $id -Force -ErrorAction SilentlyContinue }
+        }
+    }
+
     # ===== C: 長い質問の2行目(撮影で2行目の字が描かれていなかった. 待てば出るかを見る)
     Run-Section "C" {
         if (Open-Launcher) {
