@@ -719,7 +719,8 @@ export function detail(row, ctx) {
     # ===== G: ChatGPT(VC1〜VC6, VC9, T5, T7, T8). 専用のブラウザーにログインしてあること
     Run-Section "G" {
         $gptEnd = "chatgpt: (put the question only|sent by|could not send|copied and opened)"
-        function Get-GptWins { @(Get-Process msedge, chrome -ErrorAction SilentlyContinue | ForEach-Object { [E2E]::Windows($_.Id) } | Where-Object { $_.Title -like "*ChatGPT*" }) }
+        # 専用のブラウザー(専用のプロフィール)の窓. 題は会話の名前になるので, 題では探さない
+        function Get-GptWins { @(Get-CimInstance Win32_Process -Filter "Name='msedge.exe' OR Name='chrome.exe'" | Where-Object { $_.CommandLine -match [regex]::Escape("\Hikidashi\ChatGPT\") -and $_.CommandLine -notmatch '--type=' } | ForEach-Object { [E2E]::Windows([int]$_.ProcessId) } | Where-Object { $_.Width -gt 300 -and $_.Title }) }
         function Close-GptWins { foreach ($w in Get-GptWins) { Close-Window $w }; Wait-Until { (Get-GptWins).Count -eq 0 } 8000 | Out-Null; Start-Sleep -Milliseconds 1500 }
         function Show-Gpt([string]$l) { Write-Host ("  " + ((($l -split "`n") | Where-Object { $_ -match "chatgpt:" } | ForEach-Object { $_.Trim() }) -join " / ")) }
         # ChatGPTのウィンドウの範囲だけを撮る(最大化していれば画面全体)
