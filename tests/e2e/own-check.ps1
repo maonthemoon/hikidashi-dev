@@ -999,7 +999,7 @@ export function detail(row, ctx) {
             }
             Wait-Until { (Get-LogSince $n) -match "chatgpt: (sent by|could not send|the input box was changed)" } 70000 | Out-Null
             $l = Get-LogSince $n; Show-Gpt $l
-            Check "GGb 打ち足したら押し直さない(または打ち足す前に送れた)" ($l -match "the input box was changed" -or $l -match "sent by Enter")
+            Check "GGb 打ち足したら送らない(押し直しも止める)" ($l -match "the input box was changed")
             Start-Sleep -Seconds 4; Shot-Gpt "GGb1 そのあとのChatGPT"
         }
         Close-GptWins
