@@ -743,6 +743,9 @@ export function detail(row, ctx) {
             return $l
         }
         Close-GptWins
+        # 前の回や調べで残った専用のブラウザーがあると, 起動し直しても窓口が開かない. 先に終わらせる
+        Get-CimInstance Win32_Process -Filter "Name='msedge.exe' OR Name='chrome.exe'" | Where-Object { $_.CommandLine -match [regex]::Escape("\Hikidashi\ChatGPT\") } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+        Start-Sleep -Seconds 2
         # VC1, VC2: 一致がない文でEnterし, すぐメモ帳に打ち続ける
         $np = Start-Mine "notepad.exe"
         if (Open-Launcher) {
