@@ -519,33 +519,78 @@ fn send_to_chatgpt(target: &ChatGptBrowser, home: &str, text: &str, auto_send: b
             log("chatgpt: put the question only (auto_send is off)");
             return Ok(());
         }
-        let sent = |tab: &mut cdp::Session, wait: Duration| poll_until(Instant::now() + wait, 100, || tab.eval(cdp::CHATGPT_SENT).ok().filter(|v| v == &json!(true))).is_some();
+        // ここから送れるまでは, ページが重く答えないことがある(ほかにChatGPTのページを開いているときなど. 2026-12-15).
+        // 問い合わせが失敗したら, 窓口とつなぎ直して, 送れるまでの待ち(最長60秒)の中で続ける. 1回の失敗では諦めない
+        let deadline = Instant::now() + CHATGPT_SEND_WAIT;
+        let reconnect = |tab: &mut cdp::Session, why: &str| {
+            log(&format!("chatgpt: the page did not answer ({why}); reconnecting"));
+            match cdp::Session::connect(port, &page, Duration::from_secs(5)) {
+                Ok(t) => *tab = t,
+                Err(e) => {
+                    log(&format!("chatgpt: could not reconnect ({e})"));
+                    std::thread::sleep(Duration::from_millis(500));
+                }
+            }
+        };
+        let eval = |tab: &mut cdp::Session, expr: &str| -> Option<Value> {
+            match tab.eval(expr) {
+                Ok(v) => Some(v),
+                Err(e) => {
+                    reconnect(tab, &e);
+                    None
+                }
+            }
+        };
         // 送るボタンが押せる形になるのを待ってから送る(入れた文をChatGPTが受け取る前のEnterは空振りする)
-        let can_send = poll_until(Instant::now() + Duration::from_secs(10), 100, || tab.eval(&cdp::chatgpt_send_ready()).ok().filter(|v| v == &json!(true)));
-        if can_send.is_some() {
-            log(&format!("chatgpt: the send button is ready after {} ms", started.elapsed().as_millis()));
-            std::thread::sleep(Duration::from_millis(300));
+        let ready_until = Instant::now() + Duration::from_secs(10);
+        while Instant::now() < ready_until {
+            if eval(&mut tab, &cdp::chatgpt_send_ready()) == Some(json!(true)) {
+                log(&format!("chatgpt: the send button is ready after {} ms", started.elapsed().as_millis()));
+                std::thread::sleep(Duration::from_millis(300));
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        // Enterの前にも, 入力欄がHikidashiの入れた文のままかを見る. 送るボタンを待つ間に, 使う人がそのタブで打ち足すと,
+        // その字ごと送ってしまった(2026-12-15. 自前のPCで確かめた)
+        let changed = |v: Option<Value>| v.as_ref().and_then(Value::as_str).is_some_and(|cur| !cur.trim().is_empty() && !input_matches_question(cur, text));
+        if changed(eval(&mut tab, &cdp::chatgpt_input_text())) {
+            log(&format!("chatgpt: the input box was changed in the ChatGPT window; stopped sending after {} ms", started.elapsed().as_millis()));
+            return Ok(());
         }
         let key = |kind: &str| json!({ "type": kind, "key": "Enter", "code": "Enter", "windowsVirtualKeyCode": 13, "nativeVirtualKeyCode": 13, "text": if kind == "keyDown" { "\r" } else { "" } });
-        tab.call("Input.dispatchKeyEvent", key("keyDown"), Duration::from_secs(5))?;
-        tab.call("Input.dispatchKeyEvent", key("keyUp"), Duration::from_secs(5))?;
+        for kind in ["keyDown", "keyUp"] {
+            if let Err(e) = tab.call("Input.dispatchKeyEvent", key(kind), Duration::from_secs(10)) {
+                // Enterが届いたかは分からない. 下で送れたかを見て, 送れていなければ送るボタンを押し直す
+                reconnect(&mut tab, &e);
+                break;
+            }
+        }
         // ログインした画面は, 会話の一覧などを読み込んでいる間, Enterや送るボタンが効かないことがある(2026-12-15).
-        // 送れるまで最長30秒見続け, 送れていなければ3秒おきに押せる送るボタンを押し直す. 送れると入力欄が空になりボタンも消えるので, 2回は送らない
-        let deadline = Instant::now() + CHATGPT_SEND_WAIT;
+        // 送れていなければ3秒おきに押せる送るボタンを押し直す. 送れると入力欄が空になりボタンも消えるので, 2回は送らない
         let mut clicks = 0;
         let mut next_click = Instant::now() + Duration::from_secs(3);
         while Instant::now() < deadline {
-            if sent(&mut tab, Duration::from_millis(200)) {
+            if eval(&mut tab, cdp::CHATGPT_SENT) == Some(json!(true)) {
                 let by = if clicks == 0 { "Enter".to_owned() } else { format!("the send button ({clicks} clicks)") };
                 log(&format!("chatgpt: sent by {by} after {} ms", started.elapsed().as_millis()));
                 clear_draft(&mut tab);
                 return Ok(());
             }
+            std::thread::sleep(Duration::from_millis(200));
             if Instant::now() >= next_click {
-                if tab.eval(&cdp::chatgpt_click_send())? == json!(true) {
+                next_click = Instant::now() + Duration::from_secs(3);
+                // 押し直す前に, 入力欄がHikidashiの入れた文のままかを見る. 使う人がそのタブで打ち足したら, 押し直さずに任せる
+                // (押し直すと, 打ち足した字ごと送ってしまうため. 2026-12-15)
+                let Some(current) = eval(&mut tab, &cdp::chatgpt_input_text()) else { continue };
+                let current = current.as_str().unwrap_or("");
+                if !current.trim().is_empty() && !input_matches_question(current, text) {
+                    log(&format!("chatgpt: the input box was changed in the ChatGPT window; stopped sending after {} ms", started.elapsed().as_millis()));
+                    return Ok(());
+                }
+                if eval(&mut tab, &cdp::chatgpt_click_send()) == Some(json!(true)) {
                     clicks += 1;
                 }
-                next_click = Instant::now() + Duration::from_secs(3);
             }
         }
         Err(format!("could not send in {} s (the question is left in the input box)", CHATGPT_SEND_WAIT.as_secs()))
