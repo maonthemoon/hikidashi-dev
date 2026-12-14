@@ -3886,7 +3886,8 @@ export function open(row, ctx) {
                 $ws = Get-Content $wsFile -Raw | ConvertFrom-Json
                 $e = @($ws.workspaces) | Where-Object { $_.name -eq "e2e朝" } | Select-Object -First 1
                 $wh = @($e.windows) | Where-Object { "$($_.exe)" -match 'notepad\.exe$' } | Select-Object -First 1
-                $wh.document = $page
+                # 前の版で保存したデータを作る(今の版は document を書かない)
+                $wh | Add-Member -NotePropertyName document -NotePropertyValue $page -Force
                 $e.windows = @($wh)
                 $ws | ConvertTo-Json -Depth 10 | Set-Content -Encoding utf8NoBOM $wsFile
                 if (Open-Launcher) {
