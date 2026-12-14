@@ -714,6 +714,144 @@ export function detail(row, ctx) {
         }
     }
 
+    # ===== G: ChatGPT(VC1〜VC6, VC9, T5, T7, T8). 専用のブラウザーにログインしてあること
+    Run-Section "G" {
+        $gptEnd = "chatgpt: (put the question only|sent by|could not send|copied and opened)"
+        function Get-GptWins { @(Get-Process msedge, chrome -ErrorAction SilentlyContinue | ForEach-Object { [E2E]::Windows($_.Id) } | Where-Object { $_.Title -like "*ChatGPT*" }) }
+        function Close-GptWins { foreach ($w in Get-GptWins) { Close-Window $w }; Wait-Until { (Get-GptWins).Count -eq 0 } 8000 | Out-Null; Start-Sleep -Milliseconds 1500 }
+        function Show-Gpt([string]$l) { Write-Host ("  " + ((($l -split "`n") | Where-Object { $_ -match "chatgpt:" } | ForEach-Object { $_.Trim() }) -join " / ")) }
+        # ChatGPTのウィンドウの範囲だけを撮る(最大化していれば画面全体)
+        function Shot-Gpt([string]$Name) {
+            $w = Get-GptWins | Select-Object -Last 1
+            if (-not $w) { Save-Screen $Name | Out-Null; return }
+            $r = [E2E]::Rect($w.Handle); $v = [E2E]::VirtualScreen()
+            $x1 = [Math]::Max($v[0], $r[0]); $y1 = [Math]::Max($v[1], $r[1]); $x2 = [Math]::Min($v[0] + $v[2], $r[0] + $r[2]); $y2 = [Math]::Min($v[1] + $v[3], $r[1] + $r[3])
+            $script:E2EShotNo++
+            $path = Join-Path $Out ("{0:D2}_{1}.png" -f $script:E2EShotNo, ($Name -replace '[\\/:*?"<>|\s]', '_'))
+            $bmp = New-Object System.Drawing.Bitmap ([int]($x2 - $x1)), ([int]($y2 - $y1))
+            try { $g = [System.Drawing.Graphics]::FromImage($bmp); try { $g.CopyFromScreen([int]$x1, [int]$y1, 0, 0, $bmp.Size) } finally { $g.Dispose() }; $bmp.Save($path, [System.Drawing.Imaging.ImageFormat]::Png) } finally { $bmp.Dispose() }
+        }
+        function Ask([string]$Text) {
+            if (-not (Open-Launcher)) { return "" }
+            Clear-Input; [E2E]::Type($Text); Start-Sleep -Milliseconds 1200
+            $n = (Get-Log).Length; $sw = [Diagnostics.Stopwatch]::StartNew()
+            [E2E]::Press($VK.Enter)
+            Wait-Until { (Get-LogSince $n) -match $gptEnd } 60000 | Out-Null
+            $l = Get-LogSince $n; Show-Gpt $l; Write-Host "  送るまで $($sw.ElapsedMilliseconds) ms"
+            return $l
+        }
+        Close-GptWins
+        # VC1, VC2: 一致がない文でEnterし, すぐメモ帳に打ち続ける
+        $np = Start-Mine "notepad.exe"
+        if (Open-Launcher) {
+            Clear-Input; [E2E]::Type("Hikidashiの確かめです. 返事はOKだけでよい"); Start-Sleep -Milliseconds 1200
+            Save-Shot "VC1a 一致がない文" | Out-Null
+            $n = (Get-Log).Length; $sw = [Diagnostics.Stopwatch]::StartNew()
+            [E2E]::Press($VK.Enter); Start-Sleep -Milliseconds 300
+            $np.Refresh(); [E2E]::Focus($np.MainWindowHandle) | Out-Null; Start-Sleep -Milliseconds 300
+            foreach ($i in 1..12) { [E2E]::Type("abcde"); Start-Sleep -Milliseconds 250 }
+            Wait-Until { (Get-LogSince $n) -match $gptEnd } 60000 | Out-Null
+            $l = Get-LogSince $n; Show-Gpt $l; Write-Host "  送るまで $($sw.ElapsedMilliseconds) ms"
+            Check "VC1 ChatGPTに送る" ($l -match "chatgpt: sent by")
+            $np.Refresh(); $edit = [ImeKey]::FindWindowEx($np.MainWindowHandle, [IntPtr]::Zero, "Edit", $null)
+            $txt = if ($edit -ne [IntPtr]::Zero) { [ImeKey]::TextOf($edit) } else { "" }
+            Check "VC2 待つ間に打った字はメモ帳に全部入る(60字)" ($txt.Length -eq 60)
+            Check "VC2 ChatGPTのウィンドウは前に出ない" (@(Get-GptWins | Where-Object { $_.Foreground }).Count -eq 0)
+            Start-Sleep -Seconds 6; Shot-Gpt "VC2 ChatGPTの答え"
+        }
+        if ($np -and -not $np.HasExited) { $np | Stop-Process -Force }
+        # VC3: 書く窓で2行
+        if (Open-Launcher) {
+            Clear-Input; [E2E]::Type("c "); Start-Sleep -Milliseconds 800
+            [E2E]::Type("1行目: Hikidashiの確かめです."); [E2E]::Press($VK.Enter, $VK.Shift); [E2E]::Type("2行目: 返事はOKだけでよい")
+            Start-Sleep -Milliseconds 600; Save-Shot "VC3a 書く窓で2行" | Out-Null
+            $n = (Get-Log).Length; [E2E]::Press($VK.Enter)
+            Wait-Until { (Get-LogSince $n) -match $gptEnd } 60000 | Out-Null
+            $l = Get-LogSince $n; Show-Gpt $l
+            Check "VC3 2行の文を送る" ($l -match "chatgpt: sent by")
+            Check "VC4 開いたままの次の質問は新しいウィンドウ" ($l -match "opened a new window in the ChatGPT browser")
+            Start-Sleep -Seconds 6; Shot-Gpt "VC3 2行の答え"
+        }
+        # VC4: もう1つ
+        $l = Ask "OKだけ返して"
+        Check "VC4 3つ目も新しいウィンドウで送る" ($l -match "opened a new window" -and $l -match "sent by")
+        Start-Sleep -Seconds 5; Shot-Gpt "VC4 3つ目の答え"
+        # VC9: 送ったあと, 読み込み直しと新しいウィンドウで入力欄に前の文が残らない
+        $w = Get-GptWins | Select-Object -Last 1
+        if ($w) {
+            [E2E]::Focus($w.Handle) | Out-Null; Start-Sleep -Milliseconds 400
+            [E2E]::Press(0x74); Start-Sleep -Seconds 5  # F5
+            Shot-Gpt "VC9b 読み込み直した(入力欄が空)"
+            [E2E]::Press($VK.N, $VK.Ctrl); Start-Sleep -Seconds 2
+            [E2E]::Type("chatgpt.com"); [E2E]::Press($VK.Enter); Start-Sleep -Seconds 6
+            Save-Screen "VC9c 新しいウィンドウでChatGPT(入力欄が空)" | Out-Null
+        }
+        # VC6: 全部閉じてから聞く(起動から送るまでの時間)
+        Close-GptWins
+        Start-Sleep -Seconds 2
+        $l = Ask "OKだけ返して(閉じたあと)"
+        Check "VC6 閉じたあとも送る(ログインし直さない)" ($l -match "started the ChatGPT browser" -and $l -match "sent by")
+        Start-Sleep -Seconds 5; Shot-Gpt "VC6 答え"
+        # T5: 設定画面の拡張の区分のAIで作る
+        $w = Open-SettingsPage 9
+        $b = if ($w) { Find-Child $w '^(Create with AI…|AIで作る…)$' } else { $null }
+        if ($b) {
+            Click-Child $b; Start-Sleep -Milliseconds 1200
+            [E2E]::Type("打った語でWikipediaの記事の題を探して出す"); Start-Sleep -Milliseconds 500
+            Save-Shot "T5a AIで作るの窓" | Out-Null
+            $dlg = Get-AppWindows | Where-Object { $_.Title -match "Create an extension|AI" -and $_.Width -lt 900 } | Select-Object -First 1
+            $ask = if ($dlg) { Find-Child $dlg '^(Ask ChatGPT|ChatGPTに聞く)$' } else { Find-Child (Get-Settings) '^(Ask ChatGPT|ChatGPTに聞く)$' }
+            if ($ask) {
+                $n = (Get-Log).Length; Click-Child $ask
+                Wait-Until { (Get-LogSince $n) -match $gptEnd } 60000 | Out-Null
+                $l = Get-LogSince $n; Show-Gpt $l
+                Check "T5 頼む文をChatGPTに送る" ($l -match "sent by")
+                Start-Sleep -Seconds 45; Shot-Gpt "T5 ChatGPTの答え(拡張)"
+            } else { Check "T5 ChatGPTに聞くのボタンがある" $false }
+        } else { Check "T5 AIで作るのボタンがある" $false }
+        Close-Settings
+        # T7: 設定画面の操作メニューのAIで作る(For は初めのFiles, 拡張子txt)
+        $w = Open-SettingsPage 6
+        $b = if ($w) { Find-Child $w '^(Create with AI…|AIで作る…)$' } else { $null }
+        if ($b) {
+            Click-Child $b; Start-Sleep -Milliseconds 1200
+            Save-Shot "T7a AIで作るの窓(操作)" | Out-Null
+            $dlg = Get-AppWindows | Where-Object { $_.Width -lt 900 -and $_.Height -lt 900 -and $_.Title } | Select-Object -Last 1
+            $edits = @([E2E]::VisibleChildren($dlg.Handle) | Where-Object { $_.ClassName -eq "Edit" })
+            Write-Host ("  窓の欄: " + (($edits | ForEach-Object { "$($_.X),$($_.Y) $($_.Width)x$($_.Height)" }) -join " / "))
+            if ($edits.Count -ge 2) {
+                Click-Child $edits[0]; [E2E]::Type("txt")
+                Click-Child ($edits | Sort-Object Height -Descending | Select-Object -First 1); [E2E]::Type("ファイルの行数を数えて出す")
+            }
+            Start-Sleep -Milliseconds 500
+            Save-Shot "T7b 書いたところ" | Out-Null
+            $ask = Find-Child $dlg '^(Ask ChatGPT|ChatGPTに聞く)$'
+            if ($ask) {
+                $n = (Get-Log).Length; Click-Child $ask
+                Wait-Until { (Get-LogSince $n) -match $gptEnd } 60000 | Out-Null
+                $l = Get-LogSince $n; Show-Gpt $l
+                Check "T7 頼む文をChatGPTに送る" ($l -match "sent by")
+                Start-Sleep -Seconds 45; Shot-Gpt "T7 ChatGPTの答え(操作)"
+            } else { Check "T7 ChatGPTに聞くのボタンがある" $false }
+        } else { Check "T7 AIで作るのボタンがある" $false }
+        Close-Settings
+        # T8: 答えのスクリプトをコピーしたとして, 保存の流れ(コピーは司令塔の作ったもの)
+        $script = "# @hikidashi.title Count lines`n# @hikidashi.for file txt`n# @hikidashi.file count-lines.ps1`nparam([string]`$Path)`n(Get-Content -LiteralPath `$Path).Count`n"
+        $n = (Get-Log).Length
+        Set-Clip -Value $script
+        Start-Sleep -Seconds 2
+        Save-Corner "T8a 保存するかの通知" | Out-Null
+        if (Open-Launcher) {
+            Start-Sleep -Milliseconds 800
+            Save-Shot "T8b Save as an action の行" | Out-Null
+            [E2E]::Press($VK.Enter); Start-Sleep -Milliseconds 1500
+        }
+        Write-Host ("  " + (((Get-LogSince $n) -split "`n" | Where-Object { $_ -match "ai|save|script" } | Select-Object -Last 5) -join " / "))
+        Check "T8 スクリプトのフォルダーに保存する" (Test-Path (Join-Path $scriptDir "count-lines.ps1"))
+        Close-Launcher
+        Close-GptWins
+    }
+
     # ===== C: 長い質問の2行目(撮影で2行目の字が描かれていなかった. 待てば出るかを見る)
     Run-Section "C" {
         if (Open-Launcher) {
