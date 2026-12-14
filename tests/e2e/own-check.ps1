@@ -5,7 +5,7 @@
 # 開いたメモ帳, エクスプローラー, Chromeのウィンドウは, このスクリプトが開いたものだけを閉じる.
 # PowerShell 5.1で動かす. タスクスケジューラーで, ログインしている画面の側に起動させる.
 param(
-    [string]$Cases = "P,K,E,T,F,A,D,L,S,W,N",
+    [string]$Cases = "P,K,E,T,F,A,D,L,S,W,C,N",
     [string]$Exe = (Join-Path $env:USERPROFILE "hikidashi-v1\bin\Hikidashi.exe"),
     [string]$Out = (Join-Path $env:USERPROFILE ("hikidashi-v1\check\" + (Get-Date -Format "yyyyMMdd-HHmmss")))
 )
@@ -118,6 +118,21 @@ function Save-Corner([string]$Name) {
     try { $g = [System.Drawing.Graphics]::FromImage($bmp); try { $g.CopyFromScreen($v[0] + $v[2] - $w, $v[1] + $v[3] - $h, 0, 0, $bmp.Size) } finally { $g.Dispose() }; $bmp.Save($path, [System.Drawing.Imaging.ImageFormat]::Png) } finally { $bmp.Dispose() }
     return $path
 }
+# クリップボードはほかのアプリ(試し版の履歴など)が読んでいると断られるので, やり直す
+function Set-Clip([string]$Value = $null, [string]$Path = $null) {
+    for ($i = 0; $i -lt 10; $i++) {
+        try { if ($Path) { Set-Clipboard -Path $Path -ErrorAction Stop } else { Set-Clipboard -Value $Value -ErrorAction Stop }; return } catch { Start-Sleep -Milliseconds 200 }
+    }
+    throw "クリップボードに書けない"
+}
+function Get-Clip { for ($i = 0; $i -lt 10; $i++) { try { return (Get-Clipboard -Raw -ErrorAction Stop) } catch { Start-Sleep -Milliseconds 200 } }; "" }
+# 区分を1つ流す. 失敗しても残りの区分は続ける
+function Run-Section([string]$Name, [scriptblock]$Body) {
+    if (-not (Want $Name)) { return }
+    Write-Host "===== $Name"
+    try { & $Body } catch { Check "$Name 例外: $_" $false; Write-Host $_.ScriptStackTrace }
+    Set-ImeOff; Close-Settings; Close-Launcher
+}
 function Click-Child($c) { [E2E]::Click([int]($c.X + $c.Width / 2), [int]($c.Y + $c.Height / 2), $false) }
 # 試し版の設定を書き換え, 読み直すのを待つ
 function Set-Config([string]$Text) {
@@ -205,6 +220,7 @@ if ($hadCfg) { robocopy $cfgDir $backup /MIR /NFL /NDL /NJH /NJS /NP | Out-Null;
 $v0Exe = $null
 $run = (Get-ItemProperty "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run" -ErrorAction SilentlyContinue).Hikidashi
 if ($run -and $run -match '^"([^"]+)"') { $v0Exe = $Matches[1] }
+if ($v0Exe -and -not (Test-Path $v0Exe)) { "v0: 自動起動の登録はあるがexeがない: $v0Exe"; $v0Exe = $null }
 $v0Started = $null
 function Get-V0 { Get-Process Hikidashi -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path -ne $exePath } | Select-Object -First 1 }
 # state.txtのホットキー(例: Alt+Space)を押す
@@ -296,10 +312,10 @@ try {
     if (-not (Get-Process -Id $script:E2EProc.Id -ErrorAction SilentlyContinue)) { Start-Preview }
 
     # ===== K: 拡張になったcb, k(X39〜X41)
-    if (Want "K") {
-        Set-Clipboard -Value "会議の議事録の下書きです.`r`n2行目: 次回は12/20です."
+    Run-Section "K" {
+        Set-Clip -Value "会議の議事録の下書きです.`r`n2行目: 次回は12/20です."
         Start-Sleep -Milliseconds 600
-        Set-Clipboard -Path (Join-Path $sb "chk-memo.txt")
+        Set-Clip -Path (Join-Path $sb "chk-memo.txt")
         Start-Sleep -Milliseconds 600
         if (Open-Launcher) { Search-Text "cb " | Out-Null; Save-Shot "K1 cb(ファイルと2行の文)" | Out-Null }
         Close-Launcher
@@ -337,7 +353,7 @@ try {
     }
 
     # ===== E: 拡張の許可と設定画面のExtensions(X31〜X33)
-    if (Want "E") {
+    Run-Section "E" {
         $gs = @'
 // 確認の試しの拡張. Googleの検索候補を出す
 const api = "https://suggestqueries.google.com/complete/";
@@ -417,7 +433,7 @@ export function detail(row, ctx) {
                 Start-Sleep -Milliseconds 800
                 Save-Shot "E9 壊れた拡張を選んだ" | Out-Null
                 $copy = Find-Child (Get-Settings) '^Copy error$' "Button"
-                if ($copy) { Set-Clipboard -Value "-"; Click-Child $copy; Start-Sleep -Milliseconds 600; $c = Get-Clipboard -Raw; Write-Host "  Copy error: $c"; Check "E9 Copy errorで行と列つきのエラー" ($c -match "broken\.js:\d+:\d+") }
+                if ($copy) { Set-Clip -Value "-"; Click-Child $copy; Start-Sleep -Milliseconds 600; $c = Get-Clip; Write-Host "  Copy error: $c"; Check "E9 Copy errorで行と列つきのエラー" ($c -match "broken\.js:\d+:\d+") }
                 else { Check "E9 Copy errorのボタンがある" $false }
             } else { Check "E9 壊れた拡張が一覧に出る" $false }
         }
@@ -426,7 +442,7 @@ export function detail(row, ctx) {
     }
 
     # ===== T: --ext-test(X34)
-    if (Want "T") {
+    Run-Section "T" {
         $gsPath = Join-Path $extDir "gsuggest.js"
         if (Test-Path $gsPath) {
             $o1 = & cmd.exe /c "`"$exePath`" --ext-test `"$gsPath`" 2>&1"
@@ -440,7 +456,7 @@ export function detail(row, ctx) {
     }
 
     # ===== F: 一致がないときの行(X26)
-    if (Want "F") {
+    Run-Section "F" {
         if (Open-Launcher) {
             Clear-Input; Set-ImeOn; Type-Keys "asitanokaiginogidai"; [E2E]::Press($VK.Space); Start-Sleep -Milliseconds 500; [E2E]::Press($VK.Enter); Set-ImeOff
             Start-Sleep -Milliseconds 1500
@@ -464,7 +480,7 @@ export function detail(row, ctx) {
     }
 
     # ===== A: 操作とスクリプトの入力(X24, X29)
-    if (Want "A") {
+    Run-Section "A" {
         Write-Text (Join-Path $scriptDir "check39-count.ps1") "# @hikidashi.title Check39 count`n# @hikidashi.for folder`n# @hikidashi.wait none`n# @hikidashi.argument メモ`nparam([string]`$Path, [string]`$Memo)`nStart-Sleep -Seconds 5`n`$n = @(Get-ChildItem -LiteralPath `$Path -File).Count`n`"`$Memo - `$n files`"`n" $utf8Bom
         Write-Text (Join-Path $scriptDir "check39.ps1") "# @hikidashi.title Check39 inputs`n# @hikidashi.keyword chk39`n# @hikidashi.argument folder`n# @hikidashi.argument 種類 choices=議事録,見積書,報告書`n# @hikidashi.argument メモ?`nparam([string]`$Folder, [string]`$Kind, [string]`$Memo)`n`"`$Kind / `$Memo / `$Folder`" | Set-Content -Encoding UTF8 `"$sb\chk39-out.txt`"`n`"`$Kind / `$Memo / `$Folder`"`n" $utf8Bom
         Start-Sleep -Milliseconds 1500
@@ -514,7 +530,7 @@ export function detail(row, ctx) {
     }
 
     # ===== D: 辞書モード(X28)
-    if (Want "D") {
+    Run-Section "D" {
         $rows = "よみ,表記,説明`r`nLNA,低雑音増幅器,Low Noise Amplifier. 受信の最初の増幅器`r`nていれい,定例会議,毎週の部内の会議`r`n"
         New-Item -ItemType Directory -Force -Path $dictDir | Out-Null
         [IO.File]::WriteAllText((Join-Path $dictDir "check39.csv"), $rows, [Text.Encoding]::GetEncoding(932))
@@ -536,14 +552,14 @@ export function detail(row, ctx) {
     }
 
     # ===== L: エイリアスの種類のタブとグループ(X55)
-    if (Want "L") {
+    Run-Section "L" {
         $t = [IO.File]::ReadAllText($cfg)
         Add-ConfigText "[[command]]`nname = `"chk51`"`nfolder = '$sb\chk-folder'`ngroup = `"案件`""
         $w = Open-SettingsPage 8
         if ($w) {
             Save-Shot "L1a Aliases(All)" | Out-Null
-            foreach ($tab in "Apps", "Web pages", "Commands", "Files", "Folders") {
-                $b = Find-Child (Get-Settings) ("^" + [regex]::Escape($tab) + "( \d+)?$")
+            foreach ($tab in "Apps|アプリ", "Web pages|Webページ", "Commands|コマンド", "Files|ファイル", "Folders|フォルダー") {
+                $b = Find-Child (Get-Settings) ("^(" + $tab + ")( \d+)?$")
                 if ($b) { Click-Child $b; Start-Sleep -Milliseconds 700; Save-Shot "L1 タブ $tab" | Out-Null } else { Write-Host "  タブ $tab が見つからない" }
             }
             $g = Find-Child (Get-Settings) '^案件 \d+$'
@@ -555,24 +571,24 @@ export function detail(row, ctx) {
     }
 
     # ===== S: 設定の書き出しと読み込み(X55)
-    if (Want "S") {
+    Run-Section "S" {
         $zip = Join-Path $sb "chk-export.zip"
         Remove-Item $zip -Force -ErrorAction SilentlyContinue
         $w = Open-Settings
-        $b = Find-Child $w '^Export'
+        $b = Find-Child $w '^(Export|書き出す)'
         if ($b) {
             Click-Child $b; Start-Sleep -Milliseconds 1200
             Save-Shot "S1 Export settings の確かめ" | Out-Null
-            $dlg = Get-AppWindows | Where-Object { $_.Title -match "Export settings|設定を書き出す" } | Select-Object -First 1
-            $ok = if ($dlg) { Find-Child $dlg '^Export' "Button" } else { $null }
+            $dlg = Get-AppWindows | Where-Object { $_.Title -match "Export settings|書き出す" -or $_.ClassName -eq "#32770" } | Select-Object -First 1
+            $ok = if ($dlg) { Find-Child $dlg '^(Export|書き出す)' "Button" } else { $null }
             if ($ok) {
                 Click-Child $ok; Start-Sleep -Milliseconds 1500
                 Save-Shot "S2a 保存の画面" | Out-Null
-                Set-Clipboard -Value $zip
+                Set-Clip -Value $zip
                 [E2E]::Press($VK.A, $VK.Ctrl); [E2E]::Press($VK.V, $VK.Ctrl); Start-Sleep -Milliseconds 300; [E2E]::Press($VK.Enter)
                 Check "S2 zipができる" (Wait-Until { Test-Path $zip } 6000)
             } else { Check "S1 確かめの画面のExport…がある" $false }
-        } else { Check "S1 Export…のボタンがある" $false }
+        } else { Check "S1 Export…のボタンがある" $false; Write-Host ("  子: " + ((@([E2E]::VisibleChildren($w.Handle)) | ForEach-Object { $_.ClassName + ':' + $_.Title }) -join ' / ')) }
         Close-Settings
         if (Test-Path $zip) {
             Add-Type -AssemblyName System.IO.Compression.FileSystem
@@ -585,14 +601,14 @@ export function detail(row, ctx) {
                 Check "S3 秘密は入らない" (-not ($names -contains "secrets.dat"))
             } finally { $z.Dispose() }
             $w = Open-Settings
-            $b = Find-Child $w '^Import'
+            $b = Find-Child $w '^(Import|読み込む)'
             if ($b) {
                 Click-Child $b; Start-Sleep -Milliseconds 1500
-                Set-Clipboard -Value $zip
+                Set-Clip -Value $zip
                 [E2E]::Press($VK.A, $VK.Ctrl); [E2E]::Press($VK.V, $VK.Ctrl); Start-Sleep -Milliseconds 300; [E2E]::Press($VK.Enter); Start-Sleep -Milliseconds 1500
                 Save-Shot "S4a 読み込みの確かめ" | Out-Null
-                $dlg = Get-AppWindows | Where-Object { $_.ClassName -eq "#32770" -or $_.Title -match "Import" } | Select-Object -First 1
-                $rep = if ($dlg) { Find-Child $dlg '^Replace' "Button" } else { $null }
+                $dlg = Get-AppWindows | Where-Object { $_.ClassName -eq "#32770" -or $_.Title -match "Import|読み込む" } | Select-Object -First 1
+                $rep = if ($dlg) { Find-Child $dlg '^(Replace|置き換える)' "Button" } else { $null }
                 if ($rep) { Click-Child $rep; Start-Sleep -Milliseconds 2500; Save-Shot "S4b 読み込んだあと" | Out-Null }
                 Check "S4 読み込む前の控え(backup-)ができる" (@(Get-ChildItem $cfgDir -Directory -Filter "backup-*" -ErrorAction SilentlyContinue).Count -gt 0)
             } else { Check "S4 Import…のボタンがある" $false }
@@ -601,7 +617,7 @@ export function detail(row, ctx) {
     }
 
     # ===== W: ワークスペース(X56)
-    if (Want "W") {
+    Run-Section "W" {
         $before = @(Get-TopWindows | ForEach-Object { $_.Win.Handle })
         $np = Start-Mine "notepad.exe" @("`"$sb\chk-memo.txt`"")
         Start-Process explorer.exe "`"$sb\chk-folder`""; Start-Sleep -Seconds 2
@@ -643,11 +659,25 @@ export function detail(row, ctx) {
         Start-Sleep -Seconds 1
     }
 
+    # ===== C: 長い質問の2行目(撮影で2行目の字が描かれていなかった. 待てば出るかを見る)
+    Run-Section "C" {
+        if (Open-Launcher) {
+            Clear-Input; [E2E]::Type("c "); Start-Sleep -Milliseconds 800
+            [E2E]::Type("このエラーの意味を教えて"); [E2E]::Press($VK.Enter, $VK.Shift); [E2E]::Type("- 手順1")
+            Start-Sleep -Milliseconds 600; Save-Shot "C1a 2行目を打って0.6秒" | Out-Null
+            Start-Sleep -Milliseconds 2000; Save-Shot "C1b 2.6秒" | Out-Null
+            [E2E]::Type("x"); Start-Sleep -Milliseconds 600; Save-Shot "C1c もう1字打った" | Out-Null
+            [E2E]::Press($VK.Up); Start-Sleep -Milliseconds 600; Save-Shot "C1d 1行目に移った" | Out-Null
+            [E2E]::Press($VK.A, $VK.Ctrl); [E2E]::Press($VK.Back); Start-Sleep -Milliseconds 300
+        }
+        Close-Launcher
+    }
+
     # ===== N: 届かないサーバーのファイルで止まらない(X49)
-    if (Want "N") {
+    Run-Section "N" {
         if (Open-Launcher) {
             Clear-Input
-            Set-Clipboard -Value "\\10.255.255.1\share\資料.xlsx"
+            Set-Clip -Value "\\10.255.255.1\share\資料.xlsx"
             [E2E]::Press($VK.V, $VK.Ctrl); Start-Sleep -Milliseconds 1200
             Save-Shot "N3a 届かないパスを貼った" | Out-Null
             $n = (Get-Log).Length
