@@ -891,6 +891,87 @@ export function detail(row, ctx) {
         Close-Launcher
     }
 
+    # ===== GG: ChatGPTに送る間に, ほかのブラウザーやそのウィンドウを触っても, 余計に送らない
+    Run-Section "GG" {
+        $gptEnd = "chatgpt: (put the question only|sent by|could not send|copied and opened)"
+        # 専用のブラウザー(専用のプロフィール)の窓. 題は会話の名前になるので, 題では探さない
+        function Get-GptWins { @(Get-CimInstance Win32_Process -Filter "Name='msedge.exe' OR Name='chrome.exe'" | Where-Object { $_.CommandLine -match [regex]::Escape("\Hikidashi\ChatGPT\") -and $_.CommandLine -notmatch '--type=' } | ForEach-Object { [E2E]::Windows([int]$_.ProcessId) } | Where-Object { $_.Width -gt 300 -and $_.Title }) }
+        function Close-GptWins { foreach ($w in Get-GptWins) { Close-Window $w }; Wait-Until { (Get-GptWins).Count -eq 0 } 8000 | Out-Null; Start-Sleep -Milliseconds 1500 }
+        function Show-Gpt([string]$l) { Write-Host ("  " + ((($l -split "`n") | Where-Object { $_ -match "chatgpt:" } | ForEach-Object { $_.Trim() }) -join " / ")) }
+        # ChatGPTのウィンドウの範囲だけを撮る(最大化していれば画面全体)
+        function Shot-Gpt([string]$Name) {
+            $w = Get-GptWins | Select-Object -Last 1
+            if (-not $w) { Save-Screen $Name | Out-Null; return }
+            $r = [E2E]::Rect($w.Handle); $v = [E2E]::VirtualScreen()
+            $x1 = [Math]::Max($v[0], $r[0]); $y1 = [Math]::Max($v[1], $r[1]); $x2 = [Math]::Min($v[0] + $v[2], $r[0] + $r[2]); $y2 = [Math]::Min($v[1] + $v[3], $r[1] + $r[3])
+            $script:E2EShotNo++
+            $path = Join-Path $Out ("{0:D2}_{1}.png" -f $script:E2EShotNo, ($Name -replace '[\\/:*?"<>|\s]', '_'))
+            $bmp = New-Object System.Drawing.Bitmap ([int]($x2 - $x1)), ([int]($y2 - $y1))
+            try { $g = [System.Drawing.Graphics]::FromImage($bmp); try { $g.CopyFromScreen([int]$x1, [int]$y1, 0, 0, $bmp.Size) } finally { $g.Dispose() }; $bmp.Save($path, [System.Drawing.Imaging.ImageFormat]::Png) } finally { $bmp.Dispose() }
+        }
+        function Ask([string]$Text) {
+            if (-not (Open-Launcher)) { return "" }
+            Clear-Input; [E2E]::Type($Text); Start-Sleep -Milliseconds 1200
+            $n = (Get-Log).Length; $sw = [Diagnostics.Stopwatch]::StartNew()
+            [E2E]::Press($VK.Enter)
+            Wait-Until { (Get-LogSince $n) -match $gptEnd } 60000 | Out-Null
+            $l = Get-LogSince $n; Show-Gpt $l; Write-Host "  送るまで $($sw.ElapsedMilliseconds) ms"
+            return $l
+        }
+        Close-GptWins
+        Get-CimInstance Win32_Process -Filter "Name='msedge.exe' OR Name='chrome.exe'" | Where-Object { $_.CommandLine -match [regex]::Escape("\Hikidashi\ChatGPT\") } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+        Start-Sleep -Seconds 2
+        # a: ふだんのEdgeとChromeでChatGPTを開き, 入力欄に字を打っておく
+        $mineWins = @()
+        $chrome = "C:\Program Files\Google\Chrome\Application\chrome.exe"
+        $edge = @("${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe", "$env:ProgramFiles\Microsoft\Edge\Application\msedge.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
+        foreach ($b in @(@("chrome", $chrome), @("msedge", $edge))) {
+            if (-not (Test-Path $b[1])) { continue }
+            $before = @(Get-Process $b[0] -ErrorAction SilentlyContinue | ForEach-Object { [E2E]::Windows($_.Id) } | ForEach-Object { [long]$_.Handle })
+            Start-Process $b[1] "--new-window https://chatgpt.com/"
+            Start-Sleep -Seconds 9
+            $w = Get-Process $b[0] -ErrorAction SilentlyContinue | ForEach-Object { [E2E]::Windows($_.Id) } | Where-Object { $before -notcontains [long]$_.Handle -and $_.Width -gt 300 } | Select-Object -First 1
+            if ($w) {
+                $mineWins += $w
+                [E2E]::Focus($w.Handle) | Out-Null; Start-Sleep -Milliseconds 500
+                [E2E]::Click($w.X + [int]($w.Width / 2), $w.Y + [int]($w.Height * 0.55), $false); Start-Sleep -Milliseconds 400
+                [E2E]::Type("ふだんの" + $b[0] + "で打った字(送らない)"); Start-Sleep -Milliseconds 500
+                Save-Shot "GGa0 ふだんの$($b[0])で打った" @() | Out-Null
+            }
+        }
+        $l = Ask "OKだけ返して(ほかのブラウザーを開いたまま)"
+        Check "GGa Hikidashiの質問は送る" ($l -match "sent by")
+        foreach ($w in $mineWins) {
+            [E2E]::Focus($w.Handle) | Out-Null; Start-Sleep -Milliseconds 600
+            Save-Screen "GGa1 そのあとのふだんのブラウザー" | Out-Null
+            # 題が会話の名前に変わっていなければ, ふだんのブラウザーでは送っていない
+            $now = Get-Process msedge, chrome -ErrorAction SilentlyContinue | ForEach-Object { [E2E]::Windows($_.Id) } | Where-Object { [long]$_.Handle -eq [long]$w.Handle } | Select-Object -First 1
+            Write-Host "  ふだんのブラウザーの窓の題: $($now.Title)"
+            Check "GGa ふだんのブラウザーのChatGPTは送らない(題がChatGPTのまま)" ($now -and $now.Title -match '^ChatGPT')
+        }
+        # b: Hikidashiが文を入れたあと, 送り終わる前に, そのウィンドウに字を打ち足す
+        Close-GptWins
+        if (Open-Launcher) {
+            Clear-Input; [E2E]::Type("OKだけ返して(打ち足しの試し)"); Start-Sleep -Milliseconds 1200
+            $n = (Get-Log).Length
+            [E2E]::Press($VK.Enter)
+            $got = Wait-Until { (Get-LogSince $n) -match "the input box has the question" } 60000
+            $gw = Get-GptWins | Select-Object -Last 1
+            if ($got -and $gw) {
+                [E2E]::Focus($gw.Handle) | Out-Null; Start-Sleep -Milliseconds 300
+                [E2E]::Press(0x23, $VK.Ctrl)  # Ctrl+End(入力欄の終わり)
+                [E2E]::Type(" 追記(送られてはいけない)")
+                Save-Shot "GGb0 打ち足した" @() | Out-Null
+            }
+            Wait-Until { (Get-LogSince $n) -match "chatgpt: (sent by|could not send|the input box was changed)" } 70000 | Out-Null
+            $l = Get-LogSince $n; Show-Gpt $l
+            Check "GGb 打ち足したら押し直さない(または打ち足す前に送れた)" ($l -match "the input box was changed" -or $l -match "sent by Enter")
+            Start-Sleep -Seconds 4; Shot-Gpt "GGb1 そのあとのChatGPT"
+        }
+        foreach ($w in $mineWins) { Close-Window $w }
+        Close-GptWins
+    }
+
     # ===== C: 長い質問の2行目(撮影で2行目の字が描かれていなかった. 待てば出るかを見る)
     Run-Section "C" {
         if (Open-Launcher) {
