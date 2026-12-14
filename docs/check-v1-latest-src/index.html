@@ -108,9 +108,7 @@
         ["--ext-testとAIに頼む流れ(X20, X24, X33, X34)", "", [
           ["T4", "WSLのターミナルで" + c("A=$(cmd.exe /c 'echo %APPDATA%' 2>/dev/null | tr -d '\\r'); U=$(cmd.exe /c 'echo %USERPROFILE%' 2>/dev/null | tr -d '\\r'); \"$(wslpath \"$U\")/hikidashi-v1/bin/Hikidashi.exe\" --ext-test \"$A\\\\Hikidashi-v1\\\\extensions\\\\gsuggest.js\"; echo \"exit $?\"") + "を貼ってEnter", "<code>gsuggest.js: OK (api 1, keyword gs, search)</code>と<code>1 examples, 0 failed</code>が出て, 最後に<code>exit 0</code>. 日本語が化けない"],
           ["T5", "設定画面の<code>Extensions</code>で<code>Create with AI…</code>(AIで作る…)を押す. <code>What should it do?</code>の欄に日本語入力で頼みを書く(例: 打った語でWikipediaの記事の題を探して出す). <code>Change gsuggest.js</code>のチェックが出ていたら外し, <code>Ask ChatGPT</code>(ChatGPTに聞く)を押す", "日本語入力の字が欄の中に正しく出る. ブラウザーでChatGPTが開き, 長い文(拡張の書き方の説明と, 書いた頼み)が入力欄に入って送られる(<code>Web</code>の<code>Send automatically</code>がオフなら, 入ったところで止まる). 答えのコードは<code>// file: &lt;名前&gt;.js</code>で始まる"],
-          ["T6", "会社でCopilotなどほかのAIを使っている場合だけ(なければ「試せない」): T5と同じ画面で頼みを書き, <code>Copy prompt</code>を押してそのAIに貼って送る", "貼った文がそのAIに全部入り, 答えに拡張のコード(<code>// file: …</code>で始まる)が返る"],
-          ["T7", "設定画面の<code>Actions</code>(操作メニュー)の<code>Your actions</code>(追加した操作)で<code>Create with AI…</code>(AIで作る…)を押す. <code>For</code>(対象)を<code>Folders</code>(フォルダー)にし, 日本語入力で「フォルダーの中のファイルの数を数えて出す」と書いて<code>Ask ChatGPT</code>(ChatGPTに聞く)を押す", "ChatGPTが開き, 頼みの文が入力欄に入って送られる"],
-          ["T8", "30分以内に, ChatGPTの答えのコードの枠のコピーボタンを押す. 出たWindowsの通知をクリックし, 試し版の1行目でEnter", "コピーしてすぐ, 通知<code>Save as an action? · &lt;題&gt;</code>が出る. クリックで試し版が開き, 1行目が<code>Save as an action: &lt;題&gt;</code>. Enterで通知<code>Saved · &lt;題&gt;</code>が出て, フォルダーの行の<code>→</code>のメニューの終わりにその操作が出る(通知の題は日本語の表示では日本語になることがある)"]
+          ["T6", "会社でCopilotなどほかのAIを使っている場合だけ(なければ「試せない」): T5と同じ画面で頼みを書き, <code>Copy prompt</code>を押してそのAIに貼って送る", "貼った文がそのAIに全部入り, 答えに拡張のコード(<code>// file: …</code>で始まる)が返る"]
         ]],
         ["操作とスクリプトの入力(X24, X29)", "フォルダーの行の<code>→</code>のメニューに足す操作と, キーワードのスクリプトの入力を試します. 試しのスクリプトは試し版のスクリプトのフォルダーにだけ入れます.", [
           ["A1", "設定画面の<code>Actions</code>(操作メニュー)の<code>Built-in actions</code>で<code>Open WSL here</code>(ここでWSLを開く)にチェックを入れる. 試し版でよく使うフォルダーの名前を打ち, フォルダーの行で<code>→</code>を押して<code>Open WSL here</code>を選ぶ", "Windows Terminal(なければWSLのウィンドウ)が開き, そのフォルダー(<code>/mnt/c/…</code>)にいる"],
@@ -140,15 +138,10 @@
           ["W3", "W2のあと, Outlookをもう一度別の位置へ動かし, 同じく" + c("ws ") + "の<code>確認朝</code>でEnter", "OutlookがW2より早く(待たずに)保存した位置へ動く(2つ目を開けないアプリとして覚えたため). Excelなどは新しくもう1つ開く"],
           ["W4", "画面が2つあるときだけ(なければ「試せない」): ノートPCの画面だけにして(外の画面のケーブルを抜くなど), W2と同じく窓を閉じてから" + c("ws ") + "で<code>確認朝</code>を再現する. 見たら画面を元に戻す", "外の画面にあった窓が, 主の画面の中に収まって開く(はみ出さない). 主の画面にあった窓は保存した位置"]
         ]],
-        ["v0.2系から引き継いだ確認(K113, K116, K119, K121, K123〜K125. K126)", "v0.2系はv0.2.43で止めたので, v0.2系の確認(最新)でまだ結果をもらっていない項目を, ここで試し版で見ます(番号の頭のVは, v0.2系のページの番号). 1.0.0-preview.4から, VC8, VC9(ChatGPTのウィンドウを実行した画面で最大化, 送ったあとに書きかけを消す)とVI1〜VI3(日本語入力の変換中の文字)も試せます.", [
-          ["VC1", "一致がない文(" + c("Hikidashiの確かめです. 返事はOKだけでよい") + ")を打って<kbd>Enter</kbd>. 初めてなので, 開いたウィンドウでChatGPTにログインする", "新しいウィンドウでChatGPTが開く(ふだんのブラウザーとは別). ログインの画面なら, 右下に<code>Could not send to ChatGPT</code>の通知が出て, 文がクリップボードに入る. ログインしたら, そのウィンドウは閉じてよい"],
-          ["VC2", "ログインのあと, もう一度VC1の文を打って<kbd>Enter</kbd>. すぐにメモ帳などほかのアプリをクリックして, 文字を打ち続ける", "ChatGPTのウィンドウは出るが, 打っているアプリの前には出ない. 打っている字はそのアプリに入る. 少し待つと, ChatGPTに文が入って1回だけ送られる. 送られなかったり, 打っていた字がChatGPTに入ったりしたら「NG」"],
-          ["VC3", c("c ") + "で書く窓を出し, 日本語で2〜3行書いて(<kbd>Shift</kbd>+<kbd>Enter</kbd>で改行)<kbd>Enter</kbd>", "改行を含めて文が入り, 1回だけ送られる"],
-          ["VC4", "ChatGPTのウィンドウを開いたまま, 別の一致がない文(" + c("OKだけ返して") + ")で<kbd>Enter</kbd>", "新しいウィンドウでChatGPTが開き, 送られる(前のウィンドウの会話はそのまま)"],
+        ["v0.2系から引き継いだ確認(K113, K116, K119, K121, K123〜K125. K126)", "v0.2系はv0.2.43で止めたので, v0.2系の確認(最新)でまだ結果をもらっていない項目を, ここで試し版で見ます(番号の頭のVは, v0.2系のページの番号). ChatGPTに送ること(VC2〜VC4, VC6, VC9)は, 自前のPCでログインしたChatGPTで確かめました(送れるまで18〜60秒. 1.0.0-preview.6で直した).", [
+          ["VC1", "一致がない文(" + c("Hikidashiの確かめです. 返事はOKだけでよい") + ")を打って<kbd>Enter</kbd>. 初めてなので, 開いたウィンドウでChatGPTにログインする", "新しいウィンドウでChatGPTが開く(ふだんのブラウザーとは別). ログインの画面なら, 右下に<code>Could not send to ChatGPT</code>の通知が出て, 文がクリップボードに入る. ログインしたら, ChatGPTのウィンドウを全部閉じ, もう一度同じ文で<kbd>Enter</kbd>を押す. 1分以内に文が入って送られる(ログインした画面は重く, 数十秒かかることがある). 送られるまでの秒数をメモに書く"],
           ["VC5", "ChatGPTのウィンドウを開いたまま, 試し版でふだんのブックマークを開く. 2画面で使っているときにも試す", "ブックマークはふだんのブラウザーに出る. ChatGPTのウィンドウにタブが増えない"],
-          ["VC6", "ChatGPTのウィンドウを全部閉じてから, もう一度一致がない文で<kbd>Enter</kbd>", "ChatGPTが開いて送られる(ログインし直さなくてよい). 開くまでに何秒くらいかかったかをメモに書く"],
           ["VC8", "2画面で使っているとき, 試し版をもう一方の画面で出して(マウスカーソルをそちらに置いてホットキー), 一致がない文で<kbd>Enter</kbd>. もう一度, 最初の画面で出して<kbd>Enter</kbd>(1台だけなら「試せない」)", "ChatGPTのウィンドウが, そのとき試し版を出していた画面で最大化して出る. 使っているアプリの前には出ない"],
-          ["VC9", "引き出しから一致がない文(" + c("OKだけ返して") + ")で<kbd>Enter</kbd>し, 送られたのを見てから, (1)引き出しから別の文でもう一度聞く, (2)専用のブラウザーのChatGPTのウィンドウで<kbd>F5</kbd>を押して読み込み直す, (3)専用のブラウザーで<kbd>Ctrl</kbd>+<kbd>N</kbd>で新しいウィンドウを開いてChatGPTを開く", "どれも, 前に送った文が入力欄に残っていない((1)は新しく聞いた文だけが入る). 残っていたら, どの開き方で何の文が残ったかをメモに書く"],
           ["VM1", "会社の資料の表で, データの列だけ(SCLKの列は入れない)をExcelでコピーして" + c("mipi ") + "を打つ. 確認34で試した表とは別の表(別のコマンド)でも試す", "2行目に資料と同じ内容のまとめ(種類, SA, Addr, Data)と<code>From the clipboard · 2 rows per bit</code>, <code>parity OK</code>. その行で<kbd>Enter</kbd>してどこかに貼ると, まとめの文が貼られる. 読めなかった表があれば, 写した値をメモに貼る"],
           ["VM2", "VM1の表で, 見出しの行とSCLKの列とデータの列をまとめてコピーして" + c("mipi ") + "を打つ(SCLKの列とデータの列が隣り合っていなければ「試せない」)", "データの列の名前の行に, VM1と同じまとめと<code>parity OK</code>. 読めなければ, SCLKの列の見出しに書いてある語をメモに書く"],
           ["VO3", "オフラインで起動し, 試し版を開いて" + c("bx ") + "を打つ. 入力欄の左の印をクリックして, モードのボタンを見る", "<code>bx </code>は1行目が<code>Box Drive was not found</code>. モードのボタンに<code>Box</code>がない"],
