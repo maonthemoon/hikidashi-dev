@@ -16,7 +16,17 @@ $cfgDir = Join-Path $env:APPDATA "Hikidashi-v1"
 $cfg = Join-Path $cfgDir "config.toml"
 $log = Join-Path $cfgDir "hikidashi.log"
 $utf8 = New-Object System.Text.UTF8Encoding $false
-function Get-Log { if (Test-Path $log) { [IO.File]::ReadAllText($log) } else { "" } }
+# Hikidashiが書いている最中や作り直している最中でも読めるよう, 共有で開き, 断られたらやり直す
+function Get-Log {
+    for ($i = 0; $i -lt 10; $i++) {
+        try {
+            if (-not (Test-Path $log)) { return "" }
+            $fs = New-Object IO.FileStream($log, [IO.FileMode]::Open, [IO.FileAccess]::Read, ([IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete))
+            try { $sr = New-Object IO.StreamReader($fs, [Text.Encoding]::UTF8); return $sr.ReadToEnd() } finally { $fs.Dispose() }
+        } catch { Start-Sleep -Milliseconds 100 }
+    }
+    ""
+}
 function Get-LogSince([int]$n) { $l = Get-Log; if ($l.Length -gt $n) { $l.Substring($n) } else { "" } }
 function Get-Launcher { Get-AppWindows | Where-Object { $_.Width -ge 300 -and $_.ClassName -ne "tooltips_class32" -and $_.Title -notlike "*settings*" -and $_.Title -notlike "*設定*" -and $_.Title -notlike "*mode buttons*" } | Select-Object -First 1 }
 function Get-Settings { Get-AppWindows | Where-Object { $_.Width -ge 500 -and $_.Height -ge 400 } | Select-Object -First 1 }
