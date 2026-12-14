@@ -3838,8 +3838,9 @@ export function open(row, ctx) {
             Check "v61a 保存した窓にメモ帳とエクスプローラーがある" (@($wins | Where-Object { "$($_.exe)" -match '(notepad|explorer)\.exe$' }).Count -ge 2)
             $wn = $wins | Where-Object { "$($_.exe)" -match 'notepad\.exe$' } | Select-Object -First 1
             $we = $wins | Where-Object { "$($_.exe)" -match 'explorer\.exe$' } | Select-Object -First 1
-            Check "v61a メモ帳の窓の document はそのファイル" ($wn -and "$($wn.document)" -eq $memo)
-            Check "v61a エクスプローラーの窓の document はそのフォルダー" ($we -and "$($we.document)".TrimEnd('\') -eq $wsDir)
+            # X64: 開いていたファイル, フォルダー, ページは覚えない
+            Check "v61a メモ帳の窓はファイルを覚えない" ($wn -and -not "$($wn.document)")
+            Check "v61a エクスプローラーの窓はフォルダーを覚えない" ($we -and -not "$($we.document)")
             # 再現で開くのをメモ帳とエクスプローラーの2つにするため, 保存したデータからほかの窓を外す(ほかの窓はActionsのマシンにあるもの)
             if ($e -and $wins.Count -gt 2) {
                 $e.windows = @($wn, $we)
@@ -3861,21 +3862,21 @@ export function open(row, ctx) {
                 $l = Get-LogSince $n
                 Write-Host ("  " + ((($l -split "`n") | Where-Object { $_ -match "windows: " } | ForEach-Object { $_.Trim() }) -join " / "))
                 Check "v61b ログ windows: arrange done 2/2" ($done -and $l -match 'windows: arrange done 2/2 \d+ms')
-                Check "v61b メモ帳がそのファイルで開く" (Wait-Until { [bool](Get-NotepadWindow "*e2ews-memo*") } 5000)
-                Check "v61b エクスプローラーがそのフォルダーで開く" (Wait-Until { @(Get-ShellWindows "*e2ews-dir*").Count -gt 0 } 5000)
-                $np = Get-NotepadWindow "*e2ews-memo*"
-                $sw = @(Get-ShellWindows "*e2ews-dir*") | Select-Object -First 1
+                # X64: アプリだけを起動する. メモ帳はファイルなし, エクスプローラーはフォルダーなしで開く
+                Check "v61b メモ帳を起動して置く" ($l -match 'windows: placed "notepad\.exe" opened')
+                Check "v61b エクスプローラーを起動して置く" ($l -match 'windows: placed "explorer\.exe" (opened|moved)')
+                Check "v61b メモ帳はファイルを開かない" (-not (Get-NotepadWindow "*e2ews-memo*"))
+                Check "v61b エクスプローラーは保存したフォルダーを開かない" (@(Get-ShellWindows "*e2ews-dir*").Count -eq 0)
+                $np = Get-NotepadWindow "*"
                 $r1 = if ($np) { [E2E]::Rect($np.Handle) } else { $null }
-                $r2 = if ($sw) { [E2E]::Rect([IntPtr][long]$sw.HWND) } else { $null }
-                Write-Host ("  再現したあと: メモ帳 " + ($r1 -join ",") + " / エクスプローラー " + ($r2 -join ","))
+                Write-Host ("  再現したあと: メモ帳 " + ($r1 -join ","))
                 Check "v61b メモ帳が保存した位置に開く(±8px)" (Test-Rect $r1 $npRect)
-                Check "v61b エクスプローラーが保存した位置に開く(±8px)" (Test-Rect $r2 $exRect)
                 Close-Launcher
                 Start-Sleep -Milliseconds 300
                 Save-Screen "v61b 再現したあと" | Out-Null
             } elseif ($saved) { Check "v61b 窓が開く" $false }
             Close-Launcher
-            # X56: 既定と違うアプリで開いていたファイルは, 保存したexeで開く. 既定がメモ帳でない.htmlを, メモ帳で開いていたとして再現する
+            # X64: 前の版で保存したファイル(document)が残っていても使わない. .htmlをメモ帳で開いていたデータでも, メモ帳だけを起動する
             if ($saved -and $wn) {
                 $page = Join-Path $wsBase "e2ews-page.html"
                 "<p>e2e ws</p>" | Set-Content $page
@@ -3895,12 +3896,13 @@ export function open(row, ctx) {
                     $done = Wait-Until { (Get-LogSince $n) -match 'windows: arrange done \d+/\d+ \d+ms' } 60000
                     $l = Get-LogSince $n
                     Write-Host ("  " + ((($l -split "`n") | Where-Object { $_ -match "windows: " } | ForEach-Object { $_.Trim() }) -join " / "))
-                    Check "v61c ログ windows: open e2ews-page.html with the saved app" ($l -match 'windows: open ".*e2ews-page\.html" with the saved app \(default ".+"\)')
+                    Check "v61c 前の版のdocumentは使わない" ($l -notmatch 'e2ews-page\.html')
                     Check "v61c ログ windows: arrange done 1/1" ($done -and $l -match 'windows: arrange done 1/1 \d+ms')
-                    Check "v61c .htmlをメモ帳で開く" (Wait-Until { [bool](Get-NotepadWindow "*e2ews-page*") } 5000)
+                    Start-Sleep -Milliseconds 1500
+                    Check "v61c メモ帳は.htmlを開かない" (-not (Get-NotepadWindow "*e2ews-page*"))
                     Close-Launcher
                     Start-Sleep -Milliseconds 300
-                    Save-Screen "v61c .htmlをメモ帳で開いた" | Out-Null
+                    Save-Screen "v61c メモ帳だけを起動した" | Out-Null
                 } else { Check "v61c 窓が開く" $false }
                 Close-Launcher
             }
