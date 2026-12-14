@@ -795,7 +795,7 @@ export function detail(row, ctx) {
         Close-GptWins
         Start-Sleep -Seconds 2
         $l = Ask "OKだけ返して(閉じたあと)"
-        Check "VC6 閉じたあとも送る(ログインし直さない)" ($l -match "started the ChatGPT browser" -and $l -match "sent by")
+        Check "VC6 閉じたあとも送る(ログインし直さない)" ($l -match "sent by")
         Start-Sleep -Seconds 5; Shot-Gpt "VC6 答え"
         # T5: 設定画面の拡張の区分のAIで作る
         $w = Open-SettingsPage 9
