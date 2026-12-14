@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>v1の確認(最新) · 1.0.0-preview.4</title>
+  <title>v1の確認(最新) · 1.0.0-preview.5</title>
   <meta name="claude:search" content="Windows向けランチャーの実機確認チェックリスト. v1の試し版を普段のHikidashiと並べて動かし, 拡張になった機能, 拡張の許可, 設定画面, 会社の環境での動きを項目ごとにOK, NG, 気になる, 試せないで記録する. 結果はまとめてコピーできる.">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -58,7 +58,7 @@
 
   <main class="container" style="padding-block: var(--space-48) var(--space-32)">
     <header class="stack read" style="--stack: var(--space-16)">
-      <p class="eyebrow">v1の確認(最新) · 1.0.0-preview.4</p>
+      <p class="eyebrow">v1の確認(最新) · 1.0.0-preview.5</p>
       <h1>v1の試し版を普段のHikidashiと並べて使えるか</h1>
       <p class="lead"><strong>書いてあるとおりなら, 何も押さずに次へ進んでください.</strong> 違ったときだけ「NG」, 動くけれど引っかかるときは「気になる」を押すと, メモの欄が出ます. 時間がなくて飛ばした区分は「この区分は見ていない」を押してください. 最後に「結果をコピー」の中身をチャットに貼ってください.</p>
       <ul class="prep">
@@ -90,7 +90,7 @@
       function c(t) { return "<code>" + esc(t) + "</code>" + cp(t); }
       // [番号, やること, こうなればOK]
       var AREAS = [
-        ["起動と初回に写す(X43)", "いつものHikidashi(v0.2系)を動かしたまま試します. この区分より後の「試し版を開く」は, P1で決めた試し版のホットキーで開くことです. 試し版はタスクトレイのアイコンのヒントが<code>Hikidashi 1.0.0-preview.4 (…)</code>の方です.", [
+        ["起動と初回に写す(X43)", "いつものHikidashi(v0.2系)を動かしたまま試します. この区分より後の「試し版を開く」は, P1で決めた試し版のホットキーで開くことです. 試し版はタスクトレイのアイコンのヒントが<code>Hikidashi 1.0.0-preview.5 (…)</code>の方です.", [
           ["P1", "いつものHikidashiを動かしたまま, 試し版を初めて起動する(上の始め方のとおり). ホットキーを聞かれたら, まずいつものHikidashiのホットキーを押し, 次にいつものと違うキー(例: <code>Ctrl+Alt+H</code>)を押す. Windowsの起動時に始めるかを聞かれたら「いいえ」", "いつものホットキーでは赤い字の<code>… is used by another app. Try another key.</code>が出て, 違うキーで<code>Hotkey set: …</code>になる. タスクトレイにHikidashiのアイコンが2つ並び, どちらも終わらない. いつものHikidashiは今までのホットキーで開く"],
           ["P2", "試し版を開き, 一番下の行を見る", "赤い字で<code>Selection hotkey Ctrl+Alt+Space is used by another app. Change it in Settings</code>が出る(キーはいつもの設定のもの). いつものHikidashiが同じキーを使っているので, 出るのが想定どおり. いつもの設定で選んだ文字で開くキーを空にしていれば出ない"],
           ["P3", "メモ帳などで文字を選び, 選んだ文字で開くキー(既定は<code>Ctrl+Alt+Space</code>)を押す", "いつものHikidashiが, 選んだ文字を入力欄に入れて開く. 試し版は開かない"],
@@ -206,7 +206,7 @@
       }
       function summary() {
         var r = tally();
-        var out = ["【v1の確認(最新) 1.0.0-preview.4】OK " + r.ok + " / NG " + r.ng + " / 気になる " + r.hm + " / 試せない " + r.skip + " / 見ていない " + r.unseen + "(全" + r.total + "件)"];
+        var out = ["【v1の確認(最新) 1.0.0-preview.5】OK " + r.ok + " / NG " + r.ng + " / 気になる " + r.hm + " / 試せない " + r.skip + " / 見ていない " + r.unseen + "(全" + r.total + "件)"];
         if (r.areas.length) out.push("見ていない: " + r.areas.join(", "));
         return out.concat(r.lines).join("\n");
       }
