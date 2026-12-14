@@ -4,7 +4,7 @@
 //   mipi 6 er 3 1C FFFFFFFF               BCはバイト数−1. 名前付きの欄(addr=1Cなど)も使える
 //   mipi                                  クリップボードのビット列か表(SCLKの列とデータの列. データの列だけでもよい)を読む
 // Masked Writeはconfig.tomlの[ext.mipi] masked_write にコマンドの8ビットを書いたときだけ使える.
-export const meta = { title: "MIPI RFFE", keyword: "mipi", clipboard: true, calc: true };
+export const meta = { api: 1, title: "MIPI RFFE", keyword: "mipi", clipboard: true, calc: true };
 
 const SSC = "10";
 const CMDS = [

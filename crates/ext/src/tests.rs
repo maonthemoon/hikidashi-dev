@@ -39,6 +39,15 @@ fn run(h: &ExtHost, kw: &str, q: &str, cb: Option<&str>) -> Vec<ExtRow> {
     h.search(kw, q, cb.map(|s| s.to_string()), next_gen()).recv().unwrap().rows
 }
 
+#[test]
+fn meta_apiのない拡張は警告する() {
+    let d = tmpdir("noapi");
+    fs::write(d.join("noapi.js"), "export const meta = { keyword: \"noapi\" };\nexport function search(q) { return []; }\n").unwrap();
+    let h = ExtHost::start(vec![d.clone()], None);
+    assert_eq!(load_warnings(&h), [("noapi".into(), "meta.api is missing. Add api: 1 to meta.".into())]);
+    let _ = fs::remove_dir_all(&d);
+}
+
 fn next_gen() -> u64 {
     use std::sync::atomic::AtomicU64;
     static G: AtomicU64 = AtomicU64::new(1);
@@ -49,7 +58,8 @@ fn next_gen() -> u64 {
 fn 見本の拡張を読んで行が返る() {
     let h = mipi_host();
     assert!(h.errors().is_empty(), "{:?}", h.errors());
-    assert_eq!(load_warnings(&h), [("mipi".into(), "meta.api is missing. Add api: 1 to meta.".into())]);
+    // 同梱の拡張は全部 meta.api を書く(書かないと起動のたびにログに警告が出る. 2026-12-14)
+    assert!(load_warnings(&h).is_empty(), "{:?}", load_warnings(&h));
     let l = h.list();
     assert_eq!(l.len(), 5);
     let mipi = l.iter().find(|meta| meta.name == "mipi").unwrap();
