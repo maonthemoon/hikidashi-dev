@@ -9,6 +9,7 @@
     folder: () => `<svg viewBox="0 0 28 28" aria-hidden="true"><rect x="2" y="6" width="11" height="6" rx="2" fill="#d9b06c"/><rect x="2" y="9" width="24" height="16" rx="3" fill="${C.sand}"/></svg>`,
     chat: () => `<svg viewBox="0 0 28 28" aria-hidden="true"><rect x="2.8" y="4.8" width="22.4" height="15.4" rx="5.5" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M8 20v6l6-6z" fill="currentColor"/><circle cx="9.8" cy="12.8" r="1.3" fill="currentColor"/><circle cx="14.8" cy="12.8" r="1.3" fill="currentColor"/><circle cx="19.8" cy="12.8" r="1.3" fill="currentColor"/></svg>`,
     gear: () => `<svg viewBox="0 0 28 28" aria-hidden="true"><circle cx="14" cy="14" r="4" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M14 3.5v3.2M14 21.3v3.2M3.5 14h3.2M21.3 14h3.2M6.6 6.6l2.2 2.2M19.2 19.2l2.2 2.2M6.6 21.4l2.2-2.2M19.2 8.8l2.2-2.2" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>`,
+    globe: () => `<svg viewBox="0 0 28 28" aria-hidden="true"><circle cx="14" cy="14" r="10.4" fill="none" stroke="currentColor" stroke-width="1.6"/><ellipse cx="14" cy="14" rx="4.6" ry="10.4" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M4 14h20M5.6 8.6h16.8M5.6 19.4h16.8" fill="none" stroke="currentColor" stroke-width="1.2"/></svg>`,
     calc: () => `<svg viewBox="0 0 28 28" aria-hidden="true"><rect x="4.8" y="2.8" width="18.4" height="22.4" rx="4" fill="none" stroke="currentColor" stroke-width="1.6"/><rect x="8" y="6" width="12" height="5" fill="currentColor"/><g fill="currentColor"><rect x="8" y="14" width="2.6" height="2.6"/><rect x="12.6" y="14" width="2.6" height="2.6"/><rect x="17.2" y="14" width="2.6" height="2.6"/><rect x="8" y="19" width="2.6" height="2.6"/><rect x="12.6" y="19" width="2.6" height="2.6"/><rect x="17.2" y="19" width="2.6" height="2.6"/></g></svg>`,
   };
   const icon = (spec) => { const [k, ...a] = spec.split(":"); return ICONS[k](...a); };
@@ -44,7 +45,8 @@
     row("folder", "会議", DOCS, "folder", [0, 1]),
     row("doc:sky", "定例会議_議事録.docx", DOCS + "\\会議", "file", [2, 3]),
   ];
-  const chatRow = (q) => row("chat", q, "No results · Enter to ask ChatGPT · Ctrl+Alt+Enter for Google", "ChatGPT");
+  // 一致がないときの行(v1. X25): 打った文字を渡す先が, 設定の順(初めはChatGPT, Google)に並ぶ
+  const chatRows = (q) => [row("chat", q, "Ask ChatGPT", "ChatGPT"), row("globe", q, "Search Google", "Google")];
   const calc = (v, note) => row("calc", v, note, "copy");
 
   // MIPI(K111). 帯の行だけが出て, 下の帯に Enter の説明(Copy SSC + 23 bits)
@@ -70,7 +72,7 @@
       id: "chat",
       tab: "ChatGPTに聞く",
       caption: "<strong>見つからなければ, そのままChatGPTへ.</strong> 一致がなければ, <kbd>Enter</kbd>で, 打った文を入れたChatGPTが出ます(打っている間に裏で読み込んでおきます). 送るのは自分の<kbd>Enter</kbd>. Googleは<kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Enter</kbd>.",
-      steps: [{ key: "半角/全角" }, { ime: [["Dohertyと", "Dohertyと"], ["ETの", "ETの"], ["ちがいは", "違いは"]], rows: (q) => (q.length < 3 ? [] : [chatRow(q)]) }, { key: "Enter" }, { open: { kind: "chat", q: "DohertyとETの違いは", draft: true } }, { key: "Enter" }, { open: { kind: "chat", q: "DohertyとETの違いは" } }],
+      steps: [{ key: "半角/全角" }, { ime: [["Dohertyと", "Dohertyと"], ["ETの", "ETの"], ["ちがいは", "違いは"]], rows: (q) => (q.length < 3 ? [] : chatRows(q)) }, { key: "Enter" }, { open: { kind: "chat", q: "DohertyとETの違いは", draft: true } }, { key: "Enter" }, { open: { kind: "chat", q: "DohertyとETの違いは" } }],
     },
     {
       id: "long",

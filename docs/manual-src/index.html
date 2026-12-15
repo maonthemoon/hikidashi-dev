@@ -324,7 +324,7 @@ git clone https://github.com/maonthemoon/hikidashi.git</code></pre>
             <thead><tr><th>キー</th><th>起きること</th></tr></thead>
             <tbody>
               <tr><td>ホットキー</td><td>ウィンドウを出す. 出ていれば隠す. 長い質問を書くウィンドウが出ていて, ほかのウィンドウを使っているときは, 隠さずに前に出す</td></tr>
-              <tr><td><kbd>Enter</kbd></td><td>選んだ行を開く. 一致がなければChatGPTに聞く(2行目に<code>Enter to ask ChatGPT</code>と出る). ただし<code>1200*1.1</code>のような数字と記号だけの式は, 一致がなければ計算する</td></tr>
+              <tr><td><kbd>Enter</kbd></td><td>選んだ行を開く. 一致がなければ, 打った文字を渡す先の行(初めはChatGPT, Googleの順. <a href="#fallback">一致がないときの行</a>)が並び, 1番目のChatGPTに聞く. ただし<code>1200*1.1</code>のような数字と記号だけの式は, 一致がなければ計算する</td></tr>
               <tr><td><kbd>Shift</kbd>+<kbd>Enter</kbd></td><td>改行して, 長い質問を書くウィンドウにする. 続けて<kbd>Enter</kbd>でChatGPTを開く(<a href="#longq">長い質問</a>)</td></tr>
               <tr><td><kbd>Ctrl</kbd>+<kbd>Enter</kbd></td><td>一致があっても, 打った文字をChatGPTに聞く</td></tr>
               <tr><td><kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Enter</kbd></td><td>打った文字をGoogleで検索する</td></tr>
