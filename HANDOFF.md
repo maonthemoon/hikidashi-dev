@@ -15,11 +15,10 @@
 
 ## 今の状態と次にやること(2026-12-15)
 **次にやること(上から順に)**
-1. 回答待ち: ChatGPTに送れなかったときも, 専用のブラウザーの書きかけ(`composerDraft`)を消すか(今は送れたときだけ消す. 送れなかった文が次に開いた専用のブラウザーの入力欄に出る. ふだんのブラウザーには出ない). 答えに合わせて直す.
-2. `wip/v1`(b961824. X65, X66のChatGPTの直し入り)で全ケースのe2eを回し, 1.0.0-preview.6を出す(`dev/tools/build-v1-preview.sh 6`). v1の確認(最新)の元(`dev/docs/check-v1-latest-src/`)の版を直して出し直す(VC1は会社PCで送れるまでの秒数を見る項目にしてある).
-3. 会社PCのv1の確認(最新)の結果待ち. 区分R(R1〜R7)の結果で, 1章の3つの例, X13の9つの拡張(Confluence, Asana, Teams), Outlookのアドレス帳, 添付, 予定のTeamsのリンクの計画を立てる.
-4. 画面が止まる件(X63のNG2): 次に`ui: no response`が出たら, 見張りの名前(`paint row confirm/tag/name/sub`, `paint icon …`)で場所を見て直す.
-5. 残り: dupinの定点観測(時期が来ている), マニュアルの動く画像(`tools/make-demo.py`. v0.2系の見た目のまま), `wip/v1`のREADMEの「使い方」をv1に合わせる, 自前のPCで`e2e.ps1`を流す作り(データの置き場の指定. 相談してから).
+1. `wip/v1`(6b1b860. X65〜X67のChatGPTの直し入り)で全ケースのe2eを回し(run 49539668956. 結果待ち), 1.0.0-preview.6を出す(`dev/tools/build-v1-preview.sh 6`). v1の確認(最新)の元(`dev/docs/check-v1-latest-src/`)の版を直して出し直す(VC1は会社PCで送れるまでの秒数を見る項目にしてある).
+2. 会社PCのv1の確認(最新)の結果待ち. 区分R(R1〜R7)の結果で, 1章の3つの例, X13の9つの拡張(Confluence, Asana, Teams), Outlookのアドレス帳, 添付, 予定のTeamsのリンクの計画を立てる.
+3. 画面が止まる件(X63のNG2): 次に`ui: no response`が出たら, 見張りの名前(`paint row confirm/tag/name/sub`, `paint icon …`)で場所を見て直す.
+4. 残り: dupinの定点観測(時期が来ている), マニュアルの動く画像(`tools/make-demo.py`. v0.2系の見た目のまま), `wip/v1`のREADMEの「使い方」をv1に合わせる, 自前のPCで`e2e.ps1`を流す作り(データの置き場の指定. 相談してから).
 - **自前のWindowsのPCで確かめる(X62)**: raspiからTailscaleとSSHで動かす(`dev/tools/own-pc/run.sh own-tour|own-check -Cases …`. 決まりは`AGENTS.md`, 機械の事実はスキル`machines`). `own-check.ps1`の区分はK, E, T, F, A, D, L, S, W, X(2つ目を開けないアプリ), G, GT, GG, GGB(ChatGPT), C, N. ChatGPTは専用のブラウザー(`%LOCALAPPDATA%\Hikidashi\ChatGPT\Edge`)にログイン済み. 流す前にユーザーに「PCを触らない」声かけをもらう. このPCはPentium 4415Y, メモリ4GBで, ChatGPTを3つ同時に開くと止まる. 結果は`確認の記録.md`.
 - **v0.2系はv0.2.43で開発を止めた(2026-12-12. K126)**. バグがあってもv0.2系は直さない. 以後はv1で直す. 下のv0.2系の確認(最新)の結果待ちは, もらえたら`確認の記録.md`に書くだけで, 直すのはv1で同じことが起きるときだけ.
 - **試し版1.0.0-preview.4を出した(2026-12-12)**: `wip/v1`の9752e70から(v0.2.43のK121〜K125まで入った. exeだけのcommit`135ed31`もmergeした). 前の全ケースのe2e(run 48908552006)は23aの「最大化する」だけが落ちた. アプリは最大化していたが, テストがウィンドウの題がChatGPTになる前に見ていたので, 5秒まで待つ形に直した(`v1-e2e`の0ad3eec. ケース6, 23が通った. run 48912036397). v1の確認(最新)を1.0.0-preview.4で出し直した(14区分85項目. 引き継いだVC8, VC9, VI1〜VI3もこの版から試せる). 最後の区分R(R1〜R7)は, まだ作っていない拡張に要るもの(Copilot CLI, Outlookのアドレス帳と添付, 予定のTeamsのリンク, Teamsのチャットのリンクとワークフロー)が会社PCで動くかを調べる項目(X59). **v1のマニュアル(X60)**: 元`dev/docs/manual-src/`をv1の内容に書き換え, `wip/v1`の`docs/manual.html`を作り直した. 下書き https://claude.ai/artifact/EvHzCZN6r7i6dMMcjjEQgN . 試し版を作るとき, マニュアルの版を試し版の版に差し替える(`build-v1-preview.sh`). 下書きはユーザーが了承した(2026-12-13. 「一旦おけ」). 次の試し版に入る(マニュアルだけのためには出さない). 動く画像(`data-scenes`. `tools/make-demo.py`)はv0.2系のままで, 一致がないときの行などが古い. その間にv1の確認(最新)の結果を待ち, Rの結果で, 1章の3つの例とX13の9つの拡張, Outlookの機能の計画を立てる.
