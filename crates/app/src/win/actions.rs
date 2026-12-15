@@ -509,6 +509,8 @@ fn send_to_chatgpt(target: &ChatGptBrowser, home: &str, text: &str, auto_send: b
             }
         };
         if typed.is_none() {
+            // 時間切れで諦めるときも書きかけを消す. 次に開いた専用のブラウザーの入力欄に, 送れなかった文が戻らないように(文はクリップボードに写す. X67)
+            clear_draft(&mut tab);
             return Err(format!("the input box does not have the question ({n} chars)"));
         }
         if tries > 1 {
@@ -593,6 +595,8 @@ fn send_to_chatgpt(target: &ChatGptBrowser, home: &str, text: &str, auto_send: b
                 }
             }
         }
+        // 時間切れで諦めるときも書きかけを消す(見えている入力欄の文は残る). 使う人がタブで打ち足して止めたときは, その人の文なので消さない(X67)
+        clear_draft(&mut tab);
         Err(format!("could not send in {} s (the question is left in the input box)", CHATGPT_SEND_WAIT.as_secs()))
     })();
     tab.close();
@@ -677,7 +681,7 @@ fn maximize_on(tab: &mut cdp::Session, target: &ChatGptBrowser, before: &std::co
     }
 }
 
-/// 送ったあと, ChatGPTが保存した書きかけを消す. 会話の画面へ移る途中でもう一度保存されることがあるので, 1秒あけてもう一度消す(K125)
+/// 送ったあとと, 時間切れで諦めるとき(X67)に, ChatGPTが保存した書きかけを消す. 会話の画面へ移る途中でもう一度保存されることがあるので, 1秒あけてもう一度消す(K125)
 fn clear_draft(tab: &mut cdp::Session) {
     let mut n = 0;
     for i in 0..2 {
