@@ -80,14 +80,14 @@ v0.2系からv1に更新すると, 最初の起動で設定`%APPDATA%\Hikidashi\
 
 | キー | 動き |
 |---|---|
-| `Enter` | 選んだ行を開く. 一致がなければChatGPTに聞く(`1200*1.1`のような式だけなら計算する) |
+| `Enter` | 選んだ行を開く. 一致がなければ, 打った文字を渡す先の行(初めはChatGPT, Googleの順)が並び, `Enter`でChatGPTに聞く(`1200*1.1`のような式だけなら計算する) |
 | `Ctrl+Enter` / `Ctrl+Alt+Enter` | 打った文字をChatGPTに聞く / Googleで検索する |
 | `Shift+Enter` | 長い質問を書くウィンドウにする(続けて`Enter`で送る) |
 | `Alt+Enter` | そのフォルダーにターミナルで入る |
 | `Alt+S` / `Alt+M` | 設定画面 / マニュアルを開く |
 | `Ctrl+Shift+Enter` | 管理者として実行する |
 | `Tab` | 選んだ行を入力欄に入れて, 続きを打つ |
-| `→`(入力欄の終わりで) | 操作を選ぶ(フォルダーを開く, パスをコピーなど) |
+| `→`(入力欄の終わりで) | 操作を選ぶ(フォルダーを開く, パスをコピー, 足したスクリプトなど) |
 | `Ctrl+S` | 計算などの結果を保存する(`snap `で見る) |
 | 左ボタンを押したまま動かす | ウィンドウを動かす(後ろの数字を見ながら計算するときなど). 次に出すときはいつもの位置に戻る |
 | `Esc` | 隠す. 書くウィンドウは`Esc`まで閉じない. 書きかけは残り, 次は検索から始まる(空の入力欄で`Shift+Enter`を押すと続きを書ける) |
@@ -99,10 +99,13 @@ v0.2系からv1に更新すると, 最初の起動で設定`%APPDATA%\Hikidashi\
 |---|---|---|---|
 | `a ` | アプリ | `bx ` | Box Drive |
 | `f ` | ファイルとフォルダー | `g ` | Googleで検索する |
-| `b ` | ブックマーク | `c ` | ChatGPTへの長い質問 |
+| `b ` | ChromeとEdgeのブックマーク | `c ` | ChatGPTへの長い質問 |
 | `k ` | 動いているソフト(`Enter`でそのソフトのプロセスを全部終わらせる. 2つ以上のプロセスか窓のないプロセスは, `Enter`をもう一度押したときに終わらせる) | `cb ` | クリップボードの履歴 |
 | `w ` | WSLのホーム | `= ` | 計算(結果は`Ctrl+S`で保存) |
 | `snap ` | `Ctrl+S`で保存した計算の結果 | `cal ` | Outlookの予定 |
+| `dic ` | 自分の辞書(略語や品番のCSV) | `ws ` | ワークスペース(ウィンドウの並びを保存して開き直す) |
+
+`k `, `cal `, `cb `, `ws `は, Hikidashiに初めから入っている拡張です. 自分で入れた拡張とスクリプトも, それぞれのキーワードで使えます(下の「拡張とスクリプト」).
 
 ウィンドウの一番下には, そのとき使えるキー(`? Help`, `Enter Open · → Actions · Tab Complete`など)が出ます. 入力欄の左の印は, 今のモードと, そのモードに入るために打つ語です(`calc =`なら`= `). 何も絞っていないときの`All ▾`の印をクリックすると, ボタンでモードを選べます. `All`で全部を探す状態に戻り, `More`で`?`の一覧を開けます.
 
@@ -110,7 +113,13 @@ v0.2系からv1に更新すると, 最初の起動で設定`%APPDATA%\Hikidashi\
 
 ファイルは, `*.pdf`, `ext:docx,xlsx`, `kind:excel`, `in:案件`, `modified:7d`でも絞れます. 複数の条件をすべて満たすものは`&`か空白でつなぎます. たとえば`*.pdf & in:案件`(`*.pdf in:案件`)は案件フォルダー内のPDF, `kind:pdf 見積`は名前に見積を含むPDF, `*.pdf | *.pptx`はPDFまたはPowerPointを探します.
 
-キーと先頭の文字は, トレイの`Settings`で変えられます. 入力欄の左の印をクリックしたときに出るモードは, `Keywords`の`Mode buttons`で5個まで選べます. 枠をドラッグすると, ボタンを並べ替えられます. よく開くファイル, フォルダー, アプリ, Webページは, `Settings`の`Aliases`で短い語に割り当てられます(`mitsumori`で`見積.xlsx`を開くなど).
+### 拡張とスクリプト
+
+拡張は, 打った文字に合わせて行を出したり, 社内のサービスに問い合わせたりするJavaScriptのファイル(`.js`)です. もらった`.js`を`%APPDATA%\Hikidashi\extensions`に置くか, 設定の`Import…`で選ぶと, 次にウィンドウを出したときから使えます. 打った文字を外へ送る, プログラムを動かすなどの拡張は, 初めて使うときに何をするかを見せて許可を聞きます. 作るときは, 設定の`Extensions`の`Create with AI…`で, やりたいことを書いてChatGPTに頼めます. できた拡張は`Hikidashi.exe --ext-test <ファイル>`で試せます.
+
+PowerShellなどのスクリプトを`%APPDATA%\Hikidashi\scripts`に置くと, キーワードで動かしたり, フォルダーやファイルの行の`→`の一覧から動かしたりできます. スクリプトの入力は, フォルダーの検索や候補から選べます. 詳しくは[マニュアル](https://maonthemoon.github.io/hikidashi/manual.html)の「操作を足す」と「拡張を使う」にあります.
+
+キーと先頭の文字は, トレイの`Settings`で変えられます. 入力欄の左の印をクリックしたときに出るモードは, `Keywords`の`Mode buttons`で5個まで選べます. 枠をドラッグすると, ボタンを並べ替えられます. よく開くファイル, フォルダー, アプリ, Webページは, `Settings`の`Aliases`で短い語に割り当てられます(`mitsumori`で`見積.xlsx`を開くなど). 設定は`Export…`で1つのzipに書き出し, 別のPCで`Import…`で読み込めます.
 
 ### 保存されるもの
 
@@ -120,9 +129,11 @@ v0.2系からv1に更新すると, 最初の起動で設定`%APPDATA%\Hikidashi\
 | `%APPDATA%\Hikidashi\learn.tsv`, `history.txt`, `compose.json` | 学習, 入力の履歴, 長い質問の書きかけと送った文 |
 | `%APPDATA%\Hikidashi\snapshots.json` | `Ctrl+S`で保存した結果 |
 | `%APPDATA%\Hikidashi\state.txt`, `apps.txt`, `hikidashi.log` | ホットキー, アプリの一覧, 件数と時間とエラーの記録 |
+| `%APPDATA%\Hikidashi\scripts`, `extensions` | 自分で置いたスクリプトと拡張. `extensions\data`と`dict`は拡張のデータ(ワークスペースなど)と辞書 |
+| `%APPDATA%\Hikidashi\ext-allowed.json`, `secrets.dat` | 拡張に出した許可, 拡張の秘密の値(このPCの自分のアカウントでだけ読めるよう暗号化) |
 | `%LOCALAPPDATA%\Hikidashi` | 同梱の拡張の写しと, 取ってきた辞書(`data`に辞書がないときだけ) |
 
-どれもこのPCに残すだけで, どこにも送りません. Hikidashiが自分から通信するのは, 辞書が見つからず, [取ってくる](https://maonthemoon.github.io/hikidashi/manual.html#faq-romaji)ときだけです.
+どれもこのPCに残すだけで, どこにも送りません. Hikidashiが自分から通信するのは, 辞書が見つからず, [取ってくる](https://maonthemoon.github.io/hikidashi/manual.html#faq-romaji)ときだけです. 自分で入れた拡張は, 許可したときだけ, 許可の箱に出た先へ通信します. ほかの保存されるファイルは[マニュアル](https://maonthemoon.github.io/hikidashi/manual.html)の「保存されるファイル」にあります.
 
 ## 困ったとき
 
