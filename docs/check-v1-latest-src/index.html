@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>v1の確認(最新) · 1.0.0-preview.5</title>
+  <title>v1の確認(最新) · 1.0.0-preview.6</title>
   <meta name="claude:search" content="Windows向けランチャーの実機確認チェックリスト. v1の試し版を普段のHikidashiと並べて動かし, 拡張になった機能, 拡張の許可, 設定画面, 会社の環境での動きを項目ごとにOK, NG, 気になる, 試せないで記録する. 結果はまとめてコピーできる.">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -58,7 +58,7 @@
 
   <main class="container" style="padding-block: var(--space-48) var(--space-32)">
     <header class="stack read" style="--stack: var(--space-16)">
-      <p class="eyebrow">v1の確認(最新) · 1.0.0-preview.5</p>
+      <p class="eyebrow">v1の確認(最新) · 1.0.0-preview.6</p>
       <h1>v1の試し版を普段のHikidashiと並べて使えるか</h1>
       <p class="lead"><strong>書いてあるとおりなら, 何も押さずに次へ進んでください.</strong> 違ったときだけ「NG」, 動くけれど引っかかるときは「気になる」を押すと, メモの欄が出ます. 時間がなくて飛ばした区分は「この区分は見ていない」を押してください. 最後に「結果をコピー」の中身をチャットに貼ってください.</p>
       <ul class="prep">
@@ -90,7 +90,7 @@
       function c(t) { return "<code>" + esc(t) + "</code>" + cp(t); }
       // [番号, やること, こうなればOK]
       var AREAS = [
-        ["起動と初回に写す(X43)", "いつものHikidashi(v0.2系)を動かしたまま試します. この区分より後の「試し版を開く」は, P1で決めた試し版のホットキーで開くことです. 試し版はタスクトレイのアイコンのヒントが<code>Hikidashi 1.0.0-preview.5 (…)</code>の方です.", [
+        ["起動と初回に写す(X43)", "いつものHikidashi(v0.2系)を動かしたまま試します. この区分より後の「試し版を開く」は, P1で決めた試し版のホットキーで開くことです. 試し版はタスクトレイのアイコンのヒントが<code>Hikidashi 1.0.0-preview.6 (…)</code>の方です.", [
           ["P1", "いつものHikidashiを動かしたまま, 試し版を初めて起動する(上の始め方のとおり). ホットキーを聞かれたら, まずいつものHikidashiのホットキーを押し, 次にいつものと違うキー(例: <code>Ctrl+Alt+H</code>)を押す. Windowsの起動時に始めるかを聞かれたら「いいえ」", "いつものホットキーでは赤い字の<code>… is used by another app. Try another key.</code>が出て, 違うキーで<code>Hotkey set: …</code>になる. タスクトレイにHikidashiのアイコンが2つ並び, どちらも終わらない. いつものHikidashiは今までのホットキーで開く"],
           ["P2", "試し版を開き, 一番下の行を見る", "赤い字で<code>Selection hotkey Ctrl+Alt+Space is used by another app. Change it in Settings</code>が出る(キーはいつもの設定のもの). いつものHikidashiが同じキーを使っているので, 出るのが想定どおり. いつもの設定で選んだ文字で開くキーを空にしていれば出ない"],
           ["P3", "メモ帳などで文字を選び, 選んだ文字で開くキー(既定は<code>Ctrl+Alt+Space</code>)を押す", "いつものHikidashiが, 選んだ文字を入力欄に入れて開く. 試し版は開かない"],
@@ -138,10 +138,11 @@
           ["W3", "W2のあと, Outlookをもう一度別の位置へ動かし, 同じく" + c("ws ") + "の<code>確認朝</code>でEnter", "OutlookがW2より早く(待たずに)保存した位置へ動く(2つ目を開けないアプリとして覚えたため). Excelなどは新しくもう1つ開く"],
           ["W4", "画面が2つあるときだけ(なければ「試せない」): ノートPCの画面だけにして(外の画面のケーブルを抜くなど), W2と同じく窓を閉じてから" + c("ws ") + "で<code>確認朝</code>を再現する. 見たら画面を元に戻す", "外の画面にあった窓が, 主の画面の中に収まって開く(はみ出さない). 主の画面にあった窓は保存した位置"]
         ]],
-        ["v0.2系から引き継いだ確認(K113, K116, K119, K121, K123〜K125. K126)", "v0.2系はv0.2.43で止めたので, v0.2系の確認(最新)でまだ結果をもらっていない項目を, ここで試し版で見ます(番号の頭のVは, v0.2系のページの番号). ChatGPTに送ること(VC2〜VC4, VC6, VC9)は, 自前のPCでログインしたChatGPTで確かめました(送れるまで18〜60秒. 1.0.0-preview.6で直した).", [
+        ["v0.2系から引き継いだ確認(K113, K116, K119, K121, K123〜K125. K126. VC10はX67)", "v0.2系はv0.2.43で止めたので, v0.2系の確認(最新)でまだ結果をもらっていない項目を, ここで試し版で見ます(番号の頭のVは, v0.2系のページの番号). ChatGPTに送ること(VC2〜VC4, VC6, VC9)は, 自前のPCでログインしたChatGPTで確かめました(送れるまで18〜60秒. 1.0.0-preview.6で直した).", [
           ["VC1", "一致がない文(" + c("Hikidashiの確かめです. 返事はOKだけでよい") + ")を打って<kbd>Enter</kbd>. 初めてなので, 開いたウィンドウでChatGPTにログインする", "新しいウィンドウでChatGPTが開く(ふだんのブラウザーとは別). ログインの画面なら, 右下に<code>Could not send to ChatGPT</code>の通知が出て, 文がクリップボードに入る. ログインしたら, ChatGPTのウィンドウを全部閉じ, もう一度同じ文で<kbd>Enter</kbd>を押す. 1分以内に文が入って送られる(ログインした画面は重く, 数十秒かかることがある). 送られるまでの秒数をメモに書く"],
           ["VC5", "ChatGPTのウィンドウを開いたまま, 試し版でふだんのブックマークを開く. 2画面で使っているときにも試す", "ブックマークはふだんのブラウザーに出る. ChatGPTのウィンドウにタブが増えない"],
           ["VC8", "2画面で使っているとき, 試し版をもう一方の画面で出して(マウスカーソルをそちらに置いてホットキー), 一致がない文で<kbd>Enter</kbd>. もう一度, 最初の画面で出して<kbd>Enter</kbd>(1台だけなら「試せない」)", "ChatGPTのウィンドウが, そのとき試し版を出していた画面で最大化して出る. 使っているアプリの前には出ない"],
+          ["VC10", "試している間に, 右下に<code>Could not send to ChatGPT</code>の通知が出て, 通知の文に<code>could not send in 60 s</code>とあったときだけ: そのChatGPTのウィンドウで<kbd>Ctrl</kbd>+<kbd>T</kbd>で新しいタブを開き, " + c("https://chatgpt.com/") + "を開く(出なければ「試せない」)", "新しいタブの入力欄が空(送れなかった文が出ない). 文はクリップボードから貼れる"],
           ["VM1", "会社の資料の表で, データの列だけ(SCLKの列は入れない)をExcelでコピーして" + c("mipi ") + "を打つ. 確認34で試した表とは別の表(別のコマンド)でも試す", "2行目に資料と同じ内容のまとめ(種類, SA, Addr, Data)と<code>From the clipboard · 2 rows per bit</code>, <code>parity OK</code>. その行で<kbd>Enter</kbd>してどこかに貼ると, まとめの文が貼られる. 読めなかった表があれば, 写した値をメモに貼る"],
           ["VM2", "VM1の表で, 見出しの行とSCLKの列とデータの列をまとめてコピーして" + c("mipi ") + "を打つ(SCLKの列とデータの列が隣り合っていなければ「試せない」)", "データの列の名前の行に, VM1と同じまとめと<code>parity OK</code>. 読めなければ, SCLKの列の見出しに書いてある語をメモに書く"],
           ["VO3", "オフラインで起動し, 試し版を開いて" + c("bx ") + "を打つ. 入力欄の左の印をクリックして, モードのボタンを見る", "<code>bx </code>は1行目が<code>Box Drive was not found</code>. モードのボタンに<code>Box</code>がない"],
@@ -199,7 +200,7 @@
       }
       function summary() {
         var r = tally();
-        var out = ["【v1の確認(最新) 1.0.0-preview.5】OK " + r.ok + " / NG " + r.ng + " / 気になる " + r.hm + " / 試せない " + r.skip + " / 見ていない " + r.unseen + "(全" + r.total + "件)"];
+        var out = ["【v1の確認(最新) 1.0.0-preview.6】OK " + r.ok + " / NG " + r.ng + " / 気になる " + r.hm + " / 試せない " + r.skip + " / 見ていない " + r.unseen + "(全" + r.total + "件)"];
         if (r.areas.length) out.push("見ていない: " + r.areas.join(", "));
         return out.concat(r.lines).join("\n");
       }
