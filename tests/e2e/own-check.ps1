@@ -7,6 +7,8 @@
 param(
     [string]$Cases = "P,K,E,T,F,A,D,L,S,W,C,N",
     [string]$Exe = (Join-Path $env:USERPROFILE "hikidashi-v1\bin\Hikidashi.exe"),
+    # いつものHikidashi(v0.2系)のexe. 自動起動の登録のexeがないときに使う(例: sandbox\hikidashi\v02\bin\Hikidashi.exe)
+    [string]$V0Exe = "",
     [string]$Out = (Join-Path $env:USERPROFILE ("hikidashi-v1\check\" + (Get-Date -Format "yyyyMMdd-HHmmss")))
 )
 
@@ -209,6 +211,28 @@ function Start-Mine([string]$File, [string[]]$ArgList = @()) {
 }
 function Get-TopWindows { $r = @(); foreach ($p in Get-Process) { try { $r += [E2E]::Windows($p.Id) | Where-Object { $_.Title } | ForEach-Object { [pscustomobject]@{ Pid = $p.Id; Name = $p.ProcessName; Win = $_ } } } catch { } }; $r }
 function Close-Window($w) { [E2E]::Post($w.Handle, 0x0010) | Out-Null } # WM_CLOSE
+# WSLのLinux(作業用のフォルダーに入れたWSL1のAlpine. 2026-12-16). なければT4, A1は見ない
+$script:WslDistro = "HikidashiAlpine"
+function Invoke-Wsl([string[]]$ArgList) {
+    $o = Join-Path $env:TEMP "own-wsl-out.txt"
+    $p = Start-Process wsl.exe -ArgumentList $ArgList -NoNewWindow -Wait -PassThru -RedirectStandardOutput $o
+    return @{ Exit = $p.ExitCode; Text = [IO.File]::ReadAllText($o, [Text.Encoding]::UTF8) }
+}
+$script:HasWsl = ((Invoke-Wsl @("-d", $script:WslDistro, "--", "true")).Exit -eq 0)
+# ExcelをCOMで動かす(Store版のExcelは%APPDATA%への保存を別の場所へ移すので, 保存は作業用のフォルダーにする)
+$script:HasExcel = [bool][type]::GetTypeFromProgID("Excel.Application")
+function Save-WithExcel([string]$Path, [int]$Format, [object[][]]$Rows) {
+    $xl = New-Object -ComObject Excel.Application
+    try {
+        $xl.DisplayAlerts = $false
+        $wb = $xl.Workbooks.Add(); $ws = $wb.Worksheets.Item(1)
+        for ($r = 0; $r -lt $Rows.Count; $r++) { for ($c = 0; $c -lt $Rows[$r].Count; $c++) { $ws.Cells.Item($r + 1, $c + 1).Value2 = [string]$Rows[$r][$c] } }
+        if (Test-Path $Path) { Remove-Item $Path -Force }
+        $wb.SaveAs($Path, $Format); $wb.Close($false)
+    } finally { $xl.Quit(); [Runtime.InteropServices.Marshal]::ReleaseComObject($xl) | Out-Null; [GC]::Collect(); [GC]::WaitForPendingFinalizers() }
+    Start-Sleep -Milliseconds 1500
+    Get-Process EXCEL -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle -eq "" } | Stop-Process -Force -ErrorAction SilentlyContinue
+}
 
 # --- 作業用のフォルダーのファイル
 $files = @(
@@ -233,6 +257,12 @@ $v0Exe = $null
 $run = (Get-ItemProperty "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run" -ErrorAction SilentlyContinue).Hikidashi
 if ($run -and $run -match '^"([^"]+)"') { $v0Exe = $Matches[1] }
 if ($v0Exe -and -not (Test-Path $v0Exe)) { "v0: 自動起動の登録はあるがexeがない: $v0Exe"; $v0Exe = $null }
+if (-not $v0Exe -and $V0Exe -and (Test-Path $V0Exe)) { $v0Exe = (Resolve-Path $V0Exe).Path }
+# いつものHikidashiの設定(%APPDATA%\Hikidashi)も控え, 終わったら戻す(v0.2系を起動すると履歴やログを書くため)
+$v0CfgDir = Join-Path $env:APPDATA "Hikidashi"
+$v0Backup = Join-Path $sb ("backup-v0-" + (Get-Date -Format "yyyyMMdd-HHmmss"))
+$hadV0Cfg = Test-Path $v0CfgDir
+if ($hadV0Cfg) { robocopy $v0CfgDir $v0Backup /MIR /NFL /NDL /NJH /NJS /NP | Out-Null; "backup v0: $v0Backup" }
 $v0Started = $null
 function Get-V0 { Get-Process Hikidashi -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path -ne $exePath } | Select-Object -First 1 }
 # state.txtのホットキー(例: Alt+Space)を押す
@@ -464,6 +494,16 @@ export function detail(row, ctx) {
             $o3 = & cmd.exe /c "`"$exePath`" --ext-test `"$gsPath`" 天気 --online 2>&1"
             Write-Host ("  T3: " + ($o3 -join " / ")); Check "T3 --onlineで本当に通信して候補が出る" (($o3 -join "`n") -match "天気")
             ($o1 + "----" + $o2 + "----" + $o3) | Set-Content -Encoding UTF8 (Join-Path $Out "ext-test.txt")
+            # T4: WSLのターミナルから動かす(確認のページの文と同じ)
+            if ($script:HasWsl) {
+                $sh = "A=`$(cmd.exe /c 'echo %APPDATA%' 2>/dev/null | tr -d '\r'); U=`$(cmd.exe /c 'echo %USERPROFILE%' 2>/dev/null | tr -d '\r'); `$(wslpath `$U)/hikidashi-v1/bin/Hikidashi.exe --ext-test `$A\\Hikidashi-v1\\extensions\\gsuggest.js; echo exit `$?`n"
+                [IO.File]::WriteAllText((Join-Path $sb "t4.sh"), $sh.Replace("`r", ""), $utf8)
+                $r = Invoke-Wsl @("-d", $script:WslDistro, "--", "sh", "/mnt/c/Users/$env:USERNAME/sandbox/hikidashi/t4.sh")
+                Write-Host ("  T4: " + ($r.Text -replace "`r?`n", " / "))
+                $r.Text | Set-Content -Encoding UTF8 (Join-Path $Out "ext-test-wsl.txt")
+                Check "T4 WSLから--ext-testが通る" ($r.Text -match "gsuggest\.js: OK" -and $r.Text -match "1 examples, 0 failed" -and $r.Text -match "exit 0")
+                Check "T4 日本語が化けない" ($r.Text -notmatch "\uFFFD|縺|繧")
+            } else { Write-Host "  T4: WSLのLinuxがないので見ない" }
         } else { Check "T 拡張がある(Eを先に)" $false }
     }
 
@@ -493,6 +533,31 @@ export function detail(row, ctx) {
 
     # ===== A: 操作とスクリプトの入力(X24, X29)
     Run-Section "A" {
+        # A1: ここでWSLを開く(設定の[actions]のbuiltinにwsl_here)
+        if ($script:HasWsl) {
+            $t = [IO.File]::ReadAllText($cfg)
+            if ($t -match '(?m)^\[actions\]') { $t = [regex]::Replace($t, '(?m)^\[actions\][ \t\r]*$', "[actions]`nbuiltin = [`"wsl_here`"]", 1) } else { $t = $t.TrimEnd() + "`n`n[actions]`nbuiltin = [`"wsl_here`"]`n" }
+            Set-Config $t
+            $beforeWsl = @(Get-CimInstance Win32_Process -Filter "Name='wsl.exe'" | ForEach-Object { $_.ProcessId })
+            if (Open-Launcher) {
+                Search-Text "chk-folder" | Out-Null
+                $n = (Get-Log).Length
+                [E2E]::Press($VK.Right)
+                $m = Get-MenuAfter $n
+                if (Select-MenuItem $m "Open WSL here") {
+                    [E2E]::Press($VK.Enter)
+                    $new = $null
+                    Wait-Until { $script:newWsl = @(Get-CimInstance Win32_Process -Filter "Name='wsl.exe'" | Where-Object { $beforeWsl -notcontains $_.ProcessId }); $script:newWsl.Count -gt 0 } 8000 | Out-Null
+                    Start-Sleep -Seconds 2
+                    Save-Screen "A1 ここでWSLを開いた(画面全体)" | Out-Null
+                    $cl = ($script:newWsl | ForEach-Object { $_.CommandLine }) -join " | "
+                    Write-Host "  A1: $cl"
+                    Check "A1 WSLがそのフォルダーで開く" ($cl -match "--cd" -and $cl -match "chk-folder")
+                    foreach ($w in $script:newWsl) { Stop-Process -Id $w.ProcessId -Force -ErrorAction SilentlyContinue }
+                } else { Check "A1 →のメニューにOpen WSL hereがある" $false }
+            }
+            Close-Launcher
+        } else { Write-Host "  A1: WSLのLinuxがないので見ない" }
         Write-Text (Join-Path $scriptDir "check39-count.ps1") "# @hikidashi.title Check39 count`n# @hikidashi.for folder`n# @hikidashi.wait none`n# @hikidashi.argument メモ`nparam([string]`$Path, [string]`$Memo)`nStart-Sleep -Seconds 5`n`$n = @(Get-ChildItem -LiteralPath `$Path -File).Count`n`"`$Memo - `$n files`"`n" $utf8Bom
         Write-Text (Join-Path $scriptDir "check39.ps1") "# @hikidashi.title Check39 inputs`n# @hikidashi.keyword chk39`n# @hikidashi.argument folder`n# @hikidashi.argument 種類 choices=議事録,見積書,報告書`n# @hikidashi.argument メモ?`nparam([string]`$Folder, [string]`$Kind, [string]`$Memo)`n`"`$Kind / `$Memo / `$Folder`" | Set-Content -Encoding UTF8 `"$sb\chk39-out.txt`"`n`"`$Kind / `$Memo / `$Folder`"`n" $utf8Bom
         Start-Sleep -Milliseconds 1500
@@ -561,6 +626,26 @@ export function detail(row, ctx) {
             [E2E]::Press($VK.Esc)
         }
         Close-Launcher
+        # D1, D3: Excelで保存したCSV(「CSV (コンマ区切り)」= 6, 「CSV UTF-8 (コンマ区切り)」= 62)
+        if ($script:HasExcel) {
+            $xrows = @(@("よみ", "表記", "説明"), @("LNA", "低雑音増幅器", "Low Noise Amplifier. 受信の最初の増幅器"), @("ていれい", "定例会議", "毎週の部内の会議"))
+            foreach ($f in @(@(6, "D1 ExcelのCSV(コンマ区切り)"), @(62, "D3 ExcelのCSV UTF-8"))) {
+                $tmp = Join-Path $sb "chk-excel.csv"
+                try { Save-WithExcel $tmp $f[0] $xrows } catch { Write-Host "  Excel: $_" }
+                if (Test-Path $tmp) {
+                    $bytes = [IO.File]::ReadAllBytes($tmp)
+                    Write-Host ("  " + $f[1] + ": " + $bytes.Length + " bytes, head " + (($bytes[0..5] | ForEach-Object { $_.ToString("X2") }) -join " "))
+                    Copy-Item $tmp (Join-Path $dictDir "check39.csv") -Force
+                    Start-Sleep -Milliseconds 1500
+                    $n = (Get-Log).Length
+                    if (Open-Launcher) { Search-Text "dic " | Out-Null; Search-Text "dic lna" | Out-Null; Save-Shot $f[1] | Out-Null }
+                    Close-Launcher
+                    $l = Get-LogSince $n
+                    Write-Host ("  " + ((($l -split "`n") | Where-Object { $_ -match "dict|check39" } | Select-Object -Last 4) -join " / "))
+                    Check ($f[1] + " 読めた(エラーなし)") ($l -notmatch "(?i)dict.*(error|failed)")
+                } else { Check ($f[1] + " Excelで保存できた") $false }
+            }
+        } else { Write-Host "  D1, D3: ExcelがCOMで動かないので見ない" }
     }
 
     # ===== L: エイリアスの種類のタブとグループ(X55)
@@ -636,7 +721,13 @@ export function detail(row, ctx) {
         $chrome = "C:\Program Files\Google\Chrome\Application\chrome.exe"
         if (Test-Path $chrome) { Start-Process $chrome "--new-window https://example.com/"; Start-Sleep -Seconds 4 }
         $np2 = Start-Mine "notepad.exe" @("`"$sb\chk-page.html`"")
-        $mine = @(Get-TopWindows | Where-Object { $before -notcontains $_.Win.Handle -and $_.Name -match "^(notepad|explorer|chrome)$" })
+        # W1: Excelのブックも置く(ExcelがCOMで動くときだけ. ブックは作業用のフォルダーに作る)
+        if ($script:HasExcel) {
+            $book = Join-Path $sb "chk-book.xlsx"
+            if (-not (Test-Path $book)) { try { Save-WithExcel $book 51 @(,@("hikidashi own-check")) } catch { Write-Host "  Excel: $_" } }
+            if (Test-Path $book) { Start-Process $book; Wait-Until { Get-TopWindows | Where-Object { $_.Name -eq "EXCEL" -and $_.Win.Title -match "chk-book" } } 30000 | Out-Null; Start-Sleep -Seconds 2 }
+        }
+        $mine = @(Get-TopWindows | Where-Object { $before -notcontains $_.Win.Handle -and $_.Name -match "^(notepad|explorer|chrome|EXCEL)$" })
         Write-Host ("  開いたウィンドウ: " + (($mine | ForEach-Object { "$($_.Name): $($_.Win.Title)" }) -join " / "))
         if (Open-Launcher) {
             Search-Text "ws 確認朝" | Out-Null
@@ -665,10 +756,35 @@ export function detail(row, ctx) {
             Check "W5 既定と違うアプリ(メモ帳)でhtmlを開き直す" ((Get-LogSince $n) -match 'with the saved app')
         }
         Close-Launcher
-        $again = @(Get-TopWindows | Where-Object { $before2 -notcontains $_.Win.Handle -and $_.Name -match "^(notepad|explorer|chrome)$" })
+        $again = @(Get-TopWindows | Where-Object { $before2 -notcontains $_.Win.Handle -and $_.Name -match "^(notepad|explorer|chrome|EXCEL)$" })
         Write-Host ("  再現したウィンドウ: " + (($again | ForEach-Object { "$($_.Name): $($_.Win.Title)" }) -join " / "))
+        if ($script:HasExcel) { Check "W3 Excelのブックも開き直す" ([bool]($again | Where-Object { $_.Name -eq "EXCEL" -and $_.Win.Title -match "chk-book" })) }
         foreach ($x in $again) { Close-Window $x.Win }
         Start-Sleep -Seconds 1
+    }
+
+    # ===== VW: 検索の行をクリックして開く(VW2. K119でクリックが窓を動かすだけになることがあった)
+    Run-Section "VW" {
+        $g = [System.Drawing.Graphics]::FromHwnd([IntPtr]::Zero); $scale = $g.DpiX / 96; $g.Dispose()
+        $ok = 0
+        foreach ($i in 1..3) {
+            if (Open-Launcher) {
+                Search-Text "chk-memo" | Out-Null
+                $w = Get-Launcher; $n = (Get-Log).Length
+                [E2E]::Click($w.X + [int](300 * $scale), $w.Y + [int](92 * $scale), $false)
+                $opened = Wait-Until { (Get-TopWindows | Where-Object { $_.Name -eq "notepad" -and $_.Win.Title -match "chk-memo" }) } 6000
+                $l = Get-LogSince $n
+                Write-Host ("  $i 回目: " + ((($l -split "`n") | Where-Object { $_ -match "open|click|move" } | Select-Object -Last 3) -join " / "))
+                $w2 = Get-Launcher
+                if ($w2 -and ([Math]::Abs($w2.X - $w.X) -gt 3 -or [Math]::Abs($w2.Y - $w.Y) -gt 3)) { Write-Host "  窓が動いた: ($($w.X),$($w.Y)) -> ($($w2.X),$($w2.Y))" }
+                if ($opened) { $ok++ } else { Save-Shot "VW2 $i 回目で開かなかった" | Out-Null }
+                Start-Sleep -Milliseconds 500
+                Get-TopWindows | Where-Object { $_.Name -eq "notepad" -and $_.Win.Title -match "chk-memo" } | ForEach-Object { Close-Window $_.Win }
+                Start-Sleep -Milliseconds 800
+            }
+            Close-Launcher
+        }
+        Check "VW2 行のクリックで3回とも開く" ($ok -eq 3)
     }
 
     # ===== X: 2つ目の窓を開けないアプリを覚えて, 次は待たずに動かす(X64). Tailscaleの窓で見る
@@ -798,13 +914,43 @@ export function detail(row, ctx) {
         $l = Ask "OKだけ返して(閉じたあと)"
         Check "VC6 閉じたあとも送る(ログインし直さない)" ($l -match "sent by")
         Start-Sleep -Seconds 5; Shot-Gpt "VC6 答え"
+        # VC5: ChatGPTのウィンドウを開いたまま, ブックマークを開く. ブックマークはふだんのブラウザーに出て, ChatGPTのウィンドウは変わらない
+        $bm = $null
+        foreach ($bf in @("$env:LOCALAPPDATA\Microsoft\Edge\User Data\Default\Bookmarks", "$env:LOCALAPPDATA\Google\Chrome\User Data\Default\Bookmarks")) {
+            if (-not $bm -and (Test-Path $bf)) {
+                $j = [IO.File]::ReadAllText($bf, [Text.Encoding]::UTF8) | ConvertFrom-Json
+                function Find-Bm($node) { if ($node.type -eq "url" -and $node.name -match '^[A-Za-z][A-Za-z0-9 ]{3,}' -and $node.url -match '^https://') { return $node }; foreach ($c in @($node.children)) { if ($c) { $r = Find-Bm $c; if ($r) { return $r } } }; return $null }
+                foreach ($root in @($j.roots.bookmark_bar, $j.roots.other)) { if (-not $bm) { $bm = Find-Bm $root } }
+            }
+        }
+        $gw = @(Get-GptWins)
+        if ($bm -and $gw.Count) {
+            $gTitles = ($gw | ForEach-Object { $_.Title }) -join " | "
+            $word = ($bm.name -split ' ')[0]
+            Write-Host "  VC5 ブックマーク: $($bm.name) $($bm.url) / ChatGPTの窓: $gTitles"
+            if (Open-Launcher) {
+                Search-Text $word | Out-Null
+                Save-Shot "VC5a ブックマークを探した" | Out-Null
+                $n = (Get-Log).Length; [E2E]::Press($VK.Enter); Start-Sleep -Seconds 6
+                Write-Host ("  " + ((((Get-LogSince $n) -split "`n") | Where-Object { $_ -match "open" } | Select-Object -Last 3) -join " / "))
+            }
+            Close-Launcher
+            Save-Screen "VC5b ブックマークを開いたあと(画面全体)" | Out-Null
+            $gTitles2 = (@(Get-GptWins) | ForEach-Object { $_.Title }) -join " | "
+            Write-Host "  VC5 ChatGPTの窓(あと): $gTitles2"
+            Check "VC5 ChatGPTのウィンドウの題が変わらない(ブックマークのページにならない)" ($gTitles2 -eq $gTitles)
+        } else { Write-Host "  VC5: ブックマークかChatGPTのウィンドウがないので見ない" }
         # T5: 設定画面の拡張の区分のAIで作る
         $w = Open-SettingsPage 9
         $b = if ($w) { Find-Child $w '^(Create with AI…|AIで作る…)$' } else { $null }
         if ($b) {
             Click-Child $b; Start-Sleep -Milliseconds 1200
-            [E2E]::Type("打った語でWikipediaの記事の題を探して出す"); Start-Sleep -Milliseconds 500
-            Save-Shot "T5a AIで作るの窓" | Out-Null
+            [E2E]::Type("Wikipedia"); Start-Sleep -Milliseconds 300
+            # 日本語入力で打つ(変換の途中と確定のあとを撮る)
+            Set-ImeOn; Type-Keys "nokijinodaiwosagasu"; [E2E]::Press($VK.Space); Start-Sleep -Milliseconds 700
+            Save-Shot "T5a 日本語入力の変換中" | Out-Null
+            [E2E]::Press($VK.Enter); Start-Sleep -Milliseconds 400; Set-ImeOff
+            Save-Shot "T5b AIで作るの窓(確定のあと)" | Out-Null
             $dlg = Get-AppWindows | Where-Object { $_.Title -match "Create an extension|AI" -and $_.Width -lt 900 } | Select-Object -First 1
             $ask = if ($dlg) { Find-Child $dlg '^(Ask ChatGPT|ChatGPTに聞く)$' } else { Find-Child (Get-Settings) '^(Ask ChatGPT|ChatGPTに聞く)$' }
             if ($ask) {
@@ -1052,6 +1198,9 @@ finally {
     Start-Sleep -Milliseconds 800
     # 試し版の設定を始めの状態に戻す
     if ($hadCfg) { robocopy $backup $cfgDir /MIR /NFL /NDL /NJH /NJS /NP | Out-Null; "restored from $backup" }
+    # 起動したいつものHikidashiを終わらせてから, その設定を戻す
+    if ($v0Started -and -not $v0Started.HasExited) { $v0Started | Stop-Process -Force; Start-Sleep -Milliseconds 800 }
+    if ($hadV0Cfg) { robocopy $v0Backup $v0CfgDir /MIR /NFL /NDL /NJH /NJS /NP | Out-Null; "restored v0 from $v0Backup" }
 }
 Write-E2ETimes
 "done failed=$($script:E2EFailed)" | Set-Content (Join-Path $Out "done.txt")
