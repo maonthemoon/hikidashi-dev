@@ -221,6 +221,8 @@ function Invoke-Wsl([string[]]$ArgList) {
 $script:HasWsl = ((Invoke-Wsl @("-d", $script:WslDistro, "--", "true")).Exit -eq 0)
 # ExcelをCOMで動かす(Store版のExcelは%APPDATA%への保存を別の場所へ移すので, 保存は作業用のフォルダーにする)
 $script:HasExcel = [bool][type]::GetTypeFromProgID("Excel.Application")
+# 始めからあったExcelを覚え, 最後にこのスクリプトが開いたExcelだけを終わらせる(残ったExcelの「ファイルを開く」画面がキー入力を取り, 次の回が全部落ちた. 2026-12-21)
+$script:ExcelBefore = @(Get-Process EXCEL -ErrorAction SilentlyContinue | ForEach-Object { $_.Id })
 function Save-WithExcel([string]$Path, [int]$Format, [object[][]]$Rows) {
     $xl = New-Object -ComObject Excel.Application
     try {
@@ -1200,6 +1202,7 @@ finally {
     Start-Sleep -Milliseconds 800
     # 試し版の設定を始めの状態に戻す
     if ($hadCfg) { robocopy $backup $cfgDir /MIR /NFL /NDL /NJH /NJS /NP | Out-Null; "restored from $backup" }
+    Get-Process EXCEL -ErrorAction SilentlyContinue | Where-Object { $script:ExcelBefore -notcontains $_.Id } | Stop-Process -Force -ErrorAction SilentlyContinue
     # 起動したいつものHikidashiを終わらせてから, その設定を戻す
     if ($v0Started -and -not $v0Started.HasExited) { $v0Started | Stop-Process -Force; Start-Sleep -Milliseconds 800 }
     if ($hadV0Cfg) { robocopy $v0Backup $v0CfgDir /MIR /NFL /NDL /NJH /NJS /NP | Out-Null; "restored v0 from $v0Backup" }
