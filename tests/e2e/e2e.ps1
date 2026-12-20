@@ -3919,6 +3919,202 @@ export function open(row, ctx) {
         Check "v61 落ちない" (-not $script:E2EProc.HasExited)
     } { & $script:reset; Get-Process notepad -ErrorAction SilentlyContinue | Stop-Process -Force }
 
+    # ---- X68(拡張がファイルを読む. meta.files と ctx.readText)で使う道具 ----
+    # 試しのCSVとフォルダーは C:\e2e-roots の下に置く(%TEMP% は 8.3 の短い名前になり, ファイルを選ぶ画面が返すパスと字が変わるため)
+    $filesBase = "C:\e2e-roots\v62files"
+    $sjisCsv = Join-Path $filesBase "parts-sjis.csv"
+    $pickDir = "C:\e2e-roots\v63files"
+    $utf8Csv = Join-Path $pickDir "parts-utf8.csv"
+    $dotsDir = "C:\e2e-roots\v64dots"
+    # 読めた一覧の控え(試し版でない本体は %LOCALAPPDATA%\Hikidashi\ext-lists\<名前>.json)
+    $extLists = Join-Path $env:LOCALAPPDATA "Hikidashi\ext-lists"
+    function Remove-V1ExtList([string]$Name) { Remove-Item (Join-Path $extLists "$Name.json") -Force -ErrorAction SilentlyContinue }
+    # CSVの1行目を飛ばし, 2列目を題, 1列目を2行目にした行を返す拡張. FILES は meta.files の中身
+    $filesJs = @'
+export const meta = { api: 1, title: "TITLE", keyword: "KEY", itemsRefresh: "open", files: { FILES } };
+export function items(ctx) {
+  const lines = ctx.readText("parts").split(/\r?\n/).slice(1).filter(l => l.trim());
+  return lines.map(l => {
+    const c = l.split(",");
+    return { id: c[0], title: c[1], subtitle: c[0], words: [c[0], c[2]].filter(Boolean), kind: "text", value: c[0] };
+  });
+}
+'@
+    function Get-FilesJs([string]$Title, [string]$Key, [string]$Files) { $filesJs.Replace("TITLE", $Title).Replace("KEY", $Key).Replace("FILES", $Files) }
+    # 打った一覧の後ろに字を足し(一覧は読み直さずに絞る), 検索のログの最後の行を返す
+    function Add-ListQuery([string]$Full, [string]$Tail, [int]$Ms = 3000) {
+        $m = (Get-Log).Length
+        [E2E]::Press(0x23)  # End
+        [E2E]::Type($Tail)
+        Wait-Search $Full $m $Ms
+        $last = Get-LastSearch $m
+        Write-Host "  $Full -> $last"
+        return $last
+    }
+    # ファイルを選ぶ画面(IFileOpenDialog. 窓の種類 #32770)を表題で探す
+    function Get-FileDialog([string]$Title) { Get-AppWindows | Where-Object { $_.ClassName -eq "#32770" -and $_.Title -eq $Title } | Select-Object -First 1 }
+
+    # X68(T3): パスを書いた拡張は初めて使うときに許可を聞き, Enterで許可するとShift_JISのCSVを読んで一覧にする
+    Invoke-Case "v62 拡張がパスを書いたファイルを読む" {
+        $orig = Set-V1Config ""
+        foreach ($x in "e2efiles", "e2epick", "e2edots") { Remove-V1Allowed $x; Remove-V1ExtList $x }
+        New-Item -ItemType Directory -Force -Path $filesBase | Out-Null
+        [IO.File]::WriteAllText($sjisCsv, "品番,品名,よみ`r`nR-0603-102,チップ抵抗 1kΩ 0603,ていこう`r`n", [Text.Encoding]::GetEncoding(932))
+        $files = 'parts: { kind: "file", label: "Parts table", path: "' + $sjisCsv.Replace('\', '\\') + '" }'
+        Write-V1Ext "e2efiles" (Get-FilesJs "E2E files" "pn" $files) -NoAllow
+        if (Open-Launcher) {
+            Clear-Input; [E2E]::Press($VK.Back); Start-Sleep -Milliseconds 200
+            $n = (Get-Log).Length
+            [E2E]::Type("pn ")
+            $asked = Wait-Until { (Get-LogSince $n) -match 'ext: ask allow e2efiles' } 5000
+            Check "v62a 許可を聞く(ext: ask allow e2efiles)" $asked
+            if ($asked) {
+                Start-Sleep -Milliseconds 400
+                Check "v62a 許可の前は読まない" ((Get-LogSince $n) -notmatch 'ext: read e2efiles\.')
+                Save-Screen "v62a Allow E2E files? と箱の Reads Parts table: <パス>, 最後の行 read other files" | Out-Null
+                [E2E]::Press($VK.Enter)
+                Check "v62b 許可したログの終わりに files=1" (Wait-Until { (Get-LogSince $n) -match '(?m)ext: allowed e2efiles net=0 clipboard=no(?: [^\r\n]*)? files=1\r?$' } 3000)
+                Check "v62b Shift_JISのCSVを cp932 で読む" (Wait-Until { (Get-LogSince $n) -match 'ext: read e2efiles\.parts \d+ bytes cp932 \d+ms' } 8000)
+                Check "v62b 一覧ができる" (Wait-Until { (Get-LogSince $n) -match 'ext: items e2efiles \d+ rows in \d+ ms' } 8000)
+                Check "v62b ext-allowed.json に書く" ((Test-Path $allowFile) -and ((Get-Content $allowFile -Raw) -match '"e2efiles"'))
+                Start-Sleep -Milliseconds 400
+                Save-Screen "v62b 一覧と下の帯 Allowed E2E files" | Out-Null
+                $last = Add-ListQuery "pn R-0603" "R-0603"
+                Check "v62c pn R-0603 で チップ抵抗 1kΩ 0603 の行が出る" ($last -match 'top "チップ抵抗 1kΩ 0603"')
+                Start-Sleep -Milliseconds 300
+                Save-Screen "v62c pn R-0603" | Out-Null
+            }
+        } else { Check "v62a 窓が開く" $false }
+        Close-Launcher
+        # 拡張とCSVと許可は v64 が使うので残す(v64 の終わりに片付ける)
+        Restore-Config $orig
+        Start-Sleep -Milliseconds 1000
+        Check "v62 落ちない" (-not $script:E2EProc.HasExited)
+    } $reset
+
+    # X68(T3): パスのない拡張は Choose the file for <label> の行を出し, Enterでファイルを選ぶ画面を開く. 選んだUTF-8のCSVを読んで一覧にする
+    Invoke-Case "v63 拡張が読むファイルを選ぶ" {
+        $orig = Set-V1Config ""
+        Remove-V1Allowed "e2epick"; Remove-V1ExtList "e2epick"
+        New-Item -ItemType Directory -Force -Path $pickDir | Out-Null
+        [IO.File]::WriteAllText($utf8Csv, "品番,品名,よみ`r`nC-1005-104,セラミックコンデンサ 0.1uF 1005,こんでんさ`r`n", (New-Object System.Text.UTF8Encoding $false))
+        Write-V1Ext "e2epick" (Get-FilesJs "E2E pick" "pk" 'parts: { kind: "file", label: "Parts table" }') -NoAllow
+        $dlgTitle = "Choose the file for Parts table (E2E pick)"
+        try {
+            if (Open-Launcher) {
+                Clear-Input; [E2E]::Press($VK.Back); Start-Sleep -Milliseconds 200
+                $n = (Get-Log).Length
+                [E2E]::Type("pk ")
+                $asked = Wait-Until { (Get-LogSince $n) -match 'ext: ask choose e2epick\.parts' } 5000
+                Check "v63a ファイルを選ぶ行を出す(ext: ask choose e2epick.parts)" $asked
+                if (-not $asked) { return }
+                Start-Sleep -Milliseconds 400
+                Save-Screen "v63a Choose the file for Parts table の行と下の帯 Enter Choose…  Esc Cancel" | Out-Null
+                [E2E]::Press($VK.Enter)
+                $dlg = $null
+                $opened = Wait-Until { $script:v63dlg = Get-FileDialog $dlgTitle; [bool]$script:v63dlg } 8000
+                $dlg = $script:v63dlg
+                if (-not $opened) { Write-Host ("  窓: " + ((Get-AppWindows | ForEach-Object { $_.ClassName + " '" + $_.Title + "'" }) -join " / ")) }
+                Check "v63b Enterでファイルを選ぶ画面が開く(表題 $dlgTitle)" $opened
+                if (-not $opened) { return }
+                $filter = [E2E]::ChildByText($dlg.Handle, "ComboBox", @("CSV, TSV, text (*.csv;*.tsv;*.txt)"))
+                Check "v63b 種類は CSV, TSV, text (*.csv;*.tsv;*.txt)" ($filter -ne [IntPtr]::Zero)
+                Start-Sleep -Milliseconds 400
+                Save-Screen "v63b ファイルを選ぶ画面" | Out-Null
+                # ファイル名の欄(Alt+N)にパスを入れ, 入ったのを確かめてから開く
+                [E2E]::Focus($dlg.Handle) | Out-Null
+                Wait-Until { [bool](Get-AppWindows | Where-Object { $_.Handle -eq $dlg.Handle -and $_.Foreground }) } 3000 | Out-Null
+                [E2E]::Press($VK.N, $VK.Alt)
+                [E2E]::Press($VK.A, $VK.Ctrl)
+                [E2E]::Type($utf8Csv)
+                $typed = Wait-Until { [E2E]::ChildByText($dlg.Handle, "Edit", @($utf8Csv)) -ne [IntPtr]::Zero } 3000
+                Check "v63c ファイル名の欄にパスが入る" $typed
+                if (-not $typed) { return }
+                $m = (Get-Log).Length
+                [E2E]::Press($VK.Enter)
+                Check "v63c ファイルを選ぶ画面が閉じる" (Wait-Until { -not (Get-FileDialog $dlgTitle) } 5000)
+                Check "v63c 選んだログ(ext: files e2epick chose parts <パス>)" (Wait-Until { (Get-LogSince $m) -match ('ext: files e2epick chose parts ' + [regex]::Escape($utf8Csv)) } 5000)
+                Check "v63c UTF-8のCSVを utf-8 で読む" (Wait-Until { (Get-LogSince $m) -match 'ext: read e2epick\.parts \d+ bytes utf-8 \d+ms' } 8000)
+                Check "v63c 一覧ができる" (Wait-Until { (Get-LogSince $m) -match 'ext: items e2epick \d+ rows in \d+ ms' } 8000)
+                $shown = Wait-Until { [bool](Get-Launcher) } 3000
+                Check "v63c 選んだあともランチャーが開いている" $shown
+                if (-not $shown) { return }
+                [E2E]::Focus((Get-Launcher).Handle) | Out-Null
+                Start-Sleep -Milliseconds 400
+                Save-Screen "v63c 一覧と下の帯 Allowed E2E pick: reads Parts table(緑)" | Out-Null
+                $last = Add-ListQuery "pk C-1005" "C-1005"
+                Check "v63d 選んだファイルの行が一覧に出る" ($last -match 'top "セラミックコンデンサ 0\.1uF 1005"')
+            } else { Check "v63a 窓が開く" $false }
+        } finally {
+            Close-Launcher
+            Remove-Item (Join-Path $extDir "e2epick.js") -Force -ErrorAction SilentlyContinue
+            Remove-V1Allowed "e2epick"; Remove-V1ExtList "e2epick"
+            Remove-Item $pickDir -Recurse -Force -ErrorAction SilentlyContinue
+            Restore-Config $orig
+        }
+        Start-Sleep -Milliseconds 1000
+        Check "v63 落ちない" (-not $script:E2EProc.HasExited)
+    } $reset
+
+    # X68(T3): v62 のあとでCSVを消すと, 読めない理由をログに出し, 前に読めた一覧で探せる. .. を含む相対パスは読む前に断る
+    Invoke-Case "v64 読めないファイルと前の一覧, .. を含むパス" {
+        $orig = Set-V1Config ""
+        try {
+            $ready = (Test-Path (Join-Path $extDir "e2efiles.js")) -and (Test-Path $sjisCsv) -and (Test-Path $allowFile) -and ((Get-Content $allowFile -Raw) -match '"e2efiles"')
+            Check "v64 v62 の拡張, CSV, 許可が残っている(v62 と続けて回す)" $ready
+            if (-not $ready) { return }
+            Remove-Item $sjisCsv -Force
+            if (Open-Launcher) {
+                $n = Enter-Fresh "pn "
+                Check "v64a ファイルがないログ(failed: can't find parts-sjis.csv)" (Wait-Until { (Get-LogSince $n) -match [regex]::Escape("ext: read e2efiles.parts failed: can't find parts-sjis.csv") } 8000)
+                Check "v64a 前の一覧を使うログ" (Wait-Until { (Get-LogSince $n) -match 'ext: items e2efiles using the saved list from \d{4}-\d{2}-\d{2} \d{2}:\d{2} \(\d+ rows\)' } 8000)
+                Start-Sleep -Milliseconds 400
+                Save-Screen "v64a 下の帯の右に赤い字 Can't find parts-sjis.csv · showing the list from … · choose it again in Settings" | Out-Null
+                $last = Add-ListQuery "pn R-0603" "R-0603"
+                Check "v64a pn R-0603 で前の行(チップ抵抗 1kΩ 0603)が出る" ($last -match 'top "チップ抵抗 1kΩ 0603"')
+                Close-Launcher
+            } else { Check "v64a 窓が開く" $false }
+            # .. を含む相対パスを読む拡張(フォルダーの場所). フォルダーの外にファイルを置き, 読めてしまえば分かるようにする
+            New-Item -ItemType Directory -Force -Path $dotsDir | Out-Null
+            "secret" | Set-Content -Encoding utf8NoBOM "C:\e2e-roots\v64secret.txt"
+            $dotsJs = @'
+export const meta = { api: 1, title: "E2E dots", keyword: "pd", itemsRefresh: "open", files: { parts: { kind: "folder", label: "Parts folder", path: "DIR" } } };
+export function items(ctx) {
+  return [{ title: "Dots " + ctx.readText("parts", "../v64secret.txt").trim() }];
+}
+'@
+            Write-V1Ext "e2edots" ($dotsJs.Replace("DIR", $dotsDir.Replace('\', '\\'))) -NoAllow
+            if (Open-Launcher) {
+                Clear-Input; [E2E]::Press($VK.Back); Start-Sleep -Milliseconds 200
+                $n = (Get-Log).Length
+                [E2E]::Type("pd ")
+                $asked = Wait-Until { (Get-LogSince $n) -match 'ext: ask allow e2edots' } 5000
+                Check "v64b 許可を聞く(ext: ask allow e2edots)" $asked
+                if ($asked) {
+                    Start-Sleep -Milliseconds 400
+                    Save-Screen "v64b Allow E2E dots? と箱の Reads files in Parts folder: <パス>" | Out-Null
+                    [E2E]::Press($VK.Enter)
+                    Check "v64b .. を含むパスは読めないログ(ext: read e2edots.parts failed: …)" (Wait-Until { (Get-LogSince $n) -match 'ext: read e2edots\.parts failed: ' } 8000)
+                    Check "v64b フォルダーの外のファイルは読まない" ((Get-LogSince $n) -notmatch 'ext: read e2edots\.parts \d+ bytes')
+                    Start-Sleep -Milliseconds 400
+                    Save-Screen "v64b .. を含むパスを読んだとき" | Out-Null
+                }
+            } else { Check "v64b 窓が開く" $false }
+            Close-Launcher
+        } finally {
+            Close-Launcher
+            foreach ($x in "e2efiles", "e2edots") {
+                Remove-Item (Join-Path $extDir "$x.js") -Force -ErrorAction SilentlyContinue
+                Remove-V1Allowed $x; Remove-V1ExtList $x
+            }
+            Remove-Item $filesBase, $dotsDir -Recurse -Force -ErrorAction SilentlyContinue
+            Remove-Item "C:\e2e-roots\v64secret.txt" -Force -ErrorAction SilentlyContinue
+            Restore-Config $orig
+        }
+        Start-Sleep -Milliseconds 1000
+        Check "v64 落ちない" (-not $script:E2EProc.HasExited)
+    } $reset
+
     # K77: 検索の入力欄に画像を貼ると書く窓. 書く窓はほかの窓が前に出ても閉じず, Escで閉じ, 出し直すと文と画像を全部選んだ形
     Invoke-Case "8 書く窓はEscまで閉じない" {
         $opened = Open-Launcher
