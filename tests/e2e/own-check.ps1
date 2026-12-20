@@ -304,7 +304,14 @@ try {
         $l = Get-Launcher
         if ($l -and -not $l.Foreground) { [E2E]::Click($l.X + 400, $l.Y + 30, $false); Start-Sleep -Milliseconds 500 }
         $n = (Get-Log).Length
-        if ($v0Hotkey) { Press-Hotkey $v0Hotkey; Start-Sleep -Milliseconds 1200; Save-Shot "P1b いつものホットキーを押した" | Out-Null }
+        if ($v0Hotkey) {
+            Press-Hotkey $v0Hotkey; Start-Sleep -Milliseconds 1200; Save-Screen "P1b いつものホットキーを押した(画面全体)" | Out-Null
+            # いつものHikidashiが動いていれば, そのウィンドウが前に出る. 閉じてから, 試し版のホットキーを聞く画面をクリックして前に出す
+            # (閉じずにCtrl+F12を押すと, いつものHikidashiに入り, 試し版のホットキーが決まらなかった. 2026-12-21)
+            if (Get-V0) { [E2E]::Press($VK.Esc); Start-Sleep -Milliseconds 600 }
+            $l = Get-Launcher
+            if ($l) { [E2E]::Click($l.X + 400, $l.Y + 30, $false); Start-Sleep -Milliseconds 500 }
+        }
         [E2E]::Press($VK.F12, $VK.Ctrl); Start-Sleep -Milliseconds 1500
         Save-Shot "P1c Ctrl+F12を押した(自動起動を聞く)" | Out-Null
         $box = Get-AppWindows | Where-Object { $_.ClassName -eq "#32770" } | Select-Object -First 1
