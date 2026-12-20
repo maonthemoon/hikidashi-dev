@@ -8,7 +8,7 @@ param(
     [string]$Cases = "P,K,E,T,F,A,D,L,S,W,C,N",
     [string]$Exe = (Join-Path $env:USERPROFILE "hikidashi-v1\bin\Hikidashi.exe"),
     # いつものHikidashi(v0.2系)のexe. 自動起動の登録のexeがないときに使う(例: sandbox\hikidashi\v02\bin\Hikidashi.exe)
-    [string]$V0Exe = "",
+    [string]$V0Path = "",
     [string]$Out = (Join-Path $env:USERPROFILE ("hikidashi-v1\check\" + (Get-Date -Format "yyyyMMdd-HHmmss")))
 )
 
@@ -257,7 +257,8 @@ $v0Exe = $null
 $run = (Get-ItemProperty "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run" -ErrorAction SilentlyContinue).Hikidashi
 if ($run -and $run -match '^"([^"]+)"') { $v0Exe = $Matches[1] }
 if ($v0Exe -and -not (Test-Path $v0Exe)) { "v0: 自動起動の登録はあるがexeがない: $v0Exe"; $v0Exe = $null }
-if (-not $v0Exe -and $V0Exe -and (Test-Path $V0Exe)) { $v0Exe = (Resolve-Path $V0Exe).Path }
+# PowerShellは変数名の大文字と小文字を区別しないので, 引数は$v0Exeと別の名前にする($V0Exeにしたら上書きされて消えた. 2026-12-21)
+if (-not $v0Exe -and $V0Path -and (Test-Path $V0Path)) { $v0Exe = (Resolve-Path $V0Path).Path }
 # いつものHikidashiの設定(%APPDATA%\Hikidashi)も控え, 終わったら戻す(v0.2系を起動すると履歴やログを書くため)
 $v0CfgDir = Join-Path $env:APPDATA "Hikidashi"
 $v0Backup = Join-Path $sb ("backup-v0-" + (Get-Date -Format "yyyyMMdd-HHmmss"))
@@ -638,11 +639,12 @@ export function detail(row, ctx) {
                     Copy-Item $tmp (Join-Path $dictDir "check39.csv") -Force
                     Start-Sleep -Milliseconds 1500
                     $n = (Get-Log).Length
-                    if (Open-Launcher) { Search-Text "dic " | Out-Null; Search-Text "dic lna" | Out-Null; Save-Shot $f[1] | Out-Null }
+                    $top = ""
+                    if (Open-Launcher) { Search-Text "dic " | Out-Null; $top = Search-Text "dic lna"; Save-Shot $f[1] | Out-Null }
                     Close-Launcher
                     $l = Get-LogSince $n
                     Write-Host ("  " + ((($l -split "`n") | Where-Object { $_ -match "dict|check39" } | Select-Object -Last 4) -join " / "))
-                    Check ($f[1] + " 読めた(エラーなし)") ($l -notmatch "(?i)dict.*(error|failed)")
+                    Check ($f[1] + " 読めた(1行目が低雑音増幅器. エラーなし)") ("$top" -match 'top "低雑音増幅器"' -and $l -notmatch "(?i)dict.*(error|failed)")
                 } else { Check ($f[1] + " Excelで保存できた") $false }
             }
         } else { Write-Host "  D1, D3: ExcelがCOMで動かないので見ない" }
