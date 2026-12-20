@@ -102,8 +102,8 @@
 
 <main class="mk-page">
   <header class="mk-head">
-    <h1>拡張がファイルを読むときのモック(X68)</h1>
-    <p>同僚にもらった品番の拡張(<code>parts.js</code>. キーワード<code>pn</code>)が, 共有フォルダーの<code>品番一覧.csv</code>を読む場面です. 拡張がファイルを読めるようにすること, 読む場所を使う人が選べることは決まっています. 画面での見せ方と流れを決めます. 画面の中のサーバー, フォルダー, 品番は架空です. 軸の欄で A/B/C を押すと, その軸の場面の画面が切り替わります. 選んだら, 一番下の「回答をコピー」で貼ってください.</p>
+    <h1>拡張がファイルを読むときの通し(X68)</h1>
+    <p>同僚にもらった品番の拡張(<code>parts.js</code>. キーワード<code>pn</code>)が, 共有フォルダーの<code>品番一覧.csv</code>を読む流れを, 決めた案だけで初めから終わりまで通します. 1つずつ決めた案を組み合わせたときに, 食い違いや抜けがないかを見てください. 場面7と8(見つからないとき, 前の一覧がないとき)は, 回答から出てきた場面で, こちらで形を決めて足しました. 直す所があれば, 一番下の欄に書いて「回答をコピー」で貼ってください. なければ「OK」とだけ書いてください.</p>
   </header>
   <div id="mock"></div>
   <section class="box2">
@@ -113,6 +113,7 @@
       <li>文字コードは, ExcelのCSV(Shift_JISとUTF-8)を自動で見分ける. 1つのファイルは数MBまで.</li>
       <li>読むのは一覧を作るとき(<code>items</code>. 起動のときと, 決めた間隔ごと)だけで, 打つたびには読まない. 読めないときは前の一覧を使う.</li>
       <li>許可は, 今の通信の許可と同じく拡張ごとに保存し(<code>ext-allowed.json</code>), 選んだ場所も一緒に覚える. 宣言の場所が増えたら, 増えた所に<code>New</code>を付けて聞き直す.</li>
+      <li>決めた案(2026-12-21): 1. 許可の箱は <code>Reads 品番の表: パス</code>(名前のあとにパス). 2. パスがなければ, ファイルを選ぶ画面で選んだら, それで許可. 3. 設定の Extensions は, 名前, 場所, 状態の表と <code>Change…</code>. 4. つながらないときは, 前の一覧を出し, 下の帯に知らせる. 最初のモック(4つの軸)は同じリンクの前の版.</li>
       <li>dupinの考え方(場所に名前を付けて宣言し, パスがなければ使う人が選ぶ)を取り入れた. 書き方とコードは写さない(J1).</li>
     </ul>
     <details><summary>拡張のファイルの例(パスを書いた版)</summary>
@@ -138,27 +139,7 @@ export function items(ctx) {
   const PATH = "\\\\fileserver01\\share\\parts\\品番一覧.csv";
   const CODE_PATH = 'files: { parts: { kind: "file", label: "品番の表",\n  <b>path: "\\\\\\\\fileserver01\\\\share\\\\parts\\\\品番一覧.csv"</b> } }';
   const CODE_NOPATH = 'files: { parts: { kind: "file", label: "品番の表" } }\n<b>// path を書かない: 使う人が選ぶ</b>';
-  const groups = [
-    { key: "line", title: "1. 許可の箱での, 読む場所の出し方", scenes: [0], code: CODE_PATH, mark: "path", options: [
-      { value: "named", label: "A Reads 品番の表: \\\\fileserver01\\…\\品番一覧.csv(名前のあとにパス. おすすめ)", note: "何のためのファイルかと, どこのファイルかが1行で分かる. パスが長いと折り返す(X48)." },
-      { value: "path", label: "B Reads \\\\fileserver01\\…\\品番一覧.csv (品番の表)", note: "どこを読むかが先に目に入る. 名前は後ろで薄く出るので, 何のためかは目立たない." },
-      { value: "two", label: "C 1行目に Reads 品番の表, 2行目にパスを下げて出す", note: "名前とパスが分かれて読みやすい. 場所1つで2行使うので, 箱が縦に伸びる." },
-    ] },
-    { key: "pick", title: "2. パスが書かれていないとき(使う人が選ぶ)の流れ", scenes: [1, 2, 3], code: CODE_NOPATH, mark: "pick", options: [
-      { value: "pickallow", label: "A ファイルを選ぶ画面で選んだら, それで許可(1回. おすすめ)", note: "選ぶ操作が「このファイルを読ませる」という意思になるので, 箱をもう一度見せない. 選んだあと下の帯に許可したことを出す." },
-      { value: "allowpick", label: "B 先に許可の箱で Enter, 続けてファイルを選ぶ画面", note: "ほかの許可(通信など)と同じ箱で聞ける. ただし箱の時点ではどのファイルか分からず, Enterが1回増える." },
-      { value: "settings", label: "C 行の Enter で設定の Extensions を開き, そこで Choose… を押す", note: "選んだ場所を設定画面で確かめながら決められる. 画面を行き来するので手間が多い." },
-    ] },
-    { key: "set", title: "3. 設定の Extensions での, 読む場所の見せ方", scenes: [6], mark: "", options: [
-      { value: "line", label: "A 許可の行の下に, 場所ごとに1行(名前, パス, Change…)(おすすめ)", note: "今の Allowed 12/7: … の行の続きで読める. 場所が多いと縦に伸びる." },
-      { value: "table", label: "B 名前, 場所, 状態の表を置き, 選んだ行を Change… で変える", note: "場所が多くても並びが整う. 1つしかないときは大げさ." },
-    ] },
-    { key: "fail", title: "4. 読めないとき(共有フォルダーにつながらない)の知らせ方", scenes: [5], mark: "", options: [
-      { value: "band", label: "A 前の一覧を出し, 下の帯に Can't reach 品番の表 · showing the list from 12/18 10:30(おすすめ)", note: "探すのは邪魔しない. 古い一覧であることが分かる. 帯は目立たないので見落とすことがある." },
-      { value: "row", label: "B 前の一覧の先頭に警告の行(Enter で場所を選び直す)", note: "見落とさない. ただし1行目が品番でなくなるので, いつもの Enter でコピーできない." },
-      { value: "quiet", label: "C 前の一覧を出すだけ(知らせは設定の Extensions の状態とログだけ)", note: "いつもどおり使える. 古い一覧だと気づかずに古い品番をコピーすることがある." },
-    ] },
-  ];
+  const groups = []; // 4つの軸は決めた(X68. 2026-12-21): 1. A, 2. A, 3. B, 4. A
 
   const SHIELD = '<svg viewBox="0 0 20 20"><path d="M10 2.8l5.5 2v4.4c0 3.6-2.4 6.1-5.5 7.3-3.1-1.2-5.5-3.7-5.5-7.3V4.8z"/><path d="M7.6 10l1.7 1.7 3.2-3.4"/></svg>';
   const FILE = '<svg viewBox="0 0 20 20"><path d="M5 3h7l3 3v11H5z"/><path d="M8 10h4M8 13h4"/></svg>';
@@ -167,13 +148,15 @@ export function items(ctx) {
 
   const initial = () => ({ scene: "ask", key: "", picked: false });
   const steps = [
-    { caption: "<strong>パスを書いた拡張を初めて使う: <code>pn</code>.</strong> 一覧の代わりに許可の行が出て, 箱に読む場所が出る(1.).", apply(S) { S.scene = "ask"; S.key = "Space"; } },
-    { caption: "<strong>パスを書いていない版を入れた場合: <code>pn</code>.</strong> 共有フォルダーの場所が人によって違うので, 使う人が選ぶ(2.).", apply(S) { S.scene = "unset"; S.key = "Space"; } },
-    { caption: "<strong>ファイルを選ぶ画面.</strong> Windowsの標準の画面で, 表題に何のファイルを選ぶかが出る(2.).", apply(S) { S.scene = "picker"; S.key = "Enter"; } },
-    { caption: "<strong>選んだあと.</strong> 品番の一覧が出る(2.).", apply(S) { S.scene = "after"; S.key = "Enter"; S.picked = true; } },
-    { caption: "<strong>いつもの使い方: <code>pn teikou</code>.</strong> 品名をローマ字で探し, Enterで品番をコピー.", apply(S) { S.scene = "search"; S.key = ""; } },
-    { caption: "<strong>共有フォルダーにつながらない日: <code>pn teikou</code>.</strong> 前に読んだ一覧(12/18 10:30)を使う(4.).", apply(S) { S.scene = "offline"; S.key = ""; } },
-    { caption: "<strong>設定の Extensions で Parts を選んだところ.</strong> 選んだ場所を確かめ, 変える, 許可をやめる(3.).", apply(S) { S.scene = "settings"; S.key = ""; } },
+    { caption: "<strong>1. パスを書いた拡張を初めて使う: <code>pn</code>.</strong> 一覧の代わりに許可の行が出て, 箱に読む場所(名前のあとにパス)が出る. Enterで許可.", apply(S) { S.scene = "ask"; S.key = "Space"; } },
+    { caption: "<strong>2. パスを書いていない版を入れた場合: <code>pn</code>.</strong> 共有フォルダーの場所が人によって違うので, 使う人が選ぶ. Enterでファイルを選ぶ画面.", apply(S) { S.scene = "unset"; S.key = "Space"; } },
+    { caption: "<strong>3. ファイルを選ぶ画面.</strong> Windowsの標準の画面で, 表題に何のファイルを選ぶかが出る. 開くを押すと, それで許可になる.", apply(S) { S.scene = "picker"; S.key = "Enter"; } },
+    { caption: "<strong>4. 選んだあと.</strong> 品番の一覧が出て, 下の帯に許可したことが出る.", apply(S) { S.scene = "after"; S.key = "Enter"; S.picked = true; } },
+    { caption: "<strong>5. いつもの使い方: <code>pn teikou</code>.</strong> 品名をローマ字で探し, Enterで品番をコピー.", apply(S) { S.scene = "search"; S.key = ""; } },
+    { caption: "<strong>6. 共有フォルダーにつながらない日: <code>pn teikou</code>.</strong> 前に読んだ一覧(12/18 10:30)を出し, 下の帯に知らせる.", apply(S) { S.scene = "offline"; S.key = ""; } },
+    { caption: "<strong>7. ファイルが動かされた(サーバーにはつながるが, ファイルがない).</strong> 前の一覧を出し, 下の帯で設定の Extensions での選び直しを促す.", apply(S) { S.scene = "notfound"; S.key = ""; } },
+    { caption: "<strong>8. 初めて使う日から読めない(前の一覧がない).</strong> 品番の代わりに1行だけ出し, Enterで別のファイルを選べる.", apply(S) { S.scene = "nolist"; S.key = ""; } },
+    { caption: "<strong>9. 設定の Extensions で Parts を選んだところ.</strong> 表で場所と状態を見て, 行を選んで Change… で選び直す. Revoke で許可をやめる.", apply(S) { S.scene = "settings"; S.key = ""; } },
   ];
 
   const row = (ico, name, sub, kind, o = {}) =>
@@ -210,6 +193,8 @@ export function items(ctx) {
       return frame("", `<div class="list">${items(ALL)}</div>`, band(["Enter Copy", "→ Actions"], msg));
     }
     if (S.scene === "search") return frame("teikou", `<div class="list">${items(ITEMS)}</div>`, band(["Enter Copy", "→ Actions"]));
+    if (S.scene === "notfound") return frame("teikou", `<div class="list">${items(ITEMS)}</div>`, band(["Enter Copy", "→ Actions"], `<span class="ng">Can't find 品番一覧.csv · showing the list from 12/18 10:30 · choose it again in Settings</span>`));
+    if (S.scene === "nolist") return frame("teikou", `<div class="list">${row(WARN, "Can't reach 品番の表", "\\\\fileserver01\\share isn't reachable. Press Enter to choose another file.", "", { sel: true, warn: true })}</div>`, band(["Enter Choose…", "Esc Cancel"]));
     if (S.scene === "offline") {
       if (c.fail === "row") return frame("teikou", `<div class="list">${row(WARN, "Can't reach 品番の表", "Showing the list from 12/18 10:30 · Enter to choose the file again", "", { sel: true, warn: true })}${items(ITEMS.slice(0, 2), false)}</div>`, band(["Enter Choose…", "↓ Parts"]));
       const msg = c.fail === "band" ? `<span class="ng">Can't reach 品番の表 · showing the list from 12/18 10:30</span>` : "";
@@ -234,7 +219,7 @@ export function items(ctx) {
     if (c.set === "table") {
       detail += `<div class="perm">Allowed 12/18: reads files <span class="btn sm" style="margin-left:6px">Revoke</span></div>
         <table class="ftab"><tr><th>Name</th><th>Location</th><th>Status</th></tr>
-        <tr><td>品番の表</td><td><code>${esc(PATH)}</code></td><td>Read 12/18 10:30</td></tr></table>
+        <tr style="background:#e8e6dc"><td>品番の表</td><td><code>${esc(PATH)}</code></td><td>Read 12/18 10:30 · 1,240 rows</td></tr></table>
         <div class="inline"><span class="btn">Change…</span><span class="note">Choose another file for the selected row.</span></div>`;
     } else {
       detail += `<div class="perm">Allowed 12/18: reads 品番の表 <span class="btn sm" style="margin-left:6px">Revoke</span><br>
@@ -253,8 +238,8 @@ export function items(ctx) {
   }
 
   Mock.page({
-    id: "hikidashi-v1-ext-files", title: "拡張がファイルを読むときのモック", root: document.getElementById("mock"), W: 1000, H: 580, groups, steps, initial,
-    defaults: { line: "named", pick: "pickallow", set: "line", fail: "band" },
+    id: "hikidashi-v1-ext-files-final", title: "拡張がファイルを読むときの通し", root: document.getElementById("mock"), W: 1000, H: 580, groups, steps, initial,
+    defaults: { line: "named", pick: "pickallow", set: "table", fail: "band" },
     focus: (S, c, stage) => stage.querySelector(".fd, .set, .hk"),
     render(S, c, ctx) {
       let body;
