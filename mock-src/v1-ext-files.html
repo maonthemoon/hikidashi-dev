@@ -1,0 +1,269 @@
+<!DOCTYPE html>
+<html lang="ja">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>拡張がファイルを読むときのモック(X68)</title>
+<meta name="claude:search" content="ランチャーの拡張が共有フォルダーのCSVを読むときの, 許可の箱, ファイルを選ぶ流れ, 設定画面, 読めないときの知らせ方を比べるモック. 4つの軸でA/B/Cを選び, 場面ごとの画面をその場で見比べる. 明るい色の架空のデスクトップの上にランチャーのウィンドウを描く.">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700&family=Noto+Serif+JP:wght@700&display=swap">
+<link rel="stylesheet" href="mock-kit.css">
+<style>
+  /* 画面の中: 架空のデスクトップとHikidashiのウィンドウ(大きさはtheme.rsの値: 幅680, 入力欄60, 行52, 上下の余白6, 下の行30) */
+  .mk-layer--over { z-index: 10; }
+  .desk { position: absolute; inset: 0; background: var(--sc-wall); }
+  .bar { position: absolute; left: 0; right: 0; bottom: 0; height: 40px; background: #f3efe7; border-top: 1px solid #dcd8ce; }
+  .hk { position: absolute; left: 160px; top: 20px; width: 680px; background: var(--app-bg); border: 1px solid var(--app-border); border-radius: 10px; overflow: hidden; color: var(--app-text); box-shadow: 0 12px 32px rgba(20,20,19,.22); }
+  .hk__input { height: 60px; display: flex; align-items: center; padding: 0 20px; gap: 10px; font-size: 20px; border-bottom: 1px solid var(--app-border-faint); }
+  .caret { display: inline-block; width: 1.5px; height: 24px; background: var(--app-text); vertical-align: -5px; margin-left: 1px; }
+  .chip { height: 26px; padding: 0 8px; border-radius: 6px; font-size: 13px; display: inline-flex; align-items: center; gap: 6px; flex: none; white-space: nowrap; border: 1px solid #b8b4aa; color: var(--app-text2); }
+  .chip i { font-style: normal; color: var(--app-text3); }
+  .list { padding: 6px 0; }
+  .row { height: 52px; display: flex; align-items: center; padding: 0 20px; gap: 12px; position: relative; }
+  .row.is-sel { background: #e8e6dc; }
+  .row.is-sel::before { content: ""; position: absolute; left: 6px; top: 10px; bottom: 10px; width: 3px; border-radius: 2px; background: var(--app-accent); }
+  .row.ask .nm b, .row.ask .nm small { color: #c96442; }
+  .row.warn .nm b { color: #b53333; }
+  .ico { width: 28px; height: 28px; border-radius: 6px; display: grid; place-items: center; font-size: 13px; color: #5e5d59; flex: none; }
+  .ico svg { width: 20px; height: 20px; fill: none; stroke: #5e5d59; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
+  .nm { flex: 1; min-width: 0; }
+  .nm b { display: block; font-size: 15px; font-weight: 400; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .nm b .m { font-weight: 700; }
+  .nm small { display: block; font-size: 13px; color: var(--app-text3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .kind { font-size: 13px; color: var(--app-text3); white-space: nowrap; }
+  .status { height: 30px; background: var(--app-subtle); display: flex; align-items: center; padding: 0 20px; font-size: 13px; color: var(--app-text3); white-space: nowrap; overflow: hidden; gap: 14px; }
+  .status .k { color: var(--app-text2); }
+  .status .ok { color: #3f7a3f; }
+  .status .ng { color: #b53333; }
+  /* 許可の箱(paint.rsのdraw_permission_previewと同じ形) */
+  .pv { padding: 8px 20px 12px; }
+  .pv__path { font-family: Consolas, "Cascadia Mono", monospace; font-size: 13px; color: #c96442; height: 19px; line-height: 19px; margin-bottom: 8px; }
+  .pv__box { background: var(--app-subtle); border-radius: 6px; padding: 8px; font-size: 13.5px; line-height: 19px; }
+  .pv__box div { min-height: 19px; }
+  .pv__box code { font-family: Consolas, "Cascadia Mono", monospace; font-size: 12.5px; overflow-wrap: anywhere; }
+  .pv__box .dim { color: var(--app-text3); }
+  .pv__box .ind { padding-left: 2ch; }
+  /* ファイルを開く画面(Windowsの標準の画面を簡単にしたもの) */
+  .fd { position: absolute; left: 150px; top: 40px; width: 700px; height: 440px; background: #fff; border: 1px solid #b9b9b9; box-shadow: 0 16px 40px rgba(0,0,0,.28); font-size: 13px; color: #1f1f1f; display: flex; flex-direction: column; }
+  .fd__title { height: 30px; display: flex; align-items: center; padding: 0 12px; font-size: 12.5px; border-bottom: 1px solid #e5e5e5; }
+  .fd__title span { margin-left: auto; color: #555; letter-spacing: 10px; }
+  .fd__addr { height: 34px; display: flex; align-items: center; gap: 8px; padding: 0 10px; border-bottom: 1px solid #e5e5e5; }
+  .fd__addr div { flex: 1; height: 24px; border: 1px solid #cfcfcf; display: flex; align-items: center; padding: 0 8px; font-size: 12.5px; }
+  .fd__main { flex: 1; display: flex; min-height: 0; }
+  .fd__nav { width: 150px; border-right: 1px solid #eee; padding: 8px 0; color: #333; }
+  .fd__nav div { height: 26px; display: flex; align-items: center; padding: 0 14px; }
+  .fd__files { flex: 1; padding: 4px 0; }
+  .fd__files div { height: 26px; display: flex; align-items: center; padding: 0 12px; gap: 8px; }
+  .fd__files div.on { background: #cce8ff; }
+  .fd__files i { font-style: normal; width: 16px; height: 16px; border-radius: 2px; display: inline-block; }
+  .fd__files .x { background: #1f7a45; } .fd__files .d { background: #e8c36a; }
+  .fd__files .dt { margin-left: auto; color: #666; width: 120px; }
+  .fd__foot { height: 74px; border-top: 1px solid #eee; display: grid; grid-template-columns: 90px 1fr 160px; gap: 8px 10px; align-items: center; padding: 8px 14px; }
+  .fd__foot .in { height: 24px; border: 1px solid #cfcfcf; display: flex; align-items: center; padding: 0 8px; }
+  .fd__foot .btns { grid-column: 2 / 4; display: flex; justify-content: flex-end; gap: 8px; }
+  .fd__foot .b { height: 26px; min-width: 80px; border: 1px solid #adadad; background: #e1e1e1; display: inline-grid; place-items: center; }
+  .fd__foot .b.pri { border-color: #0078d4; background: #e5f1fb; }
+  /* 設定画面 */
+  .set { position: absolute; left: 70px; top: 14px; width: 860px; height: 510px; background: var(--app-bg); border: 1px solid var(--app-border); border-radius: 10px; overflow: hidden; color: var(--app-text); box-shadow: 0 12px 32px rgba(20,20,19,.22); display: flex; flex-direction: column; }
+  .set__title { height: 34px; display: flex; align-items: center; padding: 0 16px; font-size: 13px; color: var(--app-text3); border-bottom: 1px solid var(--app-border-faint); }
+  .set__main { flex: 1; display: flex; min-height: 0; }
+  .set__nav { width: 150px; border-right: 1px solid var(--app-border-faint); padding: 8px 0; font-size: 14px; }
+  .set__nav div { height: 32px; display: flex; align-items: center; padding: 0 18px; color: var(--app-text2); }
+  .set__nav div.on { background: #e8e6dc; color: var(--app-text); font-weight: 700; }
+  .set__pane { flex: 1; padding: 14px 24px; overflow: hidden; font-size: 14px; position: relative; }
+  .set__pane h3 { margin: 0 0 2px; font-size: 18px; font-family: "Noto Serif JP", serif; }
+  .set__pane h5 { margin: 14px 0 6px; font-size: 14px; display: flex; gap: 10px; align-items: center; }
+  .set__pane h5 small { font-weight: 400; color: var(--app-text3); font-size: 12.5px; }
+  .btn { height: 26px; padding: 0 12px; border: 1px solid var(--app-border); border-radius: 4px; background: #fff; font-size: 13px; display: inline-flex; align-items: center; white-space: nowrap; }
+  .btn.sm { height: 22px; padding: 0 9px; font-size: 12.5px; }
+  .inline { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .extlist { border: 1px solid var(--app-border-faint); border-radius: 6px; margin: 8px 0 4px; background: #fff; }
+  .extlist > div { height: 32px; display: flex; align-items: center; padding: 0 12px; gap: 10px; font-size: 13.5px; border-bottom: 1px solid var(--app-border-faint); }
+  .extlist > div:last-child { border-bottom: 0; }
+  .extlist > div.on { background: #e8e6dc; }
+  .extlist .t { width: 150px; }
+  .extlist .kw { color: var(--app-text3); font-size: 12.5px; width: 50px; }
+  .extlist .st { margin-left: auto; color: var(--app-text3); font-size: 12.5px; }
+  .perm { font-size: 13px; color: var(--app-text2); line-height: 1.8; }
+  .perm code { font-size: 12.5px; font-family: Consolas, "Cascadia Mono", monospace; }
+  .ftab { width: 100%; border-collapse: collapse; font-size: 13px; background: #fff; border: 1px solid var(--app-border-faint); border-radius: 6px; margin: 4px 0 8px; }
+  .ftab th { text-align: left; font-weight: 400; color: var(--app-text3); font-size: 12px; padding: 5px 10px; border-bottom: 1px solid var(--app-border-faint); }
+  .ftab td { padding: 6px 10px; border-bottom: 1px solid var(--app-border-faint); }
+  .ftab td code { font-family: Consolas, "Cascadia Mono", monospace; font-size: 12.5px; }
+  .ftab tr:last-child td { border-bottom: 0; }
+  .note { color: var(--app-text3); font-size: 12.5px; margin: 2px 0 0; }
+  .fixed { margin: 0; padding-left: 1.2em; color: var(--pg-text2); }
+  .fixed li { margin: 4px 0; }
+  section.box2 { background: var(--pg-surface); border: 1px solid var(--pg-line); border-radius: 10px; padding: 14px 18px; min-width: 0; overflow: hidden; }
+  section.box2 h2 { margin: 0 0 6px; font-size: 16px; }
+  section.box2 pre { margin: 6px 0; font-size: 12.5px; overflow-x: auto; max-width: 100%; white-space: pre; }
+</style>
+
+<main class="mk-page">
+  <header class="mk-head">
+    <h1>拡張がファイルを読むときのモック(X68)</h1>
+    <p>同僚にもらった品番の拡張(<code>parts.js</code>. キーワード<code>pn</code>)が, 共有フォルダーの<code>品番一覧.csv</code>を読む場面です. 拡張がファイルを読めるようにすること, 読む場所を使う人が選べることは決まっています. 画面での見せ方と流れを決めます. 画面の中のサーバー, フォルダー, 品番は架空です. 軸の欄で A/B/C を押すと, その軸の場面の画面が切り替わります. 選んだら, 一番下の「回答をコピー」で貼ってください.</p>
+  </header>
+  <div id="mock"></div>
+  <section class="box2">
+    <h2>決まっていること(このモックの前提)</h2>
+    <ul class="fixed">
+      <li>拡張は, 読む場所に名前を付けて<code>meta.files</code>に宣言する(ファイルかフォルダーか, パスは書いても書かなくてもよい). 読むのは<code>ctx.readText(名前, 相対パス)</code>で, 宣言した場所の外, <code>..</code>, 絶対パスは断る. 書くことはできない.</li>
+      <li>文字コードは, ExcelのCSV(Shift_JISとUTF-8)を自動で見分ける. 1つのファイルは数MBまで.</li>
+      <li>読むのは一覧を作るとき(<code>items</code>. 起動のときと, 決めた間隔ごと)だけで, 打つたびには読まない. 読めないときは前の一覧を使う.</li>
+      <li>許可は, 今の通信の許可と同じく拡張ごとに保存し(<code>ext-allowed.json</code>), 選んだ場所も一緒に覚える. 宣言の場所が増えたら, 増えた所に<code>New</code>を付けて聞き直す.</li>
+      <li>dupinの考え方(場所に名前を付けて宣言し, パスがなければ使う人が選ぶ)を取り入れた. 書き方とコードは写さない(J1).</li>
+    </ul>
+    <details><summary>拡張のファイルの例(パスを書いた版)</summary>
+<pre>export const meta = {
+  api: 1, keyword: "pn", title: "Parts",
+  files: { parts: { kind: "file", label: "品番の表", path: "\\\\fileserver01\\share\\parts\\品番一覧.csv" } },
+  itemsRefresh: 3600,
+};
+export function items(ctx) {
+  const rows = ctx.readText("parts", "").split(/\r?\n/).slice(1);
+  return rows.filter(Boolean).map((line) => {
+    const [code, name, yomi] = line.split(",");
+    return { title: name, sub: code, keywords: yomi, actions: [{ title: "Copy", copy: code }] };
+  });
+}</pre></details>
+  </section>
+</main>
+
+<script src="mock-kit.js"></script>
+<script>
+(() => {
+  const { parts, esc } = Mock;
+  const PATH = "\\\\fileserver01\\share\\parts\\品番一覧.csv";
+  const CODE_PATH = 'files: { parts: { kind: "file", label: "品番の表",\n  <b>path: "\\\\\\\\fileserver01\\\\share\\\\parts\\\\品番一覧.csv"</b> } }';
+  const CODE_NOPATH = 'files: { parts: { kind: "file", label: "品番の表" } }\n<b>// path を書かない: 使う人が選ぶ</b>';
+  const groups = [
+    { key: "line", title: "1. 許可の箱での, 読む場所の出し方", scenes: [0], code: CODE_PATH, mark: "path", options: [
+      { value: "named", label: "A Reads 品番の表: \\\\fileserver01\\…\\品番一覧.csv(名前のあとにパス. おすすめ)", note: "何のためのファイルかと, どこのファイルかが1行で分かる. パスが長いと折り返す(X48)." },
+      { value: "path", label: "B Reads \\\\fileserver01\\…\\品番一覧.csv (品番の表)", note: "どこを読むかが先に目に入る. 名前は後ろで薄く出るので, 何のためかは目立たない." },
+      { value: "two", label: "C 1行目に Reads 品番の表, 2行目にパスを下げて出す", note: "名前とパスが分かれて読みやすい. 場所1つで2行使うので, 箱が縦に伸びる." },
+    ] },
+    { key: "pick", title: "2. パスが書かれていないとき(使う人が選ぶ)の流れ", scenes: [1, 2, 3], code: CODE_NOPATH, mark: "pick", options: [
+      { value: "pickallow", label: "A ファイルを選ぶ画面で選んだら, それで許可(1回. おすすめ)", note: "選ぶ操作が「このファイルを読ませる」という意思になるので, 箱をもう一度見せない. 選んだあと下の帯に許可したことを出す." },
+      { value: "allowpick", label: "B 先に許可の箱で Enter, 続けてファイルを選ぶ画面", note: "ほかの許可(通信など)と同じ箱で聞ける. ただし箱の時点ではどのファイルか分からず, Enterが1回増える." },
+      { value: "settings", label: "C 行の Enter で設定の Extensions を開き, そこで Choose… を押す", note: "選んだ場所を設定画面で確かめながら決められる. 画面を行き来するので手間が多い." },
+    ] },
+    { key: "set", title: "3. 設定の Extensions での, 読む場所の見せ方", scenes: [6], mark: "", options: [
+      { value: "line", label: "A 許可の行の下に, 場所ごとに1行(名前, パス, Change…)(おすすめ)", note: "今の Allowed 12/7: … の行の続きで読める. 場所が多いと縦に伸びる." },
+      { value: "table", label: "B 名前, 場所, 状態の表を置き, 選んだ行を Change… で変える", note: "場所が多くても並びが整う. 1つしかないときは大げさ." },
+    ] },
+    { key: "fail", title: "4. 読めないとき(共有フォルダーにつながらない)の知らせ方", scenes: [5], mark: "", options: [
+      { value: "band", label: "A 前の一覧を出し, 下の帯に Can't reach 品番の表 · showing the list from 12/18 10:30(おすすめ)", note: "探すのは邪魔しない. 古い一覧であることが分かる. 帯は目立たないので見落とすことがある." },
+      { value: "row", label: "B 前の一覧の先頭に警告の行(Enter で場所を選び直す)", note: "見落とさない. ただし1行目が品番でなくなるので, いつもの Enter でコピーできない." },
+      { value: "quiet", label: "C 前の一覧を出すだけ(知らせは設定の Extensions の状態とログだけ)", note: "いつもどおり使える. 古い一覧だと気づかずに古い品番をコピーすることがある." },
+    ] },
+  ];
+
+  const SHIELD = '<svg viewBox="0 0 20 20"><path d="M10 2.8l5.5 2v4.4c0 3.6-2.4 6.1-5.5 7.3-3.1-1.2-5.5-3.7-5.5-7.3V4.8z"/><path d="M7.6 10l1.7 1.7 3.2-3.4"/></svg>';
+  const FILE = '<svg viewBox="0 0 20 20"><path d="M5 3h7l3 3v11H5z"/><path d="M8 10h4M8 13h4"/></svg>';
+  const PART = '<svg viewBox="0 0 20 20"><rect x="4" y="7.5" width="12" height="5" rx="1"/><path d="M1.5 10H4M16 10h2.5"/></svg>';
+  const WARN = '<svg viewBox="0 0 20 20" style="stroke:#b53333"><path d="M10 3l7.5 13h-15z"/><path d="M10 8v4M10 14.2v.3"/></svg>';
+
+  const initial = () => ({ scene: "ask", key: "", picked: false });
+  const steps = [
+    { caption: "<strong>パスを書いた拡張を初めて使う: <code>pn</code>.</strong> 一覧の代わりに許可の行が出て, 箱に読む場所が出る(1.).", apply(S) { S.scene = "ask"; S.key = "Space"; } },
+    { caption: "<strong>パスを書いていない版を入れた場合: <code>pn</code>.</strong> 共有フォルダーの場所が人によって違うので, 使う人が選ぶ(2.).", apply(S) { S.scene = "unset"; S.key = "Space"; } },
+    { caption: "<strong>ファイルを選ぶ画面.</strong> Windowsの標準の画面で, 表題に何のファイルを選ぶかが出る(2.).", apply(S) { S.scene = "picker"; S.key = "Enter"; } },
+    { caption: "<strong>選んだあと.</strong> 品番の一覧が出る(2.).", apply(S) { S.scene = "after"; S.key = "Enter"; S.picked = true; } },
+    { caption: "<strong>いつもの使い方: <code>pn teikou</code>.</strong> 品名をローマ字で探し, Enterで品番をコピー.", apply(S) { S.scene = "search"; S.key = ""; } },
+    { caption: "<strong>共有フォルダーにつながらない日: <code>pn teikou</code>.</strong> 前に読んだ一覧(12/18 10:30)を使う(4.).", apply(S) { S.scene = "offline"; S.key = ""; } },
+    { caption: "<strong>設定の Extensions で Parts を選んだところ.</strong> 選んだ場所を確かめ, 変える, 許可をやめる(3.).", apply(S) { S.scene = "settings"; S.key = ""; } },
+  ];
+
+  const row = (ico, name, sub, kind, o = {}) =>
+    `<div class="row${o.sel ? " is-sel" : ""}${o.ask ? " ask" : ""}${o.warn ? " warn" : ""}"${o.x ? ` data-x="${o.x}"` : ""}><span class="ico">${ico}</span><span class="nm"><b>${o.html ? name : esc(name)}</b><small>${esc(sub)}</small></span><span class="kind">${esc(kind)}</span></div>`;
+  const band = (items, extra = "") => `<div class="status">${items.map((x) => { const i = x.indexOf(" "); return `<span><span class="k">${esc(x.slice(0, i))}</span> ${esc(x.slice(i + 1))}</span>`; }).join("")}${extra}</div>`;
+  const frame = (text, body, bandHtml) => `<div class="hk"><div class="hk__input"><span class="chip">Parts <i>pn</i></span><span>${esc(text)}<span class="caret"></span></span></div>${body}${bandHtml}</div>`;
+  const EXT = "%APPDATA%\\Hikidashi\\extensions\\parts.js";
+  const ITEMS = [
+    ["チップ<span class=\"m\">抵抗</span> 1kΩ 0603", "R-0603-102 · ていこう"],
+    ["チップ<span class=\"m\">抵抗</span> 10kΩ 0603", "R-0603-103 · ていこう"],
+    ["金属皮膜<span class=\"m\">抵抗</span> 47Ω 1/4W", "R-MF-470 · きんぞくひまくていこう"],
+  ];
+  const ALL = [["積層セラミックコンデンサー 0.1µF", "C-0603-104 · せきそう"], ["チップ抵抗 1kΩ 0603", "R-0603-102 · ていこう"], ["チップインダクター 10nH", "L-0402-10N · いんだくたー"]];
+  const items = (list, firstSel = true) => list.map(([n, s], i) => row(PART, n, s, "copy", { sel: firstSel && i === 0, html: true })).join("");
+
+  function placeLine(c) {
+    const p = `<code>${esc(PATH)}</code>`;
+    if (c.line === "path") return `<div data-x="path">Reads ${p} <span class="dim">(品番の表)</span></div>`;
+    if (c.line === "two") return `<div data-x="path">Reads 品番の表</div><div class="ind" data-x="path">${p}</div>`;
+    return `<div data-x="path">Reads 品番の表: ${p}</div>`;
+  }
+  const askRow = (sub) => row(SHIELD, "Allow Parts?", sub, "", { sel: true, ask: true });
+  const box = (lines) => `<div class="pv"><div class="pv__path">${esc(EXT)}</div><div class="pv__box">${lines}<div class="dim">Can't send what you type, read the clipboard, or run programs.</div></div></div>`;
+
+  function launcher(S, c) {
+    if (S.scene === "ask") return frame("", `<div class="list">${askRow("Press Enter to allow. Nothing is read until you do.")}</div>${box(placeLine(c))}`, band(["Enter Allow", "Esc Cancel"]));
+    if (S.scene === "unset") {
+      if (c.pick === "allowpick") return frame("", `<div class="list">${askRow("Press Enter to allow, then choose the file.")}</div>${box(`<div data-x="pick">Reads 品番の表: <span class="dim">you choose the file next</span></div>`)}`, band(["Enter Allow", "Esc Cancel"]));
+      if (c.pick === "settings") return frame("", `<div class="list">${row(FILE, "品番の表 is not set", "Press Enter to open Settings and choose the file.", "", { sel: true, ask: true, x: "pick" })}</div>`, band(["Enter Open Settings", "Esc Cancel"]));
+      return frame("", `<div class="list">${row(FILE, "Choose the file for 品番の表", "Parts reads this file. Choosing it allows Parts to read it.", "", { sel: true, ask: true, x: "pick" })}</div>`, band(["Enter Choose…", "Esc Cancel"]));
+    }
+    if (S.scene === "after") {
+      const msg = c.pick === "settings" ? "" : `<span class="ok">Allowed Parts: reads 品番の表</span>`;
+      return frame("", `<div class="list">${items(ALL)}</div>`, band(["Enter Copy", "→ Actions"], msg));
+    }
+    if (S.scene === "search") return frame("teikou", `<div class="list">${items(ITEMS)}</div>`, band(["Enter Copy", "→ Actions"]));
+    if (S.scene === "offline") {
+      if (c.fail === "row") return frame("teikou", `<div class="list">${row(WARN, "Can't reach 品番の表", "Showing the list from 12/18 10:30 · Enter to choose the file again", "", { sel: true, warn: true })}${items(ITEMS.slice(0, 2), false)}</div>`, band(["Enter Choose…", "↓ Parts"]));
+      const msg = c.fail === "band" ? `<span class="ng">Can't reach 品番の表 · showing the list from 12/18 10:30</span>` : "";
+      return frame("teikou", `<div class="list">${items(ITEMS)}</div>`, band(["Enter Copy", "→ Actions"], msg));
+    }
+    return "";
+  }
+
+  function picker() {
+    const files = [["d", "古い表", ""], ["x", "品番一覧.csv", "2026/12/17 18:02"], ["x", "品番一覧_旧.csv", "2026/03/02 9:15"], ["x", "単価表.csv", "2026/11/30 14:40"]];
+    return `<div class="fd" data-x="pick"><div class="fd__title">Choose the file for 品番の表 (Parts)<span>— ▢ ✕</span></div>
+      <div class="fd__addr">← → ↑<div>\\\\fileserver01\\share\\parts</div></div>
+      <div class="fd__main"><div class="fd__nav"><div>デスクトップ</div><div>ドキュメント</div><div>PC</div><div>ネットワーク</div></div>
+      <div class="fd__files">${files.map(([k, n, d]) => `<div class="${n === "品番一覧.csv" ? "on" : ""}"><i class="${k}"></i>${esc(n)}<span class="dt">${esc(d)}</span></div>`).join("")}</div></div>
+      <div class="fd__foot"><span>ファイル名:</span><div class="in">品番一覧.csv</div><div class="in">CSV, TSV, テキスト</div><div class="btns"><span class="b pri">開く</span><span class="b">キャンセル</span></div></div></div>`;
+  }
+
+  function settings(c) {
+    const nav = ["General", "Hotkeys", "Keywords", "Search", "Apps", "Actions", "Web", "Aliases", "Extensions"].map((n) => `<div class="${n === "Extensions" ? "on" : ""}">${n}</div>`).join("");
+    const list = [["Parts", "pn", "OK", true], ["Confluence", "cf", "OK", false], ["Workspaces", "ws", "OK", false]].map(([t, k, s, on]) => `<div class="${on ? "on" : ""}"><span class="t">${t}</span><span class="kw">${k}</span><span class="st">${s}</span></div>`).join("");
+    let detail = `<h5>Parts <small>parts.js</small></h5>`;
+    if (c.set === "table") {
+      detail += `<div class="perm">Allowed 12/18: reads files <span class="btn sm" style="margin-left:6px">Revoke</span></div>
+        <table class="ftab"><tr><th>Name</th><th>Location</th><th>Status</th></tr>
+        <tr><td>品番の表</td><td><code>${esc(PATH)}</code></td><td>Read 12/18 10:30</td></tr></table>
+        <div class="inline"><span class="btn">Change…</span><span class="note">Choose another file for the selected row.</span></div>`;
+    } else {
+      detail += `<div class="perm">Allowed 12/18: reads 品番の表 <span class="btn sm" style="margin-left:6px">Revoke</span><br>
+        <span style="padding-left:2ch">品番の表: <code>${esc(PATH)}</code></span> <span class="btn sm" style="margin-left:6px">Change…</span><br>
+        <span class="note" style="padding-left:2ch">Read 12/18 10:30 · 1,240 rows</span></div>`;
+    }
+    return `<div class="set"><div class="set__title">Hikidashi Settings</div><div class="set__main"><div class="set__nav">${nav}</div><div class="set__pane"><h3>Extensions</h3><p class="note">Extensions in %APPDATA%\\Hikidashi\\extensions. Ones you added run only after you allow them.</p>
+      <div class="extlist">${list}</div>${detail}</div></div></div>`;
+  }
+
+  function settingsChoose() {
+    const nav = ["General", "Hotkeys", "Keywords", "Search", "Apps", "Actions", "Web", "Aliases", "Extensions"].map((n) => `<div class="${n === "Extensions" ? "on" : ""}">${n}</div>`).join("");
+    return `<div class="set" data-x="pick"><div class="set__title">Hikidashi Settings</div><div class="set__main"><div class="set__nav">${nav}</div><div class="set__pane"><h3>Extensions</h3><p class="note">Extensions in %APPDATA%\\Hikidashi\\extensions. Ones you added run only after you allow them.</p>
+      <div class="extlist"><div class="on"><span class="t">Parts</span><span class="kw">pn</span><span class="st" style="color:#c96442">Needs setup</span></div><div><span class="t">Confluence</span><span class="kw">cf</span><span class="st">OK</span></div></div>
+      <h5>Parts <small>parts.js</small></h5><div class="perm">Reads 品番の表: <span style="color:var(--app-text3)">not chosen</span> <span class="btn sm" style="margin-left:6px">Choose…</span></div></div></div></div>`;
+  }
+
+  Mock.page({
+    id: "hikidashi-v1-ext-files", title: "拡張がファイルを読むときのモック", root: document.getElementById("mock"), W: 1000, H: 580, groups, steps, initial,
+    defaults: { line: "named", pick: "pickallow", set: "line", fail: "band" },
+    focus: (S, c, stage) => stage.querySelector(".fd, .set, .hk"),
+    render(S, c, ctx) {
+      let body;
+      if (S.scene === "picker") body = (c.pick === "settings" ? settingsChoose() : "") + picker();
+      else if (S.scene === "settings") body = settings(c);
+      else body = launcher(S, c);
+      ctx.layer("app").innerHTML = `<div class="desk"></div><div class="bar"></div>` + body;
+      ctx.layer("over").innerHTML = parts.keycap(S.key);
+    },
+  });
+})();
+</script>
