@@ -10,7 +10,7 @@ use std::collections::BTreeMap;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::{Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 const DAY: i64 = 86_400;
 
@@ -80,6 +80,9 @@ pub trait Services: Send + Sync {
     fn extension_data_root(&self) -> Option<std::path::PathBuf> {
         None
     }
+    fn extension_files(&self) -> Option<Arc<dyn crate::FileServices>> {
+        None
+    }
 
     /// 窓の列挙順をPIDをまたいで復元するため, 各タイトルの位置も返す.
     fn processes_in_window_order(&self) -> Vec<(Process, Vec<usize>)> {
@@ -110,6 +113,7 @@ pub(super) struct ExampleServices {
     pub number: usize,
     pub run: BTreeMap<String, RunResult>,
     pub missing_run: Mutex<Option<String>>,
+    pub files: crate::files::ExampleFiles,
 }
 
 #[derive(Clone)]
@@ -271,7 +275,7 @@ impl ServiceSource {
 }
 
 pub(super) struct ServiceCall {
-    source: ServiceSource,
+    pub(super) source: ServiceSource,
     deadline: Instant,
     cancel: Arc<AtomicBool>,
     redact_run_values: bool,
@@ -420,6 +424,20 @@ impl ServiceCall {
 
     pub fn take_timeout(&self) -> Option<String> {
         self.timed_out.borrow_mut().take()
+    }
+
+    pub fn keep_file_error_after_deadline(&self, message: &str) {
+        if Instant::now() >= self.deadline {
+            *self.timed_out.borrow_mut() = Some(message.into());
+        }
+    }
+
+    pub fn file_remaining(&self) -> Duration {
+        self.deadline.saturating_duration_since(Instant::now())
+    }
+
+    pub fn file_cancelled(&self) -> bool {
+        self.cancel.load(Ordering::Acquire)
     }
 
     fn bind<'js>(

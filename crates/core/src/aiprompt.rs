@@ -60,7 +60,7 @@ Both search and items can return an array or `{ rows, select?, top?, status? }`.
 
 ### Examples and list loading
 
-In `meta.examples`, use input strings or `{ input, expect?, settings?, http?, services?, windows?, displays?, action?, expectMessage?, detail? }`. In expect, a string checks for an exact title. A row object such as `{ title: "Write report", tag: "Due", dim: true }` checks only the fields it supplies. These objects can check id, title, subtitle, icon, tag, dim, bold, subtitleBold, enter, and items words. Items rows do not support `bold` or `expect.bold`; item title bolding is determined by the launcher's matcher. If an items expect object contains bold, Test reports that it is unsupported and does not compare that field. Use settings for test settings and secrets as strings. For network calls, include mock replies in http as `{ url, method?, status?, body? }`. You can use json in place of body. Match the URL without its query. Defaults are GET and 200. Use action to run an export on the first row and expectMessage to check for a substring in its message. Set detail: true to test detail on that row.
+In `meta.examples`, use input strings or `{ input, expect?, settings?, http?, services?, windows?, displays?, files?, action?, expectMessage?, detail? }`. In expect, a string checks for an exact title. A row object such as `{ title: "Write report", tag: "Due", dim: true }` checks only the fields it supplies. These objects can check id, title, subtitle, icon, tag, dim, bold, subtitleBold, enter, and items words. Items rows do not support `bold` or `expect.bold`; item title bolding is determined by the launcher's matcher. If an items expect object contains bold, Test reports that it is unsupported and does not compare that field. Use settings for test settings and secrets as strings. For network calls, include mock replies in http as `{ url, method?, status?, body? }`. You can use json in place of body. Match the URL without its query. Defaults are GET and 200. Use action to run an export on the first row and expectMessage to check for a substring in its message. Set detail: true to test detail on that row.
 
 Use items for lists you can collect in advance, such as article titles, tasks, or people. The launcher filters these lists locally as the user types. Set `meta.itemsRefresh: "open"` to call items each time the user enters the list and show a loading row until that read finishes. Limit network requests in search to data that is unavailable locally.
 
@@ -99,6 +99,14 @@ Set `services.run` in each offline example to an object keyed by command name, s
 
 ctx.http({ method?, url, headers?, body? }) sends a synchronous request. The default method is GET. Headers are an object with string values and the body is a string. The URL must start with a declared prefix. Use only GET inside search, items, and detail. Do writes such as POST, PUT, and DELETE inside actions. Each call can send at most 20 requests. The response is { status, text }, where text is a UTF-8 string up to 4 MiB of response data. Check status yourself, since non-2xx responses do not throw. A transport failure throws an Error. A search has a 200 ms deadline, or 3000 ms for an extension with a nonempty meta.net or a meta.run entry with typing: true. Items and detail have 3000 ms and actions have 10000 ms. These deadlines include time spent in ctx.http and ctx.run.
 
+Declare up to eight read-only locations in `meta.files`. Each key names a location using 1 to 32 lowercase ASCII letters, digits, underscores, or hyphens. Each value is `{ kind: "file" | "folder", label?, path? }`. The label defaults to the key. A path must be absolute, with a drive letter and a separator or a `\\server\share` prefix. Escape backslashes in JavaScript strings. If you omit path, the user chooses the file or folder.
+
+Use `ctx.readText(name, relative?)` and `ctx.listFiles(name, relative?)` in items and actions. When reading a file location, omit relative or pass an empty string. For a folder location, use a path inside it with forward or backward slashes. The APIs reject absolute and drive-relative paths, a `..` segment, NUL, and paths longer than 260 characters. Pass no relative path to list the declared folder itself. The list contains at most 1000 immediate entries in name order, each with `{ name, kind, size }`. The size is in bytes for files and zero for folders. readText decodes up to 4 MB per file. It tries UTF-8, removes its BOM if present, and uses CP932 when the bytes are invalid UTF-8.
+
+Both APIs throw `readText: use it in items or an action` in search and detail. A location with no path throws `readText: <label> is not set`. An undeclared name gives the same error with the name in place of the label. When a share is unreachable, the error is `readText: can't reach <\\server\share>`. A missing file gives `readText: can't find <filename>`, an oversized file gives `readText: <filename> is larger than 4 MB`, and other I/O errors use `readText: <OS error>`.
+
+In an offline example, use `files: { name: "relative/path" }` to map declared names to fixture files or folders next to the extension file or below it. Offline Test reads only these fixtures, even when meta.files declares a path. A missing fixture fails the example with `<label> is not set; add files to the example`. With `--online`, Test uses the real locations.
+
 Add actions: [{ title, run }] to a row to let the user choose an action. run names an exported function with arguments (row, ctx). Export detail(row, ctx) to show additional text. Both receive { id, title, subtitle, value, kind }. A search row passes its copy as value and "text" as kind. An action may return undefined or null for no message and no change, a string to show as a message, or { message?, refresh?, close? }. Use refresh: true to reload an items list or repeat the current search. Use close: true to close the launcher and show the message as a notification. Throw an Error with a user-facing message on failure. detail must return a string, capped at 4000 characters. An empty string means there is no detail.
 
 An action result may include one of the following fields. The launcher acts after the function returns and ignores message and refresh for these results. Only kill accepts close. These fields have no effect in search, items, or detail.
@@ -116,6 +124,25 @@ An action result may include one of the following fields. The launcher acts afte
 Return `{ data: value }` from an action to replace the value read by ctx.data(). The launcher writes the JSON value to `extensions/data/<extension filename without .js>.json` in the app data directory. The limit is 1 MiB of UTF-8 JSON. Use data alone, with message and refresh, or alongside one effect such as `{ data: value, arrange: [...] }`. The launcher writes data before starting the effect. Test reports `data saved (N bytes)` without writing the file.
 
 Returning more than one of these fields fails with `Return only one of chatgpt, paste, kill, open, system, calendar, start, clipboardHistory.`. A missing service declaration fails with a message such as `Add "chatgpt" to meta.uses.`. Settings Test and offline `--ext-test` apply the same field and declaration checks and report the requested effect without performing it.
+
+Parts table example. Use a CSV with a header and three unquoted columns for the part number, part name, and reading, in that order. To run the offline example, put a header and a row `R-101,Chip resistor,ていこう` in parts-example.csv next to parts.js. Enter copies the part number.
+```javascript
+// file: parts.js
+export const meta = {
+  api: 1, keyword: "pn", title: "Parts",
+  files: { parts: { kind: "file", label: "Parts table" } },
+  examples: [{ input: "", files: { parts: "parts-example.csv" },
+    expect: ["Chip resistor"] }],
+};
+export function items(ctx) {
+  return ctx.readText("parts").trim().split(/\r?\n/).slice(1).filter(Boolean)
+    .map(line => {
+      const [number, name, reading] = line.split(",");
+      return { id: number, title: name, subtitle: number, words: [reading],
+        kind: "text", value: number };
+    });
+}
+```
 
 Asana task list example. Replace the example API prefix with the API base URL and enter a project ID and token in settings.
 ```javascript
@@ -344,7 +371,8 @@ mod tests {
     fn extension_prompt_documents_the_file_api_examples_and_permission() {
         let text = extension_prompt("Find tasks", None, EXTENSIONS_DIR);
         for required in ["api: 1", "meta.examples", "expect: [", "http: [", "--ext-test", "--online", "// file:",
-            "meta.clipboard", "meta.net", "asks for the user's permission on first use"] {
+            "meta.clipboard", "meta.net", "asks for the user's permission on first use",
+            "meta.files", "ctx.readText", "ctx.listFiles", "use it in items or an action"] {
             assert!(text.contains(required), "missing {required}");
         }
     }

@@ -1,9 +1,12 @@
 //! 拡張のレーンから本体の機能を使う.
 
-use super::{clipboard, ext_run, ext_windows, indexer, outlook, storage, util, winlist};
+use super::{clipboard, dict, ext_run, ext_windows, indexer, outlook, storage, util, winlist};
 use hikidashi_core::{calendar, clip::{ClipEntry, ClipHistory, ClipKind}};
-use hikidashi_ext::{CalendarEvent, CalendarRange, CalendarStatus, ClipboardEntry, Process, RunCommand, RunError, RunResult, Services};
+use hikidashi_ext::{CalendarEvent, CalendarRange, CalendarStatus, ClipboardEntry, FileEntry, FileKind, FilePath, FileServices, Process, RunCommand, RunError, RunResult, Services};
 use std::collections::HashMap;
+use std::fs;
+use std::io::{self, Read};
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::sync::atomic::AtomicBool;
 use std::time::Instant;
@@ -115,6 +118,10 @@ impl Services for WindowsServices {
         Some(storage::data_dir())
     }
 
+    fn extension_files(&self) -> Option<Arc<dyn FileServices>> {
+        Some(Arc::new(WindowsFileServices))
+    }
+
     fn run(&self, command: &RunCommand, deadline: Instant, cancel: &AtomicBool) -> Result<RunResult, RunError> {
         ext_run::run(command, Some(deadline), cancel)
     }
@@ -126,6 +133,76 @@ impl Services for WindowsServices {
 
     fn utc_offset(&self) -> i64 {
         util::tz_offset_secs()
+    }
+}
+
+struct WindowsFileServices;
+
+impl FileServices for WindowsFileServices {
+    fn read_file(&self, path: &FilePath, limit: usize) -> io::Result<Vec<u8>> {
+        let file = fs::File::open(resolve_file_path(path)?).map_err(file_error)?;
+        if !file.metadata().map_err(file_error)?.is_file() {
+            return Err(io::Error::new(io::ErrorKind::InvalidInput, "not a regular file"));
+        }
+        let mut bytes = Vec::new();
+        file.take(limit as u64 + 1).read_to_end(&mut bytes).map_err(file_error)?;
+        Ok(bytes)
+    }
+
+    fn list_dir(&self, path: &FilePath) -> io::Result<Box<dyn Iterator<Item = io::Result<FileEntry>>>> {
+        let entries = fs::read_dir(resolve_file_path(path)?).map_err(file_error)?;
+        Ok(Box::new(entries.filter_map(|entry| {
+            let read = || {
+                let entry = entry?;
+                let ty = entry.file_type()?;
+                let (kind, size) = if ty.is_dir() {
+                    (FileKind::Folder, 0)
+                } else if ty.is_file() {
+                    (FileKind::File, entry.metadata()?.len())
+                } else {
+                    return Ok(None);
+                };
+                Ok(Some(FileEntry { name: entry.file_name().to_string_lossy().into_owned(), kind, size }))
+            };
+            read().map_err(file_error).transpose()
+        })))
+    }
+
+    fn decode_cp932(&self, bytes: &[u8]) -> Result<String, String> {
+        dict::decode(bytes, dict::CP932).map_err(|err| err.to_string())
+    }
+
+    fn log_read(&self, message: &str) {
+        storage::log(message);
+    }
+}
+
+fn resolve_file_path(path: &FilePath) -> io::Result<PathBuf> {
+    let root = path.root.canonicalize().map_err(file_error)?;
+    if path.relative.as_os_str().is_empty() {
+        return Ok(root);
+    }
+    let target = root.join(&path.relative).canonicalize().map_err(file_error)?;
+    // ジャンクションやシンボリックリンクで, 宣言したフォルダーの外へ出ることを防ぐ.
+    if !target.starts_with(&root) {
+        return Err(io::Error::new(io::ErrorKind::PermissionDenied, "path is outside the location"));
+    }
+    Ok(target)
+}
+
+fn file_error(error: io::Error) -> io::Error {
+    use windows::Win32::Foundation::{
+        ERROR_BAD_NETPATH, ERROR_BAD_NET_NAME, ERROR_CONNECTION_UNAVAIL, ERROR_HOST_UNREACHABLE,
+        ERROR_NETNAME_DELETED, ERROR_NETWORK_UNREACHABLE, ERROR_NO_NETWORK, ERROR_NO_NET_OR_BAD_PATH,
+        ERROR_REM_NOT_LIST, ERROR_SEM_TIMEOUT, ERROR_UNEXP_NET_ERR,
+    };
+    let network = [ERROR_BAD_NETPATH, ERROR_BAD_NET_NAME, ERROR_CONNECTION_UNAVAIL, ERROR_HOST_UNREACHABLE,
+        ERROR_NETNAME_DELETED, ERROR_NETWORK_UNREACHABLE, ERROR_NO_NETWORK, ERROR_NO_NET_OR_BAD_PATH,
+        ERROR_REM_NOT_LIST, ERROR_SEM_TIMEOUT, ERROR_UNEXP_NET_ERR];
+    if error.raw_os_error().is_some_and(|code| network.iter().any(|err| err.0 == code as u32)) {
+        io::Error::new(io::ErrorKind::NetworkUnreachable, error)
+    } else {
+        error
     }
 }
 

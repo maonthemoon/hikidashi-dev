@@ -25,7 +25,7 @@ pub const FILE_NAME: &str = "SKK-JISYO.L";
 const MIN_ENTRIES: usize = 50_000;
 /// EUC-JP(JIS X 0208と0212)
 const CP_EUC_JP: u32 = 20932;
-const CP932: u32 = 932;
+pub(super) const CP932: u32 = 932;
 
 pub const WM_APP_USER_DICT: u32 = 0x8000 + 14;
 pub const WM_APP_MAIN_DICT: u32 = 0x8000 + 15;
@@ -102,7 +102,7 @@ fn decode_euc_jp(bytes: &[u8]) -> Result<String, String> {
     decode(bytes, CP_EUC_JP).map_err(|e| format!("EUC-JP: {e}"))
 }
 
-fn decode(bytes: &[u8], code_page: u32) -> windows::core::Result<String> {
+pub(super) fn decode(bytes: &[u8], code_page: u32) -> windows::core::Result<String> {
     let flags = MULTI_BYTE_TO_WIDE_CHAR_FLAGS(0);
     unsafe {
         let n = MultiByteToWideChar(code_page, flags, bytes, None);

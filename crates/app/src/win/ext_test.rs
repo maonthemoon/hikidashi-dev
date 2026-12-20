@@ -25,6 +25,7 @@ pub(super) fn run() -> Option<i32> {
         inputs: args.inputs, online: args.online, filter_items: Some(&filter_items),
         local_today: Some(hikidashi_core::calendar::local_now(util::now_secs(), util::tz_offset_secs()).div_euclid(86_400)),
         utc_offset: Some(util::tz_offset_secs()),
+        services: Some(Arc::new(WindowsServices::command_line())),
         ..TestOptions::default()
     };
     if opts.online {
@@ -34,7 +35,6 @@ pub(super) fn run() -> Option<i32> {
         opts.settings = config.and_then(|mut config| config.ext.remove(name.as_ref())).unwrap_or_default();
         opts.secrets = secrets::load().remove(name.as_ref()).unwrap_or_default();
         opts.http = Some(Arc::new(net::Transport));
-        opts.services = Some(Arc::new(WindowsServices::command_line()));
     }
     let report = test_extension(&args.file, &opts);
     let text = if args.json { report.to_json().to_string() } else { report.to_string() };
@@ -50,6 +50,7 @@ pub(super) fn test_offline(path: &Path) -> TestReport {
         filter_items: Some(&filter_items),
         local_today: Some(hikidashi_core::calendar::local_now(util::now_secs(), util::tz_offset_secs()).div_euclid(86_400)),
         utc_offset: Some(util::tz_offset_secs()),
+        services: Some(Arc::new(WindowsServices::command_line())),
         ..TestOptions::default()
     })
 }

@@ -2141,6 +2141,265 @@ export function search(q) { if (q === "loop") while (true) {} return []; }
 
 struct ReadingServices;
 
+#[derive(Default)]
+struct TestFiles {
+    live: PathBuf,
+    logs: Arc<Mutex<Vec<String>>>,
+}
+
+impl Services for TestFiles {
+    fn extension_files(&self) -> Option<Arc<dyn FileServices>> {
+        Some(Arc::new(TestFiles { live: self.live.clone(), logs: self.logs.clone() }))
+    }
+    fn local_now(&self) -> i64 { 0 }
+    fn clipboard_history(&self, _: usize) -> Vec<ClipboardEntry> { vec![] }
+    fn calendar_events(&self, _: CalendarRange) -> Vec<CalendarEvent> { vec![] }
+    fn calendar_status(&self) -> CalendarStatus { CalendarStatus::default() }
+    fn processes(&self) -> Vec<Process> { vec![] }
+    fn run(&self, _: &RunCommand, _: Instant, _: &AtomicBool) -> Result<RunResult, RunError> {
+        unreachable!()
+    }
+}
+
+impl FileServices for TestFiles {
+    fn location(&self, _: &str, spec: &FileSpec) -> Option<PathBuf> {
+        match (spec.name.as_str(), spec.path.as_deref()) {
+            ("chosen", None) | ("source", None) | (_, Some(r"C:\parts.csv")) => Some(self.live.clone()),
+            (_, path) => path.map(PathBuf::from),
+        }
+    }
+
+    fn read_file(&self, path: &FilePath, limit: usize) -> std::io::Result<Vec<u8>> {
+        use std::io::Read;
+        if path.path().file_name().is_some_and(|name| name == "slow.txt") {
+            std::thread::sleep(std::time::Duration::from_millis(3200));
+        }
+        if path.root == std::path::Path::new(r"\\server\share\parts.csv") {
+            return Err(std::io::ErrorKind::NetworkUnreachable.into());
+        }
+        let mut bytes = Vec::new();
+        fs::File::open(path.path())?.take(limit as u64 + 1).read_to_end(&mut bytes)?;
+        Ok(bytes)
+    }
+
+    fn list_dir(&self, path: &FilePath) -> std::io::Result<Box<dyn Iterator<Item = std::io::Result<FileEntry>>>> {
+        Ok(Box::new(fs::read_dir(path.path())?.map(|entry| {
+            let entry = entry?;
+            let meta = entry.metadata()?;
+            let (kind, size) = if meta.is_dir() { (FileKind::Folder, 0) } else { (FileKind::File, meta.len()) };
+            Ok(FileEntry { name: entry.file_name().to_string_lossy().into_owned(), kind, size })
+        })))
+    }
+
+    fn decode_cp932(&self, bytes: &[u8]) -> Result<String, String> {
+        match bytes {
+            [0x95, 0x69, 0x94, 0xd4] => Ok("品番".into()),
+            _ => Err("unknown CP932 fixture".into()),
+        }
+    }
+
+    fn log_read(&self, message: &str) {
+        self.logs.lock().unwrap().push(message.into());
+    }
+}
+
+#[test]
+fn files_declarations_are_loaded_or_reported_as_errors() {
+    let dir = tmpdir("files-declarations");
+    let entries = (0..9).map(|i| format!("p{i}: {{kind: 'file'}}")).collect::<Vec<_>>().join(",");
+    let cases = [
+        ("type", "[]".into(), "meta.files:"),
+        ("key", "{Bad: {kind:'file'}}".into(), "meta.files.Bad:"),
+        ("long-key", format!("{{{}: {{kind:'file'}}}}", "a".repeat(33)), "meta.files.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:"),
+        ("kind", "{parts: {kind:'csv'}}".into(), "meta.files.parts: kind"),
+        ("label", "{parts: {kind:'file',label:7}}".into(), "meta.files.parts: label"),
+        ("badpath", "{parts: {kind:'file',path:'parts.csv'}}".into(), "meta.files.parts: path"),
+        ("drive-relative", "{parts: {kind:'file',path:'C:parts.csv'}}".into(), "meta.files.parts: path"),
+        ("server-only", r"{parts: {kind:'file',path:'\\\\server'}}".into(), "meta.files.parts: path"),
+        ("count", format!("{{{entries}}}"), "meta.files.p8:"),
+    ];
+    for (name, files, _) in &cases {
+        fs::write(dir.join(format!("{name}.js")),
+            format!("export const meta = {{api: 1, keyword: '{name}', files: {files}}}; export function items() {{ return []; }}")).unwrap();
+    }
+    fs::write(dir.join("valid.js"), r#"
+export const meta = {api: 1, keyword: "valid", examples: [""], files: {
+  "parts_1-a": {kind: "file", label: "Parts table", path: "C:\\parts.csv"},
+  docs: {kind: "folder", path: "\\\\server\\share\\docs"},
+  picked: {kind: "file"},
+}};
+export function items() { return []; }
+"#).unwrap();
+    let host = ExtHost::start(vec![dir], None);
+    for (name, _, prefix) in cases {
+        let file = host.files().into_iter().find(|file| file.name == name).unwrap();
+        assert!(file.meta.is_none());
+        assert!(file.load_error.as_deref().and_then(|err| err.split_once("  "))
+            .is_some_and(|(_, reason)| reason.starts_with(prefix)), "{:?}", file.load_error);
+    }
+    assert_eq!(host.list()[0].files, [
+        FileSpec { name: "parts_1-a".into(), kind: FileKind::File, label: "Parts table".into(), path: Some(r"C:\parts.csv".into()) },
+        FileSpec { name: "docs".into(), kind: FileKind::Folder, label: "docs".into(), path: Some(r"\\server\share\docs".into()) },
+        FileSpec { name: "picked".into(), kind: FileKind::File, label: "picked".into(), path: None },
+    ]);
+}
+
+#[test]
+fn files_read_fixture_encodings_and_enforce_the_byte_limit() {
+    let path = trial_source("files-encoding", r#"
+export const meta = {api: 1, keyword: "read", files: {
+  utf8: {kind: "file"}, cp932: {kind: "file"}, limit: {kind: "file"}
+}, examples: [
+  {input: "", files: {utf8: "utf8.txt", cp932: "cp932.txt", limit: "at-limit.txt"},
+   expect: ["部品 品番 4194304"]},
+  {input: "", files: {utf8: "utf8.txt", cp932: "cp932.txt", limit: "large.txt"}},
+]};
+export function items(ctx) {
+  return [{title: [ctx.readText("utf8"), ctx.readText("cp932", ""), ctx.readText("limit").length].join(" ")}];
+}
+"#);
+    let dir = path.parent().unwrap();
+    fs::write(dir.join("utf8.txt"), "\u{feff}部品").unwrap();
+    fs::write(dir.join("cp932.txt"), [0x95, 0x69, 0x94, 0xd4]).unwrap();
+    fs::write(dir.join("at-limit.txt"), vec![b'a'; 4 * 1024 * 1024]).unwrap();
+    fs::write(dir.join("large.txt"), vec![b'a'; 4 * 1024 * 1024 + 1]).unwrap();
+    let services = Arc::new(TestFiles::default());
+    let report = test_extension(&path, &TestOptions { services: Some(services.clone()), ..Default::default() });
+    assert!(report.examples[0].ok, "{report}");
+    assert_eq!(report.examples[1].error.as_ref().unwrap().message, "Error: readText: large.txt is larger than 4 MB");
+    let log = services.logs.lock().unwrap();
+    assert_eq!(log.len(), 6);
+    for (entry, prefix) in log.iter().zip(["ext: read trial.utf8 9 bytes utf-8 ", "ext: read trial.cp932 4 bytes cp932 "]) {
+        assert!(entry.strip_prefix(prefix).and_then(|ms| ms.strip_suffix("ms")).is_some_and(|ms| ms.parse::<u128>().is_ok()));
+    }
+    assert_eq!(log.last().unwrap(), "ext: read trial.limit failed: large.txt is larger than 4 MB");
+}
+
+#[test]
+fn files_validate_relative_paths_and_sort_and_limit_directory_entries() {
+    let path = trial_source("files-relative", r#"
+export const meta = {api: 1, keyword: "read", files: { docs: {kind: "folder"} },
+  examples: [{input: "", files: {docs: "sample"}, expect: ["1000 0000 0999 folder file 3 text"]},
+             {input: "", files: {docs: "../sample"}}]};
+export function items(ctx) {
+  for (const [relative, reason] of [
+    ["nested/../00", ".."], ["..\\00", ".."], [".. /00", ".."], ["\\00", "relative"],
+    ["/00", "relative"], ["C:00", "relative"], ["D:\\00", "relative"],
+    ["\\\\server\\share\\00", "relative"], ["\0", "NUL"], ["x".repeat(261), "260"],
+  ]) {
+    let message;
+    try { ctx.readText("docs", relative); } catch (e) { message = e.message; }
+    if (!message?.startsWith("readText: ") || !message.includes(reason)) throw Error(String(message));
+  }
+  const entries = ctx.listFiles("docs", "nested\\table");
+  return [{title: [entries.length, entries[0].name, entries.at(-1).name, entries[0].kind,
+    entries[1].kind, entries[1].size, ctx.readText("docs", "nested/table\\0000/info.txt")].join(" ")}];
+}
+"#);
+    let table = path.parent().unwrap().join("sample/nested/table");
+    fs::create_dir_all(table.join("0000")).unwrap();
+    fs::write(table.join("0000/info.txt"), "text").unwrap();
+    for i in (1..=1000).rev() {
+        fs::write(table.join(format!("{i:04}")), "abc").unwrap();
+    }
+    let report = test_extension(&path, &TestOptions { services: Some(Arc::new(TestFiles::default())), ..Default::default() });
+    assert!(report.examples[0].ok, "{report}");
+    assert_eq!(report.examples[1].error.as_ref().unwrap().message, "examples[1].files.docs: path must not contain ..");
+}
+
+#[test]
+fn files_test_uses_fixtures_offline_and_declared_locations_online() {
+    let path = trial_source("files-test-mode", r#"
+export const meta = {api: 1, keyword: "mode", files: {
+  parts: {kind: "file", label: "Parts table", path: "C:\\parts.csv"},
+  unchosen: {kind: "file", label: "Unchosen"}
+}, examples: [
+  {input: "", files: {parts: "fixture.txt"}, expect: ["Fixture"]},
+  "",
+  {input: "", files: {parts: "missing.csv"}},
+]};
+export function items(ctx) {
+  try { return [{title: ctx.readText("parts")}]; } catch (_) {}
+  try { ctx.readText("unchosen"); } catch (_) {}
+  return [{title: "Fallback"}];
+}
+"#);
+    let dir = path.parent().unwrap();
+    fs::write(dir.join("fixture.txt"), "Fixture").unwrap();
+    let live = dir.join("live.txt");
+    fs::write(&live, "Live").unwrap();
+    let services = Some(Arc::new(TestFiles { live, ..Default::default() }) as Arc<dyn Services>);
+    let offline = test_extension(&path, &TestOptions { services: services.clone(), ..Default::default() });
+    assert!(offline.examples[0].ok, "{offline}");
+    assert_eq!(offline.examples[1].error.as_ref().unwrap().message, "Parts table is not set; add files to the example");
+    assert_eq!(offline.examples[2].error.as_ref().unwrap().message, "Unchosen is not set; add files to the example");
+    let online = test_extension(&path, &TestOptions { online: true, services, ..Default::default() });
+    assert!(online.ok, "{online}");
+    assert!(online.examples.iter().all(|example| example.rows[0].title == "Live"), "{online}");
+}
+
+#[test]
+fn files_are_allowed_in_items_and_actions_and_report_read_failures() {
+    let dir = tmpdir("files-live");
+    fs::write(dir.join("search.js"), r#"
+export const meta = {api: 1, keyword: "search", files: {chosen: {kind: "file"}}};
+export function search(q, ctx) { return ctx[q]("chosen"); }
+"#).unwrap();
+    fs::write(dir.join("items.js"), r#"
+export const meta = {api: 1, keyword: "items", files: {
+  chosen: {kind: "file"},
+  unset: {kind: "file", label: "Parts table"},
+  network: {kind: "file", path: "\\\\server\\share\\parts.csv"},
+}};
+export function items(ctx) {
+  return [{title: ctx.readText("chosen"), actions: ["chosen", "unset", "unknown", "network"]
+    .map(name => ({title: name, run: name}))}];
+}
+
+export function chosen(row, ctx) { return ctx.readText("chosen"); }
+export function unset(row, ctx) { return ctx.readText("unset"); }
+export function unknown(row, ctx) { return ctx.readText("unknown"); }
+export function network(row, ctx) { return ctx.readText("network"); }
+export function detail(row, ctx) { return ctx.listFiles("chosen"); }
+"#).unwrap();
+    let live = dir.join("parts.csv");
+    fs::write(&live, "Part number").unwrap();
+    let services = Arc::new(TestFiles { live: live.clone(), ..Default::default() });
+    let host = ExtHost::start(vec![dir], None).with_services(services.clone());
+    for method in ["readText", "listFiles"] {
+        let rows = run(&host, "search", method, None);
+        assert_eq!(rows[0].title, "search: readText: use it in items or an action");
+    }
+    let items = host.items("items", None).recv().unwrap().rows.unwrap();
+    let row = &items[0];
+    assert_eq!(row.title, "Part number");
+    assert_eq!(host.detail("items", row).recv().unwrap().result.unwrap_err(), "readText: use it in items or an action");
+    let action = |index| host.run_action("items", index, row).recv().unwrap().result;
+    assert_eq!(action(0).unwrap().message, "Part number");
+    assert_eq!(action(1).unwrap_err(), "readText: Parts table is not set");
+    assert_eq!(action(2).unwrap_err(), "readText: unknown is not set");
+    assert_eq!(action(3).unwrap_err(), r"readText: can't reach \\server\share");
+    fs::remove_file(live).unwrap();
+    assert_eq!(action(0).unwrap_err(), "readText: can't find parts.csv");
+    assert_eq!(services.logs.lock().unwrap().last().unwrap(), "ext: read items.chosen failed: can't find parts.csv");
+}
+
+#[test]
+fn files_read_timeout_returns_without_waiting_for_the_backend() {
+    let dir = tmpdir("files-timeout");
+    fs::write(dir.join("slow.txt"), "late").unwrap();
+    fs::write(dir.join("slow.js"), r#"
+export const meta = {api: 1, keyword: "slow", files: {source: {kind: "file"}}};
+export function items(ctx) { return [{title: ctx.readText("source")}]; }
+"#).unwrap();
+    let services = Arc::new(TestFiles { live: dir.join("slow.txt"), ..Default::default() });
+    let host = ExtHost::start(vec![dir], None).with_services(services.clone());
+    let started = Instant::now();
+    let outcome = host.items("slow", None).recv().unwrap();
+    assert_eq!(outcome.rows.unwrap_err(), "readText: timed out");
+    assert!(started.elapsed() < std::time::Duration::from_millis(3100));
+}
+
 impl Services for ReadingServices {
     fn run(&self, command: &RunCommand, _: Instant, _: &AtomicBool) -> Result<RunResult, RunError> {
         Ok(RunResult { stdout: command.args.join("\r\n"), ..Default::default() })

@@ -4,6 +4,7 @@ use super::{
     Redaction, RunResult, Runner, ServiceSource, Services, SettingKind, SettingValues, Settings,
 };
 use super::services::ExampleServices;
+use super::files::relative_path;
 use rquickjs::{Array, FromJs, Object, Value};
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -211,6 +212,15 @@ fn read_example(value: Value<'_>, index: usize, online: bool, guard: &Guard) -> 
             }
             example.services.windows = service_array(obj, "windows", &path)?;
             example.services.displays = service_array(obj, "displays", &path)?;
+            if let Some(files) = field::<Value>(obj, "files", &path, "an object")? {
+                let files = as_record(&files).ok_or_else(|| format!("{path}.files must be an object"))?;
+                for entry in files.props::<String, String>() {
+                    let (name, relative) = entry.map_err(|err|
+                        field_error(files, err, format!("{path}.files values must be strings")))?;
+                    let relative = relative_path(&relative).map_err(|reason| format!("{path}.files.{name}: {reason}"))?;
+                    example.services.files.paths.insert(name, relative);
+                }
+            }
             if let Some(data) = field::<Value>(obj, "data", &path, "JSON serializable")? {
                 example.services.data = fixture_json(data, &format!("{path}.data"))?;
             }
@@ -413,15 +423,19 @@ pub fn test_extension(path: &Path, opts: &TestOptions<'_>) -> TestReport {
                 example.local_today = opts.local_today;
                 example.utc_offset = opts.utc_offset;
                 example.number = number;
+                example.files.root = path.parent().filter(|parent| !parent.as_os_str().is_empty())
+                    .unwrap_or_else(|| Path::new(".")).to_owned();
+                example.files.services = opts.services.clone();
                 ServiceSource::Example(Arc::new(example))
             };
             let runner = Runner { guard: &guard, settings: &settings, meta: &meta, cancel: &cancel, http, redaction, services };
             let outcome = run_example(&runner, &loaded, &config, opts, &mut result, &mut redactions);
-            let missing_run = match &runner.services {
-                ServiceSource::Example(fixture) => fixture.missing_run.lock().unwrap().take(),
+            let missing_service = match &runner.services {
+                ServiceSource::Example(fixture) => fixture.missing_run.lock().unwrap().take()
+                    .or_else(|| fixture.files.missing.lock().unwrap().take()),
                 _ => None,
             };
-            if let Some(missing) = missing_run.or_else(|| fixture.and_then(|f| f.missing.lock().unwrap().take())) {
+            if let Some(missing) = missing_service.or_else(|| fixture.and_then(|f| f.missing.lock().unwrap().take())) {
                 // JSでcatchしていても, 足りない作り物の応答を報告する.
                 return match outcome {
                     Err(ref err) if err.message == missing => outcome,

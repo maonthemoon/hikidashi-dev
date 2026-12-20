@@ -25,6 +25,8 @@ use std::time::{Duration, Instant};
 mod data;
 mod declarations;
 pub use declarations::{blocked_program, is_absolute_program_path, RunSpec};
+mod files;
+pub use files::{FileEntry, FileKind, FilePath, FileServices, FileSpec};
 mod host;
 pub use host::{Access, ExtHost, ExtensionFile, PermissionChanges};
 mod http;
@@ -81,6 +83,7 @@ pub struct ExtMeta {
     pub net: Vec<String>,
     pub uses: Vec<String>,
     pub run: Vec<RunSpec>,
+    pub files: Vec<FileSpec>,
     pub wait_ms: u64,
     pub detail: bool,
 }
@@ -513,7 +516,10 @@ fn read_meta(loaded: &Loaded, guard: &Guard, name: &str) -> Result<(ExtMeta, Vec
         // 例の値は例ごとに読む. 循環する値があっても, ほかの宣言の読み込みを妨げない.
         let obj = meta.as_object();
         let has_examples = obj.map(|obj| obj.contains_key("examples")).transpose().map_err(d)?.unwrap_or(false);
-        let json = if let Some(obj) = obj.filter(|_| has_examples) {
+        let file_declaration: Value = obj.map(|obj| obj.get("files")).transpose().map_err(d)?
+            .unwrap_or_else(|| Value::new_undefined(c.clone()));
+        let files = files::read_specs(&file_declaration)?;
+        let json = if let Some(obj) = obj.filter(|_| has_examples || !file_declaration.is_undefined()) {
             let declarations = Object::new_proto(c.clone(), None).map_err(d)?;
             for field in ["keyword", "title", "clipboard", "calc", "calcBits", "refresh",
                 "refresh_after_action", "settings", "net", "uses", "run", "wait_ms"] {
@@ -561,7 +567,7 @@ fn read_meta(loaded: &Loaded, guard: &Guard, name: &str) -> Result<(ExtMeta, Vec
         let run = declarations::read_run(&v, &mut warnings)?;
         let mut meta = ExtMeta { name: name.to_string(), api, keyword, title, clipboard, calc, calc_bits,
             items: has_items, ignores_search, refresh_secs, items_refresh_open, refresh_after_action,
-            settings, net, uses, run, wait_ms: 0, detail: detail.is_function() };
+            settings, net, uses, run, files, wait_ms: 0, detail: detail.is_function() };
         meta.wait_ms = v.get("wait_ms").and_then(|x| x.as_f64())
             .map_or(if meta.slow_search() { 100 } else { 0 }, |ms| ms.clamp(0.0, 2000.0) as u64);
         Ok((meta, warnings))
@@ -669,9 +675,10 @@ impl Runner<'_> {
             let exports = loaded.exports.clone().restore(&c).map_err(err)?;
             let ctx = call_context(&c, raw, clipboard, &options, &secrets, &http).map_err(err)?;
             services.install(&ctx, self.meta, matches!(kind, CallKind::Action)).map_err(err)?;
+            files::install(&services, &ctx, self.meta, matches!(kind, CallKind::Items | CallKind::Action)).map_err(err)?;
             call(&c, &exports, ctx, &services)
         });
-        let run_timeout = services.take_timeout();
+        let service_timeout = services.take_timeout();
         http.extend_redactions(services.take_redactions());
         // 通信が期限を過ぎて戻り, JSがそのままreturnした場合も時間切れにする.
         let interrupted = self.guard.check();
@@ -679,7 +686,7 @@ impl Runner<'_> {
         if self.cancel.load(Ordering::Acquire) {
             result = Err("cancelled".into());
         } else if interrupted {
-            if let Some(message) = run_timeout {
+            if let Some(message) = service_timeout {
                 if !matches!(&result, Err(err) if err.message == message) {
                     result = Err(Failure { message, exception: Some(("Error".into(), String::new())) });
                 }
