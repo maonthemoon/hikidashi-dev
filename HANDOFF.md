@@ -1,6 +1,6 @@
 # HANDOFF: Hikidashi(Windows向けランチャー)
 
-最終更新: 2026-12-15
+最終更新: 2026-12-21
 
 新しいセッションでは, まずこのファイルだけを読む(短く保つ). 詳しい記録は`dev/docs/handoff/`にあり, 必要なときに番号や語で`grep`して, その部分だけ読む.
 
@@ -13,11 +13,13 @@
 | 強み, 弱み, ほかのランチャーとの比較, 紹介文の書き方 | `dev/POSITIONING.md` |
 | 検討のメモ, PoC, READMEとマニュアルの構成, 配る準備 | `dev/docs/01_`〜`04_` |
 
-## 今の状態と次にやること(2026-12-15)
+## 今の状態と次にやること(2026-12-21)
 **次にやること(上から順に)**
-1. 会社PCのv1の確認(最新)(1.0.0-preview.6. 2026-12-15に出し直した. 46項目. X67のVC10を足した)の結果待ち. 区分R(R1〜R7)の結果で, 1章の3つの例, X13の9つの拡張(Confluence, Asana, Teams), Outlookのアドレス帳, 添付, 予定のTeamsのリンクの計画を立てる.
+1. 会社PCのv1の確認(最新)の結果待ち(1.0.0-preview.7. 2026-12-21に出し直した. 13区分44項目. https://claude.ai/artifact/Gtiqfm15FRzcP9aQQdyHma ). 区分Pは, v0.2系を止めて入れ替える手順(X69). 区分F(ファイルを読む拡張. X68)は会社の共有フォルダーの表で見る. 区分R(R1〜R10)の結果で, 会社のサービスの拡張の計画(`dev/docs/06_会社のサービスの拡張の計画(下書き).md`. 前調べは`06_拡張の前調べ(2026-12-16).md`)を直して決める. 結果を受けたら, 決定事項の「未確認」の印を消し, `確認の記録.md`に書く.
 2. 画面が止まる件(X63のNG2): 次に`ui: no response`が出たら, 見張りの名前(`paint row confirm/tag/name/sub`, `paint icon …`)で場所を見て直す.
-3. 残り: dupinの定点観測(時期が来ている), マニュアルの動く画像(`tools/make-demo.py`. v0.2系の見た目のまま), `wip/v1`のREADMEの「使い方」をv1に合わせる, 自前のPCで`e2e.ps1`を流す作り(データの置き場の指定. 相談してから).
+3. 残り: 自前のPCで`e2e.ps1`を流す作り(データの置き場の指定. 相談してから). dupinの定点観測で挙がった, 拡張の試しの例を強くする考え方(例のない拡張を失敗にする, 例の中で「今」を決める, 拡張に版の番号. `dev/docs/dupin定点観測/2026-12-16.md`の4.3)を取り入れるかの相談.
+- **2026-12-16〜21に済んだこと**: 区分Rの前調べと計画の下書き, dupinの定点観測(2026-12-16. 強みの比較は変わらず, コードの写しもない), `wip/v1`のREADMEの使い方とマニュアルの動く画像をv1に, 拡張がファイルを読む(X68. codex-loop `v1-ext-files`. モック https://claude.ai/artifact/ESzgGdHD5rw9Z7rNtecsgc ), 試し版も`%APPDATA%\Hikidashi`を使いv0.2系と入れ替える(X69), ホットキーを聞く画面を隠さない(X70), ChatGPTの入力欄の比べ方(X71. 1.0.0-preview.6では2行以上の文と長い文を送らずに止めていた). `wip/v1`のfe7db8dで全ケースのe2eが通り(v49と29は1回目に一時的に落ち, 回し直して通った), 1.0.0-preview.7を出した. 自前のPCの結果は`確認の記録.md`の2026-12-21.
+- **自前のPCに入れたもの**: WSL1のAlpine(`sandbox\hikidashi\wsl-alpine`, 名前`HikidashiAlpine`. WSLの既定の版を2から1に変えた. 消すなら`wsl --unregister HikidashiAlpine`と`wsl --set-default-version 2`). v0.2.43のexe(`sandbox\hikidashi\v02`). 確認のスクリプト(`own-check.ps1`)は, `%APPDATA%\Hikidashi`, `%APPDATA%\Hikidashi-v1`, 自動起動の登録を控えて戻し, 開いたExcelを終わらせる.
 - **自前のWindowsのPCで確かめる(X62)**: raspiからTailscaleとSSHで動かす(`dev/tools/own-pc/run.sh own-tour|own-check -Cases …`. 決まりは`AGENTS.md`, 機械の事実はスキル`machines`). `own-check.ps1`の区分はK, E, T, F, A, D, L, S, W, X(2つ目を開けないアプリ), G, GT, GG, GGB(ChatGPT), C, N. ChatGPTは専用のブラウザー(`%LOCALAPPDATA%\Hikidashi\ChatGPT\Edge`)にログイン済み. 流す前にユーザーに「PCを触らない」声かけをもらう. このPCはPentium 4415Y, メモリ4GBで, ChatGPTを3つ同時に開くと止まる. 結果は`確認の記録.md`.
 - **v0.2系はv0.2.43で開発を止めた(2026-12-12. K126)**. バグがあってもv0.2系は直さない. 以後はv1で直す. 下のv0.2系の確認(最新)の結果待ちは, もらえたら`確認の記録.md`に書くだけで, 直すのはv1で同じことが起きるときだけ.
 - **試し版1.0.0-preview.6を出した(2026-12-15)**: `wip/v1`の6b1b860から(X65〜X67のChatGPTの直しとマニュアル入り). e2eはケース6, 23を含む全ケースが通った(run 49539668956).
