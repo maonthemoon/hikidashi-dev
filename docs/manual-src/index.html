@@ -205,7 +205,7 @@ git clone https://github.com/maonthemoon/hikidashi.git</code></pre>
         </div>
         <ul>
           <li>文字キーや<kbd>Space</kbd>などは, 単独では登録できません. どのアプリでもそのキーが打てなくなるためです.</li>
-          <li>ほかのアプリが使っているキーを押すと, <code>Alt+Space is used by another app. Try another key.</code>と出ます. 別のキーを押すか, そのアプリの設定を変えます(<a href="#faq-alt-space">PowerToysからAlt+Spaceを引き継ぐ</a>).</li>
+          <li>ほかのアプリがホットキーにしているキーを押すと, そのアプリが動きます(そのアプリのウィンドウが出るなど). 聞いている間はHikidashiのウィンドウは隠れずに残るので, クリックして戻り, 別のキーを押します. 登録できなかったキーは<code>Alt+Space is used by another app. Try another key.</code>と出ます. そのキーを使いたいときは, そのアプリの設定を変えます(<a href="#faq-alt-space">PowerToysからAlt+Spaceを引き継ぐ</a>).</li>
           <li><kbd>Esc</kbd>を押すと, 登録せずにやめます. あとからタスクトレイのメニューの<code>Change hotkey…</code>で登録できます.</li>
         </ul>
         <p>ホットキーがなくても, タスクトレイのアイコンをクリックすればウィンドウを出せます.</p>
@@ -785,6 +785,14 @@ $zip</code></pre>
         <h3 id="ext-allow">許可する</h3>
         <p>打った文字を外へ送る, クリップボードや予定を読む, プログラムを動かすといった拡張は, 初めてキーワードを打ったときに一覧の代わりに<code>Allow 拡張の名前?</code>の行を出し, 何をするかを箱に並べます(例: <code>Sends what you type to https://…</code>, <code>Reads your Outlook calendar</code>, <code>Runs …</code>). 読んで<kbd>Enter</kbd>を押すと許可します. 許可するまでは何も送りません. <kbd>Esc</kbd>で抜けると許可しないままで, 次に打つとまた聞きます. 拡張を新しくして, できることが増えたときも, 増えた行に<code>New</code>を付けて聞き直します. 同梱の拡張は聞きません.</p>
         <p>許可を取り消すには, 設定の<code>Extensions</code>でその拡張を選び, <code>Revoke</code>を押します.</p>
+        <h3 id="ext-files">ファイルを読む拡張</h3>
+        <p>共有フォルダーの品番の表(CSV)などを読んで一覧にする拡張は, 許可の箱に<code>Reads 品番の表: \\server\share\品番一覧.csv</code>のように, 読む場所の名前とパスを出します. 拡張が読めるのは, そこに出た場所の中だけです. 書き込むことはできません.</p>
+        <ul>
+          <li>拡張にパスが書いていないときは, 一覧の代わりに<code>Choose the file for 品番の表</code>の行が出ます. <kbd>Enter</kbd>でファイルを選ぶ画面が開き, 選んで開くと, それで許可したことになります. 共有フォルダーの場所が人によって違っても, 拡張のファイルを直さずに使えます.</li>
+          <li>読むのは一覧を作るとき(初めて打ったときと, 拡張が決めた間隔)だけで, 打つたびには読みません. 文字コードは, Excelで「CSV (コンマ区切り)」と「CSV UTF-8」のどちらで保存したものも読めます.</li>
+          <li>共有フォルダーにつながらないときは, 前に読んだ一覧のまま探せます. 下に<code>Can't reach 品番の表 · showing the list from 12/18 10:30</code>のように, いつの一覧かが出ます. ファイルが動かされたときは<code>Can't find 品番一覧.csv · … · choose it again in Settings</code>と出るので, 設定で選び直します.</li>
+          <li>選んだ場所は, 設定の<code>Extensions</code>でその拡張を選ぶと, 名前, 場所, 状態(<code>Read 12/18 10:30 · 1,240 rows</code>など)の表で見られます. 行を選んで<code>Change…</code>で選び直せます.</li>
+        </ul>
         <h3 id="ext-settings">設定の<code>Extensions</code></h3>
         <p>入っている拡張が, 名前, キーワード, 状態で並びます. 状態は, <code>OK</code>(使える), <code>Needs setup</code>(要る設定が空), <code>Not allowed</code>(まだ許可していない), <code>Error</code>(ファイルを読み込めない), <code>Off</code>(オフにしてある)のどれかです. 行の頭のチェックをクリックすると, オンとオフが切り替わります. 拡張を選ぶと, 下に許可の欄と拡張の設定の欄(プロジェクトの番号やトークンなど)が出ます. <code>*</code>の付いた欄が空のままだと, キーワードを打ったときに<code>Set up 拡張の名前</code>の行が出て, <kbd>Enter</kbd>でこの欄を開きます. トークンのような秘密の値は, このPCの自分のアカウントでだけ読めるよう暗号化して<code>%APPDATA%\Hikidashi\secrets.dat</code>に置き, <code>config.toml</code>には書きません.</p>
         <p>読み込めない拡張は状態が<code>Error</code>になり, 選ぶとエラーの文(ファイルの行と列)と<code>Open file</code>, <code>Copy error</code>が出ます.</p>
@@ -961,6 +969,7 @@ search_log = true</code></pre>
               <tr><td><code>%APPDATA%\Hikidashi\ext-allowed.json</code></td><td>拡張に出した許可</td></tr>
               <tr><td><code>%APPDATA%\Hikidashi\single-window-apps.txt</code></td><td>2つ目のウィンドウを開けなかったアプリ(<a href="#ws">ワークスペース</a>で, 開いていれば起動せずに動かす)</td></tr>
               <tr><td><code>%APPDATA%\Hikidashi\secrets.dat</code></td><td>拡張の秘密の値. このPCの自分のアカウントでだけ読めるよう暗号化してある</td></tr>
+              <tr><td><code>%LOCALAPPDATA%\Hikidashi\ext-lists</code></td><td>ファイルを読む拡張が, 最後に読めた一覧(共有フォルダーにつながらないときに使う)</td></tr>
               <tr><td><code>%APPDATA%\Hikidashi\config.toml.bak-v0</code>, <code>backup-…</code></td><td>v0.2系の設定の控え(<a href="#update-v1">v0.2系から上げるとき</a>), 読み込む前の控え(<a href="#transfer">書き出しと読み込み</a>)</td></tr>
               <tr><td><code>%LOCALAPPDATA%\Hikidashi\extensions</code></td><td>同梱の拡張(<code>kill.js</code>, <code>calendar.js</code>, <code>clipboard.js</code>, <code>workspace.js</code>, <code>mipi.js</code>)の写し. 起動のたびに書き直す</td></tr>
               <tr><td><code>%LOCALAPPDATA%\Hikidashi\runs</code></td><td>待たない操作が失敗したときの出力(新しい20件)</td></tr>
@@ -1061,6 +1070,7 @@ search_log = true</code></pre>
           <li><a href="#extensions">拡張を使う</a></li>
           <li class="toc__sub"><a href="#ext-install">入れる</a></li>
           <li class="toc__sub"><a href="#ext-allow">許可する</a></li>
+          <li class="toc__sub"><a href="#ext-files">ファイルを読む拡張</a></li>
           <li class="toc__sub"><a href="#ext-settings">設定の<code>Extensions</code></a></li>
           <li class="toc__sub"><a href="#ext-use">使うときの表示</a></li>
           <li><a href="#ext-create">拡張を作る</a></li>

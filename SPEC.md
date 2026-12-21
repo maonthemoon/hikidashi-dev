@@ -294,7 +294,7 @@
 
 ## 9. 起動, 常駐, 更新
 
-- **初めての起動:** ホットキーを聞く(押したキーをそのまま登録. 修飾キーなしの普通のキーは不可). 登録できたら, Windowsと一緒に起動するかを聞く(A1, A6).
+- **初めての起動:** ホットキーを聞く(押したキーをそのまま登録. 修飾キーなしの普通のキーは不可). 登録できたら, Windowsと一緒に起動するかを聞く(A1, A6). 聞いている間は, ほかのウィンドウが前に出ても隠さない(ほかのアプリがホットキーにしているキーを押すと, そのアプリのウィンドウが前に出るため. ログ`hotkey: kept the prompt while another window is in front`. X70).
 - **ホットキーが使われているとき:** 「Alt+Space is used by another app」と出して, ほかのキーを聞く. 会社PCではPowerToysのランチャーを止めてから`Alt+Space`を引き継ぐ(A1).
 - **常駐:** タスクトレイ. 左クリックで窓を出す. 右クリックのメニューは`Show Hikidashi`, `Change hotkey…`, `Start with Windows`, `Rebuild index`, `Settings`, `Manual`, `Quit`(A6, K1, K14). アイコンにポインターを置くと`Hikidashi 0.2.27 (Ctrl+Alt+Space)`のように版と窓を出すホットキーを出す(ホットキーがなければ`(no hotkey)`. K65, K103. wakudoriと同じ).
 - **マニュアル:** トレイの`Manual`は, 必ずexeと一緒に配る`docs\manual.html`を既定のブラウザーで開く. Webは見にいかない(書体も埋め込む. K46. wakudoriのH9と同じ. exeへの埋め込み(K14)はやめた). exeの隣の`docs`(ZIP), 1つ上の`docs`(リポジトリの`bin`)の順に探し, なければ知らせを出す.
