@@ -41,7 +41,6 @@ mod settings;
 mod settings_transfer;
 mod shellmenu;
 mod storage;
-mod preview;
 mod system;
 mod theme;
 mod util;
@@ -95,7 +94,8 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 pub use paint::Fonts;
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
-const APP_NAME: &str = hikidashi_core::app_name(VERSION);
+/// 試し版(版にハイフンがあるもの)も通常版と同じ名前とデータの置き場を使う. v0.2系と並べて動かさず, 入れ替える前提(X69)
+const APP_NAME: &str = hikidashi_core::REGULAR_APP_NAME;
 const PRODUCT_NAME: PCWSTR = w!("Hikidashi");
 
 /// 左ボタンでウィンドウをつかんで動かす(K119). 押したまま5px動いたら動かし始める
@@ -5114,6 +5114,12 @@ fn wndproc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESUL
                 }
                 let to = HWND(lparam.0 as *mut _);
                 let to = if to.is_invalid() { unsafe { GetForegroundWindow() } } else { to };
+                // ホットキーを聞いている間は隠さない. 隠すとホットキーが決まらないまま残る
+                // (押したキーをほかのアプリが登録していると, そのアプリの窓が前に出る. X70)
+                if activation == WA_INACTIVE && app.capture && app.visible() {
+                    storage::log("hotkey: kept the prompt while another window is in front");
+                    return None;
+                }
                 if activation == WA_INACTIVE && !app.composing() && app.visible()
                     && app.kind_actions.hide_at.is_none()
                     && !app.ext_file_dialog_open
@@ -5822,7 +5828,6 @@ pub fn run() {
     if let Some(code) = settings_transfer::cli(class) {
         std::process::exit(code);
     }
-    preview::copy_on_first_run();
     if let Some(code) = ext_test::run() {
         std::process::exit(code);
     }
@@ -5870,9 +5875,6 @@ pub fn run() {
         }
         // 前のものが終わるのを待つ
         std::thread::sleep(std::time::Duration::from_millis(100));
-    }
-    if first && APP_NAME == hikidashi_core::PREVIEW_APP_NAME {
-        storage::log(&format!("preview: running as {APP_NAME} (version {VERSION})"));
     }
     if restarting {
         storage::log(&format!("restart: {} after {} ms", if first { "previous Hikidashi quit" } else { "previous Hikidashi did not quit" }, started.elapsed().as_millis()));
