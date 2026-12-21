@@ -761,7 +761,7 @@ export function detail(row, ctx) {
             [E2E]::Press($VK.Down); Start-Sleep -Milliseconds 200
             $n = (Get-Log).Length
             [E2E]::Press($VK.Enter)
-            Check "W3 再現が終わる" (Wait-Until { (Get-LogSince $n) -match "(?i)restored|arrange" } 30000)
+            Check "W3 再現が終わる(arrange done)" (Wait-Until { (Get-LogSince $n) -match "windows: arrange done" } 90000)
             Start-Sleep -Seconds 3
             Save-Screen "W3 再現したあと(画面全体)" | Out-Null
             Write-Host ("  " + (((Get-LogSince $n) -split "`n" | Where-Object { $_ -match "windows:|arrange|Restored" } | Select-Object -Last 8) -join " / "))
