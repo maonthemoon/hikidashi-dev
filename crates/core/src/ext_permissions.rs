@@ -1,5 +1,6 @@
-//! 拡張に許可した送り先, クリップボード, サービス, プログラムの記録.
+//! 拡張に許可した送り先, クリップボード, サービス, プログラム, ファイルの記録.
 
+use crate::netpath::is_absolute_file_path;
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, io, path::Path};
 
@@ -13,6 +14,8 @@ pub struct Grant {
     pub uses: Vec<String>,
     #[serde(default)]
     pub run: Vec<String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub files: BTreeMap<String, String>,
     pub date: String,
     // 今の版で意味の分からない項目も, ファイルを書き直すときは残す.
     #[serde(flatten)]
@@ -25,20 +28,29 @@ pub struct Requirements<'a> {
     pub clipboard: bool,
     pub uses: Vec<String>,
     pub run: Vec<String>,
+    /// 宣言した場所の名前とパス. パスを利用者が選ぶ場所はNone.
+    pub files: BTreeMap<String, Option<String>>,
 }
 
 impl Requirements<'_> {
     pub fn is_empty(&self) -> bool {
-        self.net.is_empty() && !self.clipboard && self.uses.is_empty() && self.run.is_empty()
+        self.net.is_empty() && !self.clipboard && self.uses.is_empty() && self.run.is_empty() && self.files.is_empty()
     }
 }
 
 impl Grant {
+    pub fn file_path(&self, name: &str, declared: Option<&str>) -> Option<&str> {
+        let path = self.files.get(name)?;
+        (is_absolute_file_path(path) && !path.contains('\0') && declared.is_none_or(|declared| path == declared))
+            .then_some(path.as_str())
+    }
+
     pub fn covers(&self, required: &Requirements<'_>) -> bool {
         (!required.clipboard || self.clipboard)
             && required.net.iter().all(|url| self.net.contains(url))
             && required.uses.iter().all(|name| self.uses.contains(name))
             && required.run.iter().all(|key| self.run.contains(key))
+            && required.files.iter().all(|(name, path)| self.file_path(name, path.as_deref()).is_some())
     }
 }
 
@@ -68,12 +80,17 @@ impl Grants {
 
     pub fn allow(&mut self, name: &str, required: Requirements<'_>, date: String) {
         let grant = self.0.entry(name.into()).or_insert_with(|| Grant {
-            net: vec![], clipboard: false, uses: vec![], run: vec![], date: String::new(), extra: BTreeMap::new(),
+            net: vec![], clipboard: false, uses: vec![], run: vec![], files: BTreeMap::new(),
+            date: String::new(), extra: BTreeMap::new(),
         });
         grant.net = required.net.to_vec();
         grant.clipboard = required.clipboard;
         grant.uses = required.uses;
         grant.run = required.run;
+        grant.files = required.files.into_iter().filter_map(|(name, path)| {
+            let path = path.or_else(|| grant.file_path(&name, None).map(str::to_owned))?;
+            (is_absolute_file_path(&path) && !path.contains('\0')).then_some((name, path))
+        }).collect();
         grant.date = date;
     }
 
@@ -130,9 +147,11 @@ mod tests {
         assert!(grants.allows("e2enet", &requirements(&net, false)));
         assert!(grants.get("e2enet").unwrap().uses.is_empty());
         assert!(grants.get("e2enet").unwrap().run.is_empty());
+        assert!(grants.get("e2enet").unwrap().files.is_empty());
         let requested = || Requirements {
             net: &net, clipboard: true,
             uses: vec!["clipboard-history".into()], run: vec!["find=where.exe {name} [typing]".into()],
+            files: BTreeMap::new(),
         };
         assert!(!grants.allows("e2enet", &requested()));
         grants.allow("e2enet", requested(), "2026-12-09".into());
@@ -171,5 +190,38 @@ mod tests {
         for changed in ["find=where.exe {name} [typing]", "find=where.exe /Q {name}", "find=another.exe {name}"] {
             assert!(!grants.allows("example", &requested(&["calendar"], &[changed])));
         }
+    }
+
+    #[test]
+    fn file_grant_keeps_a_chosen_path_when_other_permissions_are_updated() {
+        let declared = r"\\server\share\parts.csv";
+        let picked = r"C:\parts\old.csv";
+        let mut grants = Grants::default();
+        let requested = || Requirements {
+            files: [("source".into(), Some(declared.into())), ("archive".into(), None)].into(),
+            ..Default::default()
+        };
+
+        grants.allow("parts", requested(), "2026-12-20".into());
+        assert!(!grants.allows("parts", &requested()));
+
+        let mut chosen = requested();
+        chosen.files.insert("archive".into(), Some(picked.into()));
+        grants.allow("parts", chosen, "2026-12-20".into());
+
+        let mut with_clipboard = requested();
+        with_clipboard.clipboard = true;
+        grants.allow("parts", with_clipboard, "2026-12-21".into());
+
+        let bytes = grants.to_json().unwrap();
+        let json: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(json["parts"]["files"], serde_json::json!({ "source": declared, "archive": picked }));
+        let restored: Grants = serde_json::from_slice(&bytes).unwrap();
+        assert!(restored.allows("parts", &requested()));
+        assert_eq!(restored.get("parts").unwrap().file_path("archive", None), Some(picked));
+
+        let mut changed = requested();
+        changed.files.insert("source".into(), Some(r"\\server\share\new.csv".into()));
+        assert!(!restored.allows("parts", &changed));
     }
 }

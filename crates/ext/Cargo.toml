@@ -8,4 +8,5 @@ description = "HikidashiのJavaScript拡張を動かす(Windowsに依存しな�
 [dependencies]
 hikidashi-core = { path = "../core" }
 rquickjs = "0.14.0"
+serde = { version = "1.0.229", features = ["derive", "rc"] }
 serde_json = "1.0.154"

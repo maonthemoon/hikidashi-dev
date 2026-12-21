@@ -1,12 +1,14 @@
 //! スクリプトと拡張の一覧を裏で読み, 読み直し中も前の結果を使う.
 
-use super::{clipboard, ext, scripts, storage, App, HWND, LPARAM, WPARAM, SearchFiles};
+use super::{clipboard, ext, scripts, storage, util, App, HWND, LPARAM, WPARAM, SearchFiles};
+use hikidashi_core::ext_lists::{self, SavedList};
+use hikidashi_core::ext_permissions::{Grants, FILE_NAME};
 use hikidashi_core::router::{Mode, Row};
 use hikidashi_core::scripts::{self as cscripts, ListCache, ListEntry, Script, TIMEOUT_SECS};
-use hikidashi_ext::{Access, ActionRow, ExtHost, ExtMeta, ListOptions, LogRedactions, RowStyle};
+use hikidashi_ext::{Access, ActionRow, ExtHost, ExtItem, ExtMeta, ListOptions, LogRedactions, RowStyle};
 use hikidashi_ext::presentation::{apply_list_style, list_entry};
-use std::collections::HashMap;
-use std::path::Path;
+use std::collections::{BTreeMap, HashMap};
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
@@ -64,6 +66,42 @@ impl Target {
             Self::Extension(m) => format!("ext:{}", m.name),
         }
     }
+
+    fn saved_list_path(&self) -> Option<PathBuf> {
+        let Self::Extension(meta) = self else { return None };
+        (!meta.files.is_empty()).then(|| storage::install_dir().join(ext_lists::DIRECTORY).join(format!("{}.json", meta.name)))
+    }
+
+    fn load_saved_list(&self) -> Option<CachedList> {
+        let Self::Extension(meta) = self else { return None };
+        let saved = SavedList::<Vec<ExtItem>, ListOptions, LogRedactions>::read(&self.saved_list_path()?).ok()??;
+        let grants = Grants::read(&storage::data_dir().join(FILE_NAME)).ok()?;
+        let current: std::collections::BTreeMap<_, _> = meta.files.iter().filter_map(|spec| {
+            grants.get(&meta.name).and_then(|g| g.file_path(&spec.name, spec.path.as_deref()))
+                .map(|path| (spec.name.clone(), path.to_owned()))
+        }).collect();
+        if !ext_lists::paths_match(&saved.files, &current) { return None; }
+        let mut cache = CachedList::from_items(self, saved.items, saved.options, saved.log_redactions);
+        cache.files = saved.files;
+        Some(cache)
+    }
+
+    fn current_files(&self) -> Option<BTreeMap<String, String>> {
+        let Self::Extension(meta) = self else { return None };
+        let grants = Grants::read(&storage::data_dir().join(FILE_NAME)).ok()?;
+        Some(meta.files.iter().filter_map(|spec| {
+            grants.get(&meta.name).and_then(|grant| grant.file_path(&spec.name, spec.path.as_deref()))
+                .map(|path| (spec.name.clone(), path.to_owned()))
+        }).collect())
+    }
+
+    fn cache_matches(&self, cache: &CachedList) -> bool {
+        match self {
+            Self::Extension(meta) if !meta.files.is_empty() => self.current_files()
+                .is_some_and(|current| ext_lists::paths_match(&cache.files, &current)),
+            _ => true,
+        }
+    }
 }
 
 #[derive(Default)]
@@ -72,6 +110,7 @@ struct State {
     fetched: Option<Instant>,
     running: bool,
     queued: bool,
+    reading_on_open: bool,
     error: Option<String>,
 }
 
@@ -80,6 +119,26 @@ struct CachedList {
     actions: Vec<ItemAction>,
     options: ListOptions,
     log_redactions: LogRedactions,
+    files: std::collections::BTreeMap<String, String>,
+}
+
+impl CachedList {
+    fn new(target: &Target, rows: Vec<ListEntry>, actions: Vec<ItemAction>, options: ListOptions, log_redactions: LogRedactions) -> Self {
+        let rows = if target.is_process_list() {
+            ListCache::for_processes(rows)
+        } else {
+            ListCache::new(rows, &target.key_prefix())
+        };
+        Self { rows: Arc::new(rows), actions, options, log_redactions, files: BTreeMap::new() }
+    }
+
+    fn from_items(target: &Target, items: Vec<ExtItem>, options: ListOptions, log_redactions: LogRedactions) -> Self {
+        let rows = items.iter().map(list_entry).collect();
+        let actions = items.into_iter().map(|item| ItemAction {
+            row: ActionRow::from(&item), enter_action: item.enter_runs_action(), style: item.style,
+        }).collect();
+        Self::new(target, rows, actions, options, log_redactions)
+    }
 }
 
 struct ItemAction {
@@ -94,6 +153,18 @@ pub struct Lists(Arc<Mutex<HashMap<Key, Arc<Mutex<State>>>>>);
 impl Lists {
     fn state(&self, target: &Target) -> Arc<Mutex<State>> {
         self.0.lock().unwrap().entry(target.key()).or_default().clone()
+    }
+
+    pub(super) fn load_saved_lists(&self, host: &ExtHost, extensions: &[ExtMeta]) {
+        for meta in extensions.iter().filter(|meta| meta.items && !meta.files.is_empty()) {
+            if !matches!(host.access(meta), Some(Access::Allowed)) {
+                continue;
+            }
+            let target = Target::Extension(meta.clone());
+            if let Some(cache) = target.load_saved_list() {
+                self.state(&target).lock().unwrap().cache = Some(Arc::new(cache));
+            }
+        }
     }
 
     pub fn retain_scripts(&self, scripts: &[Script]) {
@@ -141,6 +212,8 @@ impl Request {
                     storage::log(&format!("list: refresh {:?} ({reason})", self.target.keyword()));
                 }
             }
+            st.reading_on_open |= reason == Some("open")
+                && matches!(&self.target, Target::Extension(meta) if !meta.files.is_empty());
             if st.running {
                 st.queued |= reason.is_some();
                 return;
@@ -156,6 +229,14 @@ impl Request {
             let mut reason = reason;
             loop {
                 let (result, log) = self.read(reason.take());
+                {
+                    let mut st = worker.lock().unwrap();
+                    if st.cache.as_ref().is_some_and(|cache| !self.target.cache_matches(cache)) {
+                        st.cache = None;
+                    }
+                }
+                let missing = result.is_err() && worker.lock().unwrap().cache.is_none();
+                let saved = missing.then(|| self.load_saved_list()).flatten();
                 let mut st = worker.lock().unwrap();
                 st.fetched = Some(Instant::now());
                 match result {
@@ -163,9 +244,15 @@ impl Request {
                         st.cache = Some(Arc::new(cache));
                         st.error = None;
                     }
-                    Err(error) => st.error = Some(error),
+                    Err(error) => {
+                        if st.cache.is_none() {
+                            st.cache = saved;
+                        }
+                        st.error = Some(error);
+                    }
                 }
                 let again = std::mem::take(&mut st.queued);
+                if !again { st.reading_on_open = false; }
                 st.running = again;
                 drop(st);
                 unsafe {
@@ -184,6 +271,7 @@ impl Request {
             st.fetched = Some(Instant::now());
             st.running = false;
             st.queued = false;
+            st.reading_on_open = false;
             st.error = Some(error.to_string());
         }
     }
@@ -192,9 +280,18 @@ impl Request {
         self.ensure(Some("after action"));
     }
 
+    fn load_saved_list(&self) -> Option<Arc<CachedList>> {
+        let Target::Extension(meta) = &self.target else { return None };
+        if meta.files.is_empty() || !matches!(self.host.as_ref()?.access(meta), Some(Access::Allowed)) {
+            return None;
+        }
+        self.target.load_saved_list().map(Arc::new)
+    }
+
     fn read(&self, reason: Option<&str>) -> (Result<CachedList, String>, Option<String>) {
         let (result, log) = match &self.target {
-            Target::Script(s) => (read_script(s).map(|rows| self.cache(rows, vec![], ListOptions::default(), LogRedactions::default())), None),
+            Target::Script(s) => (read_script(s).map(|rows|
+                CachedList::new(&self.target, rows, vec![], ListOptions::default(), LogRedactions::default())), None),
             Target::Extension(m) => {
                 let result = self.read_ext(m);
                 let log = match &result {
@@ -212,15 +309,6 @@ impl Request {
         (result, log)
     }
 
-    fn cache(&self, rows: Vec<ListEntry>, actions: Vec<ItemAction>, options: ListOptions, log_redactions: LogRedactions) -> CachedList {
-        let rows = if self.target.is_process_list() {
-            ListCache::for_processes(rows)
-        } else {
-            ListCache::new(rows, &self.target.key_prefix())
-        };
-        CachedList { rows: Arc::new(rows), actions, options, log_redactions }
-    }
-
     fn read_ext(&self, meta: &ExtMeta) -> Result<(CachedList, Duration), String> {
         let host = self.host.as_ref().ok_or("Extension host is unavailable")?;
         if !matches!(host.access(meta), Some(Access::Allowed)) {
@@ -236,11 +324,23 @@ impl Request {
             storage::log(&format!("ext: {} {warning}", meta.name));
         }
         let items = result.rows?;
-        let rows = items.iter().map(list_entry).collect();
-        let actions = items.into_iter().map(|item| ItemAction {
-            row: ActionRow::from(&item), enter_action: item.enter_runs_action(), style: item.style,
+        if let Some(path) = self.target.saved_list_path() {
+            let files = meta.files.iter().filter_map(|spec| {
+                Grants::read(&storage::data_dir().join(FILE_NAME)).ok()?.get(&meta.name)?
+                    .file_path(&spec.name, spec.path.as_deref()).map(|path| (spec.name.clone(), path.to_owned()))
+            }).collect();
+            let saved = SavedList {
+                read_at: util::now_secs(), items: &items, options: &result.options, log_redactions: &result.log_redactions, files,
+            };
+            if ext_lists::should_persist(!result.log_redactions.is_empty()) { let _ = saved.write(&path); }
+            else { let _ = std::fs::remove_file(path); }
+        }
+        let mut cache = CachedList::from_items(&self.target, items, result.options, result.log_redactions);
+        cache.files = meta.files.iter().filter_map(|spec| {
+            Grants::read(&storage::data_dir().join(FILE_NAME)).ok()?.get(&meta.name)?
+                .file_path(&spec.name, spec.path.as_deref()).map(|path| (spec.name.clone(), path.to_owned()))
         }).collect();
-        Ok((self.cache(rows, actions, result.options, result.log_redactions), result.elapsed))
+        Ok((cache, result.elapsed))
     }
 }
 
@@ -324,8 +424,8 @@ impl App {
         let already_open = previous.is_some_and(|view| {
             matches!(&view.target, Target::Extension(shown) if shown.name == meta.name && shown.items_refresh_open)
         });
-        if !already_open {
-            // 開く前の一覧は出さず, このときの読み込み結果を待つ.
+        // ファイルを読む拡張は失敗時に前の一覧を使うため, 読み込み中だけ隠す.
+        if !already_open && meta.files.is_empty() {
             self.lists.invalidate_extension(&meta.name);
         }
         let target = Target::Extension(meta);
@@ -342,7 +442,8 @@ impl App {
         let processes = view.target.is_process_list();
         let (cache, error) = {
             let st = state.lock().unwrap();
-            (st.cache.clone(), if st.running { None } else { st.error.clone() })
+            let cache = if st.reading_on_open { None } else { st.cache.clone() };
+            (cache.filter(|cache| view.target.cache_matches(cache)), if st.running { None } else { st.error.clone() })
         };
         Some(match (cache, error) {
             (Some(cache), _) => {
@@ -411,7 +512,7 @@ impl App {
         let view = self.list_view.as_ref().filter(|_| !self.script_view && self.menu.is_none() && !self.entering_action())?;
         let state = self.lists.state(&view.target);
         let st = state.lock().unwrap();
-        (st.running && st.cache.is_some()).then(|| format!("Updating {}…", view.target.title()))
+        (st.running && !st.reading_on_open && st.cache.is_some()).then(|| format!("Updating {}…", view.target.title()))
     }
 
     pub(super) fn is_list_row(&self, row: &Row) -> bool {

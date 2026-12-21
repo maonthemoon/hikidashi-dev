@@ -77,6 +77,34 @@ impl crate::ExtMeta {
 
     pub fn declares_permissions(&self) -> bool {
         self.clipboard || !self.net.is_empty() || self.permission_uses().next().is_some() || !self.run.is_empty()
+            || !self.files.is_empty()
+    }
+
+    pub fn permission_requirements(&self) -> hikidashi_core::ext_permissions::Requirements<'_> {
+        hikidashi_core::ext_permissions::Requirements {
+            net: &self.net, clipboard: self.clipboard,
+            uses: self.permission_uses().cloned().collect(),
+            run: self.run.iter().map(RunSpec::grant_key).collect(),
+            files: self.files.iter().map(|spec| (spec.name.clone(), spec.path.clone())).collect(),
+        }
+    }
+
+    pub fn permission_access(&self, grants: &hikidashi_core::ext_permissions::Grants) -> crate::Access {
+        let required = self.permission_requirements();
+        if grants.allows(&self.name, &required) {
+            return crate::Access::Allowed;
+        }
+        let previous = grants.get(&self.name);
+        crate::Access::NeedsPermission(crate::PermissionChanges {
+            first: previous.is_none(),
+            new_net: self.net.iter().filter(|url| previous.is_none_or(|grant| !grant.net.contains(url))).cloned().collect(),
+            new_clipboard: self.clipboard && previous.is_none_or(|grant| !grant.clipboard),
+            new_uses: required.uses.into_iter().filter(|name| previous.is_none_or(|grant| !grant.uses.contains(name))).collect(),
+            new_run: required.run.into_iter().filter(|key| previous.is_none_or(|grant| !grant.run.contains(key))).collect(),
+            new_files: required.files.into_iter().filter_map(|(name, path)| {
+                previous.and_then(|grant| grant.file_path(&name, path.as_deref())).is_none().then_some(name)
+            }).collect(),
+        })
     }
 }
 

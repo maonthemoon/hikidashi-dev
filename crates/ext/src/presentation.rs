@@ -1,6 +1,6 @@
 //! 拡張の行と操作を表示するときの決まり.
 
-use crate::{ExtItem, ExtMeta, ExtRow, ItemKind, ItemWord, PermissionChanges, RowIcon, RowStyle, SettingKind, SettingValues, missing_setting};
+use crate::{ExtItem, ExtMeta, ExtRow, FileKind, ItemKind, ItemWord, PermissionChanges, RowIcon, RowStyle, SettingKind, SettingValues, missing_setting};
 use hikidashi_core::catalog::Kind;
 use hikidashi_core::router::{Action, Icon, Mode, Row, RowKind, RowLookup, RowTag, Sym};
 use hikidashi_core::scripts::ListEntry;
@@ -176,6 +176,18 @@ pub fn permission_lines(meta: &ExtMeta, changes: &PermissionChanges) -> Vec<Perm
         });
     }
     lines.extend(service_permission_lines(meta, Some(changes)));
+    lines.extend(meta.files.iter().map(|file| {
+        let (verb, choose) = match file.kind {
+            FileKind::File => ("Reads", "you choose the file next"),
+            FileKind::Folder => ("Reads files in", "you choose the folder next"),
+        };
+        PermissionLine {
+            text: format!("{verb} {}: ", file.label),
+            code: file.path.clone().unwrap_or_default(),
+            suffix: if file.path.is_none() { choose.into() } else { String::new() },
+            new: !changes.first && changes.new_files.contains(&file.name),
+        }
+    }));
     if let Some((last, others)) = meta.settings.split_last() {
         let labels: Vec<_> = others.iter().map(|setting| setting.label.as_str()).collect();
         let labels = if labels.is_empty() { last.label.clone() } else { format!("{} and {}", labels.join(", "), last.label) };
@@ -224,13 +236,16 @@ pub fn service_permission_lines(meta: &ExtMeta, changes: Option<&PermissionChang
 
 pub fn permission_limits(meta: &ExtMeta) -> PermissionLine {
     let reads_clipboard = meta.clipboard || meta.uses.iter().any(|name| name == "clipboard-history");
-    let suffix = match (reads_clipboard, meta.run.is_empty()) {
-        (false, true) => "Can't read files or the clipboard, or run programs.",
-        (true, true) => "Can't read files or run programs.",
-        (false, false) => "Can't read files or the clipboard.",
-        (true, false) => "Can't read files.",
+    let files = if meta.files.is_empty() { "files" } else { "other files" };
+    let read = if reads_clipboard { format!("read {files}") } else { format!("read {files} or the clipboard") };
+    let suffix = match (!meta.files.is_empty() && meta.net.is_empty(), meta.run.is_empty()) {
+        (true, true) => format!("Can't send what you type, {read}, or run programs."),
+        (true, false) => format!("Can't send what you type or {read}."),
+        (false, true) if !reads_clipboard => format!("Can't {read}, or run programs."),
+        (false, true) => format!("Can't {read} or run programs."),
+        (false, false) => format!("Can't {read}."),
     };
-    PermissionLine { suffix: suffix.into(), ..Default::default() }
+    PermissionLine { suffix, ..Default::default() }
 }
 
 #[cfg(test)]

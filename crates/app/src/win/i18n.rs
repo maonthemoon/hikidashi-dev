@@ -101,6 +101,18 @@ mod tests {
 }
 
 const PAIRS: &[(&str, &str)] = &[
+    ("Reads files in {}: you choose the folder next", "{0}内のファイルを読みます. 次にフォルダーを選びます"),
+    ("Reads {}: you choose the file next", "{0}を読みます. 次にファイルを選びます"),
+    ("Reads files in {}: ", "{0}内のファイルを読みます: "),
+    ("Reads {}: ", "{0}を読みます: "),
+    ("Can't send what you type, read other files or the clipboard, or run programs.", "入力した内容の送信, ほかのファイルやクリップボードの読み取り, プログラムの実行はできません."),
+    ("Can't send what you type, read other files, or run programs.", "入力した内容の送信, ほかのファイルの読み取り, プログラムの実行はできません."),
+    ("Can't send what you type or read other files or the clipboard.", "入力した内容の送信や, ほかのファイルやクリップボードの読み取りはできません."),
+    ("Can't send what you type or read other files.", "入力した内容の送信や, ほかのファイルの読み取りはできません."),
+    ("Can't read other files or the clipboard, or run programs.", "ほかのファイルやクリップボードの読み取り, プログラムの実行はできません."),
+    ("Can't read other files or run programs.", "ほかのファイルの読み取りや, プログラムの実行はできません."),
+    ("Can't read other files or the clipboard.", "ほかのファイルやクリップボードは読み取れません."),
+    ("Can't read other files.", "ほかのファイルは読み取れません."),
     ("Reads the windows that are open (app, title, position), and opens and moves them", "開いているウィンドウのアプリ, タイトル, 位置を読み, ウィンドウを開いて移動します"),
     ("Arranging {}/{}…", "ウィンドウを配置中 {0}/{1}…"),
     ("Restored {} · opened {} · moved {} · could not place {}", "{0}を復元しました · 開いた窓 {1}件 · 移動した窓 {2}件 · 配置できなかったアプリ {3}"),

@@ -1,8 +1,8 @@
 //! 拡張のレーンから本体の機能を使う.
 
-use super::{clipboard, dict, ext_run, ext_windows, indexer, outlook, storage, util, winlist};
+use super::{clipboard, dict, ext_permission::Permissions, ext_run, ext_windows, indexer, outlook, storage, util, winlist};
 use hikidashi_core::{calendar, clip::{ClipEntry, ClipHistory, ClipKind}};
-use hikidashi_ext::{CalendarEvent, CalendarRange, CalendarStatus, ClipboardEntry, FileEntry, FileKind, FilePath, FileServices, Process, RunCommand, RunError, RunResult, Services};
+use hikidashi_ext::{CalendarEvent, CalendarRange, CalendarStatus, ClipboardEntry, FileEntry, FileKind, FilePath, FileServices, FileSpec, Process, RunCommand, RunError, RunResult, Services};
 use std::collections::HashMap;
 use std::fs;
 use std::io::{self, Read};
@@ -17,6 +17,7 @@ struct Launcher {
     clips: Arc<Mutex<ClipHistory>>,
     cal: Arc<Mutex<outlook::Cal>>,
     shared: Arc<indexer::Shared>,
+    permissions: Arc<Permissions>,
 }
 
 pub(super) struct WindowsServices {
@@ -25,9 +26,11 @@ pub(super) struct WindowsServices {
 }
 
 impl WindowsServices {
-    pub fn launcher(hwnd: HWND, clips: Arc<Mutex<ClipHistory>>, cal: Arc<Mutex<outlook::Cal>>, shared: Arc<indexer::Shared>) -> Self {
+    pub fn launcher(hwnd: HWND, clips: Arc<Mutex<ClipHistory>>, cal: Arc<Mutex<outlook::Cal>>,
+        shared: Arc<indexer::Shared>, permissions: Arc<Permissions>) -> Self
+    {
         Self {
-            launcher: Some(Launcher { hwnd: hwnd.0 as isize, clips, cal, shared }),
+            launcher: Some(Launcher { hwnd: hwnd.0 as isize, clips, cal, shared, permissions }),
             descriptions: Mutex::default(),
         }
     }
@@ -119,7 +122,7 @@ impl Services for WindowsServices {
     }
 
     fn extension_files(&self) -> Option<Arc<dyn FileServices>> {
-        Some(Arc::new(WindowsFileServices))
+        Some(Arc::new(WindowsFileServices(self.launcher.as_ref().map(|launcher| launcher.permissions.clone()))))
     }
 
     fn run(&self, command: &RunCommand, deadline: Instant, cancel: &AtomicBool) -> Result<RunResult, RunError> {
@@ -136,9 +139,17 @@ impl Services for WindowsServices {
     }
 }
 
-struct WindowsFileServices;
+struct WindowsFileServices(Option<Arc<Permissions>>);
 
 impl FileServices for WindowsFileServices {
+    fn location(&self, extension: &str, spec: &FileSpec) -> Option<PathBuf> {
+        match &self.0 {
+            Some(permissions) => permissions.grants().get(extension)?
+                .file_path(&spec.name, spec.path.as_deref()).map(PathBuf::from),
+            None => spec.path.as_ref().map(PathBuf::from),
+        }
+    }
+
     fn read_file(&self, path: &FilePath, limit: usize) -> io::Result<Vec<u8>> {
         let file = fs::File::open(resolve_file_path(path)?).map_err(file_error)?;
         if !file.metadata().map_err(file_error)?.is_file() {

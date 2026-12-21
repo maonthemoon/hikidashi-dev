@@ -1,10 +1,10 @@
 //! 拡張を動かす前の許可と, ランチャーで出す確認.
 
 use super::{ext, storage};
-use hikidashi_core::ext_permissions::{Grants, Requirements, FILE_NAME};
+use hikidashi_core::ext_permissions::{Grants, FILE_NAME};
 use hikidashi_core::router::{Action, Icon, Row, Sym};
 use hikidashi_ext::presentation::{permission_lines, PermissionLine};
-use hikidashi_ext::{Access, ExtMeta, PermissionChanges, RunSpec};
+use hikidashi_ext::{Access, ExtMeta, PermissionChanges};
 use std::path::Path;
 use std::sync::Mutex;
 use windows::Win32::System::SystemInformation::GetLocalTime;
@@ -82,7 +82,11 @@ impl Permissions {
     pub fn allow(&self, meta: &ExtMeta) -> Result<(), String> {
         let mut state = self.0.lock().unwrap();
         let mut grants = state.read();
-        let required = requirements(meta);
+        let mut required = meta.permission_requirements();
+        // パスが未選択の場所は, Enterだけで許可したことにしない.
+        let previous = grants.get(&meta.name);
+        required.files.retain(|name, path| path.is_some()
+            || previous.and_then(|grant| grant.file_path(name, None)).is_some());
         if grants.allows(&meta.name, &required) {
             return Ok(());
         }
@@ -113,27 +117,8 @@ pub(super) fn requires_permission(meta: &ExtMeta, path: &Path, source: &str) -> 
     meta.declares_permissions() && !ext::is_bundled(path, source)
 }
 
-fn requirements(meta: &ExtMeta) -> Requirements<'_> {
-    Requirements {
-        net: &meta.net, clipboard: meta.clipboard,
-        uses: meta.permission_uses().cloned().collect(),
-        run: meta.run.iter().map(RunSpec::grant_key).collect(),
-    }
-}
-
 pub(super) fn permission_access(meta: &ExtMeta, grants: &Grants) -> Access {
-    let required = requirements(meta);
-    if grants.allows(&meta.name, &required) {
-        return Access::Allowed;
-    }
-    let previous = grants.get(&meta.name);
-    Access::NeedsPermission(PermissionChanges {
-        first: previous.is_none(),
-        new_net: meta.net.iter().filter(|url| previous.is_none_or(|grant| !grant.net.contains(url))).cloned().collect(),
-        new_clipboard: meta.clipboard && previous.is_none_or(|grant| !grant.clipboard),
-        new_uses: required.uses.into_iter().filter(|name| previous.is_none_or(|grant| !grant.uses.contains(name))).collect(),
-        new_run: required.run.into_iter().filter(|key| previous.is_none_or(|grant| !grant.run.contains(key))).collect(),
-    })
+    meta.permission_access(grants)
 }
 
 pub(super) struct Prompt {

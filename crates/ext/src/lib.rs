@@ -15,6 +15,7 @@
 //! 呼ぶ側は`ExtHost`から結果を`Receiver`で受ける.
 
 use rquickjs::{Context, Ctx, Function, Module, Object, Persistent, Runtime, Value};
+use serde::{Deserialize, Serialize};
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::rc::Rc;
@@ -111,7 +112,7 @@ pub fn missing_setting(meta: &ExtMeta, options: &SettingValues, secrets: &Settin
     }).cloned()
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 pub enum ItemKind {
     File,
     Folder,
@@ -120,7 +121,7 @@ pub enum ItemKind {
     Text,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 pub struct ExtItem {
     pub id: String,
     pub title: String,
@@ -174,7 +175,7 @@ pub struct ExtRow {
     pub process_snapshot: Option<ProcessSnapshot>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 pub struct ExtAction {
     pub title: String,
     pub run: String,

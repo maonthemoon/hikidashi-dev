@@ -1,5 +1,6 @@
 use crate::string_field;
 use rquickjs::{Ctx, Exception, Function, Object, Value};
+use serde::{Deserialize, Serialize};
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
@@ -217,7 +218,8 @@ fn wait_http(
 }
 
 /// 通信や設定から得た値を, 画面に出す結果とは別にログから隠す.
-#[derive(Clone, Default)]
+#[derive(Clone, Default, Deserialize, Serialize)]
+#[serde(transparent)]
 pub struct LogRedactions(Arc<BTreeSet<String>>);
 
 impl fmt::Debug for LogRedactions {
@@ -227,6 +229,10 @@ impl fmt::Debug for LogRedactions {
 }
 
 impl LogRedactions {
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
     pub(super) fn hide(&mut self, text: &str) {
         if !text.is_empty() {
             Arc::make_mut(&mut self.0).insert(strip_url_queries(text));

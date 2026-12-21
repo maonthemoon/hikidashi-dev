@@ -2,6 +2,7 @@
 
 use crate::services::{ServiceCall, ServiceSource};
 use crate::{ExtMeta, Services};
+use hikidashi_core::netpath::{is_absolute_file_path, unc_share};
 use rquickjs::{function::Opt, Ctx, Exception, Function, IntoJs, Object, Value};
 use serde_json::json;
 use std::collections::BTreeMap;
@@ -112,7 +113,7 @@ pub(super) fn read_specs(value: &Value<'_>) -> Result<Vec<FileSpec>, String> {
             .unwrap_or_else(|| name.clone());
         let path = crate::string_field(entry, "path").map_err(|_| invalid("path must be a string"))?;
         if let Some(path) = &path {
-            if !absolute_path(path) {
+            if !is_absolute_file_path(path) {
                 return Err(invalid("path must be an absolute Windows path"));
             }
             validate_length_and_nul(path).map_err(invalid)?;
@@ -124,18 +125,6 @@ pub(super) fn read_specs(value: &Value<'_>) -> Result<Vec<FileSpec>, String> {
 
 fn record<'a, 'js>(value: &'a Value<'js>) -> Option<&'a Object<'js>> {
     value.as_object().filter(|_| !value.is_array() && !value.is_function() && !value.is_promise())
-}
-
-fn absolute_path(path: &str) -> bool {
-    matches!(path.as_bytes(), [drive, b':', b'\\' | b'/', ..] if drive.is_ascii_alphabetic())
-        || unc_share(path).is_some()
-}
-
-fn unc_share(path: &str) -> Option<(&str, &str)> {
-    let mut parts = path.strip_prefix(r"\\")?.split(['\\', '/']);
-    let (server, share) = (parts.next()?, parts.next()?);
-    let valid = |part: &str| !matches!(part.trim_end_matches(' '), "" | "." | ".." | "?");
-    (valid(server) && valid(share)).then_some((server, share))
 }
 
 fn validate_length_and_nul(path: &str) -> Result<(), &'static str> {

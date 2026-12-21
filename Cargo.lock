@@ -158,6 +158,7 @@ version = "0.2.43"
 dependencies = [
  "hikidashi-core",
  "rquickjs",
+ "serde",
  "serde_json",
 ]
 

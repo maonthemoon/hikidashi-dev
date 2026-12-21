@@ -1,9 +1,10 @@
 //! 拡張が返す行の装飾と一覧の指定.
 
 use crate::{ExtItem, ExtRow, Failure};
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 pub enum RowIcon {
     Calendar,
     Clipboard,
@@ -13,13 +14,13 @@ pub enum RowIcon {
     File(String),
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 pub struct RowTag {
     pub text: String,
     pub warn: bool,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
 pub struct RowStyle {
     pub icon: Option<RowIcon>,
     pub tag: Option<RowTag>,
@@ -101,7 +102,7 @@ fn ranges(row: &Value, key: &str, text: &str, warn: &mut impl FnMut(String)) -> 
     }, warn).unwrap_or_default()
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 pub enum ItemWord {
     Text(String),
     WithSubtitle { word: String, subtitle: String },
@@ -131,7 +132,7 @@ impl From<&str> for ItemWord {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
 pub enum Selection {
     #[default]
     First,
@@ -139,7 +140,7 @@ pub enum Selection {
     Index(usize),
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
 pub struct ListOptions {
     pub select: Selection,
     pub top: Option<usize>,

@@ -57,6 +57,7 @@ pub struct PermissionChanges {
     pub new_clipboard: bool,
     pub new_uses: Vec<String>,
     pub new_run: Vec<String>,
+    pub new_files: Vec<String>,
 }
 
 type AccessPolicy = Arc<dyn Fn(&ExtMeta, &Path, &str) -> Access + Send + Sync>;

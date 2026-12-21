@@ -3,6 +3,19 @@
 
 use std::time::Duration;
 
+/// 通常のUNCパスのサーバーと共有名.
+pub fn unc_share(path: &str) -> Option<(&str, &str)> {
+    let mut parts = path.strip_prefix(r"\\")?.split(['\\', '/']);
+    let (server, share) = (parts.next()?, parts.next()?);
+    let valid = |part: &str| !matches!(part.trim_end_matches(' '), "" | "." | ".." | "?");
+    (valid(server) && valid(share)).then_some((server, share))
+}
+
+pub fn is_absolute_file_path(path: &str) -> bool {
+    matches!(path.as_bytes(), [drive, b':', b'\\' | b'/', ..] if drive.is_ascii_alphabetic())
+        || unc_share(path).is_some()
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub enum Prefix<'a> {
     Unc(&'a str),

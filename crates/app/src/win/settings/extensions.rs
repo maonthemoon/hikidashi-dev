@@ -600,12 +600,12 @@ fn add_permission(page: &mut Page<'_>, entry: &ExtensionFile, grants: &Grants, f
             page.y += height + 8;
             let mut lines = service_permission_lines(meta, None);
             lines.push(permission_limits(meta));
-            add_permission_lines(page, lines, false, fonts, dpi);
+            add_permission_lines(page, lines, false, !meta.files.is_empty(), fonts, dpi);
         }
         Access::NeedsPermission(changes) => {
             let top = page.y;
             page.y += 8;
-            add_permission_lines(page, permission_lines(meta, &changes), true, fonts, dpi);
+            add_permission_lines(page, permission_lines(meta, &changes), true, !meta.files.is_empty(), fonts, dpi);
             page.y += 8;
             page.deco(Kind::Card, PAD, top, BODY_W, page.y - top);
             page.y += 8;
@@ -618,13 +618,14 @@ fn add_permission(page: &mut Page<'_>, entry: &ExtensionFile, grants: &Grants, f
     }
 }
 
-fn add_permission_lines(page: &mut Page<'_>, lines: Vec<PermissionLine>, card: bool, fonts: &[HFONT; 5], dpi: u32) {
+fn add_permission_lines(page: &mut Page<'_>, lines: Vec<PermissionLine>, card: bool, translate: bool, fonts: &[HFONT; 5], dpi: u32) {
     let parent = page.m.parent;
     let dc = unsafe { GetDC(Some(parent)) };
     let measure = |text: &str, font: u8| (super::paint::text_width(dc, fonts[font as usize], text) * 96 + dpi as i32 - 1) / dpi as i32;
     let inset = if card { 10 } else { 0 };
     let left = PAD + inset;
     let width = BODY_W - 2 * inset;
+    let translate = |text: String| if translate { tr(&text) } else { text };
     for line in lines {
         let mut add_label = |text: &str, font, x, w, dim| {
             let label = page.m.raw(w!("STATIC"), text, (SS_LEFT.0 | SS_NOPREFIX.0) as u32, WINDOW_EX_STYLE(0), -1, font);
@@ -638,16 +639,17 @@ fn add_permission_lines(page: &mut Page<'_>, lines: Vec<PermissionLine>, card: b
         };
         let new = if line.new { "  New" } else { "" };
         if line.code.is_empty() {
-            let message = format!("{}{}{new}", line.text, line.suffix);
+            let message = format!("{}{new}", translate(format!("{}{}", line.text, line.suffix)));
             page.y += add_label(&message, F_HINT, left, width, line.text.is_empty());
             continue;
         }
-        let prefix = measure(&line.text, F_HINT);
+        let text = translate(line.text);
+        let prefix = measure(&text, F_HINT);
         let suffix_width = measure(&line.suffix, F_HINT);
         let new_width = measure(new, F_HINT);
         let command_width = width - prefix - suffix_width - new_width;
         let code = measure(&line.code, F_MONO).clamp(8, command_width.max(8));
-        add_label(&line.text, F_HINT, left, prefix, false);
+        add_label(&text, F_HINT, left, prefix, false);
         let height = add_label(&line.code, F_MONO, left + prefix, code, false);
         if !line.suffix.is_empty() {
             add_label(&line.suffix, F_HINT, left + prefix + code, suffix_width, true);

@@ -1860,6 +1860,45 @@ fn permission_preview_describes_services_command_templates_and_changed_permissio
 }
 
 #[test]
+fn file_permission_lines_mark_only_the_changed_location() {
+    use crate::presentation::permission_lines;
+    use hikidashi_core::ext_permissions::Grants;
+
+    let mut meta = inspect_source("parts.js", r#"
+export const meta = {api: 1, keyword: "pn", files: {
+  parts: {kind: "file", label: "Parts table", path: "C:\\parts.csv"},
+  docs: {kind: "folder", label: "Drawings", path: "\\\\server\\share\\docs"},
+  picked: {kind: "file", label: "Price list"},
+  output: {kind: "folder", label: "Inventory"},
+}};
+export function items() { return []; }
+"#).unwrap();
+    let mut grants = Grants::default();
+    let Access::NeedsPermission(first) = meta.permission_access(&grants) else { panic!("file access should require permission") };
+    let lines = permission_lines(&meta, &first);
+    assert_eq!(lines.iter().map(|line| (format!("{}{}{}", line.text, line.code, line.suffix), line.code.as_str(), line.new))
+        .collect::<Vec<_>>(), [
+            (r"Reads Parts table: C:\parts.csv".into(), r"C:\parts.csv", false),
+            (r"Reads files in Drawings: \\server\share\docs".into(), r"\\server\share\docs", false),
+            ("Reads Price list: you choose the file next".into(), "", false),
+            ("Reads files in Inventory: you choose the folder next".into(), "", false),
+            ("Can't send what you type, read other files or the clipboard, or run programs.".into(), "", false),
+        ]);
+
+    let mut chosen = meta.permission_requirements();
+    chosen.files.insert("picked".into(), Some(r"C:\prices.csv".into()));
+    chosen.files.insert("output".into(), Some(r"C:\inventory".into()));
+    grants.allow(&meta.name, chosen, "2026-12-21".into());
+    assert!(matches!(meta.permission_access(&grants), Access::Allowed));
+
+    meta.files.iter_mut().find(|spec| spec.name == "parts").unwrap().path = Some(r"D:\parts.csv".into());
+    let Access::NeedsPermission(changes) = meta.permission_access(&grants) else { panic!("changed path should require permission") };
+    let marked: Vec<_> = permission_lines(&meta, &changes).into_iter().filter(|line| line.new)
+        .map(|line| (line.text, line.code)).collect();
+    assert_eq!(marked, [("Reads Parts table: ".into(), r"D:\parts.csv".into())]);
+}
+
+#[test]
 fn extension_api_and_empty_examples() {
     let path = trial_source("trial-api", r#"
 export const meta = { keyword: "check" };

@@ -6007,8 +6007,8 @@ pub fn run() {
         indexer::start(&app.shared, hwnd);
         app.ext.settings.set_options(&app.config.ext);
         app.ext.settings.set_off(&app.config.extensions.off);
-        app.ext.start(hwnd, Arc::new(ext_services::WindowsServices::launcher(
-            hwnd, app.clips.clone(), app.cal.clone(), app.shared.clone(),
+        app.ext.start(hwnd, app.lists.clone(), Arc::new(ext_services::WindowsServices::launcher(
+            hwnd, app.clips.clone(), app.cal.clone(), app.shared.clone(), app.ext.settings.permissions.clone(),
         )));
         diag::start(hwnd);
         app.icons.start(hwnd);

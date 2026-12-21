@@ -1,7 +1,7 @@
 //! JavaScriptの拡張(`hikidashi-ext`)をランチャーにつなぐ. 同梱のものは起動時に書き出し, 利用者のものが優先.
 //! 検索は専用のスレッドで動き, 結果は`WM_APP_EXT`で窓に知らせる(画面のスレッドでは待たない).
 
-use super::{clipboard, ext_permission::{Permissions, Prompt}, net, secrets, storage};
+use super::{clipboard, ext_permission::{Permissions, Prompt}, lists::Lists, net, secrets, storage};
 use hikidashi_core::ext_view::wait_remaining;
 use hikidashi_core::help;
 use hikidashi_core::router::{Action, Icon, Mode, Row, RowKind, Sym};
@@ -293,7 +293,7 @@ impl Ext {
     }
 
     /// 読み込みを待つので, 起動を遅らせないよう裏のスレッドで始める
-    pub fn start(&self, hwnd: HWND, services: Arc<dyn hikidashi_ext::Services>) {
+    pub fn start(&self, hwnd: HWND, lists: Lists, services: Arc<dyn hikidashi_ext::Services>) {
         let settings = self.settings.clone();
         let logged = self.logged.clone();
         let window = hwnd.0 as isize;
@@ -306,12 +306,14 @@ impl Ext {
                 move |meta, path, source| permissions.access(meta, path, source),
             ).with_services(services));
             log_load_messages(&host, &logged);
+            let extensions = host.list();
+            lists.load_saved_lists(&host, &extensions);
             let options = settings.options.lock().unwrap();
             let mut secrets = settings.secrets.lock().unwrap();
             host.set_options(options.clone());
             host.set_secrets(secrets.get_or_insert_with(secrets::load).clone());
             *settings.host.lock().unwrap() = Some(host.clone());
-            settings.permissions.log_off(host.list());
+            settings.permissions.log_off(extensions);
             unsafe { let _ = PostMessageW(Some(HWND(window as *mut _)), WM_APP_EXT_RELOAD, WPARAM(0), LPARAM(0)); }
         });
     }
@@ -442,7 +444,8 @@ impl Ext {
         let Some(prompt) = &self.permission else { return };
         self.permission_status = match self.access(&prompt.meta) {
             Some(Access::NeedsPermission(_)) => match self.settings.permissions.allow(&prompt.meta) {
-                Ok(()) => Some((format!("Allowed {}", prompt.meta.title), false)),
+                Ok(()) => (prompt.meta.files.is_empty() || matches!(self.access(&prompt.meta), Some(Access::Allowed)))
+                    .then(|| (format!("Allowed {}", prompt.meta.title), false)),
                 Err(reason) => Some((format!("Could not save extension permission: {reason}"), true)),
             },
             Some(Access::Allowed) => Some((format!("Allowed {}", prompt.meta.title), false)),
