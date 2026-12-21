@@ -19,7 +19,8 @@ $ErrorActionPreference = "Continue"
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
 
 $sb = Join-Path $env:USERPROFILE "sandbox\hikidashi"
-$cfgDir = Join-Path $env:APPDATA "Hikidashi-v1"
+# X69(2026-12-21)から, 試し版もv0.2系と同じ%APPDATA%\Hikidashiを使う(入れ替える前提)
+$cfgDir = Join-Path $env:APPDATA "Hikidashi"
 $cfg = Join-Path $cfgDir "config.toml"
 $log = Join-Path $cfgDir "hikidashi.log"
 $extDir = Join-Path $cfgDir "extensions"
@@ -73,7 +74,7 @@ function Open-Launcher {
         if ($l -and $l.Foreground) { return $true }
         # 出ているのに前に出ていない(流しているスクリプトの見えない窓が前にあるとき)は, 入力欄をクリックして前に出す
         if ($l) { [E2E]::Click($l.X + 500, $l.Y + 40, $false); if (Wait-Until { $w = Get-Launcher; $w -and $w.Foreground } 1000) { return $true } }
-        [E2E]::Press($VK.F12, $VK.Ctrl)
+        Press-Hotkey $script:PvHotkey
         Wait-Until { $w = Get-Launcher; $w -and $w.Foreground } 2000 | Out-Null
     }
     $l = Get-Launcher
@@ -284,78 +285,42 @@ function Press-Hotkey([string]$Spec) {
     if ($key) { [E2E]::Press([byte]$key, [byte[]]$mods) }
 }
 
+# 試し版のホットキーは, v0.2系と同じstate.txtのもの. なければCtrl+F12を書く(聞く画面を出さないため. 設定は終わったら戻す)
+if (-not $v0Hotkey) { Add-Content -Path (Join-Path $cfgDir "state.txt") -Value "hotkey = Ctrl+F12" -Encoding UTF8 -ErrorAction SilentlyContinue }
+$script:PvHotkey = if ($v0Hotkey) { $v0Hotkey } else { "Ctrl+F12" }
 function Start-Preview {
+    # 入れ替える前提なので, いつものHikidashi(v0.2系)が動いていれば終わらせる
+    Get-V0 | Stop-Process -Force -ErrorAction SilentlyContinue
+    Wait-Until { -not (Get-V0) } 5000 | Out-Null
     Start-App $exePath -Ms 2500 | Out-Null
     Wait-Until { (Get-Log) -match "user index:" } 60000 | Out-Null
     Start-Sleep -Milliseconds 1000
 }
 
 try {
-    # ===== P: 初めての起動と, いつものHikidashiと並べて動かす(X43)
+    # ===== P: v0.2系を止めて試し版に入れ替える(X69). 試し版はv0.2系の設定, ホットキー, 学習をそのまま使う
     if (Want "P") {
         if ($v0Exe -and -not (Get-V0)) { $v0Started = Start-Process $v0Exe -PassThru; Start-Sleep -Seconds 4 }
-        $v0 = Get-V0
-        Check "P0 いつものHikidashiが動いている" ([bool]$v0)
-        Remove-Item $cfgDir -Recurse -Force -ErrorAction SilentlyContinue
-        Start-App $exePath -Ms 2500 | Out-Null
-        Wait-Until { [bool](Get-Launcher) } 15000 | Out-Null
-        Start-Sleep -Milliseconds 1000
-        Save-Shot "P1a 初めての起動(ホットキーを聞く)" | Out-Null
-        $l = Get-Launcher
-        if ($l -and -not $l.Foreground) { [E2E]::Click($l.X + 400, $l.Y + 30, $false); Start-Sleep -Milliseconds 500 }
-        $n = (Get-Log).Length
-        # いつものHikidashiが動いていると, そのホットキーはいつものHikidashiに届き, 試し版の画面が隠れてホットキーが決まらない(2026-12-21に見つけた. 直すかは相談中).
-        # ほかの区分を見るため, いつものHikidashiが動いているときは押さない
-        if ($v0Hotkey -and -not (Get-V0)) {
-            Press-Hotkey $v0Hotkey; Start-Sleep -Milliseconds 1200; Save-Screen "P1b いつものホットキーを押した(画面全体)" | Out-Null
-            # いつものHikidashiが動いていれば, そのウィンドウが前に出る. 閉じてから, 試し版のホットキーを聞く画面をクリックして前に出す
-            # (閉じずにCtrl+F12を押すと, いつものHikidashiに入り, 試し版のホットキーが決まらなかった. 2026-12-21)
-            if (Get-V0) { [E2E]::Press($VK.Esc); Start-Sleep -Milliseconds 600 }
-            $l = Get-Launcher
-            if ($l) { [E2E]::Click($l.X + 400, $l.Y + 30, $false); Start-Sleep -Milliseconds 500 }
-        }
-        [E2E]::Press($VK.F12, $VK.Ctrl); Start-Sleep -Milliseconds 1500
-        Save-Shot "P1c Ctrl+F12を押した(自動起動を聞く)" | Out-Null
-        $box = Get-AppWindows | Where-Object { $_.ClassName -eq "#32770" } | Select-Object -First 1
-        if ($box) { [E2E]::Press($VK.N); Start-Sleep -Milliseconds 800 }
-        Check "P1 試し版はv0.2系の設定と拡張を写す" ((Get-Log) -match "copied|copy")
-        Write-Host ("  " + ((((Get-Log) -split "`n") | Where-Object { $_ -match "copied|copy|hotkey" } | Select-Object -First 6) -join " / "))
-        if (Get-Launcher) { [E2E]::Press($VK.F12, $VK.Ctrl); Wait-Until { -not (Get-Launcher) } 3000 | Out-Null }
-        Wait-Until { (Get-Log) -match "user index:" } 60000 | Out-Null
-        Start-Sleep -Milliseconds 1500
+        Check "P0 いつものHikidashi(v0.2系)が動いている" ([bool](Get-V0))
+        $n0 = (Get-Log).Length
+        Start-Preview
+        $l0 = Get-LogSince $n0
+        Write-Host ("  " + ((($l0 -split "`n") | Where-Object { $_ -match "config:|hotkey|preview:" } | Select-Object -First 6) -join " / "))
+        Check "P1 v0.2系の設定を読む(書き換える前の控えconfig.toml.bak-v0がある)" (Test-Path (Join-Path $cfgDir "config.toml.bak-v0"))
+        Check "P1 ホットキーを聞かずに, いつものキーで登録する" ($l0 -match "hotkey 1 registered" -and -not (Get-Launcher))
+        Check "P1 preview: の行が出ない(初回に写す処理はない)" ($l0 -notmatch "preview: ")
         # 以後のために, 検索のログを書く
         Add-ConfigText "[debug]`nsearch_log = true"
-        # P2: 選んだ文字で開くキーがいつものと重なっている知らせ
-        if (Open-Launcher) { Clear-Input; Start-Sleep -Milliseconds 600; Save-Shot "P2 試し版を開いた(一番下の行)" | Out-Null }
-        Check "P2 選んだ文字で開くキーの重なりをログに書く" ((Get-Log) -match "hotkey 2 failed: Ctrl\+Alt\+Space")
+        # P2: いつものキーで試し版が開く
+        $opened = Open-Launcher
+        Check "P2 いつものホットキーで試し版が開く" $opened
+        if ($opened) { Clear-Input; Start-Sleep -Milliseconds 600; Save-Shot "P2 試し版を開いた(一番下の行)" | Out-Null }
         Close-Launcher
-        # P3: メモ帳で選んで Ctrl+Alt+Space → いつものHikidashiが開く
-        $np = Start-Mine "notepad.exe"
-        [E2E]::Type("hikidashi own-check selection"); [E2E]::Press($VK.A, $VK.Ctrl); Start-Sleep -Milliseconds 300
-        [E2E]::Press($VK.Space, $VK.Ctrl, $VK.Alt); Start-Sleep -Milliseconds 1800
-        $v0 = Get-V0
-        if ($v0) { Save-Shot "P3 選んだ文字で開いた(いつものHikidashi)" @($v0.Id) | Out-Null }
-        Check "P3 試し版は開かない" (-not (Get-Launcher))
-        [E2E]::Press($VK.Esc); Start-Sleep -Milliseconds 500
-        # P4: 試し版の選んだ文字で開くキーを外す(設定画面のClearと同じ設定)
-        $t = [IO.File]::ReadAllText($cfg)
-        $t = if ($t -match '(?m)^\[hotkeys\]') { if ($t -match '(?m)^\s*selection\s*=') { [regex]::Replace($t, '(?m)^\s*selection\s*=.*$', 'selection = ""') } else { [regex]::Replace($t, '(?m)^\[hotkeys\][ \t\r]*$', "[hotkeys]`nselection = `"`"") } } else { $t.TrimEnd() + "`n`n[hotkeys]`nselection = `"`"`n" }
-        Set-Config $t
-        if (Open-Launcher) { Clear-Input; Start-Sleep -Milliseconds 600; Save-Shot "P4 キーを外したあと(一番下の行)" | Out-Null }
-        Close-Launcher
-        if ($np -and -not $np.HasExited) { $np | Stop-Process -Force }
-        # P5: いつものHikidashiと同じものが出るか(入力の履歴の新しい3つで比べる)
-        $hist = Join-Path $env:APPDATA "Hikidashi\history.txt"
+        # P5: いつもの入力の履歴の新しい3つで, いつもどおりのものが出るか
+        $hist = Join-Path $cfgDir "history.txt"
         $qs = if (Test-Path $hist) { @([IO.File]::ReadAllLines($hist) | Where-Object { $_.Trim() -and $_.Length -lt 40 } | Select-Object -Last 3) } else { @() }
         $qs += "snap "
         foreach ($q in $qs) {
-            $v0 = Get-V0
-            if ($v0 -and $v0Hotkey) {
-                Press-Hotkey $v0Hotkey; Start-Sleep -Milliseconds 800
-                [E2E]::Press($VK.A, $VK.Ctrl); [E2E]::Type($q); Start-Sleep -Milliseconds 1500
-                Save-Shot "P5 いつもの $q" @($v0.Id) | Out-Null
-                [E2E]::Press($VK.Esc); Start-Sleep -Milliseconds 500
-            }
             if (Open-Launcher) { Search-Text $q | Out-Null; Save-Shot "P5 試し版 $q" | Out-Null }
             Close-Launcher
         }
