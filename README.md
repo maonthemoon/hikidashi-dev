@@ -21,12 +21,12 @@ ZIPの中とこのブランチは, リリースのZIPと同じ置き方です.
 
 - `bin\Hikidashi.exe`: 本体. これを起動します.
 - `data\SKK-JISYO.L`: ローマ字で漢字を探す辞書(GPL. 使用条件は`data\SKK-JISYO.L-COPYING.txt`). exeの1つ上の`data`から読みます.
-- `docs\manual.html`: トレイのManualと`Alt+M`で開くマニュアル. v1のマニュアルはまだ書いていないので, 中身はv0.2系のものです.
+- `docs\manual.html`: トレイのManualと`Alt+M`で開くマニュアル(v1の内容).
 - `LICENSE`, `THIRD-PARTY-NOTICES.txt`: Hikidashiと, 使っているライブラリの使用条件.
 - `Hikidashi-v1-preview.zip`: 上のファイルをまとめたもの.
 
 ## 動き
 
-- データ: 試し版は`%APPDATA%\Hikidashi-v1`と`%LOCALAPPDATA%\Hikidashi-v1`を使います. v0.2系(`%APPDATA%\Hikidashi`)とは別なので, v0.2系と並べて起動できます.
-- 初めて起動したとき, v0.2系の`config.toml`, `learn.tsv`, `history.txt`, `snapshots.json`, `extensions\`, `scripts\`を試し版のフォルダーに写します. 写すのは一方向で, v0.2系には書き戻しません.
-- 選んだ文字で開くキー(既定`Ctrl+Alt+Space`)は設定のまま写すので, v0.2系が動いていると, 試し版は起動のたびに`Selection hotkey ... is used by another app`を出します.
+- データ: 試し版は, いつものHikidashi(v0.2系)と同じ`%APPDATA%\Hikidashi`と`%LOCALAPPDATA%\Hikidashi`を使い, v0.2系と入れ替えて試します. 並べて起動はしません. 試す前に, v0.2系をタスクトレイのメニューの`Quit`で終了してください.
+- v0.2系の設定, ホットキー, 学習, 履歴をそのまま読みます. 設定を書き換える前に, 今の`config.toml`を`config.toml.bak-v0`に控えます.
+- v0.2系に戻すときは, 試し版を`Quit`で終了し, `%APPDATA%\Hikidashi`の`config.toml`を消して`config.toml.bak-v0`の名前を`config.toml`に変えてから, v0.2系を起動します. 試し版で変えた設定は戻りません.
