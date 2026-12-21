@@ -5,7 +5,7 @@ use super::storage::{env, expand, log};
 use super::util::{wide, WStr};
 use hikidashi_core::builtin::SysAction;
 use hikidashi_core::cdp;
-use hikidashi_core::chatgpt::input_matches_question;
+use hikidashi_core::chatgpt::{input_has_extra_text, input_has_question};
 use hikidashi_core::cdp::{json, Value};
 use hikidashi_core::config::{Config, OpenWith};
 use hikidashi_core::file_open::Failure;
@@ -502,7 +502,7 @@ fn send_to_chatgpt(target: &ChatGptBrowser, home: &str, text: &str, auto_send: b
             tab.call("Input.insertText", json!({ "text": text.replace("\r\n", "\n") }), Duration::from_secs(10))?;
             let ok = poll_until(Instant::now() + Duration::from_secs(2), 50, || {
                 let v = tab.eval(&cdp::chatgpt_input_text()).ok()?;
-                v.as_str().filter(|actual| input_matches_question(actual, text)).map(|_| ())
+                v.as_str().filter(|actual| input_has_question(actual, text)).map(|_| ())
             });
             if ok.is_some() || Instant::now() >= insert_until {
                 break ok;
@@ -555,7 +555,7 @@ fn send_to_chatgpt(target: &ChatGptBrowser, home: &str, text: &str, auto_send: b
         }
         // Enterの前にも, 入力欄がHikidashiの入れた文のままかを見る. 送るボタンを待つ間に, 使う人がそのタブで打ち足すと,
         // その字ごと送ってしまった(2026-12-15. 自前のPCで確かめた)
-        let changed = |v: Option<Value>| v.as_ref().and_then(Value::as_str).is_some_and(|cur| !cur.trim().is_empty() && !input_matches_question(cur, text));
+        let changed = |v: Option<Value>| v.as_ref().and_then(Value::as_str).is_some_and(|cur| input_has_extra_text(cur, text));
         if changed(eval(&mut tab, &cdp::chatgpt_input_text())) {
             log(&format!("chatgpt: the input box was changed in the ChatGPT window; stopped sending after {} ms", started.elapsed().as_millis()));
             return Ok(());
@@ -586,7 +586,8 @@ fn send_to_chatgpt(target: &ChatGptBrowser, home: &str, text: &str, auto_send: b
                 // (押し直すと, 打ち足した字ごと送ってしまうため. 2026-12-15)
                 let Some(current) = eval(&mut tab, &cdp::chatgpt_input_text()) else { continue };
                 let current = current.as_str().unwrap_or("");
-                if !current.trim().is_empty() && !input_matches_question(current, text) {
+                // ChatGPTが整えた形(段落の空行, 消えた記号)は変えたとみなさない. 送る文にない字が入ったときだけ止める(X71)
+                if input_has_extra_text(current, text) {
                     log(&format!("chatgpt: the input box was changed in the ChatGPT window; stopped sending after {} ms", started.elapsed().as_millis()));
                     return Ok(());
                 }
