@@ -1,6 +1,6 @@
 # 自前のWindowsのPCで, v1の確認(最新)の項目のうち会社の環境に頼らないものを確かめる(X62).
 # ログで判定できるものはCheckし, 見た目は画像(Hikidashiのウィンドウの周り)を司令塔が見る.
-# 触るのは, 作業用のフォルダー(%USERPROFILE%\sandbox\hikidashi)と試し版の設定(%APPDATA%\Hikidashi-v1)だけ.
+# 触るのは, 作業用のフォルダー(%USERPROFILE%\sandbox\hikidashi)とHikidashiの設定(%APPDATA%\Hikidashi. X69から試し版も使う. 始めに控え, 終わったら戻す)だけ.
 # 試し版の設定は始めに控えを取り, 終わったら戻す. いつものHikidashi(v0.2系)は起動するだけで, 設定は書かない.
 # 開いたメモ帳, エクスプローラー, Chromeのウィンドウは, このスクリプトが開いたものだけを閉じる.
 # PowerShell 5.1で動かす. タスクスケジューラーで, ログインしている画面の側に起動させる.
@@ -206,7 +206,8 @@ function Type-Keys([string]$Letters) { foreach ($k in $Letters.ToUpper().ToCharA
 $script:Opened = @()
 function Start-Mine([string]$File, [string[]]$ArgList = @()) {
     $p = if ($ArgList.Count) { Start-Process $File -ArgumentList $ArgList -PassThru } else { Start-Process $File -PassThru }
-    $script:Opened += $p
+    # 配列でなくなっていても足せるよう, 毎回配列にしてから足す(1つ目がProcessのまま残り, 2つ目で失敗した. 2026-12-21)
+    $script:Opened = @($script:Opened | Where-Object { $_ }) + @($p)
     Start-Sleep -Milliseconds 1500
     return $p
 }
@@ -307,7 +308,8 @@ try {
         $l0 = Get-LogSince $n0
         Write-Host ("  " + ((($l0 -split "`n") | Where-Object { $_ -match "config:|hotkey|preview:" } | Select-Object -First 6) -join " / "))
         Check "P1 v0.2系の設定を読む(書き換える前の控えconfig.toml.bak-v0がある)" (Test-Path (Join-Path $cfgDir "config.toml.bak-v0"))
-        Check "P1 ホットキーを聞かずに, いつものキーで登録する" ($l0 -match "hotkey 1 registered" -and -not (Get-Launcher))
+        # 手で起動するとふつうのウィンドウが出るので, ホットキーを聞いていないことは, 起動してすぐホットキーを登録したかで見る
+        Check "P1 ホットキーを聞かずに, いつものキーで登録する" ($l0 -match "hotkey 1 registered: $([regex]::Escape($script:PvHotkey))")
         Check "P1 preview: の行が出ない(初回に写す処理はない)" ($l0 -notmatch "preview: ")
         # 以後のために, 検索のログを書く
         Add-ConfigText "[debug]`nsearch_log = true"
@@ -473,7 +475,7 @@ export function detail(row, ctx) {
             ($o1 + "----" + $o2 + "----" + $o3) | Set-Content -Encoding UTF8 (Join-Path $Out "ext-test.txt")
             # T4: WSLのターミナルから動かす(確認のページの文と同じ)
             if ($script:HasWsl) {
-                $sh = "A=`$(cmd.exe /c 'echo %APPDATA%' 2>/dev/null | tr -d '\r'); U=`$(cmd.exe /c 'echo %USERPROFILE%' 2>/dev/null | tr -d '\r'); `$(wslpath `$U)/hikidashi-v1/bin/Hikidashi.exe --ext-test `$A\\Hikidashi-v1\\extensions\\gsuggest.js; echo exit `$?`n"
+                $sh = "A=`$(cmd.exe /c 'echo %APPDATA%' 2>/dev/null | tr -d '\r'); U=`$(cmd.exe /c 'echo %USERPROFILE%' 2>/dev/null | tr -d '\r'); `$(wslpath `$U)/hikidashi-v1/bin/Hikidashi.exe --ext-test `$A\\Hikidashi\\extensions\\gsuggest.js; echo exit `$?`n"
                 [IO.File]::WriteAllText((Join-Path $sb "t4.sh"), $sh.Replace("`r", ""), $utf8)
                 $r = Invoke-Wsl @("-d", $script:WslDistro, "--", "sh", "/mnt/c/Users/$env:USERNAME/sandbox/hikidashi/t4.sh")
                 Write-Host ("  T4: " + ($r.Text -replace "`r?`n", " / "))
