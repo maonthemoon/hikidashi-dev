@@ -259,7 +259,9 @@ if ($hadCfg) { robocopy $cfgDir $backup /MIR /NFL /NDL /NJH /NJS /NP | Out-Null;
 # いつものHikidashi(v0.2系)
 $v0Exe = $null
 $run = (Get-ItemProperty "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run" -ErrorAction SilentlyContinue).Hikidashi
-if ($run -and $run -match '^"([^"]+)"') { $v0Exe = $Matches[1] }
+# 自動起動の登録も控え, 終わったら戻す(試し版は通常版と同じ名前なので, 起動するとこの登録を自分のexeに書き換える. X69. 2026-12-21)
+$script:RunBefore = $run
+if ($run -and $run -match '^"([^"]+)"' -and $Matches[1] -ne $exePath) { $v0Exe = $Matches[1] }
 if ($v0Exe -and -not (Test-Path $v0Exe)) { "v0: 自動起動の登録はあるがexeがない: $v0Exe"; $v0Exe = $null }
 # PowerShellは変数名の大文字と小文字を区別しないので, 引数は$v0Exeと別の名前にする($V0Exeにしたら上書きされて消えた. 2026-12-21)
 if (-not $v0Exe -and $V0Path -and (Test-Path $V0Path)) { $v0Exe = (Resolve-Path $V0Path).Path }
@@ -1179,6 +1181,9 @@ finally {
     # 試し版の設定を始めの状態に戻す
     if ($hadCfg) { robocopy $backup $cfgDir /MIR /NFL /NDL /NJH /NJS /NP | Out-Null; "restored from $backup" }
     Get-Process EXCEL -ErrorAction SilentlyContinue | Where-Object { $script:ExcelBefore -notcontains $_.Id } | Stop-Process -Force -ErrorAction SilentlyContinue
+    $runKey = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run"
+    if ($script:RunBefore) { Set-ItemProperty -Path $runKey -Name Hikidashi -Value $script:RunBefore } else { Remove-ItemProperty -Path $runKey -Name Hikidashi -ErrorAction SilentlyContinue }
+    "restored the autostart entry"
     # 起動したいつものHikidashiを終わらせてから, その設定を戻す
     if ($v0Started -and -not $v0Started.HasExited) { $v0Started | Stop-Process -Force; Start-Sleep -Milliseconds 800 }
     if ($hadV0Cfg) { robocopy $v0Backup $v0CfgDir /MIR /NFL /NDL /NJH /NJS /NP | Out-Null; "restored v0 from $v0Backup" }
