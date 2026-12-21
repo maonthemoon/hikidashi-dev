@@ -2,8 +2,8 @@
 
 use crate::run::prepare_command;
 use crate::{ExtMeta, LogRedactions, RunCommand, RunError, RunResult, RunSpec};
-use hikidashi_core::router::Mode;
-use rquickjs::{function::Opt, Ctx, Exception, Function, Object, Value};
+use hikidashi_core::{ext_view::FileIssue, router::Mode};
+use rquickjs::{function::Opt, Ctx, Exception, Function, Object, Persistent, Value};
 use serde_json::{json, Value as Json};
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -280,7 +280,9 @@ pub(super) struct ServiceCall {
     cancel: Arc<AtomicBool>,
     redact_run_values: bool,
     redactions: RefCell<LogRedactions>,
-    timed_out: RefCell<Option<String>>,
+    timed_out: RefCell<Option<(String, Option<(String, FileIssue)>)>>,
+    file_errors: RefCell<Vec<(String, Persistent<Value<'static>>, FileIssue)>>,
+    file_reads: RefCell<BTreeMap<String, u64>>,
     processes: RefCell<BTreeMap<u32, (String, Option<u64>)>>,
 }
 
@@ -288,9 +290,10 @@ impl ServiceCall {
     pub fn new(source: ServiceSource, deadline: Instant, cancel: Arc<AtomicBool>, redact_run_values: bool) -> Rc<Self> {
         Rc::new(Self {
             source, deadline, cancel, redact_run_values, redactions: RefCell::default(),
-            timed_out: RefCell::default(), processes: RefCell::default(),
+            timed_out: RefCell::default(), file_errors: RefCell::default(), file_reads: RefCell::default(), processes: RefCell::default(),
         })
     }
+
 
     pub fn install<'js>(self: &Rc<Self>, object: &Object<'js>, meta: &ExtMeta, action: bool) -> rquickjs::Result<()> {
         self.bind_run(object, meta, action)?;
@@ -374,7 +377,7 @@ impl ServiceCall {
                     RunError::Cancelled => fail("cancelled"),
                     RunError::TimedOut => {
                         let message = format!("run {name:?} timed out");
-                        *call.timed_out.borrow_mut() = Some(message.clone());
+                        *call.timed_out.borrow_mut() = Some((message.clone(), None));
                         fail(&message)
                     }
                     RunError::Failed(reason) => fail(&reason),
@@ -422,14 +425,41 @@ impl ServiceCall {
         std::mem::take(&mut *self.redactions.borrow_mut())
     }
 
-    pub fn take_timeout(&self) -> Option<String> {
+    pub fn take_timeout(&self) -> Option<(String, Option<(String, FileIssue)>)> {
         self.timed_out.borrow_mut().take()
     }
 
-    pub fn keep_file_error_after_deadline(&self, message: &str) {
+    pub fn file_error<'js>(&self, ctx: &Ctx<'js>, name: &str, reason: &str) -> rquickjs::Error {
+        let message = format!("readText: {reason}");
+        let issue = FileIssue::from_read_error(reason);
         if Instant::now() >= self.deadline {
-            *self.timed_out.borrow_mut() = Some(message.into());
+            *self.timed_out.borrow_mut() = Some((message.clone(), issue.clone().map(|issue| (name.into(), issue))));
         }
+        let exception = match Exception::from_message(ctx.clone(), &message) {
+            Ok(exception) => exception,
+            Err(error) => return error,
+        };
+        if let Some(issue) = issue {
+            let value = Persistent::save(ctx, exception.as_value().clone());
+            self.file_errors.borrow_mut().push((name.into(), value, issue));
+        }
+        exception.throw()
+    }
+
+    pub fn file_issue(&self, thrown: &Value<'_>) -> Option<(String, FileIssue)> {
+        self.file_errors.borrow().iter().rev().find_map(|(name, value, issue)| {
+            let value = value.clone().restore(thrown.ctx()).ok()?;
+            (value == *thrown).then(|| (name.clone(), issue.clone()))
+        })
+    }
+
+    pub fn record_file_read(&self, name: &str) {
+        let at = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs();
+        self.file_reads.borrow_mut().insert(name.into(), at);
+    }
+
+    pub fn take_file_reads(&self) -> BTreeMap<String, u64> {
+        std::mem::take(&mut *self.file_reads.borrow_mut())
     }
 
     pub fn file_remaining(&self) -> Duration {

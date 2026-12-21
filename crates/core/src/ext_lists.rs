@@ -18,6 +18,8 @@ pub struct SavedList<Items, Options, Redactions> {
     pub log_redactions: Redactions,
     #[serde(default)]
     pub files: BTreeMap<String, String>,
+    #[serde(default)]
+    pub file_read_at: BTreeMap<String, u64>,
 }
 
 pub fn paths_match(saved: &BTreeMap<String, String>, current: &BTreeMap<String, String>) -> bool {
@@ -78,12 +80,12 @@ mod tests {
         type List = SavedList<Vec<String>, Option<usize>, Vec<String>>;
         assert_eq!(List::read(&path).unwrap(), None);
 
-        let first = List { read_at: 100, items: vec!["抵抗".into()], options: Some(0), log_redactions: vec![], files: [("parts".into(), r"C:\parts.csv".into())].into() };
+        let first = List { read_at: 100, items: vec!["抵抗".into()], options: Some(0), log_redactions: vec![], files: [("parts".into(), r"C:\parts.csv".into())].into(), file_read_at: [("parts".into(), 100)].into() };
         first.write(&path).unwrap();
         let files = first.files.clone();
         assert_eq!(List::read(&path).unwrap(), Some(first));
 
-        let second = List { read_at: 200, items: vec![], options: None, log_redactions: vec![], files };
+        let second = List { read_at: 200, items: vec![], options: None, log_redactions: vec![], files, file_read_at: BTreeMap::new() };
         second.write(&path).unwrap();
         assert_eq!(List::read(&path).unwrap(), Some(second));
 
@@ -105,4 +107,5 @@ mod tests {
         assert!(should_persist(false));
         assert!(!should_persist(true));
     }
+
 }

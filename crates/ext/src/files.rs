@@ -12,7 +12,7 @@ use std::rc::Rc;
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::Instant;
 
-const MAX_LOCATIONS: usize = 8;
+pub const MAX_FILE_LOCATIONS: usize = 8;
 const MAX_PATH_CHARS: usize = 260;
 const MAX_BYTES: usize = 4 * 1024 * 1024;
 const MAX_ENTRIES: usize = 1000;
@@ -95,7 +95,7 @@ pub(super) fn read_specs(value: &Value<'_>) -> Result<Vec<FileSpec>, String> {
     for entry in entries.props::<String, Value>() {
         let (name, value) = entry.map_err(|err| format!("meta.files: {err}"))?;
         let invalid = |reason| format!("meta.files.{name}: {reason}");
-        if specs.len() == MAX_LOCATIONS {
+        if specs.len() == MAX_FILE_LOCATIONS {
             return Err(invalid("at most 8 locations are allowed"));
         }
         if name.is_empty() || name.len() > 32 || !name.bytes().all(|b|
@@ -289,10 +289,11 @@ pub(super) fn install<'js>(
                     })??;
                     match result {
                         FileReadResult::Text { text, len, encoding } => {
+                            call.record_file_read(&name);
                             log(&format!("{len} bytes {encoding} {}ms", start.elapsed().as_millis()));
                             Ok(text)
                         }
-                        FileReadResult::Listing(text) => Ok(text),
+                        FileReadResult::Listing(text) => { call.record_file_read(&name); Ok(text) },
                     }
                 })();
                 match result {
@@ -300,10 +301,8 @@ pub(super) fn install<'js>(
                     Ok(text) => text.into_js(&ctx),
                     Err(reason) => {
                         log(&format!("failed: {reason}"));
-                        let message = format!("readText: {reason}");
                         // ファイルサーバーの応答が遅いときも, OSが返した失敗理由を使う.
-                        call.keep_file_error_after_deadline(&message);
-                        Err(Exception::throw_message(&ctx, &message))
+                        Err(call.file_error(&ctx, &name, &reason))
                     }
                 }
             })?)?;

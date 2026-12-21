@@ -1,13 +1,13 @@
 //! JavaScriptの拡張(`hikidashi-ext`)をランチャーにつなぐ. 同梱のものは起動時に書き出し, 利用者のものが優先.
 //! 検索は専用のスレッドで動き, 結果は`WM_APP_EXT`で窓に知らせる(画面のスレッドでは待たない).
 
-use super::{clipboard, ext_permission::{Permissions, Prompt}, lists::Lists, net, secrets, storage};
+use super::{clipboard, ext_permission::{self, Permissions, Prompt}, lists::Lists, net, secrets, storage};
 use hikidashi_core::ext_view::wait_remaining;
 use hikidashi_core::help;
 use hikidashi_core::router::{Action, Icon, Mode, Row, RowKind, Sym};
 use hikidashi_core::scripts as cscripts;
 use hikidashi_ext::presentation::{apply_style, enter_runs_action};
-use hikidashi_ext::{missing_setting, Access, ActionRow, ExtCopy, ExtHost, ExtMeta, ExtRow, GuidePart, HttpLog, ListOptions, LogRedactions, Options, PermissionChanges, RowStyle, SearchResult, Seg, retained_selection};
+use hikidashi_ext::{missing_setting, Access, ActionRow, ExtCopy, ExtHost, ExtMeta, ExtRow, FileSpec, GuidePart, HttpLog, ListOptions, LogRedactions, Options, PermissionChanges, RowStyle, SearchResult, Seg, retained_selection};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -139,8 +139,11 @@ pub struct Ext {
     pub(super) setup: Option<(String, String)>,
     setup_logged: bool,
     pub(super) permission: Option<Prompt>,
+    pub(super) file_choice: Option<(ExtMeta, FileSpec)>,
+    previous_file_choice: Option<(ExtMeta, FileSpec)>,
     previous_ask: Option<String>,
     pub(super) permission_status: Option<(String, bool)>,
+    pub(super) file_choice_status: Option<(String, bool)>,
     input: String,
     input_changed_at: Instant,
     delayed: Option<DelayedSearch>,
@@ -281,8 +284,11 @@ impl Ext {
             setup: None,
             setup_logged: false,
             permission: None,
+            file_choice: None,
+            previous_file_choice: None,
             previous_ask: None,
             permission_status: None,
+            file_choice_status: None,
             input: String::new(),
             input_changed_at: Instant::now(),
             delayed: None,
@@ -351,6 +357,7 @@ impl Ext {
         self.delayed = None;
         self.setup_logged = false;
         self.permission_status = None;
+        self.file_choice_status = None;
         true
     }
 
@@ -432,10 +439,19 @@ impl Ext {
         self.clear_rows();
         self.active = None;
         self.view = true;
+        if let Some(spec) = meta.next_file_choice(changes) {
+            let row = ext_permission::choose_row(&meta, spec);
+            let choice = (meta.clone(), spec.clone());
+            if self.previous_file_choice.as_ref() != Some(&choice) {
+                storage::log(&format!("ext: ask choose {}.{}", meta.name, spec.name));
+            }
+            self.file_choice = Some(choice);
+            return row;
+        }
         if self.previous_ask.as_deref() != Some(&meta.name) {
             storage::log(&format!("ext: ask allow {}", meta.name));
         }
-        let (prompt, row) = Prompt::new(meta, changes);
+        let (prompt, row) = Prompt::new(meta, changes, &self.settings.permissions);
         self.permission = Some(prompt);
         row
     }
@@ -480,8 +496,9 @@ impl Ext {
     /// 一覧を作り直す前に呼ぶ
     pub fn begin_refresh(&mut self) {
         self.retaining = false;
-        self.prev_view = std::mem::take(&mut self.view) && self.setup.is_none() && self.permission.is_none();
+        self.prev_view = std::mem::take(&mut self.view) && self.setup.is_none() && self.permission.is_none() && self.file_choice.is_none();
         self.previous_ask = self.permission.take().map(|prompt| prompt.meta.name);
+        self.previous_file_choice = self.file_choice.take();
         if self.delayed.is_none() {
             self.pending = None;
         }
@@ -500,8 +517,11 @@ impl Ext {
         self.setup = None;
         self.setup_logged = false;
         self.permission = None;
+        self.file_choice = None;
+        self.previous_file_choice = None;
         self.previous_ask = None;
         self.permission_status = None;
+        self.file_choice_status = None;
         self.input.clear();
         self.clear_rows();
     }

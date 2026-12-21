@@ -512,7 +512,7 @@ impl Request {
 fn items_error(err: &str) -> ItemsResult {
     ItemsResult {
         rows: Err(err.into()), skipped: vec![], options: Default::default(), warnings: vec![], http: vec![], elapsed: Duration::ZERO,
-        log_redactions: LogRedactions::default(),
+        log_redactions: LogRedactions::default(), file_issue: None, file_reads: Default::default(),
     }
 }
 

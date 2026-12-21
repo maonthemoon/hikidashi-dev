@@ -1899,6 +1899,29 @@ export function items() { return []; }
 }
 
 #[test]
+fn a_file_picker_waits_for_other_permissions_and_follows_declaration_order() {
+    use hikidashi_core::ext_permissions::Grants;
+
+    let meta = inspect_source("parts.js", r#"
+export const meta = { api: 1, keyword: "pn", net: ["https://example.com/"], files: {
+  source: { kind: "file" },
+  archive: { kind: "folder" },
+}};
+export function items() { return []; }
+"#).unwrap();
+    let mut grants = Grants::default();
+    let choice = |grants: &Grants| match meta.permission_access(grants) {
+        Access::NeedsPermission(changes) => meta.next_file_choice(&changes).map(|spec| spec.name.as_str()),
+        _ => None,
+    };
+    assert_eq!(choice(&grants), None);
+    grants.allow(&meta.name, meta.permission_requirements(), "2026-12-21".into());
+    assert_eq!(choice(&grants), Some("source"));
+    assert!(grants.choose_file(&meta.name, "source", None, r"C:\parts.csv".into(), "2026-12-21".into()));
+    assert_eq!(choice(&grants), Some("archive"));
+}
+
+#[test]
 fn extension_api_and_empty_examples() {
     let path = trial_source("trial-api", r#"
 export const meta = { keyword: "check" };
@@ -2421,6 +2444,46 @@ export function detail(row, ctx) { return ctx.listFiles("chosen"); }
     fs::remove_file(live).unwrap();
     assert_eq!(action(0).unwrap_err(), "readText: can't find parts.csv");
     assert_eq!(services.logs.lock().unwrap().last().unwrap(), "ext: read items.chosen failed: can't find parts.csv");
+    let failed = host.items("items", None).recv().unwrap();
+    assert_eq!(failed.rows.unwrap_err(), "readText: can't find parts.csv");
+    assert_eq!(failed.file_issue, Some(("chosen".into(), hikidashi_core::ext_view::FileIssue::Missing("parts.csv".into()))));
+}
+
+#[test]
+fn items_reports_only_locations_read_successfully_before_a_failure() {
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    let dir = tmpdir("partial-file-reads");
+    fs::write(dir.join("partial.js"), r#"
+export const meta = {api: 1, keyword: "partial", files: {
+  chosen: {kind: "file"},
+  network: {kind: "file", path: "\\\\server\\share\\parts.csv"},
+  unread: {kind: "file"},
+}};
+export function items(ctx) {
+  ctx.readText("chosen");
+  ctx.readText("network");
+  return [];
+}
+"#).unwrap();
+    let live = dir.join("parts.csv");
+    fs::write(&live, "Part number").unwrap();
+    let services = Arc::new(TestFiles { live: live.clone(), ..Default::default() });
+    let host = ExtHost::start(vec![dir], None).with_services(services);
+
+    let now = || SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs();
+    let before = now();
+    let failed = host.items("partial", None).recv().unwrap();
+    assert_eq!(failed.rows.unwrap_err(), r"readText: can't reach \\server\share");
+    assert_eq!(failed.file_reads.len(), 1);
+    let (name, at) = failed.file_reads.into_iter().next().unwrap();
+    assert_eq!(name, "chosen");
+    assert!((before..=now()).contains(&at));
+
+    fs::remove_file(live).unwrap();
+    let failed = host.items("partial", None).recv().unwrap();
+    assert_eq!(failed.rows.unwrap_err(), "readText: can't find parts.csv");
+    assert!(failed.file_reads.is_empty());
 }
 
 #[test]

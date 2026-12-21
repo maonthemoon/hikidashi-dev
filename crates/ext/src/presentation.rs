@@ -161,6 +161,7 @@ pub struct PermissionLine {
     pub code: String,
     pub suffix: String,
     pub new: bool,
+    pub file: Option<String>,
 }
 
 pub fn permission_lines(meta: &ExtMeta, changes: &PermissionChanges) -> Vec<PermissionLine> {
@@ -186,6 +187,7 @@ pub fn permission_lines(meta: &ExtMeta, changes: &PermissionChanges) -> Vec<Perm
             code: file.path.clone().unwrap_or_default(),
             suffix: if file.path.is_none() { choose.into() } else { String::new() },
             new: !changes.first && changes.new_files.contains(&file.name),
+            file: Some(file.name.clone()),
         }
     }));
     if let Some((last, others)) = meta.settings.split_last() {
@@ -224,6 +226,7 @@ pub fn service_permission_lines(meta: &ExtMeta, changes: Option<&PermissionChang
         code: run.command_template(),
         suffix: if run.typing { " · runs while you type".into() } else { String::new() },
         new: changes.is_some_and(|changes| changes.new_run.contains(&run.grant_key())),
+        ..Default::default()
     }));
     if meta.run.iter().any(|run| run.has_placeholder()) {
         lines.push(PermissionLine {

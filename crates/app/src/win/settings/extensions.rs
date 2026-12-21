@@ -6,20 +6,21 @@ use super::{
     s, set_raw_text, storage, text, tint, EditKind, Kind, Maker, Page, Settings, Status, Task, BODY_W, CTL_H,
     EXTENSIONS_SECTION, F_BODY, F_BOLD, F_HEAD, F_HINT, F_MONO, ID_EXTENSIONS, ID_EXT_ALLOW,
     ID_EXT_AI, ID_EXT_COPY_ERROR, ID_EXT_FIELD, ID_EXT_OPEN_FILE, ID_EXT_OPEN_FOLDER, ID_EXT_REVOKE,
-    ID_EXT_TEST, ID_EXT_TOGGLE, ITEM_H, PAD,
+    ID_EXT_TEST, ID_EXT_TOGGLE, ID_EXT_FILES, ID_EXT_CHANGE_FILE, ID_EXT_CHOOSE_FILE, ITEM_H, PAD,
     TIMER_EXTENSIONS,
 };
 use crate::win::dark;
 use crate::win::ext::{self, ExtSettings};
-use crate::win::ext_permission::{permission_access, requires_permission};
+use crate::win::ext_permission::{permission_access, permission_preview_lines, requires_permission};
 use crate::win::ext_test::test_offline;
 use crate::win::lists::Lists;
 use crate::win::util::WStr;
 use hikidashi_core::config::{Config, ExtensionSetting, ExtensionSettingFile};
 use hikidashi_core::ext_permissions::Grants;
-use hikidashi_ext::presentation::{permission_limits, permission_lines, service_permission_lines, ExtensionStatus, PermissionLine};
-use hikidashi_ext::{Access, ExtensionFile, Options, SettingKind, SettingSpec, TestReport};
+use hikidashi_ext::presentation::{permission_limits, service_permission_lines, ExtensionStatus, PermissionLine};
+use hikidashi_ext::{Access, ExtMeta, ExtensionFile, FileSpec, Options, SettingKind, SettingSpec, TestReport};
 use std::collections::BTreeMap;
+use std::path::PathBuf;
 use std::sync::{mpsc, Arc};
 use windows::core::w;
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
@@ -87,6 +88,8 @@ pub(super) struct Pane {
     selected: Option<usize>,
     fields: Vec<Field>,
     list: HWND,
+    file_table: HWND,
+    file_table_rows: Vec<String>,
     /// 項目を作り直すときに残す部分(見出しと一覧)
     base: (usize, usize, i32),
 }
@@ -104,7 +107,7 @@ impl Pane {
         Self {
             link, lists, secrets: Options::new(), entries: None, grants: Grants::default(),
             trials: BTreeMap::new(), detail_dirty: false, selected: None, fields: vec![],
-            list: HWND::default(), base: (0, 0, 0),
+            list: HWND::default(), file_table: HWND::default(), file_table_rows: vec![], base: (0, 0, 0),
         }
     }
 
@@ -235,6 +238,7 @@ impl Settings {
         self.extensions.grants = self.extensions.link.permissions.grants();
         self.extensions.entries = Some(entries);
         self.remove_extension_controls(0);
+        self.extensions.file_table = HWND::default();
         let mut maker = self.extension_maker();
         let mut page = Page::new(&mut maker, PAD, 16, BODY_W);
         let title = page.m.raw_label(&section_title(), F_HEAD);
@@ -286,10 +290,17 @@ impl Settings {
 
     fn build_extension_form(&mut self, selected: Option<usize>) {
         let (controls, decorations, top) = self.extensions.base;
+        let file_selection = if selected == self.extensions.selected && !self.extensions.file_table.is_invalid() {
+            list_sel(self.extensions.file_table)
+        } else {
+            None
+        };
         self.remove_extension_controls(controls);
         self.extensions.selected = selected;
         self.extensions.detail_dirty = false;
         self.extensions.fields.clear();
+        self.extensions.file_table = HWND::default();
+        self.extensions.file_table_rows.clear();
         if let Some(index) = selected {
             unsafe {
                 SendMessageW(self.extensions.list, LB_SETCURSEL, Some(WPARAM(index)), None);
@@ -297,8 +308,8 @@ impl Settings {
         }
         let mut maker = self.extension_maker();
         let mut page = Page::new(&mut maker, PAD, top, BODY_W);
-        if let Some(entry) = self.extensions.selected_entry() {
-            let file = filename(entry);
+        if let Some(entry) = self.extensions.selected_entry().cloned() {
+            let file = filename(&entry);
             let name = entry.meta.as_ref().map_or(file.as_ref(), |meta| &meta.title);
             let heading = page.m.raw_label(name, F_BOLD);
             let heading_width = button_w(name, LABEL_W).min(BODY_W * 2 / 3);
@@ -312,7 +323,12 @@ impl Settings {
                 add_report(&mut page, error, false);
                 add_buttons(&mut page, &[(ID_EXT_OPEN_FILE, "Open file"), (ID_EXT_COPY_ERROR, "Copy error")]);
             } else {
-                add_permission(&mut page, entry, &self.extensions.grants, &self.fonts, self.dpi);
+                if let Some((table, rows)) = add_permission(
+                    &mut page, &entry, &self.extensions, &self.fonts, self.dpi, file_selection,
+                ) {
+                    self.extensions.file_table = table;
+                    self.extensions.file_table_rows = rows;
+                }
             }
             match self.extensions.trials.get(&entry.name) {
                 Some(Trial::Running { .. }) => add_note(&mut page, &tr("Testing…"), 28),
@@ -377,6 +393,11 @@ impl Settings {
                 }
             }
         } else {
+            let has_files = selected.and_then(|index| self.extensions.entries.as_ref()?.get(index)?.meta.as_deref())
+                .is_some_and(|meta| !meta.files.is_empty());
+            if has_files && self.reload_extension_grants() {
+                self.refresh_extension_rows();
+            }
             self.build_extension_form(selected);
             self.show_extension_controls();
         }
@@ -495,6 +516,38 @@ impl Settings {
         }
     }
 
+    pub(super) fn extension_file_command(&self, id: i32) -> Vec<Task> {
+        let Some(meta) = self.extensions.selected_entry().and_then(|entry| entry.meta.as_deref()) else { return vec![] };
+        let index = if id == ID_EXT_CHANGE_FILE {
+            list_sel(self.extensions.file_table)
+        } else {
+            Some((id - ID_EXT_CHOOSE_FILE) as usize)
+        };
+        let Some(spec) = index.and_then(|index| meta.files.get(index)) else { return vec![] };
+        vec![Task::PickExtensionFile { meta: Box::new(meta.clone()), spec: spec.clone() }]
+    }
+
+    pub(super) fn extension_file_chosen(&mut self, meta: &ExtMeta, spec: &FileSpec, result: Result<Option<PathBuf>, String>) {
+        let result = match result {
+            Ok(Some(path)) if self.extensions.link.host().is_some_and(|host| host.list().contains(meta)) => {
+                self.extensions.link.permissions.choose_file(meta, spec, path)
+            }
+            Ok(_) => return,
+            Err(error) => Err(error),
+        };
+        match result {
+            Ok(()) => {
+                self.extensions.lists.invalidate_extension(&meta.name);
+                self.reload_extension_grants();
+                self.refresh_extension_rows();
+                self.refresh_extension_form();
+                self.extensions.lists.read_extension(meta, self.extensions.link.host(), self.launcher);
+                self.say(Status::Ok(tr(&format!("Allowed {}: reads {}", meta.title, spec.label))));
+            }
+            Err(error) => self.say(Status::Error(format!("Could not choose the location: {error}"))),
+        }
+    }
+
     pub(super) fn poll_extension_tests(&mut self) {
         let selected = self.extensions.selected_entry().map(|entry| entry.name.clone());
         for (name, trial) in &mut self.extensions.trials {
@@ -510,6 +563,19 @@ impl Settings {
         self.refresh_extension_form();
     }
 
+    pub(super) fn refresh_extension_file_table(&mut self) {
+        if !self.extensions.file_table.is_invalid() {
+            if let Some(meta) = self.extensions.selected_entry().and_then(|entry| entry.meta.as_deref()) {
+                let rows = file_table_rows(meta, &self.extensions);
+                if rows != self.extensions.file_table_rows {
+                    let table = self.extensions.file_table;
+                    refill_selected(table, &rows, list_sel(table));
+                    self.extensions.file_table_rows = rows;
+                }
+            }
+        }
+    }
+
     fn refresh_extension_form(&mut self) {
         if self.extensions.detail_dirty && super::editor_hwnd().is_none() && !self.extensions.has_edits(&self.orig) {
             let focus = unsafe { GetFocus() };
@@ -519,7 +585,8 @@ impl Settings {
             self.show_extension_controls();
             if let Some(index) = focused_field {
                 unsafe { let _ = SetFocus(Some(self.extensions.fields[index].input)); }
-            } else if matches!(focused_button, ID_EXT_ALLOW | ID_EXT_REVOKE | ID_EXT_TEST) {
+            } else if matches!(focused_button, ID_EXT_ALLOW | ID_EXT_REVOKE | ID_EXT_TEST | ID_EXT_CHANGE_FILE | ID_EXT_FILES)
+                || (ID_EXT_CHOOSE_FILE..ID_EXT_CHOOSE_FILE + hikidashi_ext::MAX_FILE_LOCATIONS as i32).contains(&focused_button) {
                 unsafe { let _ = SetFocus(Some(self.extensions.list)); }
             }
         }
@@ -573,52 +640,106 @@ fn add_buttons(page: &mut Page<'_>, buttons: &[(i32, &str)]) -> Vec<HWND> {
     handles
 }
 
-fn add_permission(page: &mut Page<'_>, entry: &ExtensionFile, grants: &Grants, fonts: &[HFONT; 5], dpi: u32) {
-    let Some(meta) = entry.meta.as_deref() else { return };
+fn file_table_rows(meta: &ExtMeta, pane: &Pane) -> Vec<String> {
+    let grant = pane.grants.get(&meta.name);
+    let statuses = pane.lists.file_statuses(meta, &pane.grants);
+    let cell = |value: &str| value.replace(['\t', '\r', '\n'], " ");
+    meta.files.iter().zip(statuses).map(|(spec, status)| {
+        let path = grant.and_then(|grant| grant.file_path(&spec.name, spec.path.as_deref())).unwrap_or("");
+        format!("{}\t{}\t{}", cell(&spec.label), cell(path), tr(&status))
+    }).collect()
+}
+
+fn add_permission(
+    page: &mut Page<'_>, entry: &ExtensionFile, pane: &Pane, fonts: &[HFONT; 5], dpi: u32, file_selection: Option<usize>,
+) -> Option<(HWND, Vec<String>)> {
+    let meta = entry.meta.as_deref()?;
     if !requires_permission(meta, &entry.path, entry.source().unwrap_or_default()) {
-        return;
+        return None;
     }
-    match permission_access(meta, grants) {
-        Access::Allowed => {
-            let Some(grant) = grants.get(&entry.name) else { return };
-            let destinations = meta.net.iter().map(|url| url.split('?').next().unwrap_or(url)).collect::<Vec<_>>().join(", ");
-            let summary = tr(&if destinations.is_empty() && meta.clipboard {
-                format!("Allowed {}: reads the clipboard", grant.date)
-            } else if destinations.is_empty() {
-                format!("Allowed {}", grant.date)
-            } else {
-                let clipboard = if meta.clipboard { " and reads the clipboard" } else { "" };
-                format!("Allowed {}: sends what you type to {destinations}{clipboard}", grant.date)
-            });
-            let width = BODY_W - 90;
-            let height = label_height(&summary, width).max(CTL_H);
-            let label = page.m.raw(w!("STATIC"), &summary, (SS_LEFT.0 | SS_NOPREFIX.0) as u32, WINDOW_EX_STYLE(0), -1, F_HINT);
-            tint(label, |p| p.text_secondary);
-            page.at(label, PAD, page.y + 4, width, height);
-            let revoke = page.m.button(ID_EXT_REVOKE, "Revoke");
-            page.at(revoke, PAD + width + 8, page.y, 82, CTL_H);
-            page.y += height + 8;
+    let access = permission_access(meta, &pane.grants);
+    let needs_allow = match &access {
+        Access::NeedsPermission(changes) => meta.next_file_choice(changes).is_none(),
+        _ => false,
+    };
+    let mut file_table = None;
+    if let Some(grant) = pane.grants.get(&entry.name).filter(|_| !needs_allow) {
+        let destinations = meta.net.iter().map(|url| url.split('?').next().unwrap_or(url)).collect::<Vec<_>>().join(", ");
+        let date = if !meta.files.is_empty() {
+            short_date(&grant.date)
+        } else {
+            grant.date.clone()
+        };
+        let reads_files = meta.files.iter().any(|spec| grant.file_path(&spec.name, spec.path.as_deref()).is_some());
+        let summary = tr(&match (destinations.is_empty(), meta.clipboard, reads_files) {
+            (true, true, true) => format!("Allowed {date}: reads the clipboard and reads files"),
+            (true, false, true) => format!("Allowed {date}: reads files"),
+            (false, true, true) => format!("Allowed {date}: sends what you type to {destinations}, reads the clipboard and reads files"),
+            (false, false, true) => format!("Allowed {date}: sends what you type to {destinations} and reads files"),
+            (true, true, false) => format!("Allowed {date}: reads the clipboard"),
+            (true, false, false) => format!("Allowed {date}"),
+            (false, true, false) => format!("Allowed {date}: sends what you type to {destinations} and reads the clipboard"),
+            (false, false, false) => format!("Allowed {date}: sends what you type to {destinations}"),
+        });
+        let width = BODY_W - 90;
+        let height = label_height(&summary, width).max(CTL_H);
+        let label = page.m.raw(w!("STATIC"), &summary, (SS_LEFT.0 | SS_NOPREFIX.0) as u32, WINDOW_EX_STYLE(0), -1, F_HINT);
+        tint(label, |p| p.text_secondary);
+        page.at(label, PAD, page.y + 4, width, height);
+        let revoke = page.m.button(ID_EXT_REVOKE, "Revoke");
+        page.at(revoke, PAD + width + 8, page.y, 82, CTL_H);
+        page.y += height + 8;
+        if !meta.files.is_empty() {
+            let rows = file_table_rows(meta, pane);
+            let heights = rows.len().min(4) as i32;
+            let table = page.list(ID_EXT_FILES, &rows, &[112, 250], &["Name", "Location", "Status"], heights, vec![]);
+            unsafe { SendMessageW(table, LB_SETCURSEL, Some(WPARAM(file_selection.unwrap_or(0).min(rows.len() - 1))), None); }
+            page.y -= 10;
+            let button = page.m.button(ID_EXT_CHANGE_FILE, "Change…");
+            let width = button_w("Change…", 80);
+            page.at(button, PAD, page.y, width, CTL_H);
+            let note = page.m.raw_label(&tr("Choose another file for the selected row."), F_HINT);
+            tint(note, |p| p.text_tertiary);
+            page.at(note, PAD + width + 8, page.y + 4, BODY_W - width - 8, CTL_H);
+            page.y += CTL_H + 12;
+            file_table = Some((table, rows));
+        }
+        if matches!(access, Access::Allowed) {
             let mut lines = service_permission_lines(meta, None);
             lines.push(permission_limits(meta));
-            add_permission_lines(page, lines, false, !meta.files.is_empty(), fonts, dpi);
+            add_permission_lines(page, lines, false, !meta.files.is_empty(), fonts, dpi, &[]);
         }
-        Access::NeedsPermission(changes) => {
-            let top = page.y;
-            page.y += 8;
-            add_permission_lines(page, permission_lines(meta, &changes), true, !meta.files.is_empty(), fonts, dpi);
-            page.y += 8;
-            page.deco(Kind::Card, PAD, top, BODY_W, page.y - top);
-            page.y += 8;
+    }
+    if let Access::NeedsPermission(changes) = access {
+        let choices: Vec<_> = meta.files.iter().enumerate()
+            .filter(|(_, spec)| spec.path.is_none() && changes.new_files.contains(&spec.name))
+            .map(|(index, spec)| (spec.name.as_str(), ID_EXT_CHOOSE_FILE + index as i32)).collect();
+        let top = page.y;
+        page.y += 8;
+        let lines = permission_preview_lines(meta, &changes, &pane.grants);
+        add_permission_lines(page, lines, true, !meta.files.is_empty(), fonts, dpi, &choices);
+        page.y += 8;
+        page.deco(Kind::Card, PAD, top, BODY_W, page.y - top);
+        page.y += 8;
+        if needs_allow {
             let note = page.m.raw_label(&tr("Nothing is sent until you allow it."), F_HINT);
             tint(note, |p| p.text_tertiary);
             page.at(note, PAD + 82, page.y + 4, BODY_W - 82, 24);
             add_buttons(page, &[(ID_EXT_ALLOW, "Allow")]);
         }
-        Access::Off => {}
+    }
+    file_table
+}
+
+fn short_date(date: &str) -> String {
+    let mut parts = date.split('-').skip(1);
+    match (parts.next().and_then(|p| p.parse::<u8>().ok()), parts.next().and_then(|p| p.parse::<u8>().ok())) {
+        (Some(month), Some(day)) => format!("{month}/{day}"),
+        _ => date.into(),
     }
 }
 
-fn add_permission_lines(page: &mut Page<'_>, lines: Vec<PermissionLine>, card: bool, translate: bool, fonts: &[HFONT; 5], dpi: u32) {
+fn add_permission_lines(page: &mut Page<'_>, lines: Vec<PermissionLine>, card: bool, translate: bool, fonts: &[HFONT; 5], dpi: u32, choices: &[(&str, i32)]) {
     let parent = page.m.parent;
     let dc = unsafe { GetDC(Some(parent)) };
     let measure = |text: &str, font: u8| (super::paint::text_width(dc, fonts[font as usize], text) * 96 + dpi as i32 - 1) / dpi as i32;
@@ -640,7 +761,19 @@ fn add_permission_lines(page: &mut Page<'_>, lines: Vec<PermissionLine>, card: b
         let new = if line.new { "  New" } else { "" };
         if line.code.is_empty() {
             let message = format!("{}{new}", translate(format!("{}{}", line.text, line.suffix)));
-            page.y += add_label(&message, F_HINT, left, width, line.text.is_empty());
+            let button = line.file.as_deref().and_then(|file| choices.iter().find(|(name, _)| *name == file));
+            let height = if let Some(&(_, id)) = button {
+                let bw = button_w("Choose…", 80);
+                let text_width = measure(&message, F_HINT).clamp(1, width - bw - 8);
+                let height = add_label(&message, F_HINT, left, text_width, false).max(CTL_H);
+                let button = page.m.button(id, "Choose…");
+                parts::surface(button, |p| p.card);
+                page.at(button, left + text_width + 8, page.y, bw, CTL_H);
+                height
+            } else {
+                add_label(&message, F_HINT, left, width, line.text.is_empty())
+            };
+            page.y += height;
             continue;
         }
         let text = translate(line.text);

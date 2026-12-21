@@ -645,15 +645,17 @@ pub fn paint(app: &mut App) {
                         draw_text(mem, app.fonts.sub, &text, pal().text_tertiary, &mut src, DT_VCENTER | DT_END_ELLIPSIS);
                     }
                     StatusText::ExtResult(text, error) => {
-                        let color = match (is_dark(), error) {
-                            (true, true) => pal().danger,
-                            (true, false) => pal().ok,
-                            (false, true) => 0xB53333,
-                            (false, false) => 0x3F7A3F,
-                        };
-                        draw_text(mem, app.fonts.sub, text, color, &mut src, DT_VCENTER | DT_END_ELLIPSIS);
+                        draw_text(mem, app.fonts.sub, text, result_color(error), &mut src, DT_VCENTER | DT_END_ELLIPSIS);
                     }
-                    StatusText::Shortcuts(hints) => draw_shortcuts(mem, app.fonts.sub, src, &hints),
+                    StatusText::Shortcuts(hints) => { draw_shortcuts(mem, app.fonts.sub, src, &hints); }
+                    StatusText::FileNotice(hints, text, error) => {
+                        if !hints.is_empty() {
+                            src.left = draw_shortcuts(mem, app.fonts.sub, src, &hints) + s(14, d);
+                        }
+                        if src.left < src.right {
+                            draw_text(mem, app.fonts.sub, text, result_color(error), &mut src, DT_RIGHT | DT_VCENTER | DT_END_ELLIPSIS);
+                        }
+                    }
                 }
             }
         }
@@ -959,20 +961,43 @@ fn draw_shield(hdc: HDC, x: i32, y: i32, size: i32, color: u32) {
     }
 }
 
-fn draw_shortcuts(hdc: HDC, font: HFONT, mut rc: RECT, hints: &[(&str, Cow<'_, str>)]) {
+fn result_color(error: bool) -> u32 {
+    match (is_dark(), error) {
+        (true, true) => pal().danger,
+        (true, false) => pal().ok,
+        (false, true) => 0xB53333,
+        (false, false) => 0x3F7A3F,
+    }
+}
+
+fn draw_file_warning(hdc: HDC, x: i32, y: i32, size: i32) {
+    let point = |dx: i32, dy: i32| POINT { x: x + dx * size / 20, y: y + dy * size / 20 };
+    unsafe {
+        let pen = CreatePen(PS_SOLID, (size / 14).max(1), rgb(result_color(true)));
+        let old = SelectObject(hdc, pen.into());
+        let _ = Polyline(hdc, &[point(10, 3), point(18, 16), point(2, 16), point(10, 3)]);
+        let _ = Polyline(hdc, &[point(10, 7), point(10, 11)]);
+        let _ = Polyline(hdc, &[point(10, 13), point(10, 14)]);
+        SelectObject(hdc, old);
+        let _ = DeleteObject(pen.into());
+    }
+}
+
+fn draw_shortcuts(hdc: HDC, font: HFONT, mut rc: RECT, hints: &[(&str, Cow<'_, str>)]) -> i32 {
     let p = pal();
     for (i, (key, description)) in hints.iter().enumerate() {
         let separator = if i + 1 < hints.len() { " · " } else { "" };
         let text = format!(" {description}{separator}");
         for (part, color) in [(*key, p.text_secondary), (&text, p.text_tertiary)] {
             if rc.left >= rc.right {
-                return;
+                return rc.left;
             }
             let mut segment = rc;
             draw_text(hdc, font, part, color, &mut segment, DT_VCENTER | DT_END_ELLIPSIS);
             rc.left += text_width(hdc, font, part);
         }
     }
+    rc.left
 }
 
 /// 下の線(J2b)を描く. 打つたびに一瞬クレイ色に光る
@@ -1150,6 +1175,8 @@ fn draw_row(hdc: HDC, app: &mut App, row: &Row, index: Option<usize>, selected: 
     let isz = s(ICON, d);
     let iy = y + (rh - isz) / 2;
     let ask_permission = index.is_none() && app.ext.permission.is_some();
+    let choose_file = index == Some(0) && app.ext.file_choice.is_some();
+    let file_warning = index == Some(0) && app.list_file_choice().is_some();
     let (path, g) = icon_of(row);
     let drawn = frame.is_some() || match (&path, &row.icon) {
         (Some(p), _) => {
@@ -1166,6 +1193,8 @@ fn draw_row(hdc: HDC, app: &mut App, row: &Row, index: Option<usize>, selected: 
     };
     if ask_permission {
         draw_shield(hdc, ix, iy, isz, pal().accent_text);
+    } else if file_warning {
+        draw_file_warning(hdc, ix, iy, isz);
     } else if !drawn {
         let _d = super::diag::doing("paint glyph");
         let color = if matches!(row.action, Action::SaveAiScript) { pal().accent_text } else { pal().text_secondary };
@@ -1196,7 +1225,8 @@ fn draw_row(hdc: HDC, app: &mut App, row: &Row, index: Option<usize>, selected: 
     let (name, sub, color) = if let Some((name, sub)) = &confirmation {
         (*name, sub.as_ref(), p.accent_text)
     } else {
-        let color = if ask_permission { p.accent_text } else if dim { p.text_tertiary } else if bad { p.danger } else { p.text };
+        let color = if ask_permission || choose_file { p.accent_text } else if file_warning { result_color(true) }
+            else if dim { p.text_tertiary } else if bad { p.danger } else { p.text };
         (row.name.as_str(), row.sub.as_str(), color)
     };
     let positions = if confirm { &[][..] } else { &row.positions };
@@ -1214,7 +1244,7 @@ fn draw_row(hdc: HDC, app: &mut App, row: &Row, index: Option<usize>, selected: 
     }
     let _d = super::diag::doing("paint row sub");
     if let Some(mut src) = sub_rect {
-        let sub_color = if ask_permission {
+        let sub_color = if ask_permission || choose_file {
             p.accent_text
         } else if dim {
             mix(p.text_tertiary, if selected { p.bg_muted } else { p.bg }, 0.5)

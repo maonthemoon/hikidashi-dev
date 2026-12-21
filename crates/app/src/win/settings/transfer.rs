@@ -5,10 +5,7 @@ use super::super::settings_transfer as transfer;
 use hikidashi_core::settings_transfer::{self, ImportKind, PreparedImport};
 use hikidashi_ext::SettingKind;
 use std::cell::Cell;
-use std::ffi::OsString;
-use std::os::windows::ffi::OsStringExt;
 use std::path::{Path, PathBuf};
-use windows::Win32::Foundation::ERROR_CANCELLED;
 use windows::Win32::System::SystemServices::SS_RIGHT;
 use windows::Win32::UI::Shell::{
     FileSaveDialog, IFileDialog, IFileSaveDialog, IShellItem, SHGetKnownFolderItem,
@@ -126,14 +123,7 @@ fn choose_file(owner: HWND, export: bool) -> windows::core::Result<Option<PathBu
         if export {
             dlg.SetDefaultExtension(w!("zip"))?;
         }
-        match dlg.Show(Some(owner)) {
-            Err(err) if err.code() == ERROR_CANCELLED.to_hresult() => return Ok(None),
-            result => result?,
-        }
-        let name = dlg.GetResult()?.GetDisplayName(SIGDN_FILESYSPATH)?;
-        let path = PathBuf::from(OsString::from_wide(name.as_wide()));
-        CoTaskMemFree(Some(name.0.cast()));
-        Ok(Some(path))
+        super::super::util::file_dialog_result(&dlg, owner)
     }
 }
 

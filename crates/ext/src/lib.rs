@@ -27,7 +27,7 @@ mod data;
 mod declarations;
 pub use declarations::{blocked_program, is_absolute_program_path, RunSpec};
 mod files;
-pub use files::{FileEntry, FileKind, FilePath, FileServices, FileSpec};
+pub use files::{FileEntry, FileKind, FilePath, FileServices, FileSpec, MAX_FILE_LOCATIONS};
 mod host;
 pub use host::{Access, ExtHost, ExtensionFile, PermissionChanges};
 mod http;
@@ -137,6 +137,8 @@ pub struct ExtItem {
 
 pub struct ItemsResult {
     pub rows: Result<Vec<ExtItem>, String>,
+    pub file_issue: Option<(String, hikidashi_core::ext_view::FileIssue)>,
+    pub file_reads: BTreeMap<String, u64>,
     pub skipped: Vec<(usize, String)>,
     pub warnings: Vec<String>,
     pub options: ListOptions,
@@ -406,11 +408,12 @@ struct Loaded {
 struct Failure {
     message: String,
     exception: Option<(String, String)>,
+    file_issue: Option<(String, hikidashi_core::ext_view::FileIssue)>,
 }
 
 impl From<String> for Failure {
     fn from(message: String) -> Self {
-        Self { message, exception: None }
+        Self { message, exception: None, file_issue: None }
     }
 }
 
@@ -440,7 +443,10 @@ fn exception_failure(ctx: &Ctx<'_>, e: rquickjs::Error, diagnostics: bool) -> Fa
     if !matches!(e, rquickjs::Error::Exception) {
         return e.to_string().into();
     }
-    let value = ctx.catch();
+    failure_from_exception(ctx.catch(), diagnostics)
+}
+
+fn failure_from_exception(value: Value<'_>, diagnostics: bool) -> Failure {
     let error = value.as_exception();
     let message = error.and_then(|e| e.message())
         .or_else(|| value.as_string().and_then(|s| s.to_string().ok()))
@@ -453,7 +459,7 @@ fn exception_failure(ctx: &Ctx<'_>, e: rquickjs::Error, diagnostics: bool) -> Fa
     } else {
         None
     };
-    Failure { message, exception }
+    Failure { message, exception, file_issue: None }
 }
 
 fn exception_message(ctx: &Ctx<'_>, e: rquickjs::Error) -> String {
@@ -632,7 +638,7 @@ struct Runner<'a> {
     services: ServiceSource,
 }
 
-type Invocation<T> = (Result<T, Failure>, Vec<HttpLog>, Duration, LogRedactions);
+type Invocation<T> = (Result<T, Failure>, Vec<HttpLog>, Duration, LogRedactions, BTreeMap<String, u64>);
 
 #[derive(Clone, Copy)]
 enum CallKind {
@@ -687,9 +693,10 @@ impl Runner<'_> {
         if self.cancel.load(Ordering::Acquire) {
             result = Err("cancelled".into());
         } else if interrupted {
-            if let Some(message) = service_timeout {
-                if !matches!(&result, Err(err) if err.message == message) {
-                    result = Err(Failure { message, exception: Some(("Error".into(), String::new())) });
+            if let Some((message, file_issue)) = service_timeout {
+                match &mut result {
+                    Err(err) if err.message == message => err.file_issue = file_issue,
+                    _ => result = Err(Failure { message, exception: Some(("Error".into(), String::new())), file_issue }),
                 }
             } else {
                 result = Err(timeout_error(timeout).into());
@@ -701,12 +708,12 @@ impl Runner<'_> {
             }
         }
         let (logs, log_redactions) = http.finish();
-        (result, logs, start.elapsed(), log_redactions)
+        (result, logs, start.elapsed(), log_redactions, services.take_file_reads())
     }
 
     fn search(&self, loaded: &Loaded, query: &str, clipboard: Option<String>, generation: u64) -> SearchResult {
         let mut warnings = Vec::new();
-        let (result, http, elapsed, mut log_redactions) = self.search_rows(loaded, query, clipboard.as_deref(), &mut warnings);
+        let (result, http, elapsed, mut log_redactions, _) = self.search_rows(loaded, query, clipboard.as_deref(), &mut warnings);
         let failed = result.is_err();
         let (rows, options) = result.unwrap_or_else(|err| (vec![search_error(self.meta, &err.message)], ListOptions::default()));
         redact_warnings(&mut warnings, &log_redactions);
@@ -742,7 +749,7 @@ impl Runner<'_> {
     fn items(&self, loaded: &Loaded, clipboard: Option<String>) -> ItemsResult {
         let mut skipped = Vec::new();
         let mut warnings = Vec::new();
-        let (result, http, elapsed, mut log_redactions) = self.items_rows(loaded, clipboard.as_deref(), &mut skipped, &mut warnings);
+        let (result, http, elapsed, mut log_redactions, file_reads) = self.items_rows(loaded, clipboard.as_deref(), &mut skipped, &mut warnings);
         for (_, reason) in &mut skipped {
             *reason = short_error(&log_redactions.redact(reason));
         }
@@ -753,11 +760,11 @@ impl Runner<'_> {
                     .chain(row.actions.iter().map(|a| a.title.as_str()))
             }));
         }
-        let (rows, options) = match result {
-            Ok((rows, options)) => (Ok(rows), options),
-            Err(err) => (Err(short_error(&err.message)), ListOptions::default()),
+        let (rows, options, file_issue) = match result {
+            Ok((rows, options)) => (Ok(rows), options, None),
+            Err(err) => (Err(short_error(&err.message)), ListOptions::default(), err.file_issue),
         };
-        ItemsResult { rows, options, skipped, warnings, http, elapsed, log_redactions }
+        ItemsResult { rows, file_issue, file_reads, options, skipped, warnings, http, elapsed, log_redactions }
     }
 
     fn items_rows(&self, loaded: &Loaded, clipboard: Option<&str>, skipped: &mut Vec<(usize, String)>, warnings: &mut Vec<String>) -> Invocation<(Vec<ExtItem>, ListOptions)> {
@@ -765,7 +772,14 @@ impl Runner<'_> {
         self.invoke(loaded, CallKind::Items, "", clip, |c, exports, ctx, services| {
             let err = |e| exception_failure(c, e, self.guard.diagnostics);
             let f: Function = exports.get("items").map_err(err)?;
-            let value: Value = f.call((ctx,)).map_err(err)?;
+            let value: Value = f.call((ctx,)).map_err(|error| {
+                if !error.is_exception() {
+                    return err(error);
+                }
+                let thrown = c.catch();
+                let file_issue = services.file_issue(&thrown);
+                Failure { file_issue, ..failure_from_exception(thrown, self.guard.diagnostics) }
+            })?;
             let (items, options) = read_list(&value, err)?;
             let mut rows = Vec::new();
             for i in 0..array_len(&items).map_err(err)? {
@@ -816,7 +830,7 @@ impl Runner<'_> {
     }
 
     fn action(&self, loaded: &Loaded, index: usize, row: ActionRow) -> ActionResult {
-        let (result, http, elapsed, mut log_redactions) = self.run_action(loaded, index, row);
+        let (result, http, elapsed, mut log_redactions, _) = self.run_action(loaded, index, row);
         let url = match &result {
             Ok(ActionOutcome { effect: Some(ActionEffect::Open(url)), .. }) => Some(without_query(url)),
             _ => None,
@@ -836,7 +850,7 @@ impl Runner<'_> {
     }
 
     fn detail(&self, loaded: &Loaded, row: ActionRow) -> DetailResult {
-        let (result, http, elapsed, _) = self.run_detail(loaded, row);
+        let (result, http, elapsed, _, _) = self.run_detail(loaded, row);
         DetailResult { cancelled: false, result: result.map_err(|err| err.message), http, elapsed }
     }
 

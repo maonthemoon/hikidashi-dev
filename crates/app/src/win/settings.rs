@@ -150,6 +150,9 @@ const ID_EXT_COPY_ERROR: i32 = 756;
 const ID_EXT_OPEN_FOLDER: i32 = 757;
 const ID_EXT_AI: i32 = 758;
 const ID_EXT_TEST: i32 = 759;
+const ID_EXT_FILES: i32 = 762;
+const ID_EXT_CHANGE_FILE: i32 = 763;
+const ID_EXT_CHOOSE_FILE: i32 = 764;
 // 項目を直す小さな窓
 const E_NAME: i32 = 10;
 const E_ARGS: i32 = 11;
@@ -508,7 +511,7 @@ impl<'a> Page<'a> {
     }
     /// 枠の中に, 見出し, 一覧, 下の帯(足す, 消すなど)をまとめる
     #[allow(clippy::too_many_arguments)]
-    fn list(&mut self, id: i32, items: &[String], cols: &[i32], heads: &[&str], rows: i32, bar: Vec<Bar>) {
+    fn list(&mut self, id: i32, items: &[String], cols: &[i32], heads: &[&str], rows: i32, bar: Vec<Bar>) -> HWND {
         let h = self.m.list(id, items, cols);
         let (x, y, w) = (self.x, self.y, self.w);
         let head = if heads.is_empty() { 0 } else { LIST_HEAD_H };
@@ -551,6 +554,7 @@ impl<'a> Page<'a> {
         let bar_h = if bar.is_empty() { 0 } else { BAR_H + by - (y + head + body + 8) };
         self.out.deco.insert(list_deco, Deco { kind: Kind::List { owner: h, head, bar: bar_h }, x, y, w, h: head + body + bar_h });
         self.y = y + head + body + bar_h + 20;
+        h
     }
     /// 小さな窓の1行(左に名前). 返り値は部品を置く左の端と上の端
     fn form(&mut self, label: &str) -> (i32, i32) {
@@ -889,6 +893,7 @@ enum Task {
     AskReplace,
     CopyPrompt,
     Pick { id: i32, title: &'static str },
+    PickExtensionFile { meta: Box<hikidashi_ext::ExtMeta>, spec: hikidashi_ext::FileSpec },
     Editor(EditKind),
     ChangeHotkey,
     ChangeSelectionHotkey,
@@ -926,6 +931,14 @@ pub fn ai_error(error: String) {
 
 fn settings_hwnd() -> Option<HWND> {
     SETTINGS.with(|a| a.try_borrow().ok().and_then(|g| g.as_ref().map(|s| s.hwnd)))
+}
+
+pub(super) fn refresh_extension_file_table() {
+    with_settings(|settings| {
+        if settings.current == EXTENSIONS_SECTION {
+            settings.refresh_extension_file_table();
+        }
+    });
 }
 
 fn editor_hwnd() -> Option<HWND> {
@@ -2424,6 +2437,9 @@ impl Settings {
         if (ID_EXT_ALLOW..=ID_EXT_TEST).contains(&id) && code == BN_CLICKED {
             return self.extension_command(id);
         }
+        if code == BN_CLICKED && (ID_EXT_CHANGE_FILE..ID_EXT_CHOOSE_FILE + hikidashi_ext::MAX_FILE_LOCATIONS as i32).contains(&id) {
+            return self.extension_file_command(id);
+        }
         let mut tasks = self.handle(id, code, source);
         if [BN_CLICKED, CBN_SELCHANGE, EN_KILLFOCUS].contains(&code) {
             let first = self.apply();
@@ -2695,6 +2711,10 @@ fn run_tasks(tasks: Vec<Task>) {
                 if DEFERRED_SYNC.replace(false) {
                     config_changed();
                 }
+            }
+            Task::PickExtensionFile { meta, spec } => {
+                let result = super::ext_permission::choose_file(hwnd, &meta, &spec, true);
+                with_settings(|settings| settings.extension_file_chosen(&meta, &spec, result));
             }
         }
     }

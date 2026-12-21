@@ -106,6 +106,15 @@ impl crate::ExtMeta {
             }).collect(),
         })
     }
+
+    pub fn next_file_choice(&self, changes: &crate::PermissionChanges) -> Option<&crate::FileSpec> {
+        if changes.new_clipboard || !changes.new_net.is_empty() || !changes.new_uses.is_empty() || !changes.new_run.is_empty() {
+            return None;
+        }
+        let mut pending = self.files.iter().filter(|spec| changes.new_files.contains(&spec.name));
+        let first = pending.next()?;
+        (first.path.is_none() && pending.all(|spec| spec.path.is_none())).then_some(first)
+    }
 }
 
 pub(super) fn read_uses(meta: &Value, warnings: &mut Vec<String>) -> Vec<String> {

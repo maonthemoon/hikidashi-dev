@@ -1,13 +1,19 @@
 //! 拡張を動かす前の許可と, ランチャーで出す確認.
 
-use super::{ext, storage};
+use super::{ext, i18n::tr, storage, util::{file_dialog_result, WStr}};
 use hikidashi_core::ext_permissions::{Grants, FILE_NAME};
+use hikidashi_core::catalog::Kind;
 use hikidashi_core::router::{Action, Icon, Row, Sym};
 use hikidashi_ext::presentation::{permission_lines, PermissionLine};
-use hikidashi_ext::{Access, ExtMeta, PermissionChanges};
-use std::path::Path;
+use hikidashi_ext::{Access, ExtMeta, FileKind, FileSpec, PermissionChanges};
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
+use windows::core::w;
+use windows::Win32::Foundation::HWND;
+use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_INPROC_SERVER};
 use windows::Win32::System::SystemInformation::GetLocalTime;
+use windows::Win32::UI::Shell::Common::COMDLG_FILTERSPEC;
+use windows::Win32::UI::Shell::{FileOpenDialog, IFileOpenDialog, FOS_FILEMUSTEXIST, FOS_FORCEFILESYSTEM, FOS_PICKFOLDERS};
 
 #[derive(Default)]
 pub(super) struct Permissions(Mutex<State>);
@@ -90,14 +96,24 @@ impl Permissions {
         if grants.allows(&meta.name, &required) {
             return Ok(());
         }
-        let now = unsafe { GetLocalTime() };
-        let date = format!("{:04}-{:02}-{:02}", now.wYear, now.wMonth, now.wDay);
         let uses = if required.uses.is_empty() { "-".into() } else { required.uses.join(",") };
-        grants.allow(&meta.name, required, date);
-        let bytes = grants.to_json().map_err(|err| err.to_string())?;
-        storage::write_atomic(FILE_NAME, &bytes).map_err(|err| err.to_string())?;
-        storage::log(&format!("ext: allowed {} net={} clipboard={} uses={uses} run={}", meta.name, meta.net.len(),
+        grants.allow(&meta.name, required, today());
+        save_grants(&grants)?;
+        let files = if meta.files.is_empty() { String::new() } else { format!(" files={}", meta.files.len()) };
+        storage::log(&format!("ext: allowed {} net={} clipboard={} uses={uses} run={}{files}", meta.name, meta.net.len(),
             if meta.clipboard { "yes" } else { "no" }, meta.run.len()));
+        Ok(())
+    }
+
+    pub fn choose_file(&self, meta: &ExtMeta, spec: &FileSpec, path: PathBuf) -> Result<(), String> {
+        let _state = self.0.lock().unwrap();
+        let mut grants = Grants::read(&storage::data_dir().join(FILE_NAME))?;
+        let path = path.to_str().ok_or("The selected path contains unsupported characters.")?;
+        if !grants.choose_file(&meta.name, &spec.name, spec.path.as_deref(), path.into(), today()) {
+            return Err("The selected path must be absolute.".into());
+        }
+        save_grants(&grants)?;
+        storage::log(&format!("ext: files {} chose {} {path}", meta.name, spec.name));
         Ok(())
     }
 
@@ -110,6 +126,81 @@ impl Permissions {
             storage::log(&format!("ext: revoked {name}"));
         }
         Ok(())
+    }
+}
+
+fn today() -> String {
+    let now = unsafe { GetLocalTime() };
+    format!("{:04}-{:02}-{:02}", now.wYear, now.wMonth, now.wDay)
+}
+
+fn save_grants(grants: &Grants) -> Result<(), String> {
+    let bytes = grants.to_json().map_err(|err| err.to_string())?;
+    storage::write_atomic(FILE_NAME, &bytes).map_err(|err| err.to_string())
+}
+
+fn choose_title(spec: &FileSpec) -> String {
+    match spec.kind {
+        FileKind::File => format!("Choose the file for {}", spec.label),
+        FileKind::Folder => format!("Choose the folder for {}", spec.label),
+    }
+}
+
+pub(super) fn choose_file(owner: HWND, meta: &ExtMeta, spec: &FileSpec, translate: bool) -> Result<Option<PathBuf>, String> {
+    let localize = |text: &str| if translate { tr(text) } else { text.into() };
+    let choose = || unsafe {
+        let dialog: IFileOpenDialog = CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER)?;
+        let title = localize(&format!("{} ({})", choose_title(spec), meta.title));
+        dialog.SetTitle(WStr::new(&title).pcwstr())?;
+        let options = if spec.kind == FileKind::Folder {
+            FOS_PICKFOLDERS
+        } else {
+            let text = WStr::new(&localize("CSV, TSV, text (*.csv;*.tsv;*.txt)"));
+            let all = WStr::new(&localize("All files (*.*)"));
+            dialog.SetFileTypes(&[
+                COMDLG_FILTERSPEC { pszName: text.pcwstr(), pszSpec: w!("*.csv;*.tsv;*.txt") },
+                COMDLG_FILTERSPEC { pszName: all.pcwstr(), pszSpec: w!("*.*") },
+            ])?;
+            FOS_FILEMUSTEXIST
+        };
+        dialog.SetOptions(dialog.GetOptions()? | FOS_FORCEFILESYSTEM | options)?;
+        file_dialog_result(&dialog, owner)
+    };
+    let result = choose().map_err(|err| err.to_string())?;
+    if result.is_none() {
+        storage::log(&format!("ext: files {} canceled {}", meta.name, spec.name));
+    }
+    Ok(result)
+}
+
+pub(super) fn permission_preview_lines(meta: &ExtMeta, changes: &PermissionChanges, grants: &Grants) -> Vec<PermissionLine> {
+    let mut lines = permission_lines(meta, changes);
+    let Some(grant) = grants.get(&meta.name) else { return lines };
+    for line in &mut lines {
+        let spec = line.file.as_ref().and_then(|name| meta.files.iter().find(|spec| &spec.name == name));
+        if let Some(path) = spec.and_then(|spec| grant.file_path(&spec.name, spec.path.as_deref())) {
+            line.code = path.into();
+            line.suffix.clear();
+        }
+    }
+    lines
+}
+
+pub(super) fn choose_row(meta: &ExtMeta, spec: &FileSpec) -> Row {
+    let title = &meta.title;
+    let sub = match spec.kind {
+        FileKind::File => format!("{title} reads this file. Choosing it allows {title} to read it."),
+        FileKind::Folder => format!("{title} reads this folder. Choosing it allows {title} to read it."),
+    };
+    file_row(spec, choose_title(spec), sub, false)
+}
+
+pub(super) fn file_row(spec: &FileSpec, name: String, sub: String, warn: bool) -> Row {
+    let kind = if spec.kind == FileKind::Folder { Kind::Folder } else { Kind::File };
+    Row {
+        name, sub, icon: Icon::Kind(kind), tag: "".into(), action: Action::Copy(String::new()),
+        kind: None, learn_key: None, warn, positions: vec![], sub_bold: vec![],
+        sub_full_path: None, score: 0, parts: Default::default(),
     }
 }
 
@@ -128,7 +219,7 @@ pub(super) struct Prompt {
 }
 
 impl Prompt {
-    pub fn new(meta: ExtMeta, changes: &PermissionChanges) -> (Self, Row) {
+    pub fn new(meta: ExtMeta, changes: &PermissionChanges, permissions: &Permissions) -> (Self, Row) {
         let file = format!("{}.js", meta.name);
         let name = if changes.first {
             format!("Allow {}?", meta.title)
@@ -139,12 +230,19 @@ impl Prompt {
         } else {
             format!("{file} wants new permissions")
         };
-        let sub = if changes.first {
+        let other_permissions = meta.clipboard || !meta.net.is_empty() || !meta.run.is_empty() || meta.permission_uses().next().is_some();
+        let sub = if changes.first && !other_permissions && !meta.files.is_empty() {
+            "Press Enter to allow. Nothing is read until you do."
+        } else if changes.first {
             "Press Enter to allow. Nothing is sent until you do."
         } else {
             "Press Enter to allow the new permission."
         };
-        let lines = permission_lines(&meta, changes);
+        let lines = if meta.files.is_empty() {
+            permission_lines(&meta, changes)
+        } else {
+            permission_preview_lines(&meta, changes, &permissions.grants())
+        };
         let path = format!(r"{}\{file}", ext::user_dir_display());
         let row = Row {
             name, sub: sub.into(), icon: Icon::Symbol(Sym::Extension), tag: "".into(),

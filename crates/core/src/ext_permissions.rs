@@ -16,6 +16,9 @@ pub struct Grant {
     pub run: Vec<String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub files: BTreeMap<String, String>,
+    /// パスを書いた宣言を利用者が変更したとき, 変更を許した元のパスを残す.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    file_overrides: BTreeMap<String, String>,
     pub date: String,
     // 今の版で意味の分からない項目も, ファイルを書き直すときは残す.
     #[serde(flatten)]
@@ -41,7 +44,13 @@ impl Requirements<'_> {
 impl Grant {
     pub fn file_path(&self, name: &str, declared: Option<&str>) -> Option<&str> {
         let path = self.files.get(name)?;
-        (is_absolute_file_path(path) && !path.contains('\0') && declared.is_none_or(|declared| path == declared))
+        let original = self.file_overrides.get(name);
+        (is_absolute_file_path(path) && !path.contains('\0')
+            && match (declared, original) {
+                (Some(declared), Some(original)) => declared == original,
+                (Some(declared), None) => path == declared,
+                (None, _) => true,
+            })
             .then_some(path.as_str())
     }
 
@@ -79,19 +88,43 @@ impl Grants {
     }
 
     pub fn allow(&mut self, name: &str, required: Requirements<'_>, date: String) {
-        let grant = self.0.entry(name.into()).or_insert_with(|| Grant {
-            net: vec![], clipboard: false, uses: vec![], run: vec![], files: BTreeMap::new(),
-            date: String::new(), extra: BTreeMap::new(),
-        });
+        let grant = self.entry(name);
         grant.net = required.net.to_vec();
         grant.clipboard = required.clipboard;
         grant.uses = required.uses;
         grant.run = required.run;
-        grant.files = required.files.into_iter().filter_map(|(name, path)| {
-            let path = path.or_else(|| grant.file_path(&name, None).map(str::to_owned))?;
+        let mut overrides = BTreeMap::new();
+        grant.files = required.files.into_iter().filter_map(|(name, declared)| {
+            let path = grant.file_path(&name, declared.as_deref()).map(str::to_owned).or(declared.clone())?;
+            if let Some(original) = declared.filter(|original| original != &path) {
+                overrides.insert(name.clone(), original);
+            }
             (is_absolute_file_path(&path) && !path.contains('\0')).then_some((name, path))
         }).collect();
+        grant.file_overrides = overrides;
         grant.date = date;
+    }
+
+    pub fn choose_file(&mut self, extension: &str, name: &str, declared: Option<&str>, path: String, date: String) -> bool {
+        if !is_absolute_file_path(&path) || path.contains('\0') {
+            return false;
+        }
+        let grant = self.entry(extension);
+        if let Some(original) = declared.filter(|original| *original != path) {
+            grant.file_overrides.insert(name.into(), original.into());
+        } else {
+            grant.file_overrides.remove(name);
+        }
+        grant.files.insert(name.into(), path);
+        grant.date = date;
+        true
+    }
+
+    fn entry(&mut self, name: &str) -> &mut Grant {
+        self.0.entry(name.into()).or_insert_with(|| Grant {
+            net: vec![], clipboard: false, uses: vec![], run: vec![], files: BTreeMap::new(),
+            file_overrides: BTreeMap::new(), date: String::new(), extra: BTreeMap::new(),
+        })
     }
 
     pub fn revoke(&mut self, name: &str) -> bool {
@@ -223,5 +256,23 @@ mod tests {
         let mut changed = requested();
         changed.files.insert("source".into(), Some(r"\\server\share\new.csv".into()));
         assert!(!restored.allows("parts", &changed));
+    }
+
+    #[test]
+    fn replacing_a_declared_file_updates_only_that_location_and_requires_consent_if_the_declaration_changes() {
+        let declared = r"\\server\share\parts.csv";
+        let picked = r"C:\data\parts.csv";
+        let required = |path: &str| Requirements {
+            clipboard: true, files: [("parts".into(), Some(path.into()))].into(), ..Default::default()
+        };
+        let mut grants = Grants::default();
+        assert!(grants.choose_file("example", "parts", Some(declared), picked.into(), "2026-12-21".into()));
+        assert!(!grants.allows("example", &required(declared)));
+        grants.allow("example", required(declared), "2026-12-21".into());
+        let restored: Grants = serde_json::from_slice(&grants.to_json().unwrap()).unwrap();
+        let grant = restored.get("example").unwrap();
+        assert_eq!(grant.file_path("parts", Some(declared)), Some(picked));
+        assert!(restored.allows("example", &required(declared)));
+        assert!(!restored.allows("example", &required(r"C:\new\parts.csv")));
     }
 }

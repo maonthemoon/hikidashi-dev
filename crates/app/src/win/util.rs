@@ -30,6 +30,41 @@ pub fn now_secs() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
 }
 
+pub fn local_read_time(seconds: u64) -> Option<hikidashi_core::ext_view::ReadTime> {
+    use windows::Win32::Foundation::{FILETIME, SYSTEMTIME};
+    use windows::Win32::System::Time::{FileTimeToSystemTime, SystemTimeToTzSpecificLocalTimeEx};
+    let ticks = seconds.checked_add(11_644_473_600)?.checked_mul(10_000_000)?;
+    let filetime = FILETIME { dwLowDateTime: ticks as u32, dwHighDateTime: (ticks >> 32) as u32 };
+    let (mut utc, mut local) = (SYSTEMTIME::default(), SYSTEMTIME::default());
+    unsafe {
+        FileTimeToSystemTime(&filetime, &mut utc).ok()?;
+        SystemTimeToTzSpecificLocalTimeEx(None, &utc, &mut local).ok()?;
+    }
+    Some(hikidashi_core::ext_view::ReadTime {
+        year: local.wYear, month: local.wMonth, day: local.wDay, hour: local.wHour, minute: local.wMinute,
+    })
+}
+
+pub fn file_dialog_result(
+    dialog: &windows::Win32::UI::Shell::IFileDialog, owner: windows::Win32::Foundation::HWND,
+) -> windows::core::Result<Option<std::path::PathBuf>> {
+    use std::ffi::OsString;
+    use std::os::windows::ffi::OsStringExt;
+    use windows::Win32::Foundation::ERROR_CANCELLED;
+    use windows::Win32::System::Com::CoTaskMemFree;
+    use windows::Win32::UI::Shell::SIGDN_FILESYSPATH;
+    unsafe {
+        match dialog.Show(Some(owner)) {
+            Err(err) if err.code() == ERROR_CANCELLED.to_hresult() => return Ok(None),
+            result => result?,
+        }
+        let name = dialog.GetResult()?.GetDisplayName(SIGDN_FILESYSPATH)?;
+        let path = OsString::from_wide(name.as_wide()).into();
+        CoTaskMemFree(Some(name.0.cast()));
+        Ok(Some(path))
+    }
+}
+
 /// 色(0xRRGGBB)をGDIのCOLORREF(0x00BBGGRR)にする
 pub const fn rgb(c: u32) -> windows::Win32::Foundation::COLORREF {
     let r = (c >> 16) & 0xFF;

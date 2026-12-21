@@ -269,6 +269,7 @@ pub struct App {
     pub sel: usize,
     /// メニューの操作を選んだEnterのキーリピートを, キーを離すまで無視する.
     menu_enter_held: bool,
+    ext_file_dialog_open: bool,
     /// 見えている最初の行(9行目からのスクロール. C2)
     pub top: usize,
     /// 許可の箱とスクリプトの確認の箱で, 折り返した行のうち見えている範囲(X48)
@@ -484,7 +485,10 @@ enum StatusText<'a> {
     ExtRunning(String, u32),
     ExtResult(&'a str, bool),
     Shortcuts(Vec<(&'static str, std::borrow::Cow<'a, str>)>),
+    FileNotice(Vec<(&'static str, std::borrow::Cow<'a, str>)>, &'a str, bool),
 }
+
+const WM_APP_EXT_FILE_CHOOSE: u32 = 0x8000 + 55;
 
 impl App {
     fn edit_text(&self) -> String {
@@ -1019,7 +1023,25 @@ impl App {
     }
 
     fn status_text(&self) -> Option<StatusText<'_>> {
+        let base = self.base_status_text();
+        let notice = self.saved_list_notice().map(|text| (text, true))
+            .or_else(|| self.ext.file_choice_status.as_ref().map(|(text, error)| (text.as_str(), *error)));
+        if let Some((text, error)) = notice {
+            if let Some(StatusText::Shortcuts(hints)) = base {
+                return Some(StatusText::FileNotice(hints, text, error));
+            }
+            if base.is_none() || self.list_view.is_some() {
+                return Some(StatusText::FileNotice(vec![], text, error));
+            }
+        }
+        base
+    }
+
+    fn base_status_text(&self) -> Option<StatusText<'_>> {
         use std::borrow::Cow;
+        if self.ext.file_choice.is_some() || self.list_file_choice().is_some() {
+            return Some(StatusText::Shortcuts(vec![("Enter", Cow::Borrowed("Choose…")), ("Esc", Cow::Borrowed("Cancel"))]));
+        }
         if let Some((text, error)) = &self.ext.permission_status {
             return Some(StatusText::ExtResult(text, *error));
         }
@@ -1085,8 +1107,12 @@ impl App {
                 return Some(StatusText::ExtResult(text, bad));
             }
         }
-        if let Some((text, error)) = self.status_message() {
-            return Some(StatusText::Message(text, error));
+        let show_file_notice = self.saved_list_notice().is_some()
+            || self.ext.file_choice_status.is_some() && self.list_display_options().is_some();
+        if !show_file_notice {
+            if let Some((text, error)) = self.status_message() {
+                return Some(StatusText::Message(text, error));
+            }
         }
         if self.ai_offer.showing {
             return Some(StatusText::Shortcuts(vec![("Enter", Cow::Borrowed("Save")), ("Esc", Cow::Borrowed("Cancel"))]));
@@ -3268,6 +3294,13 @@ impl App {
         if repeat && self.menu_enter_held {
             return;
         }
+        if self.ext.file_choice.is_some() || self.list_file_choice().is_some() {
+            if mods == 0 && !repeat && by_keyboard && !self.ext_file_dialog_open {
+                self.menu_enter_held = true;
+                unsafe { let _ = PostMessageW(Some(self.hwnd), WM_APP_EXT_FILE_CHOOSE, WPARAM(0), LPARAM(0)); }
+            }
+            return;
+        }
         if let Some(prompt) = &self.ext.permission {
             if mods == 0 && !repeat && by_keyboard {
                 self.menu_enter_held = true;
@@ -3690,7 +3723,7 @@ impl App {
     // ---- Tabのメニュー(D7, C2, C3, K8) ----
 
     fn open_menu(&mut self) {
-        if self.ext.permission.is_some() {
+        if self.ext.permission.is_some() || self.ext.file_choice.is_some() || self.list_file_choice().is_some() {
             return;
         }
         self.wait_pending();
@@ -4957,6 +4990,10 @@ fn wndproc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESUL
             }
         }
     }
+    if msg == WM_APP_EXT_FILE_CHOOSE {
+        choose_extension_file(hwnd);
+        return LRESULT(0);
+    }
     // 書く窓の中身の高さ. 整えている途中(Appを借りている間)にも届くので, 先にここで受け取る
     let mut notify_code = 0u32;
     if msg == WM_NOTIFY && lparam.0 != 0 {
@@ -4976,6 +5013,9 @@ fn wndproc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESUL
             }
             WM_ERASEBKGND => Some(LRESULT(1)),
             WM_HOTKEY => {
+                if app.ext_file_dialog_open {
+                    return Some(LRESULT(0));
+                }
                 storage::log(&format!("hotkey pressed (visible: {})", app.visible()));
                 if wparam.0 as i32 == system::HOTKEY_ID {
                     app.stats.hotkey_at = Some(Instant::now());
@@ -5051,6 +5091,7 @@ fn wndproc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESUL
             lists::WM_APP_LIST => {
                 app.refresh_argument_source(msg);
                 app.on_list();
+                settings::refresh_extension_file_table();
                 Some(LRESULT(0))
             }
             file_open::WM_APP_FILE_OPEN => {
@@ -5075,6 +5116,7 @@ fn wndproc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESUL
                 let to = if to.is_invalid() { unsafe { GetForegroundWindow() } } else { to };
                 if activation == WA_INACTIVE && !app.composing() && app.visible()
                     && app.kind_actions.hide_at.is_none()
+                    && !app.ext_file_dialog_open
                     && app.file_open.opening_name().is_none()
                     && !app.ext_actions.arranging()
                     && !app.mode_ring.as_ref().is_some_and(|ring| to == ring.hwnd)
@@ -5368,6 +5410,45 @@ fn wndproc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESUL
         Some(Some(r)) => r,
         _ => unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) },
     }
+}
+
+fn choose_extension_file(hwnd: HWND) {
+    let Some((meta, spec)) = with_app(|app| {
+        if !app.visible() || app.ext_file_dialog_open {
+            return None;
+        }
+        let choice = app.ext.file_choice.clone()
+            .or_else(|| app.list_file_choice().map(|(meta, spec)| (meta.clone(), spec.clone())))?;
+        app.ext_file_dialog_open = true;
+        Some(choice)
+    }).flatten() else { return };
+    let selected = ext_permission::choose_file(hwnd, &meta, &spec, false);
+    with_app(|app| {
+        app.ext_file_dialog_open = false;
+        if app.visible() && unsafe { GetForegroundWindow() } == hwnd {
+            app.focus_input();
+        }
+        let result = match selected {
+            Ok(Some(path)) if app.ext.host().is_some_and(|host| host.list().contains(&meta))
+                && !matches!(app.ext.access(&meta), None | Some(hikidashi_ext::Access::Off)) => {
+                app.ext.settings.permissions.choose_file(&meta, &spec, path)
+            }
+            Ok(_) => return,
+            Err(error) => Err(error),
+        };
+        match result {
+            Ok(()) => {
+                app.lists.invalidate_extension(&meta.name);
+                app.list_view = None;
+                app.ext.file_choice_status = Some((format!("Allowed {}: reads {}", meta.title, spec.label), false));
+                app.refresh();
+            }
+            Err(error) => {
+                app.ext.file_choice_status = Some((format!("Could not choose the location: {error}"), true));
+                app.layout();
+            }
+        }
+    });
 }
 
 const CUE_SEARCH: &str = "Search apps, files, bookmarks, or paste a path";
@@ -5952,6 +6033,7 @@ pub fn run() {
         rows: vec![],
         sel: 0,
         menu_enter_held: false,
+        ext_file_dialog_open: false,
         top: 0,
         preview_scroll: PreviewScroll::default(),
         last_mouse: (i32::MIN, i32::MIN),

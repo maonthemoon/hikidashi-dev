@@ -609,7 +609,7 @@ fn run_example(
     Ok(())
 }
 
-fn record<T>((result, _, _, redactions): Invocation<T>, all: &mut LogRedactions) -> Result<T, Failure> {
+fn record<T>((result, _, _, redactions, _): Invocation<T>, all: &mut LogRedactions) -> Result<T, Failure> {
     all.extend(redactions);
     result
 }
