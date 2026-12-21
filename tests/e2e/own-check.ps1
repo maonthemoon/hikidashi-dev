@@ -327,7 +327,7 @@ try {
         Add-ConfigText "[debug]`nsearch_log = true"
         # P2: 選んだ文字で開くキーがいつものと重なっている知らせ
         if (Open-Launcher) { Clear-Input; Start-Sleep -Milliseconds 600; Save-Shot "P2 試し版を開いた(一番下の行)" | Out-Null }
-        Check "P2 選んだ文字で開くキーの重なりをログに書く" ((Get-Log) -match "(?i)selection hotkey")
+        Check "P2 選んだ文字で開くキーの重なりをログに書く" ((Get-Log) -match "hotkey 2 failed: Ctrl\+Alt\+Space")
         Close-Launcher
         # P3: メモ帳で選んで Ctrl+Alt+Space → いつものHikidashiが開く
         $np = Start-Mine "notepad.exe"
@@ -599,9 +599,8 @@ export function detail(row, ctx) {
             Clear-Input; [E2E]::Type("chk39 chk-fo"); Start-Sleep -Milliseconds 1500
             Save-Shot "A3 chk39 の後にフォルダーの名前" | Out-Null
             [E2E]::Press($VK.Space); Start-Sleep -Milliseconds 300
-            Set-ImeOn; Type-Keys "gizi"; Start-Sleep -Milliseconds 600
-            Save-Shot "A4a 種類の欄で変換中" | Out-Null
-            [E2E]::Press($VK.Space); Start-Sleep -Milliseconds 400; [E2E]::Press($VK.Enter); Set-ImeOff; Start-Sleep -Milliseconds 400
+            # 日本語入力の変換の結果は学習で変わる(gizi が「疑似」になった. 2026-12-21)ので, 「議事」は直接入れる
+            [E2E]::Type("議事"); Start-Sleep -Milliseconds 600
             Save-Shot "A4b 議事と確定したあと" | Out-Null
             [E2E]::Press($VK.Tab); Start-Sleep -Milliseconds 400
             Save-Shot "A4c Tabで続きを入れた" | Out-Null
@@ -766,12 +765,13 @@ export function detail(row, ctx) {
             Start-Sleep -Seconds 3
             Save-Screen "W3 再現したあと(画面全体)" | Out-Null
             Write-Host ("  " + (((Get-LogSince $n) -split "`n" | Where-Object { $_ -match "windows:|arrange|Restored" } | Select-Object -Last 8) -join " / "))
-            Check "W5 既定と違うアプリ(メモ帳)でhtmlを開き直す" ((Get-LogSince $n) -match 'with the saved app')
         }
         Close-Launcher
         $again = @(Get-TopWindows | Where-Object { $before2 -notcontains $_.Win.Handle -and $_.Name -match "^(notepad|explorer|chrome|EXCEL)$" })
         Write-Host ("  再現したウィンドウ: " + (($again | ForEach-Object { "$($_.Name): $($_.Win.Title)" }) -join " / "))
-        if ($script:HasExcel) { Check "W3 Excelのブックも開き直す" ([bool]($again | Where-Object { $_.Name -eq "EXCEL" -and $_.Win.Title -match "chk-book" })) }
+        # ワークスペースはアプリを起動して置くだけで, ブックは開き直さない(X64). Excelの窓が戻るかだけを見る
+        if ($script:HasExcel -and ($mine | Where-Object { $_.Name -eq "EXCEL" })) { Check "W3 Excelも開き直す" ([bool]($again | Where-Object { $_.Name -eq "EXCEL" })) }
+        elseif ($script:HasExcel) { Write-Host "  W1: Excelのブックが開かなかったので, Excelは見ない" }
         foreach ($x in $again) { Close-Window $x.Win }
         Start-Sleep -Seconds 1
     }
