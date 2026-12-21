@@ -3973,7 +3973,7 @@ export function items(ctx) {
                 Check "v62a 許可の前は読まない" ((Get-LogSince $n) -notmatch 'ext: read e2efiles\.')
                 Save-Screen "v62a Allow E2E files? と箱の Reads Parts table: <パス>, 最後の行 read other files" | Out-Null
                 [E2E]::Press($VK.Enter)
-                Check "v62b 許可したログの終わりに files=1" (Wait-Until { (Get-LogSince $n) -match '(?m)ext: allowed e2efiles net=0 clipboard=no(?: [^\r\n]*)? files=1\r?$' } 3000)
+                Check "v62b 許可したログの終わりに files=1" (Wait-Until { (Get-LogSince $n) -match '(?m)ext: allowed e2efiles net=0 clipboard=no uses=- run=0 files=1\r?$' } 3000)
                 Check "v62b Shift_JISのCSVを cp932 で読む" (Wait-Until { (Get-LogSince $n) -match 'ext: read e2efiles\.parts \d+ bytes cp932 \d+ms' } 8000)
                 Check "v62b 一覧ができる" (Wait-Until { (Get-LogSince $n) -match 'ext: items e2efiles \d+ rows in \d+ ms' } 8000)
                 Check "v62b ext-allowed.json に書く" ((Test-Path $allowFile) -and ((Get-Content $allowFile -Raw) -match '"e2efiles"'))
