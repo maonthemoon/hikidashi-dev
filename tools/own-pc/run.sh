@@ -6,6 +6,13 @@ S=$(cd "$(dirname "$0")" && pwd); SRC="${OWN_SRC:-/home/maon/project/work/hikida
 NAME="$1"; shift; ARGS="$*"
 . "$HOME/.config/own-pc.env"; KEY="-i $OWN_PC_KEY -o IdentitiesOnly=yes"
 H="$OWN_PC"
+# 区分SH*(試しの共有フォルダー)を流すときは, 共有の名前とユーザーを渡し, 「届かない」を切り替える見張り(share-watch.sh)を動かす
+WPID=""
+case "$ARGS" in *SH*)
+    ARGS="$ARGS -ShareHost $OWN_SHARE_HOST -ShareName $OWN_SHARE_NAME -ShareUser $OWN_SHARE_USER -SharePass $OWN_SHARE_PASS"
+    "$S/share-watch.sh" & WPID=$!
+    trap 'kill $WPID 2>/dev/null; wait $WPID 2>/dev/null' EXIT ;;
+esac
 mkdir -p "$W/up"
 for f in e2e-lib.ps1 "$NAME.ps1"; do printf '\357\273\277' | cat - "$SRC/$f" > "$W/up/$f"; done
 scp -q $KEY "$W/up/e2e-lib.ps1" "$W/up/$NAME.ps1" $H:hikidashi-v1/tools/
