@@ -9,6 +9,11 @@ param(
     [string]$Exe = (Join-Path $env:USERPROFILE "hikidashi-v1\bin\Hikidashi.exe"),
     # いつものHikidashi(v0.2系)のexe. 自動起動の登録のexeがないときに使う(例: sandbox\hikidashi\v02\bin\Hikidashi.exe)
     [string]$V0Path = "",
+    # 区分SH*で使う, raspiの試しの共有フォルダー(\\<ShareHost>\<ShareName>)とSambaのユーザー. 公開のリポジトリなので名前はここに書かず, run.shが~/.config/own-pc.envから渡す
+    [string]$ShareHost = "",
+    [string]$ShareName = "",
+    [string]$ShareUser = "",
+    [string]$SharePass = "",
     [string]$Out = (Join-Path $env:USERPROFILE ("hikidashi-v1\check\" + (Get-Date -Format "yyyyMMdd-HHmmss")))
 )
 
@@ -78,7 +83,19 @@ function Open-Launcher {
         Wait-Until { $w = Get-Launcher; $w -and $w.Foreground } 2000 | Out-Null
     }
     $l = Get-Launcher
-    return [bool]($l -and $l.Foreground)
+    if ($l -and $l.Foreground) { return $true }
+    # ホットキーが届かないとき(2026-12-28に区分SHC, SHNで起きた): 前にあるウィンドウを出し, 試し版を起動し直して開く
+    if ($script:InRecover) { return $false }
+    $fg = [ImeKey]::GetForegroundWindow()
+    $fgp = Get-Process | Where-Object { $_.MainWindowHandle -eq $fg } | Select-Object -First 1
+    Write-Host ("  Open-Launcher: ホットキーで開かない. 前のウィンドウ: " + $(if ($fgp) { $fgp.ProcessName + " '" + $fgp.MainWindowTitle + "'" } else { "不明 $fg" }))
+    $script:InRecover = $true
+    try {
+        Get-Process -Id $script:E2EProc.Id -ErrorAction SilentlyContinue | Stop-Process -Force
+        Start-Sleep -Milliseconds 800
+        Start-Preview
+        return (Open-Launcher)
+    } finally { $script:InRecover = $false }
 }
 function Close-Launcher { for ($i = 0; $i -lt 3 -and (Get-Launcher); $i++) { [E2E]::Press($VK.Esc); Wait-Until { -not (Get-Launcher) } 400 | Out-Null } }
 function Clear-Input { [E2E]::Press($VK.A, $VK.Ctrl); [E2E]::Press($VK.Back); Start-Sleep -Milliseconds 200 }
@@ -299,6 +316,63 @@ function Start-Preview {
     Wait-Until { (Get-Log) -match "user index:" } 60000 | Out-Null
     Start-Sleep -Milliseconds 1000
 }
+
+# ---- raspiの試しの共有フォルダー(区分SHF, SHC, SHN, SHV) ----
+# 資格情報はこのスクリプトが足したときだけ, 終わりに消す
+$script:ShareHost = $ShareHost
+$Share = if ($ShareHost -and $ShareName) { "\\$ShareHost\$ShareName" } else { "" }
+$script:AddedCred = $false
+$ownDir = Join-Path $env:LOCALAPPDATA "hikidashi-own"
+$shareReq = Join-Path $ownDir "share-req.txt"; $shareAck = Join-Path $ownDir "share-ack.txt"
+Remove-Item $shareReq, $shareAck -Force -ErrorAction SilentlyContinue
+function Connect-Share {
+    if (-not $script:ShareHost) { Write-Host "  共有フォルダー(-Share)を渡していない"; return $false }
+    if (Test-Path $Share) { return $true }
+    $had = @(cmdkey /list | Select-String -SimpleMatch $script:ShareHost).Count -gt 0
+    if (-not $had) { cmdkey "/add:$($script:ShareHost)" "/user:$ShareUser" "/pass:$SharePass" | Out-Null; $script:AddedCred = $true }
+    $ok = Wait-Until { Test-Path $Share } 20000
+    Write-Host "  share: $Share reachable=$ok added_cred=$($script:AddedCred)"
+    $ok
+}
+# 共有フォルダーへの通信を捨てる(on)/戻す(off). raspiのshare-watch.shがshare-req.txtを見てhk-share-blockを動かし, share-ack.txtに書く
+function Set-ShareBlock([string]$State) {
+    New-Item -ItemType Directory -Force -Path $ownDir | Out-Null
+    [IO.File]::WriteAllText($shareReq, $State)
+    $ok = Wait-Until { (Test-Path $shareAck) -and ([IO.File]::ReadAllText($shareAck).Trim() -eq $State) } 60000
+    Write-Host "  share block $State ack=$ok"
+    $ok
+}
+function Get-FileDialog([string]$Title) { Get-AppWindows | Where-Object { $_.ClassName -eq "#32770" -and $_.Title -eq $Title } | Select-Object -First 1 }
+# 打った字の検索の行が出るまでのミリ秒(出なければ-1)と, その行
+function Measure-Type([string]$Text, [string]$Want, [int]$Ms = 15000) {
+    $n = (Get-Log).Length
+    $sw = [Diagnostics.Stopwatch]::StartNew()
+    [E2E]::Type($Text)
+    $ok = Wait-Until { ((Get-LogSince $n) -split "`n" | Where-Object { $_ -match 'search: "|args: rows' -and $_ -match $Want }).Count -gt 0 } $Ms
+    $t = if ($ok) { $sw.ElapsedMilliseconds } else { -1 }
+    $line = ((Get-LogSince $n) -split "`n" | Where-Object { $_ -match 'search: "|args: rows' } | Select-Object -Last 1)
+    Write-Host "  $Text -> ${t}ms $line"
+    return @{ Ms = $t; Line = $line }
+}
+# 試し版を「Restart Hikidashi」で起動し直し, 新しいプロセスを見るようにする
+function Restart-Preview {
+    if (-not (Open-Launcher)) { return $false }
+    $old = $script:E2EProc
+    $n = (Get-Log).Length
+    Search-Text "restart hikidashi" | Out-Null
+    [E2E]::Press($VK.Enter)
+    if (-not (Wait-Until { $old.HasExited } 10000)) { return $false }
+    if (-not (Wait-Until { $script:rp = Get-Process Hikidashi -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exePath -and $_.Id -ne $old.Id } | Select-Object -First 1; [bool]$script:rp } 10000)) { return $false }
+    $script:E2EProc = $script:rp
+    Wait-Until { (Get-LogSince $n) -match "hotkey 1 registered" } 15000 | Out-Null
+    Wait-Until { (Get-LogSince $n) -match "user index:" } 60000 | Out-Null
+    Start-Sleep -Milliseconds 1000
+    return $true
+}
+# 拡張の読んだ一覧の控えは%LOCALAPPDATA%\Hikidashi\ext-lists(設定の控えの外)にあるので, 区分SHFで作るparts.jsonだけ控えて戻す
+$extLists = Join-Path $env:LOCALAPPDATA "Hikidashi\ext-lists"
+$partsList = Join-Path $extLists "parts.json"
+$partsListBak = if (Test-Path $partsList) { [IO.File]::ReadAllBytes($partsList) } else { $null }
 
 try {
     # ===== P: v0.2系を止めて試し版に入れ替える(X69). 試し版はv0.2系の設定, ホットキー, 学習をそのまま使う
@@ -662,6 +736,16 @@ export function detail(row, ctx) {
             if ($ok) {
                 Click-Child $ok; Start-Sleep -Milliseconds 1500
                 Save-Shot "S2a 保存の画面" | Out-Null
+                # S2: 保存の画面の初めの場所(アドレスの帯の字)とファイルの名前
+                $sd = Get-AppWindows | Where-Object { $_.ClassName -eq "#32770" } | Select-Object -First 1
+                if ($sd) {
+                    $kids = @([E2E]::VisibleChildren($sd.Handle))
+                    $addr = (@($kids | Where-Object { $_.ClassName -eq "ToolbarWindow32" -and $_.Title -match "^(アドレス|Address)" } | ForEach-Object { $_.Title }) -join " / ")
+                    $name = (@($kids | Where-Object { $_.ClassName -eq "Edit" -and $_.Title } | ForEach-Object { $_.Title }) | Select-Object -First 1)
+                    Write-Host "  S2: addr=$addr name=$name"
+                    Check "S2 初めの場所はデスクトップ" ($addr -match "デスクトップ|Desktop")
+                    Check "S2 名前はHikidashi-settings-<今日の日付>.zip" ($name -match ("^Hikidashi-settings-" + (Get-Date -Format "yyyy-MM-dd") + "(\.zip)?$") -or $name -match ("^Hikidashi-settings-" + (Get-Date -Format "yyyyMMdd") + "(\.zip)?$"))
+                } else { Check "S2 保存の画面が見つかる" $false }
                 Set-Clip -Value $zip
                 [E2E]::Press($VK.A, $VK.Ctrl); [E2E]::Press($VK.V, $VK.Ctrl); Start-Sleep -Milliseconds 300; [E2E]::Press($VK.Enter)
                 Check "S2 zipができる" (Wait-Until { Test-Path $zip } 6000)
@@ -1164,6 +1248,290 @@ export function detail(row, ctx) {
         }
         Close-Launcher
     }
+    # ===== SEC: 秘密を起動し直したあとに読める(確認ページのC1. X30, DPAPI)
+    Run-Section "SEC" {
+        $keyJs = @'
+export const meta = { api: 1, title: "Check key", keyword: "chkkey",
+  settings: [{ key: "token", label: "Access token", secret: true, required: true }] };
+export function search(q, ctx) { return [{ title: "Token ready", subtitle: "len " + ctx.settings.token.length, copy: "len " + ctx.settings.token.length }]; }
+'@
+        Write-Text (Join-Path $extDir "chkkey.js") $keyJs
+        Start-Sleep -Milliseconds 1500
+        $secret = "own-secret-12345"
+        if (Open-Launcher) {
+            Clear-Input; [E2E]::Press($VK.Back)
+            $n = (Get-Log).Length
+            [E2E]::Type("chkkey ")
+            $need = Wait-Until { (Get-LogSince $n) -match 'ext: needs setting "chkkey" "token"' } 5000
+            Check "C1a 秘密が空ならSet upの行" $need
+            if ($need) {
+                Start-Sleep -Milliseconds 300
+                [E2E]::Press($VK.Enter)
+                if (Wait-Until { [bool](Get-Settings) } 6000) {
+                    Start-Sleep -Milliseconds 1000
+                    $m = (Get-Log).Length
+                    [E2E]::Type($secret); Start-Sleep -Milliseconds 300
+                    Save-Shot "C1a 秘密の欄" | Out-Null
+                    [E2E]::Press($VK.Tab)
+                    Check "C1a 秘密を保存した" (Wait-Until { (Get-LogSince $m) -match 'settings: ext "chkkey" saved' } 4000)
+                    Close-Settings
+                } else { Check "C1a 設定画面が開く" $false }
+            }
+        }
+        Close-Launcher
+        $clipLen = { $c = Get-Clip; if ($c) { $c.TrimEnd() } else { "" } }
+        if (Open-Launcher) {
+            Search-Text "chkkey " | Out-Null
+            Set-Clip -Value "before"; [E2E]::Press($VK.Enter)
+            Check "C1b 同じ起動の間は秘密が渡る(len 16)" (Wait-Until { (& $clipLen) -eq "len 16" } 3000)
+        }
+        Close-Launcher
+        $restarted = Restart-Preview
+        Check "C1c Restart Hikidashiで起動し直す" $restarted
+        if (-not $restarted -and -not (Get-Process -Id $script:E2EProc.Id -ErrorAction SilentlyContinue)) { Start-Preview }
+        if (Open-Launcher) {
+            $n = (Get-Log).Length
+            Search-Text "chkkey " | Out-Null
+            Check "C1d 起動し直したあともSet upの行は出ない" ((Get-LogSince $n) -notmatch 'ext: needs setting "chkkey"')
+            Save-Shot "C1d 起動し直したあとの chkkey" | Out-Null
+            Set-Clip -Value "before"; [E2E]::Press($VK.Enter)
+            Check "C1d 起動し直したあとも秘密を読める(len 16)" (Wait-Until { (& $clipLen) -eq "len 16" } 3000)
+        }
+        Close-Launcher
+        Check "C1e ログに秘密が入っていない" (-not ((Get-Log) -match [regex]::Escape($secret)))
+        Remove-Item (Join-Path $extDir "chkkey.js") -Force -ErrorAction SilentlyContinue
+    }
+
+    # ===== SHF: 共有フォルダーの表を読む拡張(確認ページのF1〜F4. X68). 表はExcelの「CSV (コンマ区切り)」(Shift_JIS)
+    Run-Section "SHF" {
+        if (-not (Connect-Share)) { Check "SHF 共有フォルダーに入れる" $false; return }
+        $dir = Join-Path $Share "chk"
+        New-Item -ItemType Directory -Force -Path $dir | Out-Null
+        $csv = Join-Path $dir "parts-excel.csv"
+        $rows = @(, @("品番", "品名", "よみ"))
+        $rows += , @("R-0603-102", "チップ抵抗 1kΩ 0603", "ていこう")
+        $rows += , @("C-1005-104", "セラミックコンデンサ 0.1uF 1005", "こんでんさ")
+        foreach ($i in 1..200) { $rows += , @(("X-{0:D4}" -f $i), "試しの部品 $i", "しため") }
+        if ($script:HasExcel) { Save-WithExcel $csv 6 $rows } else { [IO.File]::WriteAllText($csv, (($rows | ForEach-Object { $_ -join "," }) -join "`r`n") + "`r`n", [Text.Encoding]::GetEncoding(932)) }
+        Write-Host ("  csv: $csv " + (Get-Item $csv).Length + " bytes excel=$($script:HasExcel)")
+        # 確認ページのF1と同じ拡張. itemsRefreshは"open"だけを受け付ける(3600は警告で読まれず, pn がキーワードにならない. 2026-12-28)
+        $partsJs = @'
+export const meta = {
+  api: 1, keyword: "pn", title: "Parts",
+  files: { parts: { kind: "file", label: "Parts table" } },
+  itemsRefresh: "open",
+};
+export function items(ctx) {
+  return ctx.readText("parts").trim().split(/\r?\n/).slice(1).filter(Boolean)
+    .map(line => {
+      const [number, name, reading] = line.split(",");
+      return { id: number, title: name, subtitle: number, words: [reading || "", number].filter(Boolean), kind: "text", value: number };
+    });
+}
+'@
+        Remove-Item $partsList -Force -ErrorAction SilentlyContinue
+        Write-Text (Join-Path $extDir "parts.js") $partsJs
+        Start-Sleep -Milliseconds 1500
+        $dlgTitle = "Choose the file for Parts table (Parts)"
+        # F1: ファイルを選ぶ行, 選ぶ画面, 読んで一覧. 拡張はウィンドウを出すたびに読み直すので, 置いたあと一度閉じてから開く
+        Close-Launcher
+        if (-not (Open-Launcher)) { Check "F1 窓が開く" $false; return }
+        Clear-Input; [E2E]::Press($VK.Back)
+        $n = (Get-Log).Length
+        [E2E]::Type("pn ")
+        $asked = Wait-Until { (Get-LogSince $n) -match 'ext: ask choose parts\.parts' } 5000
+        Check "F1a Choose the file for Parts table の行" $asked
+        if (-not $asked) { return }
+        Start-Sleep -Milliseconds 400
+        Save-Shot "F1a ファイルを選ぶ行" | Out-Null
+        [E2E]::Press($VK.Enter)
+        $opened = Wait-Until { $script:fdlg = Get-FileDialog $dlgTitle; [bool]$script:fdlg } 8000
+        Check "F1b ファイルを選ぶ画面が開く(表題 $dlgTitle)" $opened
+        if (-not $opened) { Write-Host ("  窓: " + ((Get-AppWindows | ForEach-Object { $_.ClassName + " '" + $_.Title + "'" }) -join " / ")); return }
+        $dlg = $script:fdlg
+        [E2E]::Focus($dlg.Handle) | Out-Null
+        Wait-Until { [bool](Get-AppWindows | Where-Object { $_.Handle -eq $dlg.Handle -and $_.Foreground }) } 3000 | Out-Null
+        [E2E]::Press($VK.N, $VK.Alt); [E2E]::Press($VK.A, $VK.Ctrl)
+        Set-Clip -Value $csv; [E2E]::Press($VK.V, $VK.Ctrl)
+        Start-Sleep -Milliseconds 500
+        Save-Shot "F1b ファイルを選ぶ画面に共有フォルダーのパス" | Out-Null
+        $m = (Get-Log).Length
+        $sw = [Diagnostics.Stopwatch]::StartNew()
+        [E2E]::Press($VK.Enter)
+        Check "F1c ファイルを選ぶ画面が閉じる" (Wait-Until { -not (Get-FileDialog $dlgTitle) } 8000)
+        Check "F1c 選んだログ(ext: files parts chose parts \\…)" (Wait-Until { (Get-LogSince $m) -match 'ext: files parts chose parts \\\\' } 8000)
+        $read = Wait-Until { (Get-LogSince $m) -match 'ext: read parts\.parts \d+ bytes cp932 \d+ms' } 15000
+        Check "F1c 共有フォルダーのShift_JISのCSVを cp932 で読む" $read
+        Check "F1c 一覧ができる" (Wait-Until { (Get-LogSince $m) -match 'ext: items parts \d+ rows' } 15000)
+        Write-Host ("  F1: " + $sw.ElapsedMilliseconds + "ms " + (((Get-LogSince $m) -split "`n" | Where-Object { $_ -match "ext: (read|items|files) parts" }) -join " / "))
+        if (Wait-Until { [bool](Get-Launcher) } 3000) { [E2E]::Focus((Get-Launcher).Handle) | Out-Null }
+        Start-Sleep -Milliseconds 500
+        Save-Shot "F1d 一覧と緑の字 Allowed Parts" | Out-Null
+        # F2: よみのローマ字と品番の一部で探す. Enterで品番がクリップボードに
+        Clear-Input; [E2E]::Press($VK.Back)
+        $r = Measure-Type "pn teikou" 'top "チップ抵抗'
+        Check "F2a pn teikou でチップ抵抗の行" ($r.Ms -ge 0)
+        Save-Shot "F2a pn teikou" | Out-Null
+        Clear-Input; [E2E]::Press($VK.Back)
+        $r = Measure-Type "pn C-1005" 'top "セラミック'
+        Check "F2b pn C-1005 でセラミックコンデンサの行" ($r.Ms -ge 0)
+        Set-Clip -Value "before"; [E2E]::Press($VK.Enter)
+        Check "F2c Enterで品番がクリップボードに" (Wait-Until { (Get-Clip).TrimEnd() -eq "C-1005-104" } 3000)
+        Close-Launcher
+        # F3: 届かなくする. まず確認ページのとおり起動し直さずに pn を打つ
+        if (-not (Set-ShareBlock "on")) { Check "F3 共有フォルダーへの通信を止める" $false; return }
+        Start-Sleep -Seconds 3
+        if (Open-Launcher) {
+            $n = (Get-Log).Length
+            Clear-Input; [E2E]::Press($VK.Back)
+            $r = Measure-Type "pn teikou" 'top "チップ抵抗' 20000
+            Check "F3a 届かなくても前の行のまま探せる(起動し直さない)" ($r.Ms -ge 0)
+            Start-Sleep -Seconds 3
+            Save-Shot "F3a 届かないとき(起動し直さない)" | Out-Null
+            $l = Get-LogSince $n
+            Write-Host ("  F3a: " + (($l -split "`n" | Where-Object { $_ -match "ext: (read|items) parts|ui: no response" }) -join " / "))
+            Write-Host ("  F3a: 読み直したか=" + ($l -match 'ext: read parts\.parts') + " 前の一覧の知らせ=" + ($l -match 'using the saved list'))
+            Check "F3a 画面が止まらない(ui: no response がない)" ($l -notmatch "ui: no response")
+        }
+        Close-Launcher
+        # 起動し直すと一覧を読みに行くので, 届かないときの前の一覧と赤い字を見る
+        Get-Process -Id $script:E2EProc.Id -ErrorAction SilentlyContinue | Stop-Process -Force
+        Start-Sleep -Milliseconds 800
+        Start-Preview
+        if (Open-Launcher) {
+            $n = (Get-Log).Length
+            Clear-Input; [E2E]::Press($VK.Back)
+            $sw = [Diagnostics.Stopwatch]::StartNew()
+            [E2E]::Type("pn ")
+            Start-Sleep -Milliseconds 1500
+            Save-Shot "F3b 起動し直して pn(1.5秒)" | Out-Null
+            $r = Measure-Type "teikou" 'teikou' 5000
+            Check "F3b 読んでいる間も打った字の検索が5秒以内に出る" ($r.Ms -ge 0)
+            $saved = Wait-Until { (Get-LogSince $n) -match 'ext: items parts using the saved list' } 60000
+            Write-Host ("  F3b: " + $sw.ElapsedMilliseconds + "ms " + (((Get-LogSince $n) -split "`n" | Where-Object { $_ -match "ext: (read|items) parts|ui: no response" }) -join " / "))
+            Check "F3b 届かないときは前の一覧を使う" $saved
+            Check "F3b 読めない理由は can't reach" ((Get-LogSince $n) -match "ext: read parts\.parts failed: can't reach")
+            Start-Sleep -Milliseconds 800
+            Save-Shot "F3c 赤い字 Can't reach Parts table · showing the list from …" | Out-Null
+            $last = Get-LastSearch $n
+            Write-Host "  F3c: $last"
+            Check "F3c 前の一覧でチップ抵抗の行" ($last -match 'top "チップ抵抗')
+            Check "F3 画面が止まらない(ui: no response がない)" ((Get-LogSince $n) -notmatch "ui: no response")
+        }
+        Close-Launcher
+        Set-ShareBlock "off" | Out-Null
+        Start-Sleep -Seconds 3
+        # F4: 設定画面のExtensionsで場所と状態, Change…
+        $w = Open-SettingsPage 9
+        if ($w) {
+            $lb = @([E2E]::VisibleChildren($w.Handle) | Where-Object { $_.ClassName -match "ListBox|SysListView32" }) | Where-Object { @([E2E]::ListTexts($_.Handle) | Where-Object { $_ -match "^Parts" }).Count -gt 0 } | Select-Object -First 1
+            if ($lb) {
+                $items = @([E2E]::ListTexts($lb.Handle)); $idx = 0; for ($i = 0; $i -lt $items.Count; $i++) { if ($items[$i] -match "^Parts") { $idx = $i } }
+                [E2E]::Focus($lb.Handle) | Out-Null; [E2E]::Press(0x24); for ($i = 0; $i -lt $idx; $i++) { [E2E]::Press($VK.Down) }
+                Start-Sleep -Milliseconds 1000
+                Save-Shot "F4a ExtensionsでPartsを選んだ" | Out-Null
+                $w = Get-Settings
+                $texts = @([E2E]::VisibleChildren($w.Handle) | ForEach-Object { $_.Title } | Where-Object { $_ -match "Parts table|rows|hikidashi-share|Can't" })
+                $lists = @([E2E]::VisibleChildren($w.Handle) | Where-Object { $_.ClassName -eq "SysListView32" } | ForEach-Object { [E2E]::ListTexts($_.Handle) } | Where-Object { $_ -match "Parts table|rows|share" })
+                Write-Host ("  F4: " + (($texts + $lists) -join " / "))
+                $chg = Find-Child $w '^(Change|変更)' "Button"
+                Check "F4 Change…のボタンがある" ([bool]$chg)
+                if ($chg) {
+                    Click-Child $chg
+                    $o = Wait-Until { [bool](Get-FileDialog $dlgTitle) } 6000
+                    Check "F4 Change…でファイルを選ぶ画面が開く" $o
+                    Start-Sleep -Milliseconds 500
+                    Save-Shot "F4b Change… のファイルを選ぶ画面" | Out-Null
+                    if ($o) { [E2E]::Press($VK.Esc); Wait-Until { -not (Get-FileDialog $dlgTitle) } 3000 | Out-Null }
+                }
+            } else { Check "F4 拡張の一覧にPartsが出る" $false }
+        }
+        Close-Settings
+        Remove-Item (Join-Path $extDir "parts.js") -Force -ErrorAction SilentlyContinue
+    }
+
+    # ===== SHC: 索引の外の共有フォルダーを in= にしたスクリプトの入力(確認ページのC2. X29)
+    Run-Section "SHC" {
+        if (-not (Connect-Share)) { Check "SHC 共有フォルダーに入れる" $false; return }
+        $root = Join-Path $Share "chk\folders"
+        foreach ($d in "alpha-plan", "beta-report", "beta-report\2026", "gamma-notes") { New-Item -ItemType Directory -Force -Path (Join-Path $root $d) | Out-Null }
+        "x" | Set-Content (Join-Path $root "beta-file.txt")
+        Write-Text (Join-Path $scriptDir "check39-share.ps1") "# @hikidashi.title Check39 share`r`n# @hikidashi.keyword chk39s`r`n# @hikidashi.argument folder in=`"$root`"`r`nparam([string]`$Folder)`r`n`$Folder`r`n" $utf8Bom
+        Start-Sleep -Milliseconds 1500
+        if (Open-Launcher) {
+            Clear-Input; [E2E]::Press($VK.Back)
+            [E2E]::Type("chk39s "); Start-Sleep -Milliseconds 1200
+            $r = Measure-Type "beta" 'args: rows "beta" \d+ top "beta-report' 15000
+            Check "C2a 共有フォルダーの下のフォルダーが出る" ($r.Ms -ge 0)
+            Check "C2a 打ってから出るまでが2秒以内($($r.Ms)ms)" ($r.Ms -ge 0 -and $r.Ms -le 2000)
+            Start-Sleep -Milliseconds 500
+            Save-Shot "C2a chk39s beta(フォルダーだけ)" | Out-Null
+            # ファイル(beta-file.txt)が出ないことは画像で見る(ログはtopの行だけ)
+            # 2回目(読んだあと)の速さ
+            [E2E]::Press($VK.Back); [E2E]::Press($VK.Back)
+            $r2 = Measure-Type "ta-r" 'args: rows "beta-r" \d+ top "beta-report' 15000
+            Write-Host "  C2: 1回目 $($r.Ms)ms, 打ち直し $($r2.Ms)ms"
+        }
+        Close-Launcher
+        Remove-Item (Join-Path $scriptDir "check39-share.ps1") -Force -ErrorAction SilentlyContinue
+    }
+
+    # ===== SHN: 共有フォルダーのファイルを開く(確認ページのN1. X49)
+    Run-Section "SHN" {
+        if (-not (Connect-Share)) { Check "SHN 共有フォルダーに入れる" $false; return }
+        $f = Join-Path $Share "chk\open-me.txt"
+        Set-Content -Path $f -Value "hikidashi own-check" -Encoding UTF8
+        $before = @(Get-Process notepad -ErrorAction SilentlyContinue | ForEach-Object { $_.Id })
+        if (Open-Launcher) {
+            Clear-Input
+            Set-Clip -Value $f; [E2E]::Press($VK.V, $VK.Ctrl); Start-Sleep -Milliseconds 1200
+            $n = (Get-Log).Length
+            $sw = [Diagnostics.Stopwatch]::StartNew()
+            [E2E]::Press($VK.Enter)
+            Start-Sleep -Milliseconds 300
+            Save-Shot "N1a Enterの直後" | Out-Null
+            $np = Wait-Until { @(Get-Process notepad -ErrorAction SilentlyContinue | Where-Object { $before -notcontains $_.Id -and $_.MainWindowTitle -match "open-me" }).Count -gt 0 } 15000
+            $t = $sw.ElapsedMilliseconds
+            Write-Host ("  N1: ${t}ms " + (((Get-LogSince $n) -split "`n" | Where-Object { $_ -match "open|probe" } | Select-Object -Last 3) -join " / "))
+            Check "N1 共有フォルダーのファイルが開く" $np
+            Check "N1 開いたら試し版が閉じる" (Wait-Until { -not (Get-Launcher) } 3000)
+            Check "N1 開くまで3秒以内(${t}ms)" ($np -and $t -le 3000)
+        }
+        Close-Launcher
+        Get-Process notepad -ErrorAction SilentlyContinue | Where-Object { $before -notcontains $_.Id } | Stop-Process -Force -ErrorAction SilentlyContinue
+    }
+
+    # ===== SHV: 届かない間に起動し, あとでつながった共有フォルダーのファイルが出る(確認ページのVO5. K115)
+    Run-Section "SHV" {
+        if (-not (Connect-Share)) { Check "SHV 共有フォルダーに入れる" $false; return }
+        $root = Join-Path $Share "chk\index"
+        New-Item -ItemType Directory -Force -Path $root | Out-Null
+        "x" | Set-Content (Join-Path $root "vofive-target.txt")
+        $orig = [IO.File]::ReadAllText($cfg)
+        $line = "roots = ['$sb', '$root']"
+        $text = if ($orig -match '(?m)^\s*roots\s*=') { [regex]::Replace($orig, '(?m)^\s*roots\s*=.*$', $line.Replace('$', '$$')) } else { $orig.TrimEnd() + "`n`n[files]`n$line`n" }
+        [IO.File]::WriteAllText($cfg, $text, $utf8)
+        Get-Process -Id $script:E2EProc.Id -ErrorAction SilentlyContinue | Stop-Process -Force
+        if (-not (Set-ShareBlock "on")) { Check "SHV 共有フォルダーへの通信を止める" $false; return }
+        Start-Sleep -Seconds 3
+        Start-Preview
+        if (Open-Launcher) { $r = Search-Text "vofive"; Check "VO5a 届かない間は出ない" ($r -notmatch 'vofive-target'); Save-Shot "VO5a 届かない間" | Out-Null }
+        Close-Launcher
+        Set-ShareBlock "off" | Out-Null
+        $sw = [Diagnostics.Stopwatch]::StartNew(); $found = $false
+        while ($sw.Elapsed.TotalMinutes -lt 12 -and -not $found) {
+            Start-Sleep -Seconds 30
+            if (Open-Launcher) { $r = Search-Text "vofive"; $found = $r -match 'top "vofive-target' }
+            Close-Launcher
+        }
+        Write-Host ("  VO5: つないでから " + [int]$sw.Elapsed.TotalSeconds + "秒 found=$found")
+        Write-Host ("  VO5: " + (((Get-Log) -split "`n" | Where-Object { $_ -match [regex]::Escape($root) } | Select-Object -Last 4) -join " / "))
+        Check "VO5 起動し直さずに, つないだあと共有フォルダーのファイルが出る" $found
+        if ($found -and (Open-Launcher)) { Search-Text "vofive" | Out-Null; Save-Shot "VO5b つないだあと" | Out-Null }
+        Close-Launcher
+        Set-Config $orig
+    }
+
     Check "落ちない" (-not $script:E2EProc.HasExited)
 }
 catch {
@@ -1181,6 +1549,10 @@ finally {
     # 試し版の設定を始めの状態に戻す
     if ($hadCfg) { robocopy $backup $cfgDir /MIR /NFL /NDL /NJH /NJS /NP | Out-Null; "restored from $backup" }
     Get-Process EXCEL -ErrorAction SilentlyContinue | Where-Object { $script:ExcelBefore -notcontains $_.Id } | Stop-Process -Force -ErrorAction SilentlyContinue
+    # 共有フォルダーへの通信を戻し, 足した資格情報と拡張の一覧の控えを戻す
+    if (Test-Path $shareReq) { Set-ShareBlock "off" | Out-Null; Remove-Item $shareReq, $shareAck -Force -ErrorAction SilentlyContinue }
+    if ($script:AddedCred) { cmdkey "/delete:$($script:ShareHost)" | Out-Null; net use $Share /delete /y 2>$null | Out-Null; "removed the share credential" }
+    if ($partsListBak) { [IO.File]::WriteAllBytes($partsList, $partsListBak) } else { Remove-Item $partsList -Force -ErrorAction SilentlyContinue }
     $runKey = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run"
     if ($script:RunBefore) { Set-ItemProperty -Path $runKey -Name Hikidashi -Value $script:RunBefore } else { Remove-ItemProperty -Path $runKey -Name Hikidashi -ErrorAction SilentlyContinue }
     "restored the autostart entry"
