@@ -78,6 +78,9 @@ fn table() -> &'static Table {
                 exact.insert(en, ja);
             }
         }
+        // `{}`の外の字が長い形から先に合わせる. 短い形(`{} files`)が先に合うと, 長い形の文
+        // (`Allowed {}: reads files`)が途中で切られて崩れるため(2026-12-28). 同じ長さは表の順のまま
+        patterns.sort_by_key(|(en, _)| std::cmp::Reverse(en.replace("{}", "").chars().count()));
         (exact, patterns)
     })
 }
@@ -85,6 +88,21 @@ fn table() -> &'static Table {
 #[cfg(test)]
 mod tests {
     use super::table;
+
+    #[test]
+    fn file_permission_lines_are_not_split_by_the_short_files_pattern() {
+        super::JA.store(true, super::Ordering::Relaxed);
+        for (en, ja) in [
+            ("Allowed 12/28: reads files", "12/28に許可: ファイルを読む"),
+            ("Allowed 12/28: reads the clipboard and reads files", "12/28に許可: クリップボードとファイルを読む"),
+            ("Allowed 12/28: sends what you type to api.example.com and reads files", "12/28に許可: 打った文字をapi.example.comに送り, ファイルを読む"),
+            ("Allowed 12/28: sends what you type to api.example.com, reads the clipboard and reads files", "12/28に許可: 打った文字をapi.example.comに送り, クリップボードとファイルを読む"),
+            ("Allowed Parts: reads Parts table", "Partsに許可: Parts tableを読む"),
+            ("3 files", "3ファイル"),
+        ] {
+            assert_eq!(super::tr(en), ja, "{en}");
+        }
+    }
 
     #[test]
     fn search_folder_settings_have_japanese_labels_and_hints() {
