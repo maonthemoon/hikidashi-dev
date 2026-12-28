@@ -1532,6 +1532,64 @@ export function items(ctx) {
         Set-Config $orig
     }
 
+    # ===== JA: 設定画面(日本語)の拡張の欄の許可の行(X72). 「ファイルを読む」を含む許可の文が崩れない
+    Run-Section "JA" {
+        # [ui]がすでにあれば, その中のlanguageを書き換えるか足す(二重に足すとduplicate keyで設定が読めない)
+        $t = [IO.File]::ReadAllText($cfg)
+        if ($t -match '(?m)^\[ui\]') {
+            if ($t -match '(?ms)^\[ui\][^\[]*?^language\s*=') { $t = ([regex]'(?ms)(^\[ui\][^\[]*?^language\s*=)[^\r\n]*').Replace($t, '$1 "ja"', 1) }
+            else { $t = ([regex]'(?m)^\[ui\][ \t\r]*$').Replace($t, "[ui]`nlanguage = `"ja`"", 1) }
+            Set-Config $t
+        } else { Add-ConfigText "[ui]`nlanguage = `"ja`"" }
+        $csv = Join-Path $sb "ja-parts.csv"
+        [IO.File]::WriteAllText($csv, "品番,品名,よみ`r`nR-0603-102,チップ抵抗 1kΩ 0603,ていこう`r`n", [Text.Encoding]::GetEncoding(932))
+        $p = $csv.Replace('\', '\\')
+        $items = 'export function items(ctx) { return ctx.readText("parts").split(/\r?\n/).slice(1).filter(Boolean).map(l => { const c = l.split(","); return { id: c[0], title: c[1], kind: "text", value: c[0] }; }); }'
+        $exts = @(
+            @{ Name = "jafiles"; Key = "jaf"; Title = "JA files"; Meta = ''; Want = 'に許可: ファイルを読む$' },
+            @{ Name = "janet"; Key = "jan"; Title = "JA net"; Meta = ' net: ["https://example.com/"], clipboard: true,'; Want = 'に許可: 打った文字を.+に送り, クリップボードとファイルを読む$' }
+        )
+        foreach ($e in $exts) {
+            Write-Text (Join-Path $extDir ($e.Name + ".js")) ("export const meta = { api: 1, title: `"" + $e.Title + "`", keyword: `"" + $e.Key + "`"," + $e.Meta + " itemsRefresh: `"open`", files: { parts: { kind: `"file`", label: `"Parts table`", path: `"" + $p + "`" } } };`n" + $items + "`n")
+        }
+        Close-Launcher
+        foreach ($e in $exts) {
+            if (-not (Open-Launcher)) { Check "JA 窓が開く" $false; continue }
+            Clear-Input; [E2E]::Press($VK.Back)
+            $n = (Get-Log).Length
+            [E2E]::Type($e.Key + " ")
+            $asked = Wait-Until { (Get-LogSince $n) -match ('ext: ask allow ' + $e.Name) } 5000
+            Check ("JA " + $e.Name + " の許可を聞く") $asked
+            if ($asked) {
+                Start-Sleep -Milliseconds 400
+                Save-Shot ("JA " + $e.Name + " 許可の行と箱(日本語の画面)") | Out-Null
+                [E2E]::Press($VK.Enter)
+                Check ("JA " + $e.Name + " を許可した") (Wait-Until { (Get-LogSince $n) -match ('ext: allowed ' + $e.Name) } 4000)
+                Start-Sleep -Milliseconds 800
+                Save-Shot ("JA " + $e.Name + " 許可したあとの下の帯") | Out-Null
+            }
+            Close-Launcher
+        }
+        $w = Open-SettingsPage 9
+        if (-not $w) { Check "JA 設定画面の拡張の欄が開く" $false; return }
+        foreach ($e in $exts) {
+            $w = Get-Settings
+            $lb = @([E2E]::VisibleChildren($w.Handle) | Where-Object { $_.ClassName -match "ListBox|SysListView32" }) | Where-Object { @([E2E]::ListTexts($_.Handle) | Where-Object { $_ -match ("^" + $e.Title) }).Count -gt 0 } | Select-Object -First 1
+            if (-not $lb) { Check ("JA 拡張の一覧に" + $e.Title + "が出る") $false; continue }
+            $list = @([E2E]::ListTexts($lb.Handle)); $idx = 0; for ($i = 0; $i -lt $list.Count; $i++) { if ($list[$i] -match ("^" + $e.Title)) { $idx = $i } }
+            [E2E]::Focus($lb.Handle) | Out-Null; [E2E]::Press(0x24); for ($i = 0; $i -lt $idx; $i++) { [E2E]::Press($VK.Down) }
+            Start-Sleep -Milliseconds 1000
+            Save-Shot ("JA 設定画面の拡張の欄 " + $e.Title) | Out-Null
+            $lines = @([E2E]::VisibleChildren((Get-Settings).Handle) | ForEach-Object { $_.Title } | Where-Object { $_ -match "許可|Allowed|reads" })
+            Write-Host ("  JA " + $e.Name + ": " + ($lines -join " / "))
+            Check ("JA " + $e.Name + " の許可の行が崩れない(" + $e.Want + ")") (@($lines | Where-Object { $_ -match $e.Want }).Count -gt 0)
+            Check ("JA " + $e.Name + " の許可の行に英語のreadsが残らない") (@($lines | Where-Object { $_ -match "reads" }).Count -eq 0)
+        }
+        Close-Settings
+        foreach ($e in $exts) { Remove-Item (Join-Path $extDir ($e.Name + ".js")) -Force -ErrorAction SilentlyContinue }
+        Remove-Item $csv -Force -ErrorAction SilentlyContinue
+    }
+
     Check "落ちない" (-not $script:E2EProc.HasExited)
 }
 catch {
