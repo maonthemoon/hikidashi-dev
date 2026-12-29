@@ -40,8 +40,14 @@ fn single_path() -> std::path::PathBuf {
     storage::data_dir().join(SINGLE_FILE)
 }
 
+/// 開いていれば起動せずに動かすアプリ(exeのファイル名). Outlookはもう一度起動すると2つ目の窓を開くので,
+/// 起動して確かめる覚え方(`SINGLE_FILE`)では拾えず, 再現のたびに窓が増えていた(2026-12-30. X74)
+const MOVE_IF_OPEN: &[&str] = &["outlook.exe"];
+
 fn is_single(exe: &str) -> bool {
-    std::fs::read_to_string(single_path()).is_ok_and(|text| text.lines().any(|line| line.trim().eq_ignore_ascii_case(exe)))
+    let name = std::path::Path::new(exe).file_name().and_then(|name| name.to_str()).unwrap_or(exe);
+    MOVE_IF_OPEN.iter().any(|known| name.eq_ignore_ascii_case(known))
+        || std::fs::read_to_string(single_path()).is_ok_and(|text| text.lines().any(|line| line.trim().eq_ignore_ascii_case(exe)))
 }
 
 fn remember_single(exe: &str) {

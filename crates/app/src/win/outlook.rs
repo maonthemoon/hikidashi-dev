@@ -15,7 +15,7 @@ use windows::Win32::System::Com::{
     DISPATCH_METHOD, DISPATCH_PROPERTYGET, DISPATCH_PROPERTYPUT, DISPPARAMS, EXCEPINFO,
 };
 use windows::Win32::System::Ole::DISPID_PROPERTYPUT;
-use windows::Win32::System::Registry::{RegGetValueW, HKEY_CLASSES_ROOT, RRF_RT_REG_SZ};
+use windows::Win32::System::Registry::{RegCloseKey, RegGetValueW, RegOpenKeyExW, HKEY, HKEY_CLASSES_ROOT, KEY_READ, RRF_RT_REG_SZ};
 use windows::Win32::System::Time::SystemTimeToTzSpecificLocalTimeEx;
 use windows::Win32::System::Variant::{VariantChangeType, VariantClear, VAR_CHANGE_FLAGS, VARENUM, VARIANT, VT_BOOL, VT_BSTR, VT_DATE, VT_DISPATCH, VT_I4};
 use windows::Win32::UI::WindowsAndMessaging::{AllowSetForegroundWindow, PostMessageW, ASFW_ANY};
@@ -193,11 +193,17 @@ fn fail(reason: &'static str) -> impl FnOnce(String) -> Fail {
 }
 
 /// OutlookのCOM登録を調べる. 未登録のProgIDをCLSIDFromProgIDに渡すと, 古い形式の登録が作られる.
+/// Microsoft Store版のOfficeは`Outlook.Application`ではなく`PackagedCom\ProgIdIndex`に登録するので, そちらも見る(2026-12-30. X74)
 fn registered_class() -> Result<GUID, Fail> {
     let missing = |e| Fail { reason: "Outlook is not installed", detail: format!("CLSIDFromProgID: {}", err_text(&e)) };
     let mut size = 0;
-    unsafe { RegGetValueW(HKEY_CLASSES_ROOT, w!(r"Outlook.Application\CLSID"), PCWSTR::null(), RRF_RT_REG_SZ, None, None, Some(&mut size)) }
-        .ok().map_err(missing)?;
+    let classic = unsafe { RegGetValueW(HKEY_CLASSES_ROOT, w!(r"Outlook.Application\CLSID"), PCWSTR::null(), RRF_RT_REG_SZ, None, None, Some(&mut size)) }.ok();
+    if let Err(err) = classic {
+        let mut key = HKEY::default();
+        unsafe { RegOpenKeyExW(HKEY_CLASSES_ROOT, w!(r"PackagedCom\ProgIdIndex\Outlook.Application"), None, KEY_READ, &mut key) }
+            .ok().map_err(|_| missing(err))?;
+        unsafe { let _ = RegCloseKey(key); }
+    }
     unsafe { CLSIDFromProgID(w!("Outlook.Application")) }.map_err(missing)
 }
 
