@@ -1615,32 +1615,42 @@ export function items(ctx) {
                 $n = (Get-Log).Length; $sw = [Diagnostics.Stopwatch]::StartNew()
                 [E2E]::Type("cal "); Start-Sleep -Milliseconds 300
                 Save-Shot "K5a 初めての cal" | Out-Null
-                $got = Wait-Until { (Get-LogSince $n) -match 'Hikidashi試し' } 30000
+                $got = Wait-Until { (Get-LogSince $n) -match 'ext: calendar showing [1-9]\d* rows' } 30000
                 $t1 = $sw.ElapsedMilliseconds
                 Start-Sleep -Milliseconds 600
                 Save-Shot "K5b cal の予定(1回目)" | Out-Null
                 Write-Host ("  K5 1回目 ${t1}ms: " + (((Get-LogSince $n) -split "`n" | Where-Object { $_ -match "ext: items|calendar|outlook|search: `"cal" } | Select-Object -Last 4) -join " / "))
-                Check "K5 cal に試しの予定が出る" $got
+                Check "K5 cal に試しの予定が出る(${t1}ms)" ($got -and (Get-LogSince $n) -match 'calendar: read [1-9]\d* appointments')
             }
             Close-Launcher
             if (Open-Launcher) {
                 Clear-Input; [E2E]::Press($VK.Back)
-                $r = Measure-Type "cal " 'Hikidashi試し' 15000
+                $n = (Get-Log).Length; $sw = [Diagnostics.Stopwatch]::StartNew()
+                [E2E]::Type("cal ")
+                $got = Wait-Until { (Get-LogSince $n) -match 'ext: calendar showing [1-9]\d* rows' } 15000
+                $t2 = $sw.ElapsedMilliseconds
+                Start-Sleep -Milliseconds 300
                 Save-Shot "K5c cal の予定(2回目)" | Out-Null
-                Check "K5 2回目はすぐ出る(1秒以内. $($r.Ms)ms)" ($r.Ms -ge 0 -and $r.Ms -le 1000)
+                Check "K5 2回目はすぐ出る(1秒以内. ${t2}ms)" ($got -and $t2 -le 1000)
             }
             Close-Launcher
             # K6: 件名で絞って行をクリックすると, Outlookでその予定が開く
             if (Open-Launcher) {
                 Clear-Input; [E2E]::Press($VK.Back)
-                $r = Measure-Type "cal 打ち合わせ" 'top "Hikidashi試し 打ち合わせ' 15000
+                $r = Measure-Type "cal 打ち合わせ" 'top "[0-9:]+ Hikidashi試し 打ち合わせ' 15000
                 Check "K6 件名で絞ると打ち合わせの行" ($r.Ms -ge 0)
                 Save-Shot "K6a cal 打ち合わせ" | Out-Null
                 $g = [System.Drawing.Graphics]::FromHwnd([IntPtr]::Zero); $scale = $g.DpiX / 96; $g.Dispose()
                 $w = Get-Launcher
                 [E2E]::Click($w.X + [int](300 * $scale), $w.Y + [int](92 * $scale), $false)
-                $opened = Wait-Until { Get-TopWindows | Where-Object { $_.Name -eq "OUTLOOK" -and $_.Win.Title -match "打ち合わせ" } } 15000
+                $opened = Wait-Until { Get-TopWindows | Where-Object { $_.Name -eq "OUTLOOK" -and $_.Win.Title -match "打ち合わせ" } } 8000
                 Check "K6 行のクリックでOutlookの予定が開く" ([bool]$opened)
+                if (-not $opened -and (Get-Launcher)) {
+                    Save-Shot "K6 クリックで開かなかったとき" | Out-Null
+                    [E2E]::Press($VK.Enter)
+                    $byEnter = Wait-Until { Get-TopWindows | Where-Object { $_.Name -eq "OUTLOOK" -and $_.Win.Title -match "打ち合わせ" } } 15000
+                    Check "K6 Enterならその予定が開く" ([bool]$byEnter)
+                }
                 Start-Sleep -Seconds 1
                 Save-Screen "K6b Outlookで開いた予定(画面全体)" | Out-Null
                 Get-TopWindows | Where-Object { $_.Name -eq "OUTLOOK" -and $_.Win.Title -match "打ち合わせ" } | ForEach-Object { Close-Window $_.Win }
@@ -1663,7 +1673,11 @@ export function items(ctx) {
                 Write-Text $wsFile ($ws | ConvertTo-Json -Depth 10)
                 Check "W1 保存した窓にOutlookがある" (@($e.windows).Count -ge 1)
                 foreach ($round in 1, 2) {
-                    [E2E]::Move($main.Win.Handle, $orig[0] + 160, $orig[1] + 90, $orig[2], $orig[3]) | Out-Null
+                    # 最大化のまま動かすと, 試し版からは最大化のままに見えて直す所がない. 人が手で動かすときと同じく, 最大化を解いてから動かす
+                    [ImeKey]::SendMessage($main.Win.Handle, 0x0112, [IntPtr]0xF120, [IntPtr]::Zero) | Out-Null  # WM_SYSCOMMAND SC_RESTORE
+                    Start-Sleep -Milliseconds 500
+                    $cur = [E2E]::Rect($main.Win.Handle)
+                    [E2E]::Move($main.Win.Handle, $cur[0] + 160, $cur[1] + 90, [Math]::Min($cur[2], 1200), [Math]::Min($cur[3], 800)) | Out-Null
                     Start-Sleep -Milliseconds 500
                     $olCount = @(Get-TopWindows | Where-Object { $_.Name -eq "OUTLOOK" -and $_.Win.Width -gt 600 }).Count
                     $n = (Get-Log).Length; $sw = [Diagnostics.Stopwatch]::StartNew()
@@ -1678,11 +1692,45 @@ export function items(ctx) {
                     Close-Launcher
                     Save-Screen "W$round Outlookを再現したあと" | Out-Null
                 }
-                [E2E]::Move($main.Win.Handle, $orig[0], $orig[1], $orig[2], $orig[3]) | Out-Null
             } else { Check "W Outlookの窓がある" $false }
         } finally {
             foreach ($id in $made) { try { $ol.GetNamespace("MAPI").GetItemFromID($id).Delete() } catch { Write-Host "  予定を消せない: $_" } }
             Write-Host "  OL: 試しの予定を消した"
+            if (-not $olWasRunning) { try { $ol.Quit() } catch { }; Start-Sleep -Seconds 3; Get-Process OUTLOOK -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue }
+        }
+    }
+
+    # ===== CLK: calの行をクリックしたとき(2026-12-30. 行のクリックで予定が開かなかった件を調べる). 予定を2件作り, 終わったら消す. 開いた予定の窓は閉じる
+    Run-Section "CLK" {
+        $made = @(); $olWasRunning = [bool](Get-Process OUTLOOK -ErrorAction SilentlyContinue)
+        try {
+            $ol = New-Object -ComObject Outlook.Application
+            $cal = $ol.GetNamespace("MAPI").GetDefaultFolder(9)
+            $t0 = (Get-Date).AddMinutes(30); if ($t0.Date -ne (Get-Date).Date) { $t0 = (Get-Date).Date.AddHours(23).AddMinutes(20) }
+            foreach ($k in 0, 1) { $it = $cal.Items.Add(1); $it.Subject = "Hikidashi試し クリック$k"; $it.Start = $t0.AddMinutes(10 * $k); $it.Duration = 10; $it.ReminderSet = $false; $it.Save(); $made += $it.EntryID }
+        } catch { Check "CLK OutlookをCOMで使える: $_" $false; return }
+        try {
+            $g = [System.Drawing.Graphics]::FromHwnd([IntPtr]::Zero); $scale = $g.DpiX / 96; $g.Dispose()
+            foreach ($case in @(@(1, 0), @(2, 0))) {
+                if (-not (Open-Launcher)) { continue }
+                Clear-Input; [E2E]::Press($VK.Back)
+                [E2E]::Type("cal クリック"); Start-Sleep -Milliseconds 2500
+                $w = Get-Launcher
+                $x = $w.X + [int](300 * $scale); $y = $w.Y + [int]((92 + 78 * ($case[0] - 1)) * $scale)
+                $n = (Get-Log).Length
+                if ($case[1] -gt 0) { [System.Windows.Forms.Cursor]::Position = New-Object System.Drawing.Point($x, $y); Start-Sleep -Milliseconds $case[1] }
+                [E2E]::Click($x, $y, $false)
+                $opened = Wait-Until { Get-TopWindows | Where-Object { $_.Name -eq "OUTLOOK" -and $_.Win.Title -match "クリック" } } 6000
+                $l = Get-LogSince $n
+                Write-Host ("  CLK 行" + $case[0] + " 待ち" + $case[1] + "ms: opened=$([bool]$opened) " + ((($l -split "`n") | Where-Object { $_ -match "enter|action|click|drag|mode ring|select" } | Select-Object -First 4) -join " / "))
+                Save-Shot ("CLK 行" + $case[0] + " 待ち" + $case[1]) | Out-Null
+                Check ("CLK 行" + $case[0] + "(待ち" + $case[1] + "ms)のクリックで予定が開く") ([bool]$opened)
+                Get-TopWindows | Where-Object { $_.Name -eq "OUTLOOK" -and $_.Win.Title -match "クリック" } | ForEach-Object { Close-Window $_.Win }
+                Start-Sleep -Milliseconds 800
+                Close-Launcher
+            }
+        } finally {
+            foreach ($id in $made) { try { $ol.GetNamespace("MAPI").GetItemFromID($id).Delete() } catch { } }
             if (-not $olWasRunning) { try { $ol.Quit() } catch { }; Start-Sleep -Seconds 3; Get-Process OUTLOOK -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue }
         }
     }
