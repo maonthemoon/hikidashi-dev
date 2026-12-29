@@ -79,6 +79,9 @@ function Open-Launcher {
         if ($l -and $l.Foreground) { return $true }
         # 出ているのに前に出ていない(流しているスクリプトの見えない窓が前にあるとき)は, 入力欄をクリックして前に出す
         if ($l) { [E2E]::Click($l.X + 500, $l.Y + 40, $false); if (Wait-Until { $w = Get-Launcher; $w -and $w.Foreground } 1000) { return $true } }
+        # 2回目からは, 先にタスクバーの空いた所をクリックして前のウィンドウをどかす.
+        # 管理者の権限で動くウィンドウ(自前のPCのAdminServiceなど)が前にあると, 送ったキーが届かないため(2026-12-30)
+        if ($i -ge 1) { $v = [E2E]::VirtualScreen(); [E2E]::Click($v[0] + [int]($v[2] * 0.76), $v[1] + $v[3] - 12, $false); Start-Sleep -Milliseconds 300 }
         Press-Hotkey $script:PvHotkey
         Wait-Until { $w = Get-Launcher; $w -and $w.Foreground } 2000 | Out-Null
     }
@@ -1570,6 +1573,118 @@ export function items(ctx) {
         }
         Set-Config $orig
         net use "${letter}:" /delete /y 2>&1 | Out-Null
+    }
+
+    # ===== OL: Outlook(確認ページのK5, K6とW1〜W3のOutlookの部分. X39, X53). 従来のOutlookにアカウントがあること
+    # 今日の予定を3件COMで作り, 終わったら消す. Outlookはこの区分が起動したときだけ終わらせる
+    Run-Section "OL" {
+        $made = @()
+        $olWasRunning = [bool](Get-Process OUTLOOK -ErrorAction SilentlyContinue)
+        try {
+            $ol = New-Object -ComObject Outlook.Application
+            $cal = $ol.GetNamespace("MAPI").GetDefaultFolder(9)
+            $now = Get-Date; $today = $now.Date
+            $slots = @()
+            $slots += , @("Hikidashi試し 朝会", $today.AddMinutes(10), 30, "")
+            $slots += , @("Hikidashi試し 打ち合わせ", [datetime]::MinValue, 60, "会議室A")
+            $slots += , @("Hikidashi試し 夕方", [datetime]::MinValue, 30, "")
+            $next = $now.AddMinutes(30); if ($next.Date -ne $today) { $next = $today.AddHours(23).AddMinutes(20) }
+            $slots[1][1] = $next
+            $later = $next.AddMinutes(90); if ($later.Date -ne $today) { $later = $today.AddHours(23).AddMinutes(40) }
+            $slots[2][1] = $later
+            foreach ($s in $slots) {
+                $it = $cal.Items.Add(1)
+                $it.Subject = $s[0]; $it.Start = $s[1]; $it.Duration = $s[2]; $it.Location = $s[3]; $it.ReminderSet = $false
+                $it.Save(); $made += $it.EntryID
+            }
+            Write-Host ("  OL: 試しの予定 " + $made.Count + "件 (" + (($slots | ForEach-Object { $_[1].ToString("HH:mm") }) -join ", ") + ")")
+            Check "OL 試しの予定を作る" ($made.Count -eq 3)
+        } catch { Check "OL OutlookをCOMで使える: $_" $false; return }
+        # Outlookの画面を出す(K5はOutlookを起動したまま)
+        if (-not (Get-TopWindows | Where-Object { $_.Name -eq "OUTLOOK" -and $_.Win.Width -gt 600 })) {
+            Start-Process explorer.exe "shell:AppsFolder\Microsoft.Office.Desktop_8wekyb3d8bbwe!Outlook"
+            Wait-Until { Get-TopWindows | Where-Object { $_.Name -eq "OUTLOOK" -and $_.Win.Width -gt 600 } } 60000 | Out-Null
+            Start-Sleep -Seconds 5
+        }
+        $main = Get-TopWindows | Where-Object { $_.Name -eq "OUTLOOK" -and $_.Win.Width -gt 600 } | Select-Object -First 1
+        Check "OL Outlookの画面が出ている" ([bool]$main)
+        try {
+            # K5: 初めての cal は Reading Outlook… のあと予定. 2回目はすぐ
+            if (Open-Launcher) {
+                Clear-Input; [E2E]::Press($VK.Back)
+                $n = (Get-Log).Length; $sw = [Diagnostics.Stopwatch]::StartNew()
+                [E2E]::Type("cal "); Start-Sleep -Milliseconds 300
+                Save-Shot "K5a 初めての cal" | Out-Null
+                $got = Wait-Until { (Get-LogSince $n) -match 'Hikidashi試し' } 30000
+                $t1 = $sw.ElapsedMilliseconds
+                Start-Sleep -Milliseconds 600
+                Save-Shot "K5b cal の予定(1回目)" | Out-Null
+                Write-Host ("  K5 1回目 ${t1}ms: " + (((Get-LogSince $n) -split "`n" | Where-Object { $_ -match "ext: items|calendar|outlook|search: `"cal" } | Select-Object -Last 4) -join " / "))
+                Check "K5 cal に試しの予定が出る" $got
+            }
+            Close-Launcher
+            if (Open-Launcher) {
+                Clear-Input; [E2E]::Press($VK.Back)
+                $r = Measure-Type "cal " 'Hikidashi試し' 15000
+                Save-Shot "K5c cal の予定(2回目)" | Out-Null
+                Check "K5 2回目はすぐ出る(1秒以内. $($r.Ms)ms)" ($r.Ms -ge 0 -and $r.Ms -le 1000)
+            }
+            Close-Launcher
+            # K6: 件名で絞って行をクリックすると, Outlookでその予定が開く
+            if (Open-Launcher) {
+                Clear-Input; [E2E]::Press($VK.Back)
+                $r = Measure-Type "cal 打ち合わせ" 'top "Hikidashi試し 打ち合わせ' 15000
+                Check "K6 件名で絞ると打ち合わせの行" ($r.Ms -ge 0)
+                Save-Shot "K6a cal 打ち合わせ" | Out-Null
+                $g = [System.Drawing.Graphics]::FromHwnd([IntPtr]::Zero); $scale = $g.DpiX / 96; $g.Dispose()
+                $w = Get-Launcher
+                [E2E]::Click($w.X + [int](300 * $scale), $w.Y + [int](92 * $scale), $false)
+                $opened = Wait-Until { Get-TopWindows | Where-Object { $_.Name -eq "OUTLOOK" -and $_.Win.Title -match "打ち合わせ" } } 15000
+                Check "K6 行のクリックでOutlookの予定が開く" ([bool]$opened)
+                Start-Sleep -Seconds 1
+                Save-Screen "K6b Outlookで開いた予定(画面全体)" | Out-Null
+                Get-TopWindows | Where-Object { $_.Name -eq "OUTLOOK" -and $_.Win.Title -match "打ち合わせ" } | ForEach-Object { Close-Window $_.Win }
+                Start-Sleep -Seconds 1
+            }
+            Close-Launcher
+            # W1〜W3のOutlookの部分: 保存した位置へ動く. 2回目は2つ目を開けないアプリとして待たずに動く
+            $main = Get-TopWindows | Where-Object { $_.Name -eq "OUTLOOK" -and $_.Win.Width -gt 600 } | Select-Object -First 1
+            if ($main) {
+                $orig = [E2E]::Rect($main.Win.Handle)
+                Write-Host ("  Outlookの窓: " + ($orig -join ","))
+                if (Open-Launcher) { Search-Text "ws 確認OL" | Out-Null; [E2E]::Press($VK.Enter); Start-Sleep -Milliseconds 1500 }
+                Close-Launcher
+                # 再現で触るのをOutlookだけにする(ほかの窓は使っている人のもの)
+                $wsFile = Join-Path $extDir "data\workspace.json"
+                if (-not (Test-Path $wsFile)) { Check "W1 ws 確認OL を保存できる" $false; return }
+                $ws = [IO.File]::ReadAllText($wsFile) | ConvertFrom-Json
+                $e = @($ws.workspaces) | Where-Object { $_.name -eq "確認OL" } | Select-Object -First 1
+                $e.windows = @(@($e.windows) | Where-Object { "$($_.exe)" -match '(?i)outlook\.exe$' })
+                Write-Text $wsFile ($ws | ConvertTo-Json -Depth 10)
+                Check "W1 保存した窓にOutlookがある" (@($e.windows).Count -ge 1)
+                foreach ($round in 1, 2) {
+                    [E2E]::Move($main.Win.Handle, $orig[0] + 160, $orig[1] + 90, $orig[2], $orig[3]) | Out-Null
+                    Start-Sleep -Milliseconds 500
+                    $olCount = @(Get-TopWindows | Where-Object { $_.Name -eq "OUTLOOK" -and $_.Win.Width -gt 600 }).Count
+                    $n = (Get-Log).Length; $sw = [Diagnostics.Stopwatch]::StartNew()
+                    if (Open-Launcher) { Search-Text "ws 確認OL" | Out-Null; [E2E]::Press($VK.Down); Start-Sleep -Milliseconds 200; [E2E]::Press($VK.Enter) }
+                    $done = Wait-Until { (Get-LogSince $n) -match 'windows: arrange done' } 60000
+                    $ms = $sw.ElapsedMilliseconds; $l = Get-LogSince $n
+                    Write-Host ("  W$round 回目 ($ms ms): " + ((($l -split "`n") | Where-Object { $_ -match "windows: " } | ForEach-Object { $_.Trim() }) -join " / "))
+                    $rr = [E2E]::Rect($main.Win.Handle)
+                    Check "W$round Outlookが保存した位置に戻る" ($done -and [Math]::Abs($rr[0] - $orig[0]) -le 8 -and [Math]::Abs($rr[1] - $orig[1]) -le 8)
+                    Check "W$round Outlookの2つ目の画面が開かない" (@(Get-TopWindows | Where-Object { $_.Name -eq "OUTLOOK" -and $_.Win.Width -gt 600 }).Count -le $olCount)
+                    if ($round -eq 2) { Check "W3 2回目は待たずに動かす(5秒以内)" ($done -and $ms -lt 5000) }
+                    Close-Launcher
+                    Save-Screen "W$round Outlookを再現したあと" | Out-Null
+                }
+                [E2E]::Move($main.Win.Handle, $orig[0], $orig[1], $orig[2], $orig[3]) | Out-Null
+            } else { Check "W Outlookの窓がある" $false }
+        } finally {
+            foreach ($id in $made) { try { $ol.GetNamespace("MAPI").GetItemFromID($id).Delete() } catch { Write-Host "  予定を消せない: $_" } }
+            Write-Host "  OL: 試しの予定を消した"
+            if (-not $olWasRunning) { try { $ol.Quit() } catch { }; Start-Sleep -Seconds 3; Get-Process OUTLOOK -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue }
+        }
     }
 
     # ===== JA: 設定画面(日本語)の拡張の欄の許可の行(X72). 「ファイルを読む」を含む許可の文が崩れない
