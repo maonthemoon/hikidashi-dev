@@ -271,6 +271,21 @@ pub fn text_width(hdc: HDC, text: &str, font: HFONT) -> i32 {
     rc.right
 }
 
+/// 幅`width`(px)で折り返したときの高さ(px). 静的なラベル(`SS_LEFT`)と同じ折り返し方で測る
+pub fn text_height(hdc: HDC, text: &str, font: HFONT, width: i32) -> i32 {
+    let mut t: Vec<u16> = text.encode_utf16().collect();
+    if t.is_empty() {
+        return 0;
+    }
+    let mut rc = RECT { left: 0, top: 0, right: width.max(1), bottom: 0 };
+    unsafe {
+        let old = SelectObject(hdc, font.into());
+        DrawTextW(hdc, &mut t, &mut rc, DT_WORDBREAK | DT_EXPANDTABS | DT_NOPREFIX | DT_CALCRECT);
+        SelectObject(hdc, old);
+    }
+    rc.bottom
+}
+
 // ---------------------------------------------------------------- 部品の色
 
 /// テーマが変わっても付いていくよう, 色そのものではなく選び方で持つ

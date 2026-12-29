@@ -24,7 +24,7 @@ use std::path::PathBuf;
 use std::sync::{mpsc, Arc};
 use windows::core::w;
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
-use windows::Win32::Graphics::Gdi::{GetDC, InvalidateRect, ReleaseDC, HFONT};
+use windows::Win32::Graphics::Gdi::{GetDC, InvalidateRect, ReleaseDC, HDC, HFONT};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::SystemServices::{SS_LEFT, SS_NOPREFIX};
 use windows::Win32::UI::Controls::{EM_GETMODIFY, EM_SETCUEBANNER, EM_SETPASSWORDCHAR};
@@ -682,7 +682,9 @@ fn add_permission(
             (false, false, false) => format!("Allowed {date}: sends what you type to {destinations}"),
         });
         let width = BODY_W - 90;
-        let height = label_height(&summary, width).max(CTL_H);
+        let dc = unsafe { GetDC(Some(page.m.parent)) };
+        let height = label_height(dc, fonts[F_HINT as usize], dpi, &summary, width).max(CTL_H);
+        unsafe { ReleaseDC(Some(page.m.parent), dc); }
         let label = page.m.raw(w!("STATIC"), &summary, (SS_LEFT.0 | SS_NOPREFIX.0) as u32, WINDOW_EX_STYLE(0), -1, F_HINT);
         tint(label, |p| p.text_secondary);
         page.at(label, PAD, page.y + 4, width, height);
@@ -754,7 +756,7 @@ fn add_permission_lines(page: &mut Page<'_>, lines: Vec<PermissionLine>, card: b
             if card {
                 parts::surface(label, |p| p.card);
             }
-            let height = label_height(text, w);
+            let height = label_height(dc, fonts[font as usize], dpi, text, w);
             page.at(label, x, page.y, w, height);
             height
         };
@@ -795,7 +797,16 @@ fn add_permission_lines(page: &mut Page<'_>, lines: Vec<PermissionLine>, card: b
     unsafe { ReleaseDC(Some(parent), dc); }
 }
 
-fn label_height(text: &str, width: i32) -> i32 {
+/// ラベルを幅`width`(96dpiの単位)に置いたときの高さ. 実際の書体で折り返して測る.
+/// 1字を8pxと見積もると, 日本語の文(1字14〜16px)を1行と見て2行目が切れていた(2026-12-28)
+fn label_height(dc: HDC, font: HFONT, dpi: u32, text: &str, width: i32) -> i32 {
+    let dpi = dpi.max(96) as i32;
+    let px = parts::text_height(dc, text, font, width * dpi / 96);
+    ((px * 96 + dpi - 1) / dpi).max(20)
+}
+
+/// エラーの欄(スクロールできる)の高さの目安
+fn estimate_height(text: &str, width: i32) -> i32 {
     // 長い送り先を表示できるよう, 折り返し分の高さを取る.
     let cols = (width / 8).max(1) as usize;
     20 * text.lines().map(|line| line.chars().count().div_ceil(cols).max(1) as i32).sum::<i32>().max(1)
@@ -808,7 +819,7 @@ fn add_report(page: &mut Page<'_>, report: &str, ok: bool) {
         WINDOW_EX_STYLE(0), -1, F_MONO);
     tint(h, if ok { |p| p.ok } else { |p| p.danger });
     parts::surface(h, if ok { |p| p.ok_bg } else { parts::error_bg });
-    let height = (label_height(report, BODY_W - 40) + 14).clamp(46, 180);
+    let height = (estimate_height(report, BODY_W - 40) + 14).clamp(46, 180);
     page.deco(Kind::Notice(ok), PAD, page.y, BODY_W, height);
     page.at(h, PAD + 10, page.y + 7, BODY_W - 20, height - 14);
     page.y += height + 10;
