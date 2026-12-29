@@ -1532,6 +1532,46 @@ export function items(ctx) {
         Set-Config $orig
     }
 
+    # ===== SHP: 書き出したzipで, 割り当てたドライブと共有フォルダー(UNC)のパスはそのまま, ユーザーフォルダーの下は%USERPROFILE%(確認ページのS3. X52)
+    Run-Section "SHP" {
+        if (-not (Connect-Share)) { Check "SNP 共有フォルダーに入れる" $false; return }
+        New-Item -ItemType Directory -Force -Path (Join-Path $Share "chk\drive") | Out-Null
+        $used = @(Get-PSDrive -PSProvider FileSystem | ForEach-Object { $_.Name })
+        $letter = @("Y", "X", "W", "V", "U", "T") | Where-Object { $used -notcontains $_ } | Select-Object -First 1
+        net use "${letter}:" $Share /persistent:no 2>&1 | Out-Null
+        $mapped = Test-Path "${letter}:\chk\drive"
+        Write-Host "  SNP: ${letter}: -> $Share mapped=$mapped"
+        Check "SNP 共有フォルダーをドライブ文字に割り当てる" $mapped
+        $drivePath = "${letter}:\chk\drive"; $uncPath = (Join-Path $Share "chk\folders"); $userPath = (Join-Path $sb "chk-folder")
+        $orig = [IO.File]::ReadAllText($cfg)
+        $line = "roots = ['$userPath', '$drivePath', '$uncPath']"
+        $text = if ($orig -match '(?m)^\s*roots\s*=') { ([regex]'(?m)^\s*roots\s*=.*$').Replace($orig, $line.Replace('$', '$$'), 1) } else { $orig.TrimEnd() + "`n`n[files]`n$line`n" }
+        $n = (Get-Log).Length
+        Set-Config $text
+        Check "SNP 割り当てたドライブの索引ができる" (Wait-Until { (Get-LogSince $n) -match ("user index: " + [regex]::Escape($drivePath) + ":") } 20000)
+        Write-Host ("  SNP: " + (((Get-LogSince $n) -split "`n" | Where-Object { $_ -match "user index: " }) -join " / "))
+        $zip = Join-Path $sb "chk-export-net.zip"
+        Remove-Item $zip -Force -ErrorAction SilentlyContinue
+        $p = Start-Process $exePath -ArgumentList @("--export-settings", "`"$zip`"") -PassThru -Wait
+        Check "SNP --export-settings で書き出せる(終了コード $($p.ExitCode))" ((Test-Path $zip) -and $p.ExitCode -eq 0)
+        if (Test-Path $zip) {
+            Add-Type -AssemblyName System.IO.Compression.FileSystem
+            $z = [IO.Compression.ZipFile]::OpenRead($zip)
+            try {
+                $e = $z.Entries | Where-Object { $_.FullName -eq "config.toml" } | Select-Object -First 1
+                $sr = New-Object IO.StreamReader($e.Open()); $c = $sr.ReadToEnd(); $sr.Close()
+            } finally { $z.Dispose() }
+            $r = ([regex]::Match($c, '(?m)^\s*roots\s*=.*$')).Value
+            Write-Host "  SNP: zipのroots: $r"
+            Check "S3 割り当てたドライブのパスはそのまま($drivePath)" ($r.Contains("'$drivePath'") -or $r.Contains("`"" + $drivePath.Replace('\', '\\') + "`""))
+            Check "S3 共有フォルダー(UNC)のパスはそのまま($uncPath)" ($r.Contains("'$uncPath'") -or $r.Contains("`"" + $uncPath.Replace('\', '\\') + "`""))
+            Check "S3 ユーザーフォルダーの下は%USERPROFILE%に" ($r -match '%USERPROFILE%\\{1,2}sandbox\\{1,2}hikidashi\\{1,2}chk-folder' -and -not $r.Contains($env:USERPROFILE))
+            Remove-Item $zip -Force -ErrorAction SilentlyContinue
+        }
+        Set-Config $orig
+        net use "${letter}:" /delete /y 2>&1 | Out-Null
+    }
+
     # ===== JA: 設定画面(日本語)の拡張の欄の許可の行(X72). 「ファイルを読む」を含む許可の文が崩れない
     Run-Section "JA" {
         # [ui]がすでにあれば, その中のlanguageを書き換えるか足す(二重に足すとduplicate keyで設定が読めない)
