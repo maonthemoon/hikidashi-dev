@@ -1694,8 +1694,7 @@ export function items(ctx) {
                 }
             } else { Check "W Outlookの窓がある" $false }
         } finally {
-            foreach ($id in $made) { try { $ol.GetNamespace("MAPI").GetItemFromID($id).Delete() } catch { Write-Host "  予定を消せない: $_" } }
-            Write-Host "  OL: 試しの予定を消した"
+            try { $items = (New-Object -ComObject Outlook.Application).GetNamespace("MAPI").GetDefaultFolder(9).Items; $del = @(); foreach ($it in $items) { if ($it.Subject -like "Hikidashi試し*") { $del += $it } }; foreach ($it in $del) { $it.Delete() }; Write-Host ("  OL: 試しの予定を" + $del.Count + "件消した") } catch { Write-Host "  OL: 予定を消せない: $_" }
             if (-not $olWasRunning) { try { $ol.Quit() } catch { }; Start-Sleep -Seconds 3; Get-Process OUTLOOK -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue }
         }
     }
@@ -1730,7 +1729,8 @@ export function items(ctx) {
                 Close-Launcher
             }
         } finally {
-            foreach ($id in $made) { try { $ol.GetNamespace("MAPI").GetItemFromID($id).Delete() } catch { } }
+            # EntryIDで消せないことがあった(2026-12-30)ので, 件名で探して消す
+            try { $items = (New-Object -ComObject Outlook.Application).GetNamespace("MAPI").GetDefaultFolder(9).Items; $del = @(); foreach ($it in $items) { if ($it.Subject -like "Hikidashi試し クリック*") { $del += $it } }; foreach ($it in $del) { $it.Delete() }; Write-Host ("  CLK: 試しの予定を" + $del.Count + "件消した") } catch { Write-Host "  CLK: 予定を消せない: $_" }
             if (-not $olWasRunning) { try { $ol.Quit() } catch { }; Start-Sleep -Seconds 3; Get-Process OUTLOOK -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue }
         }
     }
