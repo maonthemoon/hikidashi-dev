@@ -3437,8 +3437,9 @@ impl App {
                 }
                 return;
             }
+            // クリックでもEnterと同じに動かす. 前はキーで押したときだけで, calなどの行をクリックしても開かなかった(2026-12-30. X75)
             if self.ext.row(self.sel).is_some_and(|(_, _, enter)| enter) {
-                if by_keyboard && !repeat {
+                if !repeat {
                     self.log_search_event(SearchEvent::Enter { index: self.sel, row: &row }, &self.rows);
                     self.run_ext_action(self.sel, 0);
                 }
