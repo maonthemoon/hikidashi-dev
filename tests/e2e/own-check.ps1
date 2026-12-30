@@ -1716,7 +1716,7 @@ export function items(ctx) {
                 Clear-Input; [E2E]::Press($VK.Back)
                 [E2E]::Type("cal クリック"); Start-Sleep -Milliseconds 2500
                 $w = Get-Launcher
-                $x = $w.X + [int](300 * $scale); $y = $w.Y + [int]((92 + 78 * ($case[0] - 1)) * $scale)
+                $x = $w.X + [int](300 * $scale); $y = $w.Y + [int]((92 + 52 * ($case[0] - 1)) * $scale)
                 $n = (Get-Log).Length
                 if ($case[1] -gt 0) { [System.Windows.Forms.Cursor]::Position = New-Object System.Drawing.Point($x, $y); Start-Sleep -Milliseconds $case[1] }
                 [E2E]::Click($x, $y, $false)

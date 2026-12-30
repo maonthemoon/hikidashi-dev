@@ -4115,6 +4115,36 @@ export function items(ctx) {
         Check "v64 落ちない" (-not $script:E2EProc.HasExited)
     } $reset
 
+    # 2026-12-30: 検索の結果として出る拡張の行は, クリックでもEnterと同じに行の操作を動かす(前はキーで押したときだけ動いた)
+    Invoke-Case "v65 拡張の行のクリック" {
+        Write-V1Ext "e2eclick" @'
+export const meta = { title: "E2E click", keyword: "e2eclick" };
+export function search(q, ctx) { return [{ title: "Click A " + q, copy: "clicked A" }, { title: "Click B " + q, copy: "clicked B" }]; }
+'@
+        $g = [System.Drawing.Graphics]::FromHwnd([IntPtr]::Zero); $scale = $g.DpiX / 96; $g.Dispose()
+        try {
+            foreach ($t in @(@(2, "clicked B"), @(1, "clicked A"))) {
+                if (-not (Open-Launcher)) { Check "v65 窓が開く" $false; return }
+                Clear-Input
+                Type-Wait "e2eclick x" 3000
+                $w = Get-Launcher
+                Set-Clipboard -Value "before"
+                $n = (Get-Log).Length
+                [E2E]::Click($w.X + [int](300 * $scale), $w.Y + [int]((92 + 52 * ($t[0] - 1)) * $scale), $false)
+                $ok = Wait-Until { $c = Get-Clipboard -Raw; $c -and $c.TrimEnd() -eq $t[1] } 3000
+                Write-Host ("  行" + $t[0] + ": " + (((Get-LogSince $n) -split "`n" | Where-Object { $_ -match "enter|ext: action|copy" } | Select-Object -First 3) -join " / "))
+                Check ("v65 " + $t[0] + "行目のクリックでその行の操作(" + $t[1] + "のコピー)") $ok
+                if (-not $ok) { Save-Screen ("v65 " + $t[0] + "行目のクリックで動かない") | Out-Null }
+                Close-Launcher
+            }
+        } finally {
+            Close-Launcher
+            Remove-Item (Join-Path $extDir "e2eclick.js") -Force -ErrorAction SilentlyContinue
+        }
+        Start-Sleep -Milliseconds 1000
+        Check "v65 落ちない" (-not $script:E2EProc.HasExited)
+    } $reset
+
     # K77: 検索の入力欄に画像を貼ると書く窓. 書く窓はほかの窓が前に出ても閉じず, Escで閉じ, 出し直すと文と画像を全部選んだ形
     Invoke-Case "8 書く窓はEscまで閉じない" {
         $opened = Open-Launcher
